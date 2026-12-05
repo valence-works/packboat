@@ -33,4 +33,17 @@ The disposable SQLite, Keycloak and Docker fixture used a fresh sign-in at the r
 
 [Run receipt](receipt.json). The focused test did not submit a deployment; the template and registry review requests resolved inputs for confirmation. Run it with `npm --prefix src/Web run test:e2e -- Sqlite --workspace-navigation` after the normal .NET and web build. The complete First slice runs the ordinary journey plus the existing approval, deployment, legacy bookmark and recovery regressions.
 
-These are local implementation captures, not a staging qualification. Independent product/QA review of the deployed revision, including fresh sign-in and the same desktop/narrow journey, remains a separate release gate tracked in [#64](https://github.com/valence-works/packboat/issues/64#issuecomment-7446275922).
+## Signed-in staging verification
+
+On 6 December 2026, the portal revision `nuplane-staging-portal--packboat-1cb719214021` served commit `1cb719214021b2fc552304dd0577225be9110cca`. The served JavaScript and CSS matched the release hashes. The browser check used an isolated Developer account with build and publish permissions disabled. Each viewport started signed out, opened **Projects** immediately after signing in at the root and confirmed that signing out cleared the portal session. Mobile used Chrome touch emulation at 320 px. The account name and registry address are masked in the captures. [Release commit](https://github.com/valence-works/packboat/commit/1cb719214021b2fc552304dd0577225be9110cca)
+
+| Staging check | Result | Desktop, 1440 px | Mobile, 320 px |
+| --- | --- | --- | --- |
+| Fresh sign-in at the root | **Projects** opened with the authorized `hello-host` project | [Screenshot](staging/desktop-projects.png) | [Screenshot](staging/mobile-projects.png) |
+| Project and environment navigation | **Environments** opened and the organization breadcrumb returned to **Projects** | [Screenshot](staging/desktop-environments.png) | [Screenshot](staging/mobile-environments.png) |
+| Harbor workshop bookmark | **Build plan** kept the original project | [Screenshot](staging/desktop-build-plan.png) | [Screenshot](staging/mobile-build-plan.png) |
+| Harbor supply bookmark | **Package library** kept the original project | [Screenshot](staging/desktop-packages.png) | [Screenshot](staging/mobile-packages.png) |
+| Harbor yard bookmark | **Published images** kept the original project | [Screenshot](staging/desktop-published-images.png) | [Screenshot](staging/mobile-published-images.png) |
+| Harbor berth bookmark | **Local runtime** opened **History** for the same project and restored it after reload and Back | [Screenshot](staging/desktop-runtime-history.png) | [Screenshot](staging/mobile-runtime-history.png) |
+
+An old World bookmark also opened **Projects**. Navigation made zero API writes. The fixture has zero configured environments, and the staging runtime target reported **Target unavailable**. The browser verified the destination and selected history tab. The disposable browser fixture covers restoring a configured environment. The first-slice browser suite exercises existing launch records. [Staging check receipt](staging/receipt.json) · [Open #64](https://github.com/valence-works/packboat/issues/64)

@@ -1,0 +1,119 @@
+{
+  "sourceCommit": "1cb719214021b2fc552304dd0577225be9110cca",
+  "portalRevision": "nuplane-staging-portal--packboat-1cb719214021",
+  "host": "https://staging.packboat.dev",
+  "webAssets": {
+    "/assets/index-DzaWkWRF.js": "b59b9f905a8657548b30fa927a8a5f12190233969b26a4bb29acf3a820bdc6ec",
+    "/assets/index-DejrnGsd.css": "66cafc8cb769731b807d996d9f56d66a343cf5ca1560be99e94a0d2f92d16c4b"
+  },
+  "fixture": {
+    "organization": "Packboat #64 Navigation QA",
+    "project": "hello-host",
+    "membership": {
+      "role": "Developer",
+      "canBuild": false,
+      "canPublish": false
+    },
+    "configuredEnvironment": false
+  },
+  "browser": "Chrome",
+  "mobileInput": "Touch emulation",
+  "screenshotPrivacy": "Account identity and registry address masked",
+  "verifiedAtUtc": "2026-12-05T23:33:04.693Z",
+  "results": [
+    {
+      "mode": "desktop",
+      "width": 1440,
+      "height": 960,
+      "freshSignIn": true,
+      "signOut": true,
+      "navigationWrites": 0,
+      "checks": [
+        {
+          "type": "bare root after fresh sign-in",
+          "screen": "Projects"
+        },
+        {
+          "type": "visit environment directory",
+          "screen": "Environments"
+        },
+        {
+          "type": "legacy Harbor workshop bookmark",
+          "screen": "Build plan",
+          "retainedProject": true,
+          "fixtureMessage": "No build plans yet."
+        },
+        {
+          "type": "legacy Harbor supply bookmark",
+          "screen": "Package library",
+          "retainedProject": true,
+          "fixtureMessage": "No packages in this project yet."
+        },
+        {
+          "type": "legacy Harbor yard bookmark",
+          "screen": "Published images",
+          "retainedProject": true,
+          "fixtureMessage": "Published images will appear here."
+        },
+        {
+          "type": "legacy Harbor berth bookmark",
+          "screen": "Local runtime",
+          "retainedProject": true,
+          "historySelected": true,
+          "fixtureMessage": "This launch journal or record is unavailable in this workspace."
+        },
+        {
+          "type": "legacy World bookmark",
+          "screen": "Projects"
+        }
+      ]
+    },
+    {
+      "mode": "mobile",
+      "width": 320,
+      "height": 840,
+      "freshSignIn": true,
+      "signOut": true,
+      "navigationWrites": 0,
+      "checks": [
+        {
+          "type": "bare root after fresh sign-in",
+          "screen": "Projects"
+        },
+        {
+          "type": "visit environment directory",
+          "screen": "Environments"
+        },
+        {
+          "type": "legacy Harbor workshop bookmark",
+          "screen": "Build plan",
+          "retainedProject": true,
+          "fixtureMessage": "No build plans yet."
+        },
+        {
+          "type": "legacy Harbor supply bookmark",
+          "screen": "Package library",
+          "retainedProject": true,
+          "fixtureMessage": "No packages in this project yet."
+        },
+        {
+          "type": "legacy Harbor yard bookmark",
+          "screen": "Published images",
+          "retainedProject": true,
+          "fixtureMessage": "Published images will appear here."
+        },
+        {
+          "type": "legacy Harbor berth bookmark",
+          "screen": "Local runtime",
+          "retainedProject": true,
+          "historySelected": true,
+          "fixtureMessage": "This launch journal or record is unavailable in this workspace."
+        },
+        {
+          "type": "legacy World bookmark",
+          "screen": "Projects"
+        }
+      ]
+    }
+  ]
+}
