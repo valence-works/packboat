@@ -588,6 +588,18 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.deepEqual(memberships, [{ id: developer.project.organizationId, name: orgBody.name, slug: 'pilot-eng', role: 'Developer', canBuild: true, canPublish: true }])
   console.log(`${provider}: operator, owner and developer onboarding passed, with expired, reused, wrong-account, and unverified links covered.`)
   if (environmentOverview || layeredMap) {
+    if (environmentOverview) {
+      const access = portalUrl + `/api/orgs/${developer.project.organizationId}/access`
+      const { members } = await (await owner.context.request.get(access)).json()
+      const reader = members.find(row => row.email === 'pilot-dev@example.invalid')
+      assert.equal((await owner.context.request.put(access + '/members/' + reader.id, {
+        headers: { 'X-CSRF': owner.csrfToken },
+        data: { role: 'Developer', revision: reader.revision, canBuild: false, canPublish: false },
+      })).status(), 200)
+      const [organization] = await (await developer.context.request.get(portalUrl + '/api/organizations')).json()
+      assert.equal(organization.canBuild, false)
+      assert.equal(organization.canPublish, false)
+    }
     const actors = {owner, developer, outsider:contoso, portalUrl, directory}
     const {seedOperationsInventory} = await import('./operations-inspector.mjs')
     const fixture = {...actors,...await seedOperationsInventory(actors)}
