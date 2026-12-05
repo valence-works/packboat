@@ -181,10 +181,12 @@ export async function proveWorkbenchPostgres({ owner, other, portalUrl, docker, 
     sql(diagnosticsDb,'DROP SCHEMA qualification_nonempty')
     assert.deepEqual((await get(launch + '/launches')), [])
 
-    function pristineLogs(container) {
-      const logs = docker('logs',container)
-      assert.ok(secretValues.every(value => !logs.includes(value)), 'A fixture value appeared in Workbench logs')
-      return logs
+    function pristineStdout(container) {
+      const output = spawnSync('docker',['logs',container],{encoding:'utf8',maxBuffer:12*1024*1024})
+      assert.equal(output.status,0,'Could not read Workbench logs')
+      assert.ok(secretValues.every(value => !output.stdout.includes(value) && !output.stderr.includes(value)),
+        'A fixture value appeared in Workbench logs')
+      return output.stdout
     }
     async function waitRun(id, status, readiness) {
       return until(async () => {
@@ -296,7 +298,7 @@ export async function proveWorkbenchPostgres({ owner, other, portalUrl, docker, 
         assert.equal(finished.incidentCount,0)
         record.workflow.terminalState = finished.status
         record.workflow.completedAt = timestamp()
-        const actual = await until(() => pristineLogs(record.containerId).split(/\r?\n/).includes(marker) && marker, 'Write Line marker was absent')
+        const actual = await until(() => pristineStdout(record.containerId).split(/\r?\n/).includes(marker) && marker, 'Write Line marker was absent')
         record.workflow.actual = actual
       })
     }

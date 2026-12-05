@@ -26,12 +26,13 @@ The chosen placement is Development. The pinned Workbench process uses its nativ
 
 Before review and again before container creation and start, the runner opens a read-only PostgreSQL session over the exact server container's local socket. Each selected database must have the empty schema and no user relations, routines, types, extensions or large objects. An unavailable observation, populated database or mismatched fixture scope refuses bootstrap. Every bootstrap container requires a fresh deployment review before it can be replaced. The runner refuses to restart it. A later approval uses `Validate` and requires the native auxiliary stores to be prepared. The confirmation shows the runner-approved migration policy and any preparation revision. The stopped bootstrap receipt directs an operator to remove the container and review a new deployment.
 
-Run the bounded signed-in browser proof on a native ARM64 Docker engine with the pinned Elsa CLI payload from the #79 qualification.
+Run the bounded signed-in browser proof on a native ARM64 Docker engine with the pinned Elsa CLI payload from the #79 qualification. Load `postgres:17.12` into the local Docker engine first. The fixture uses the local image under `--pull never`.
 
 ```sh
 dotnet build Nuplane.Portal.slnx
 npm --prefix src/Web ci
 npm --prefix src/Web run build
+docker pull postgres:17.12
 PACKBOAT_WORKBENCH_EF_TOOL=/path/to/elsa-cli-4.0.0-preview.907 \
   node tests/slice.mjs Sqlite --workbench-postgresql
 ```
