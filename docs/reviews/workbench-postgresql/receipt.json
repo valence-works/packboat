@@ -1,0 +1,241 @@
+{
+  "startedAt": "2026-12-05T19:10:50.916Z",
+  "organization": "83af7d0e-ed32-401d-a194-88c5f9cb2b2f",
+  "environment": "1911f0b5-d2a5-4e06-b237-b6fe7f5aa9f3",
+  "placement": "f9089154-e857-433f-9943-7c174e3c0752",
+  "refusals": {
+    "unconfigured": 409,
+    "missingDiagnostics": 409,
+    "invalidExplicitDoesNotFallback": 409,
+    "sameDatabase": 409,
+    "tamperedTicket": 400,
+    "staleAccessRevision": 409
+  },
+  "launches": [
+    {
+      "layout": "shared-primary",
+      "id": "eeeaec0e-b4e0-4ce5-9976-1109a9ab25a5",
+      "dockerName": "packboat-83af7d0eed32401da19488c5f9cb2b2f-d7a53d3f50c98723a82d3bc5180f0489-eeeaec0eb4e04ce599761109a9ab25a5",
+      "projection": {
+        "kind": "elsa-workbench-postgresql",
+        "schemaVersion": 1,
+        "layout": "shared-primary",
+        "intentSha256": "sha256:06a6dfdffb5c4ef35dd27c576c9a1f1732dda5c15e3517274321bbfa73959a1b",
+        "overlaySha256": "sha256:26e9224afc9ff3560ae1bb41a8b05ea361aa1d5aeeecf907f40fd7fa2c17b55b",
+        "assignments": [
+          {
+            "slot": "primary-persistence",
+            "selection": {
+              "kind": "environment-default",
+              "id": "47222e61-fd77-4145-8c1a-df90497b3cca",
+              "revision": 1
+            },
+            "connection": {
+              "id": "23e19486-dc13-42e1-b08c-4d39acca7bc3",
+              "revision": 2,
+              "resourceId": "0c8ed460-ab5f-4a7b-8bf6-7ffe4ae6abbb",
+              "resourceRevision": 1,
+              "secretReference": {
+                "id": "eaf456c3-e14d-4d8c-adf8-8c6516c95feb",
+                "revision": "2"
+              }
+            }
+          }
+        ]
+      },
+      "target": {
+        "revision": 1,
+        "authoritySha256": "sha256:e003d8dd10eb8c5bd1971efc22278fa47674cbae33a4b33ba4bd88dd7126a813"
+      },
+      "volumeId": "cd5557be-4649-4f0f-a746-180d4cea9609",
+      "acceptedAt": "2026-12-05T19:11:00.943Z",
+      "lastObservation": {
+        "status": "Removed",
+        "health": null,
+        "port": null,
+        "at": "2026-12-05T19:11:09.000Z"
+      },
+      "containerId": "f47d749c5f8b40829e4f0a690e95c366d1023c6afed82ed57a1a40f5026bca30",
+      "readyAt": "2026-12-05T19:11:06.069Z",
+      "endpoint": "http://127.0.0.1:38279",
+      "actualManifest": "sha256:cf4a72a016fb7c86ee9040e4121c2b44d26aca7166af35d2abfc87241a6f586e",
+      "workflow": {
+        "version": "15kT7IYFO1B",
+        "executionId": "15kT7JuQc4t",
+        "expected": "packboat-78-9b5c1ba5-4fb6-4a00-bb6a-017209ef1c61-shared-primary",
+        "dispatchedAt": "2026-12-05T19:11:06.891Z",
+        "terminalState": "Completed",
+        "completedAt": "2026-12-05T19:11:06.906Z",
+        "actual": "packboat-78-9b5c1ba5-4fb6-4a00-bb6a-017209ef1c61-shared-primary"
+      },
+      "ef": [
+        {
+          "resource": "primary",
+          "reference": "Shared",
+          "modules": [
+            "Activities.Design",
+            "Workflows.Design",
+            "Workflows.Publishing",
+            "Workflows.Runtime"
+          ],
+          "target": "matched",
+          "pendingMigrations": 0,
+          "at": "2026-12-05T19:11:07.983Z"
+        }
+      ]
+    },
+    {
+      "layout": "paired-diagnostics",
+      "id": "e2c23572-27ba-463d-b7ec-d02458b84279",
+      "dockerName": "packboat-83af7d0eed32401da19488c5f9cb2b2f-d7a53d3f50c98723a82d3bc5180f0489-e2c2357227ba463db7ecd02458b84279",
+      "projection": {
+        "kind": "elsa-workbench-postgresql",
+        "schemaVersion": 1,
+        "layout": "paired-diagnostics",
+        "intentSha256": "sha256:06a6dfdffb5c4ef35dd27c576c9a1f1732dda5c15e3517274321bbfa73959a1b",
+        "overlaySha256": "sha256:7fb2553157b2ab09748e08fed74b774dc16f306b239da41db704401abb85ed0d",
+        "assignments": [
+          {
+            "slot": "primary-persistence",
+            "selection": {
+              "kind": "environment-default",
+              "id": "47222e61-fd77-4145-8c1a-df90497b3cca",
+              "revision": 1
+            },
+            "connection": {
+              "id": "23e19486-dc13-42e1-b08c-4d39acca7bc3",
+              "revision": 2,
+              "resourceId": "0c8ed460-ab5f-4a7b-8bf6-7ffe4ae6abbb",
+              "resourceRevision": 1,
+              "secretReference": {
+                "id": "eaf456c3-e14d-4d8c-adf8-8c6516c95feb",
+                "revision": "2"
+              }
+            }
+          },
+          {
+            "slot": "diagnostics-persistence",
+            "selection": {
+              "kind": "explicit",
+              "id": "9a996a14-62d4-47f2-bebc-35daa1b3e5b4",
+              "revision": 1
+            },
+            "connection": {
+              "id": "c58f5fa8-92ea-4b0c-a228-c5242d0c1958",
+              "revision": 1,
+              "resourceId": "0c8ed460-ab5f-4a7b-8bf6-7ffe4ae6abbb",
+              "resourceRevision": 1,
+              "secretReference": {
+                "id": "eaf456c3-e14d-4d8c-adf8-8c6516c95feb",
+                "revision": "1"
+              }
+            }
+          }
+        ]
+      },
+      "target": {
+        "revision": 1,
+        "authoritySha256": "sha256:702722492aebf175969ba120c118e9f6d6dc4159fdaf54e80eece493375f7b37"
+      },
+      "volumeId": "cd5557be-4649-4f0f-a746-180d4cea9609",
+      "acceptedAt": "2026-12-05T19:11:12.129Z",
+      "lastObservation": {
+        "status": "Running",
+        "readiness": "Healthy",
+        "health": "starting",
+        "port": 38281,
+        "at": "2026-12-05T19:11:21.809Z"
+      },
+      "containerId": "9aa498d04fb43be41b032d1696a289988e9e2e510dcf8964a3e1fc5984a1cc09",
+      "readyAt": "2026-12-05T19:11:15.886Z",
+      "endpoint": "http://127.0.0.1:38281",
+      "actualManifest": "sha256:cf4a72a016fb7c86ee9040e4121c2b44d26aca7166af35d2abfc87241a6f586e",
+      "earlierExecution": {
+        "id": "15kT7JuQc4t",
+        "status": "Completed",
+        "readAt": "2026-12-05T19:11:16.066Z"
+      },
+      "workflow": {
+        "version": "15kT81fedyl",
+        "executionId": "15kT834fli1",
+        "expected": "packboat-78-9b5c1ba5-4fb6-4a00-bb6a-017209ef1c61-paired-diagnostics",
+        "dispatchedAt": "2026-12-05T19:11:16.771Z",
+        "terminalState": "Completed",
+        "completedAt": "2026-12-05T19:11:16.777Z",
+        "actual": "packboat-78-9b5c1ba5-4fb6-4a00-bb6a-017209ef1c61-paired-diagnostics"
+      },
+      "ef": [
+        {
+          "resource": "primary",
+          "reference": "Shared",
+          "modules": [
+            "Activities.Design",
+            "Workflows.Design",
+            "Workflows.Publishing",
+            "Workflows.Runtime"
+          ],
+          "target": "matched",
+          "pendingMigrations": 0,
+          "at": "2026-12-05T19:11:17.853Z"
+        },
+        {
+          "resource": "diagnostics",
+          "reference": "Diagnostics",
+          "modules": [
+            "Diagnostics.OpenTelemetry",
+            "Diagnostics.StructuredLogs"
+          ],
+          "target": "matched",
+          "pendingMigrations": 0,
+          "at": "2026-12-05T19:11:18.527Z"
+        }
+      ],
+      "restartedAt": "2026-12-05T19:11:21.935Z"
+    }
+  ],
+  "cli": {
+    "version": "4.0.0-preview.907",
+    "assemblySha256": "ff81e7e23592061ceef307fd59eeb21591248bea84f3450bb1701eb4c02a773e"
+  },
+  "artifact": {
+    "index": "sha256:268acee5d75f23d4acde756ba09ae00629e15de6f0d21d479fd54591a1c3104c",
+    "manifest": "sha256:cf4a72a016fb7c86ee9040e4121c2b44d26aca7166af35d2abfc87241a6f586e",
+    "platform": "linux/arm64",
+    "contract": "sha256:06a6dfdffb5c4ef35dd27c576c9a1f1732dda5c15e3517274321bbfa73959a1b"
+  },
+  "target": {
+    "engine": "3035c527-4cc3-a5d2-040e-c73dab03d2a8",
+    "id": "58af1538-01a7-a0a7-cfe1-7fafb27265cf",
+    "slot": "d7a53d3f-50c9-8723-a82d-3bc5180f0489"
+  },
+  "database": {
+    "primary": [
+      "__EFMigrationsHistory_ElsaActivitiesDesign",
+      "__EFMigrationsHistory_ElsaPublishingSnapshotReview",
+      "__EFMigrationsHistory_ElsaRuntime",
+      "__EFMigrationsHistory_ElsaWorkflowsDesign"
+    ],
+    "diagnostics": [
+      "__EFMigrationsHistory_ElsaOpenTelemetry",
+      "__EFMigrationsHistory_ElsaStructuredLogs"
+    ],
+    "executionStates": 2,
+    "exactExecutions": {
+      "15kT7JuQc4t": 1,
+      "15kT834fli1": 1
+    }
+  },
+  "linked": {
+    "id": "f9089154-e857-433f-9943-7c174e3c0752",
+    "revision": 2,
+    "launch": "e2c23572-27ba-463d-b7ec-d02458b84279",
+    "target": "58af1538-01a7-a0a7-cfe1-7fafb27265cf",
+    "at": "2026-12-05T19:11:23.106Z"
+  },
+  "status": "passed",
+  "finishedAt": "2026-12-05T19:11:23.662Z",
+  "cleanup": {
+    "containersRemoved": true,
+    "networkRemoved": true
+  }
+}

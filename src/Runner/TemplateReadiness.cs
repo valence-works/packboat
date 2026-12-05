@@ -21,11 +21,29 @@ internal static class TemplateReadiness
             using var response = await client.GetAsync($"http://127.0.0.1:{port}{probe.Path}", ct);
             if (response.Content.Headers.ContentType?.MediaType != probe.MediaType) return "Unknown";
             var body = await response.Content.ReadAsStringAsync(ct);
-            var status = probe.Shell is { } shell ? ShellStatus(body, shell) : body.Trim();
+            var status = probe.Shell is not { } shell ? body.Trim() :
+                probe.JsonShape == "workbench-shell-v1" ? WorkbenchStatus(body, shell) : ShellStatus(body, shell);
             return probe.Responses.FirstOrDefault(r => r.Status == (int)response.StatusCode && r.Body == status)?.State ?? "Unknown";
         }
         catch (Exception error) when (error is HttpRequestException or JsonException || error is OperationCanceledException && !ct.IsCancellationRequested)
         { return "Unknown"; }
+    }
+
+    private static string? WorkbenchStatus(string body, string expectedShell)
+    {
+        using var document = JsonDocument.Parse(body, new JsonDocumentOptions { MaxDepth = 8, AllowDuplicateProperties = false });
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("shell", out var shell) ||
+            shell.ValueKind != JsonValueKind.String || shell.GetString() != expectedShell ||
+            !root.TryGetProperty("status", out var status) || status.ValueKind != JsonValueKind.String)
+            return null;
+        return status.GetString() switch
+        {
+            "ready" when root.TryGetProperty("generation", out var generation) && generation.ValueKind == JsonValueKind.Number &&
+                generation.TryGetInt32(out var value) && value > 0 => "ready",
+            "notstarted" or "starting" or "failed" => status.GetString(),
+            _ => null
+        };
     }
 
     private static string? ShellStatus(string body, string expectedShell)

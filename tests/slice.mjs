@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { closeSync, openSync } from 'node:fs'
-import { access, copyFile, mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises'
+import { access, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import net from 'node:net'
 import { createServer } from 'node:http'
@@ -36,6 +36,7 @@ const provider = process.argv[2] ?? 'Sqlite'
 assert.ok(['Sqlite', 'SqlServer'].includes(provider))
 const profileSettings = process.argv.includes('--profile-settings')
 const projectOnboarding = process.argv.includes('--project-onboarding')
+const workbenchPostgres = process.argv.includes('--workbench-postgresql')
 const acmeOrganization = '11111111-1111-4111-8111-111111111111'
 const cloud = process.env.NUPLANE_AZURE_PROOF ? JSON.parse(await readFile(process.env.NUPLANE_AZURE_PROOF, 'utf8')) : null
 let cloudEnv = {}
@@ -140,6 +141,7 @@ const runnerUrl = `http://127.0.0.1:${runnerPort}`
 let browser
 let dispatchGate, observationGate
 let feed
+let workbenchAuthority
 qualification: try {
   const keycloakSource = JSON.parse(await readFile(resolve(root, 'src/AppHost/Realms/nuplane-realm.json'), 'utf8'))
   keycloakSource.clients[0].redirectUris = [portalUrl + '/signin-oidc']
@@ -301,6 +303,10 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const releaseVerification = resolve(directory, 'release-verification.txt')
   const runnerEnv = { ...common, Runner__Registry: repositoryHost,
     ...(cloud || profileSettings || projectOnboarding ? {} : { Testing__ReleaseVerificationFile: releaseVerification }) }
+  if (workbenchPostgres) {
+    workbenchAuthority = await mkdtemp('/tmp/packboat-workbench-postgres-')
+    runnerEnv.Runner__WorkbenchPostgres__AuthorityFile = resolve(workbenchAuthority, 'authority.json')
+  }
   let runner = start('Runner', runnerPort, runnerEnv)
   await checkHttp(runnerUrl + '/health')
   const workspaceKey = randomBytes(32).toString('base64')
@@ -484,6 +490,13 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     break qualification
   }
   const owner = await workspace({ context: acme.context, page: ownerPage, csrfToken: ownerSession.csrfToken }, orgBody.name)
+  if (workbenchPostgres) {
+    assert.equal(provider, 'Sqlite')
+    const { proveWorkbenchPostgres } = await import('./workbench-postgresql.mjs')
+    await proveWorkbenchPostgres({ owner, other:contoso, portalUrl, docker, run, until, containers, volumes, directory,
+      authorityDirectory:workbenchAuthority })
+    break qualification
+  }
   if (process.argv.includes('--essentials-placement-promotion')) {
     assert.equal(provider, 'Sqlite')
     const org = owner.project.organizationId
@@ -1582,6 +1595,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
         owner['io.packboat.template'] === (volume.template ?? 'orchard-core') && (!volume.slot || owner['io.packboat.placement-slot'] === volume.slot))
       run(['docker', 'volume', 'rm', volume.name], false)
   }
+  if (workbenchAuthority) await rm(workbenchAuthority, {recursive:true, force:true})
   for (const image of localImages) run(['docker', 'image', 'rm', image], false)
   console.log('Test logs: ' + directory)
 }

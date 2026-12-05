@@ -8,6 +8,11 @@ namespace Nuplane.Portal.Runner;
 
 internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfiguration configuration, IHostApplicationLifetime lifetime, ILogger<LocalBerths> logger)
 {
+    private readonly WorkbenchProjectionAuthority workbench = new(configuration);
+
+    public Task<ProjectionReview> ReviewWorkbenchAsync(Guid org, Guid slot, ProjectionReviewRequest request, CancellationToken ct) =>
+        workbench.ReviewAsync(org, slot, request, ct);
+
     private readonly ConcurrentDictionary<(Guid, Guid), Berth> berths = new();
 
     public async Task<TemplateTarget> TargetAsync(Guid org, Guid slot, DeploymentTemplate template, CancellationToken ct)
@@ -97,6 +102,12 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
                     target.Storage.VolumeId is { } existing && existing != binding.VolumeId) return null;
             }
 
+            if (binding?.EnvironmentProjection is { } projection)
+            {
+                var current = await workbench.ReviewAsync(org, project, new(projection.Layout, binding.Placement!), ct);
+                if (current.Projection != projection || current.Target != binding.ProjectionTarget) return null;
+            }
+
             // Keep historical request keys when another launch takes over this placement.
             if (previous is not null) berth.Archive(previous);
             var run = new BerthRun(request.Launch, request.Image, "Pulling", ContainerName: berth.Name(request.Launch));
@@ -121,11 +132,27 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
                     foreach (var (key, value) in template.Definition.Settings.Environment)
                         create.AddRange(["--env", $"{key}={value}"]);
                 }
-                create.Add(run.Image);
-                var created = await RequireAsync(create.ToArray(), "Could not create the container.", deadline);
+                var created = binding?.EnvironmentProjection is not null
+                    ? await CreateWorkbenchAsync(org, project, run, template!, binding, create, deadline)
+                    : await RequireAsync([..create, run.Image], "Could not create the container.", deadline);
                 var starting = run with { Status = "Starting", ContainerId = created.Out.Trim() };
                 berth.Save(starting);
                 if (binding is not null && volumes is not null) await volumes.RequireRetainedAsync(org, binding, deadline);
+                if (binding?.EnvironmentProjection is not null)
+                {
+                    var materialized = await workbench.MaterializeAsync(org, project, binding, deadline);
+                    var actual = await RequireAsync(["container", "inspect", "--format", "{{.ImageManifestDescriptor.Digest}}", starting.ContainerId!],
+                        "Could not verify the Workbench manifest.", deadline);
+                    if (actual.Out.Trim() != run.Launch.Source!.Digest)
+                        throw new InvalidOperationException("Docker selected a different Workbench manifest.");
+                    if (materialized.AuxiliarySqlite is { } auxiliary)
+                    {
+                        var seed = await WorkbenchSqlitePreparation.SeedAsync(starting.ContainerId!, auxiliary, binding.ProjectionTarget!.AuxiliarySqlite!, deadline);
+                        starting = starting with { AuxiliarySqlite = seed };
+                        berth.Save(starting);
+                        await workbench.MaterializeAsync(org, project, binding, deadline);
+                    }
+                }
                 await RequireAsync(["container", "start", starting.ContainerId!], "Could not start the container.", deadline);
                 return await ReconcileAsync(berth, starting, deadline);
             });
@@ -155,6 +182,14 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
                 _ => null
             };
             if (args is null) return null;
+            if (command == "restart" && run.Launch.Source?.Template is { EnvironmentProjection: { } projection } projected)
+            {
+                if (projected.ProjectionTarget is { DisposableBootstrap: true } ||
+                    projected.ProjectionTarget?.AuxiliarySqlite is { } preparation && run.AuxiliarySqlite?.Preparation != preparation)
+                    return null;
+                var current = await workbench.ReviewAsync(org, project, new(projection.Layout, projected.Placement!), ct);
+                if (current.Projection != projection || current.Target != projected.ProjectionTarget) return null;
+            }
             var next = run with { Status = phase, Error = null, Readiness = null };
             StartOperation(berth, next, async deadline =>
             {
@@ -164,13 +199,58 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
                     if (binding.Placement is { } scope && (await LocalMonitoring.TargetAsync(org, deadline)).Id != scope.Engine)
                         throw new InvalidOperationException("The reviewed Docker target changed.");
                     await new TemplateVolumes(paths, template, project).RequireRetainedAsync(org, binding, deadline);
+                    if (binding.EnvironmentProjection is { } projection)
+                    {
+                        await workbench.MaterializeAsync(org, project, binding, deadline);
+                        var overlay = await File.ReadAllBytesAsync(WorkbenchOverlay(org, project, run.Launch.Id), deadline);
+                        if (WorkbenchProjection.Sha256(overlay) != projection.OverlaySha256)
+                            throw new InvalidOperationException("The reviewed Workbench shell settings changed.");
+                    }
                 }
                 await RequireAsync(args, $"Could not {command} the container.", deadline);
+                if (command == "remove" && run.Launch.Source?.Template?.EnvironmentProjection is not null)
+                    File.Delete(WorkbenchOverlay(org, project, run.Launch.Id));
                 return await ReconcileAsync(berth, next, deadline);
             });
             return next;
         }
         finally { berth.Gate.Release(); }
+    }
+
+    private string WorkbenchOverlay(Guid org, Guid slot, Guid launch) =>
+        Path.Combine(paths.Project(org, slot), $"workbench-{launch:N}.shells.json");
+
+    private async Task<DockerOutput> CreateWorkbenchAsync(Guid org, Guid slot, BerthRun run, DeploymentTemplate template,
+        TemplateBinding binding, List<string> create, CancellationToken ct)
+    {
+        var inputs = await workbench.MaterializeAsync(org, slot, binding, ct);
+        var overlay = WorkbenchOverlay(org, slot, run.Launch.Id);
+        if (overlay.Contains(',') || overlay.Any(char.IsControl))
+            throw new InvalidOperationException("The local artifact directory cannot be used for a Docker bind mount.");
+        var bytes = WorkbenchProjection.Overlay(template.Definition.EnvironmentProjection!, binding.EnvironmentProjection!.Layout);
+        await File.WriteAllBytesAsync(overlay, bytes, ct);
+
+        var temporary = Directory.CreateTempSubdirectory("packboat-workbench-");
+        try
+        {
+            var environmentPath = Path.Combine(temporary.FullName, "workbench.env");
+            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+            if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            await using (var stream = new FileStream(environmentPath, options))
+            await using (var writer = new StreamWriter(stream))
+                foreach (var entry in inputs.Environment)
+                    await writer.WriteLineAsync(entry.AsMemory(), ct);
+
+            create.AddRange(["--network", inputs.NetworkId, "--mount",
+                $"type=bind,source={overlay},target={WorkbenchProjection.OverlayPath},readonly", "--env-file", environmentPath, run.Image]);
+            var created = await DockerAsync(create.ToArray(), ct);
+            if (!created.Success) throw new InvalidOperationException("Could not create the reviewed Workbench container.");
+            return created;
+        }
+        finally
+        {
+            temporary.Delete(recursive: true);
+        }
     }
 
     private void StartOperation(Berth berth, BerthRun run, Func<CancellationToken, Task<BerthRun>> action)
@@ -190,6 +270,8 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
             if (run?.Launch.Id != launch || run.Status == "Removed") return null;
             var observed = await InspectAsync(berth, run, ct);
             if (observed?.ContainerId is not { } id) return null;
+            if (run.Launch.Source?.Template?.EnvironmentProjection is not null)
+                return new("Use the reviewed deployment receipt and application readiness for this managed placement.");
             var output = await RequireAsync(["container", "logs", "--tail", "100", id], "Could not read the container logs.", ct);
             return new((output.Out + output.Error).TrimEnd());
         }
@@ -344,10 +426,13 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
         return output.Success ? output : throw new InvalidOperationException(error);
     }
 
-    internal static async Task<DockerOutput> DockerAsync(string[] args, CancellationToken ct)
+    internal static async Task<DockerOutput> DockerAsync(string[] args, CancellationToken ct, Stream? input = null, Stream? output = null)
     {
         var startInfo = new ProcessStartInfo("docker")
-            { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        {
+            UseShellExecute = false, RedirectStandardInput = input is not null,
+            RedirectStandardOutput = true, RedirectStandardError = true
+        };
         if (args[0] == "--config")
         {
             startInfo.Environment.Remove("DOCKER_AUTH_CONFIG");
@@ -361,10 +446,19 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
             catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { }
         });
         // Inspect is structured JSON. Log output is bounded independently of a container's line length.
-        var stdout = args[1] == "logs" ? ReadTailAsync(process.StandardOutput, ct) : process.StandardOutput.ReadToEndAsync(ct);
+        var stdout = output is null
+            ? args[1] == "logs" ? ReadTailAsync(process.StandardOutput, ct) : process.StandardOutput.ReadToEndAsync(ct)
+            : null;
+        var copyOut = output is null ? Task.CompletedTask : process.StandardOutput.BaseStream.CopyToAsync(output, ct);
         var stderr = ReadTailAsync(process.StandardError, ct);
+        if (input is not null)
+        {
+            try { await input.CopyToAsync(process.StandardInput.BaseStream, ct); }
+            finally { process.StandardInput.Close(); }
+        }
         await process.WaitForExitAsync(ct);
-        return new(process.ExitCode == 0, await stdout, await stderr);
+        await copyOut;
+        return new(process.ExitCode == 0, stdout is null ? "" : await stdout, await stderr);
     }
 
     private static async Task<string> ReadTailAsync(StreamReader stream, CancellationToken ct)

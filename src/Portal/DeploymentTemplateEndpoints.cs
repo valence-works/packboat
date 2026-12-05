@@ -6,7 +6,7 @@ namespace Nuplane.Portal;
 
 internal static partial class OciRuntimeEndpoints
 {
-    private sealed record SelectTemplate(Guid Id, string Name, string? Version = null, string? ContractDigest = null);
+    private sealed record SelectTemplate(Guid Id, string Name, string? Version = null, string? ContractDigest = null, string? Layout = null);
 
     private sealed record PlacementReview(ServicePlacement Placement, ServiceEnvironment Environment, string ServiceName)
     {
@@ -94,12 +94,38 @@ internal static partial class OciRuntimeEndpoints
         if (target.Storage.State is not ("New" or "Retained") || target.Storage.VolumeId == Guid.Empty ||
             target.Storage.State == "Retained" && target.Storage.VolumeId is null)
             return Results.Conflict(new { error = "The storage volume is missing or its ownership could not be verified." });
+        var placement = scope is null ? null : scope.Bind(target.Engine!);
+        ProjectionReview? projection = null;
+        if (d.EnvironmentProjection is not null)
+        {
+            if (placement is null || !WorkbenchProjection.Supports(draft.Layout))
+                return Results.BadRequest(new { error = "Choose a supported PostgreSQL layout for an environment placement." });
+            projection = await runner.ReviewWorkbenchAsync(org, slot, new(draft.Layout!, placement), ct);
+            if (projection is not { State: "resolved" } ||
+                !WorkbenchProjection.Matches(template, projection.Projection, projection.Target))
+                return ProjectionUnavailable(projection?.State);
+        }
+        else if (draft.Layout is not null)
+            return Results.BadRequest(new { error = "This template has no environment assignment." });
         var a = d.Artifact;
         var artifact = await registries.ReviewAsync(org, template.Source, a.Repository, a.Reference, target.Platform, ct);
         if (artifact is null || !template.MatchesArtifact(artifact))
             return Results.Conflict(new { error = "The upstream registry no longer matches the curated release digests." });
-        var placement = scope is null ? null : scope.Bind(target.Engine!);
-        artifact = artifact with { Template = template.Bind(org, target.Storage.VolumeId ?? Guid.NewGuid(), target.Storage.State, placement) };
+        var binding = template.Bind(org, target.Storage.VolumeId ?? Guid.NewGuid(), target.Storage.State, placement);
+        artifact = artifact with { Template = binding with { EnvironmentProjection = projection?.Projection, ProjectionTarget = projection?.Target } };
         return ProtectReview(org, draft.Id, draft.Name, d.Settings.ContainerPort, d.Settings.AppPath, artifact, http, protection);
     }
+
+    private static IResult ProjectionUnavailable(string? state) => Results.Conflict(new { error = state switch
+    {
+        "unresolved" => "The placement is missing a required named PostgreSQL assignment.",
+        "conflicting" => "The placement has conflicting PostgreSQL assignments or targets.",
+        "refused" => "The PostgreSQL assignment is incompatible with the reviewed placement.",
+        "unsupported" => "This PostgreSQL layout is unsupported on the target.",
+        "network-occupied" => "The reviewed Docker bridge must contain only the assigned PostgreSQL server before launch.",
+        "bootstrap-refused" => "Bootstrap requires a disposable qualification target and independently verified empty PostgreSQL stores.",
+        "auxiliary-required" => "Validate requires a reviewed auxiliary SQLite preparation on this placement.",
+        "auxiliary-refused" => "The reviewed auxiliary SQLite file or its disposable target could not be verified.",
+        _ => "The reviewed PostgreSQL target or access reference is unavailable."
+    } });
 }

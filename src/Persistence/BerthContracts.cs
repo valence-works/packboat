@@ -17,7 +17,9 @@ public sealed record BerthLaunch(Guid Id, Guid? PublicationId, int? ContainerPor
 public sealed record BerthRequest(BerthLaunch Launch, string Image, string? PullToken = null);
 public sealed record BerthPlatform(string Platform, OciSource[] Sources);
 public sealed record BerthRun(BerthLaunch Launch, string Image, string Status, int? HostPort = null, int? ExitCode = null, string? Error = null, string? ContainerId = null, string? Health = null, string? FinishedAt = null, string? ContainerName = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Readiness = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Readiness = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AuxiliarySqliteReceipt? AuxiliarySqlite = null);
+public sealed record AuxiliarySqliteReceipt(ProjectionAuxiliarySqlite Preparation, string Path, int Uid, int Gid, DateTimeOffset VerifiedAt);
 public sealed record BerthState(bool Enabled, bool CanManage, BerthRun? Run, bool CanLaunchHere = false);
 public sealed record BerthLaunchRecord(bool IsLatest, BerthRun Run);
 public sealed record BerthLog(string Text);

@@ -143,7 +143,14 @@ internal static partial class OciRuntimeEndpoints
         {
             if (await FindExistingAsync() is { } saved) return saved;
             var current = await ReadPlacementAsync(db, org, reviewed.Id, ct);
-            return MatchesPlacement(current, reviewed) ? await ForwardAsync() : PlacementChanged();
+            if (!MatchesPlacement(current, reviewed)) return PlacementChanged();
+            if (artifact.Template is { EnvironmentProjection: { } projection } binding)
+            {
+                var resolved = await runner.ReviewWorkbenchAsync(org, slot, new(projection.Layout, reviewed), ct);
+                if (resolved is not { State: "resolved" } || resolved.Projection != projection || resolved.Target != binding.ProjectionTarget)
+                    return Results.Conflict(new { error = "The PostgreSQL assignment or access revision changed. Review the deployment again." });
+            }
+            return await ForwardAsync();
         }, ct, ownerOnly: false);
     }
 

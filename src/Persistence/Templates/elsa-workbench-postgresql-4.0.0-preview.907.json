@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 2,
+  "id": "elsa-workbench-postgresql",
+  "name": "Elsa Workbench PostgreSQL",
+  "version": "4.0.0-preview.907",
+  "artifact": {
+    "registry": "docker.io",
+    "repository": "elsaworkflows/elsa-workbench",
+    "reference": "sha256:268acee5d75f23d4acde756ba09ae00629e15de6f0d21d479fd54591a1c3104c",
+    "sourceDigest": "sha256:268acee5d75f23d4acde756ba09ae00629e15de6f0d21d479fd54591a1c3104c",
+    "digest": "sha256:cf4a72a016fb7c86ee9040e4121c2b44d26aca7166af35d2abfc87241a6f586e",
+    "platform": "linux/arm64"
+  },
+  "settings": {
+    "containerPort": 8080,
+    "appPath": "/",
+    "setupRecipeSetting": null,
+    "environment": {
+      "ASPNETCORE_ENVIRONMENT": "Production"
+    }
+  },
+  "requirements": {
+    "target": "NativeLocalDocker",
+    "volume": {
+      "id": "workbench-local-state",
+      "nameSuffix": "elsa-workbench-postgresql-data",
+      "claimFile": "elsa-workbench-postgresql-storage.json",
+      "mountPath": "/app/.elsa",
+      "driver": "local",
+      "initializeFromImageUid": 1654
+    }
+  },
+  "dependencies": {},
+  "readiness": {
+    "path": "/health/ready",
+    "mediaType": "application/json",
+    "shell": "default",
+    "responses": [
+      {
+        "status": 200,
+        "body": "ready",
+        "state": "Healthy"
+      },
+      {
+        "status": 503,
+        "body": "notstarted",
+        "state": "Degraded"
+      },
+      {
+        "status": 503,
+        "body": "starting",
+        "state": "Degraded"
+      },
+      {
+        "status": 503,
+        "body": "failed",
+        "state": "Unhealthy"
+      }
+    ],
+    "jsonShape": "workbench-shell-v1"
+  },
+  "provenance": {
+    "publisher": "Elsa Workflows",
+    "releaseUrl": "https://github.com/elsa-workflows/elsa-foundation/actions/runs/36022565759/job/107714437904",
+    "verification": "Unknown"
+  },
+  "lifecycle": {
+    "stop": "KeepContainer",
+    "restart": "SameContainer",
+    "remove": "RetainVolume",
+    "replace": "ReviewRetainedVolume"
+  },
+  "environmentProjection": {
+    "kind": "elsa-workbench-postgresql",
+    "schemaVersion": 1,
+    "overlaySha256": {
+      "shared-primary": "sha256:26e9224afc9ff3560ae1bb41a8b05ea361aa1d5aeeecf907f40fd7fa2c17b55b",
+      "paired-diagnostics": "sha256:7fb2553157b2ab09748e08fed74b774dc16f306b239da41db704401abb85ed0d"
+    }
+  }
+}

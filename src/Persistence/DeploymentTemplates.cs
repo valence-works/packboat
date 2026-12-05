@@ -9,7 +9,8 @@ namespace Nuplane.Portal.Persistence;
 // V1 describes the reviewed, single-container profile the local runner can execute.
 public sealed record TemplateDefinition(int SchemaVersion, string Id, string Name, string Version,
     TemplateArtifact Artifact, TemplateSettings Settings, TemplateRequirements Requirements, TemplateDependencies Dependencies,
-    TemplateProbe Readiness, TemplateProvenance Provenance, TemplateLifecycle Lifecycle);
+    TemplateProbe Readiness, TemplateProvenance Provenance, TemplateLifecycle Lifecycle,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ProjectionDeclaration? EnvironmentProjection = null);
 public sealed record TemplateArtifact(string Registry, string Repository, string Reference, string SourceDigest, string Digest, string Platform);
 public sealed record TemplateSettings(int ContainerPort, string AppPath, ImmutableDictionary<string, string> Environment, string? SetupRecipeSetting = null);
 public sealed record TemplateRequirements(string Target, TemplateVolume Volume);
@@ -18,7 +19,8 @@ public sealed record TemplateVolume(string Id, string NameSuffix, string ClaimFi
 public sealed record TemplateDependencies(EmbeddedDatabase? EmbeddedDatabase = null);
 public sealed record EmbeddedDatabase(string Name, string Volume, string File);
 public sealed record TemplateProbe(string Path, string MediaType, ImmutableArray<ProbeResponse> Responses,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Shell = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Shell = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? JsonShape = null);
 public sealed record ProbeResponse(int Status, string Body, string State);
 public sealed record TemplateProvenance(string Publisher, Uri ReleaseUrl, string Verification);
 public sealed record TemplateLifecycle(string Stop, string Restart, string Remove, string Replace);
@@ -49,8 +51,18 @@ public sealed class DeploymentTemplate
     public static DeploymentTemplate Read(ReadOnlySpan<byte> manifest)
     {
         var d = JsonSerializer.Deserialize<TemplateDefinition>(manifest, Options) ?? throw new InvalidDataException("Missing template.");
-        if (d.SchemaVersion != 1 || !Key(d.Id) || string.IsNullOrWhiteSpace(d.Name) || !OciSources.Reference(d.Version))
+        if ((d.Id == WorkbenchProjection.Id ? d.SchemaVersion != 2 : d.SchemaVersion != 1) || !Key(d.Id) || string.IsNullOrWhiteSpace(d.Name) || !OciSources.Reference(d.Version))
             throw new InvalidDataException("Unsupported template schema or identity.");
+        if (d.Id == WorkbenchProjection.Id)
+        {
+            if (d.EnvironmentProjection is not { Kind: WorkbenchProjection.Id, SchemaVersion: 1 } projection ||
+                projection.OverlaySha256.Count != 2)
+                throw new InvalidDataException("Unsupported Workbench environment projection.");
+            WorkbenchProjection.Overlay(projection, WorkbenchProjection.Shared);
+            WorkbenchProjection.Overlay(projection, WorkbenchProjection.Paired);
+        }
+        else if (d.EnvironmentProjection is not null)
+            throw new InvalidDataException("This template has no environment projection.");
         var artifact = d.Artifact;
         if (!OciSources.IsRegistryHost(artifact.Registry) || !WorkspaceAddresses.IsRepository(artifact.Repository) ||
             !OciSources.Reference(artifact.Reference) || !ContainerRegistryReleases.IsDigest(artifact.SourceDigest) ||
@@ -61,7 +73,8 @@ public sealed class DeploymentTemplate
         if (d.Requirements.Target != "NativeLocalDocker" || volume.Driver != "local" || !Key(volume.Id) || !Key(volume.NameSuffix) ||
             !volume.ClaimFile.EndsWith(claimSuffix, StringComparison.Ordinal) || !Key(volume.ClaimFile[..^claimSuffix.Length]) ||
             !AbsolutePath(volume.MountPath) || volume.MountPath == "/" ||
-            volume.InitializeFromImageUid is { } uid && (uid != 1654 || d.Id != "elsa-essentials-development" || volume.MountPath != "/app/data"))
+            volume.InitializeFromImageUid is { } uid && (uid != 1654 ||
+                (d.Id, volume.MountPath) is not (("elsa-essentials-development", "/app/data") or (WorkbenchProjection.Id, "/app/.elsa"))))
             throw new InvalidDataException("The template requires an unsupported target or volume.");
         if (d.Dependencies.EmbeddedDatabase is { } db && (string.IsNullOrWhiteSpace(db.Name) || db.Volume != volume.Id ||
             !AbsolutePath(db.File) || !db.File.StartsWith(volume.MountPath + "/", StringComparison.Ordinal)))
@@ -87,8 +100,9 @@ public sealed class DeploymentTemplate
 
     private static bool Key(string value) => Regex.IsMatch(value, @"\A[a-z0-9][a-z0-9-]{0,62}\z");
     private static bool SupportedProbe(string id, TemplateProbe probe) =>
-        probe is { MediaType: "text/plain", Shell: null } ||
-        id == "elsa-essentials-development" && probe is { MediaType: "application/json", Path: "/health/ready", Shell: "default" };
+        probe is { MediaType: "text/plain", Shell: null, JsonShape: null } ||
+        probe is { MediaType: "application/json", Path: "/health/ready", Shell: "default" } &&
+        (id, probe.JsonShape) is ("elsa-essentials-development", null) or (WorkbenchProjection.Id, "workbench-shell-v1");
     private static bool AbsolutePath(string value) => value == "/" || value.StartsWith('/') &&
         value[1..].Split('/').All(part => part.Length > 0 && part is not ("." or "..") && part.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.'));
 
@@ -125,11 +139,13 @@ public static class DeploymentTemplates
     // Keep retired versions here while their reviews, retained deployments or journals exist.
     private static readonly ImmutableArray<DeploymentTemplate> Releases = [
         BuiltIn("orchard-core-3.0.1.json"),
-        BuiltIn("elsa-essentials-development-4.0.0-preview.3221.json")
+        BuiltIn("elsa-essentials-development-4.0.0-preview.3221.json"),
+        BuiltIn("elsa-workbench-postgresql-4.0.0-preview.907.json")
     ];
     public static readonly ImmutableArray<DeploymentTemplate> Current = [
         Releases.Single(t => t.Definition.Id == "orchard-core" && t.Definition.Version == "3.0.1"),
-        Releases.Single(t => t.Definition.Id == "elsa-essentials-development" && t.Definition.Version == "4.0.0-preview.3221")
+        Releases.Single(t => t.Definition.Id == "elsa-essentials-development" && t.Definition.Version == "4.0.0-preview.3221"),
+        Releases.Single(t => t.Definition.Id == WorkbenchProjection.Id)
     ];
     public static DeploymentTemplate? ById(string id) => Current.FirstOrDefault(t => t.Definition.Id == id);
     public static DeploymentTemplate? ByVersion(string id, string version) => Releases.FirstOrDefault(t => t.Definition.Id == id && t.Definition.Version == version);
@@ -151,6 +167,12 @@ public static class DeploymentTemplates
             binding.VolumeId == Guid.Empty || binding.StorageState is not ("New" or "Retained")) return null;
         if (binding.Placement is { } scope && (!scope.IsValid() || binding.ContractDigest is null)) return null;
         var expected = template.Bind(org, binding.VolumeId, binding.StorageState, binding.Placement);
+        if (template.Definition.EnvironmentProjection is not null)
+        {
+            if (binding.Placement is null || !WorkbenchProjection.Matches(template, binding.EnvironmentProjection, binding.ProjectionTarget))
+                return null;
+            expected = expected with { EnvironmentProjection = binding.EnvironmentProjection, ProjectionTarget = binding.ProjectionTarget };
+        }
         if (binding.ContractDigest is null) expected = expected with { ContractDigest = null, SchemaVersion = null };
         return expected == binding ? template : null;
     }
@@ -160,7 +182,9 @@ public sealed record TemplateBinding(string Id, string Version, string VolumeNam
     string? Database, string? DatabasePath, string? Recipe, string ReadinessPath,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? SchemaVersion = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ContractDigest = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TemplatePlacement? Placement = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TemplatePlacement? Placement = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] EnvironmentProjection? EnvironmentProjection = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ProjectionTarget? ProjectionTarget = null);
 public sealed record TemplatePlacement(Guid Id, Guid EnvironmentId, int Revision, int EnvironmentRevision, string EnvironmentName, string ServiceName, string Engine)
 {
     public static Guid SlotFor(Guid placement) => MonitoringContract.Identity("placement-berth", placement.ToString("D"));

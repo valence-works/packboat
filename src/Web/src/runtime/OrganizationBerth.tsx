@@ -106,6 +106,7 @@ export default function OrganizationBerth({ organization, subject, token, route,
   const placementActions = scope && <>
     <div className="harbor-actions">
       {binding && canLaunch && !legacyLaunch && <WorkspaceLink className="harbor-primary-action" route={{...route,template:essentials}} navigate={navigate}>Review Essentials template</WorkspaceLink>}
+      {binding && canLaunch && !legacyLaunch && <WorkspaceLink route={{...route,template:'elsa-workbench-postgresql'}} navigate={navigate}>Review Workbench PostgreSQL</WorkspaceLink>}
       {legacyLaunch && <WorkspaceLink route={{view:'deployments', organization:organization.id,
         harbor:{launch:legacyLaunch,berthTab:'history'}}} navigate={navigate}>Inspect recorded organization launch</WorkspaceLink>}
       {binding?.canLink && run?.status === 'Running' && binding.scopedPlacement.localLaunchId !== launched &&

@@ -37,6 +37,7 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
   const image = separator >= 0 ? run?.image.slice(0, separator) : run?.image
   const digest = separator >= 0 ? run?.image.slice(separator + 1) : undefined
   const canAct = live && !runtime.busy && runtime.state?.canManage
+  const bootstrap = run?.launch.source?.template?.projectionTarget?.disposableBootstrap === true
   const restartable = run?.containerId && ['Created','Exited','Stopped'].includes(run.status)
   const removable = run?.containerId && ['Created','Exited','Stopped','Dead'].includes(run.status)
   const showHistory = onHistory ? Boolean(historyOpen || launchId) : tab === 'History'
@@ -147,7 +148,8 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
       }}>View logs</button>}
       {!showHistory && live && run && runtime.state?.canManage && <>
         {running && <button type="button" disabled={!canAct} onClick={() => void runtime.stop(run.launch.id)}>Stop container</button>}
-        {restartable && <button type="button" disabled={!canAct} onClick={() => void runtime.restart(run.launch.id)}>{run.status === 'Created' ? 'Start container' : 'Restart container'}</button>}
+        {restartable && (bootstrap ? <p>Remove the bootstrap container and review a new deployment to continue.</p>
+          : <button type="button" disabled={!canAct} onClick={() => void runtime.restart(run.launch.id)}>{run.status === 'Created' ? 'Start container' : 'Restart container'}</button>)}
         {removable && !removing && <button type="button" disabled={!canAct} onClick={() => setRemovingId(run.launch.id)}>Remove container</button>}
         {removable && removing && <div className="harbor-confirm"><p>Remove this container and its writable data? {run.launch.source?.template && <>The named volume <code>{run.launch.source.template.volumeName}</code> and its site data will be retained. </>}{organizationRuntime ? 'The source image stays in its registry.' : 'The published image stays in the Cargo Yard.'}</p>
           <button type="button" disabled={!canAct} onClick={async () => { if (await runtime.remove(run.launch.id)) setRemovingId(undefined) }}>Confirm removal</button>

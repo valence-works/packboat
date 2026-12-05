@@ -1,0 +1,406 @@
+{
+  "startedAt": "2026-12-05T21:39:07.878Z",
+  "organization": "f7c4076b-3597-428d-88e7-5cbf58fa1dc7",
+  "environment": "2b82aeac-3ec0-408a-a423-03813f6241fa",
+  "placement": "efa8e768-087b-4a79-bd83-23d5372f6588",
+  "refusals": {
+    "unconfigured": 409,
+    "missingDiagnostics": 409,
+    "invalidExplicitDoesNotFallback": 409,
+    "sameDatabase": 409,
+    "tamperedTicket": 400,
+    "staleAccessRevision": 409,
+    "unlabelledBootstrap": 409,
+    "populatedBootstrap": 409,
+    "storeChangedAfterBootstrapReview": 409,
+    "bootstrapRestartOnPopulatedStores": 409,
+    "changedPreparedSqlite": 409
+  },
+  "launches": [
+    {
+      "layout": "paired-diagnostics",
+      "id": "14cf6cf9-86b9-49a8-a593-6aca6db1132f",
+      "dockerName": "packboat-f7c4076b3597428d88e75cbf58fa1dc7-6bb65d93ff48eab0fdee1c91e302c46e-14cf6cf986b949a8a5936aca6db1132f",
+      "projection": {
+        "kind": "elsa-workbench-postgresql",
+        "schemaVersion": 1,
+        "layout": "paired-diagnostics",
+        "intentSha256": "sha256:06a6dfdffb5c4ef35dd27c576c9a1f1732dda5c15e3517274321bbfa73959a1b",
+        "overlaySha256": "sha256:7fb2553157b2ab09748e08fed74b774dc16f306b239da41db704401abb85ed0d",
+        "assignments": [
+          {
+            "slot": "primary-persistence",
+            "selection": {
+              "kind": "environment-default",
+              "id": "7afc232c-78b0-4bde-9a28-252a79e07e0f",
+              "revision": 1
+            },
+            "connection": {
+              "id": "828cd704-684e-4eb8-b113-725dcb6b6d7b",
+              "revision": 2,
+              "resourceId": "2da518c9-7444-431f-95c3-7512fb85b1a6",
+              "resourceRevision": 1,
+              "secretReference": {
+                "id": "2b248230-257b-4ae8-865d-ade27fe11dd0",
+                "revision": "2"
+              }
+            }
+          },
+          {
+            "slot": "diagnostics-persistence",
+            "selection": {
+              "kind": "explicit",
+              "id": "c105117a-e38c-452b-8965-9f8227004044",
+              "revision": 1
+            },
+            "connection": {
+              "id": "52ab032d-c098-4c31-a28d-e1b75e4c042f",
+              "revision": 1,
+              "resourceId": "2da518c9-7444-431f-95c3-7512fb85b1a6",
+              "resourceRevision": 1,
+              "secretReference": {
+                "id": "2b248230-257b-4ae8-865d-ade27fe11dd0",
+                "revision": "1"
+              }
+            }
+          }
+        ]
+      },
+      "target": {
+        "revision": 1,
+        "authoritySha256": "sha256:9aa48fa60c81fde634cc00ffab3a5188486ee9e23009e55d86d8c221c437823e",
+        "disposableBootstrap": true
+      },
+      "volumeId": "81607aac-d9e3-41ff-93f0-7f39f4d81f9e",
+      "acceptedAt": "2026-12-05T21:39:22.106Z",
+      "lastObservation": {
+        "status": "Removed",
+        "health": null,
+        "port": null,
+        "at": "2026-12-05T21:39:36.166Z"
+      },
+      "containerId": "c49eb67c143527cacea96bba8f9e4ac419dd9074ebc11ff309151c6fe31b5e7d",
+      "readyAt": "2026-12-05T21:39:30.866Z",
+      "readiness": "Healthy",
+      "endpoint": "http://127.0.0.1:38307",
+      "actualManifest": "sha256:cf4a72a016fb7c86ee9040e4121c2b44d26aca7166af35d2abfc87241a6f586e",
+      "workflow": {
+        "version": "15kdir2pbR9",
+        "executionId": "15kdisN1TZR",
+        "expected": "packboat-78-fbf58fcb-a3ec-4437-8563-0ece343bf389-paired-diagnostics",
+        "dispatchedAt": "2026-12-05T21:39:31.697Z",
+        "terminalState": "Completed",
+        "completedAt": "2026-12-05T21:39:31.710Z",
+        "actual": "packboat-78-fbf58fcb-a3ec-4437-8563-0ece343bf389-paired-diagnostics",
+        "readBackAt": "2026-12-05T21:39:31.775Z"
+      },
+      "ef": [
+        {
+          "resource": "primary",
+          "reference": "Shared",
+          "modules": [
+            "Activities.Design",
+            "Workflows.Design",
+            "Workflows.Publishing",
+            "Workflows.Runtime"
+          ],
+          "target": "matched",
+          "pendingMigrations": 0,
+          "at": "2026-12-05T21:39:33.116Z"
+        },
+        {
+          "resource": "diagnostics",
+          "reference": "Diagnostics",
+          "modules": [
+            "Diagnostics.OpenTelemetry",
+            "Diagnostics.StructuredLogs"
+          ],
+          "target": "matched",
+          "pendingMigrations": 0,
+          "at": "2026-12-05T21:39:33.867Z"
+        }
+      ]
+    },
+    {
+      "layout": "shared-primary",
+      "id": "f70ff7a3-fd60-4a89-8d58-6b097855e41c",
+      "dockerName": "packboat-f7c4076b3597428d88e75cbf58fa1dc7-6bb65d93ff48eab0fdee1c91e302c46e-f70ff7a3fd604a898d586b097855e41c",
+      "projection": {
+        "kind": "elsa-workbench-postgresql",
+        "schemaVersion": 1,
+        "layout": "shared-primary",
+        "intentSha256": "sha256:06a6dfdffb5c4ef35dd27c576c9a1f1732dda5c15e3517274321bbfa73959a1b",
+        "overlaySha256": "sha256:26e9224afc9ff3560ae1bb41a8b05ea361aa1d5aeeecf907f40fd7fa2c17b55b",
+        "assignments": [
+          {
+            "slot": "primary-persistence",
+            "selection": {
+              "kind": "environment-default",
+              "id": "7afc232c-78b0-4bde-9a28-252a79e07e0f",
+              "revision": 1
+            },
+            "connection": {
+              "id": "828cd704-684e-4eb8-b113-725dcb6b6d7b",
+              "revision": 2,
+              "resourceId": "2da518c9-7444-431f-95c3-7512fb85b1a6",
+              "resourceRevision": 1,
+              "secretReference": {
+                "id": "2b248230-257b-4ae8-865d-ade27fe11dd0",
+                "revision": "2"
+              }
+            }
+          }
+        ]
+      },
+      "target": {
+        "revision": 2,
+        "authoritySha256": "sha256:0654e82d7619ce34493dd0be907b777424bb5491c4bc79b14f93a2738ba91a7c"
+      },
+      "volumeId": "81607aac-d9e3-41ff-93f0-7f39f4d81f9e",
+      "acceptedAt": "2026-12-05T21:39:39.688Z",
+      "lastObservation": {
+        "status": "Removed",
+        "health": null,
+        "port": null,
+        "at": "2026-12-05T21:39:43.178Z"
+      },
+      "containerId": "c28a1611583864b356368dc6b392056ff8a9838dfd11587c571748d059666868",
+      "readiness": "Unhealthy",
+      "endpoint": "http://127.0.0.1:38308",
+      "actualManifest": "sha256:cf4a72a016fb7c86ee9040e4121c2b44d26aca7166af35d2abfc87241a6f586e"
+    },
+    {
+      "layout": "paired-diagnostics",
+      "id": "300e9a3d-24d0-4a24-b182-26c079f3d8bd",
+      "dockerName": "packboat-f7c4076b3597428d88e75cbf58fa1dc7-6bb65d93ff48eab0fdee1c91e302c46e-300e9a3d24d04a24b18226c079f3d8bd",
+      "projection": {
+        "kind": "elsa-workbench-postgresql",
+        "schemaVersion": 1,
+        "layout": "paired-diagnostics",
+        "intentSha256": "sha256:06a6dfdffb5c4ef35dd27c576c9a1f1732dda5c15e3517274321bbfa73959a1b",
+        "overlaySha256": "sha256:7fb2553157b2ab09748e08fed74b774dc16f306b239da41db704401abb85ed0d",
+        "assignments": [
+          {
+            "slot": "primary-persistence",
+            "selection": {
+              "kind": "environment-default",
+              "id": "7afc232c-78b0-4bde-9a28-252a79e07e0f",
+              "revision": 1
+            },
+            "connection": {
+              "id": "828cd704-684e-4eb8-b113-725dcb6b6d7b",
+              "revision": 2,
+              "resourceId": "2da518c9-7444-431f-95c3-7512fb85b1a6",
+              "resourceRevision": 1,
+              "secretReference": {
+                "id": "2b248230-257b-4ae8-865d-ade27fe11dd0",
+                "revision": "2"
+              }
+            }
+          },
+          {
+            "slot": "diagnostics-persistence",
+            "selection": {
+              "kind": "explicit",
+              "id": "c105117a-e38c-452b-8965-9f8227004044",
+              "revision": 1
+            },
+            "connection": {
+              "id": "52ab032d-c098-4c31-a28d-e1b75e4c042f",
+              "revision": 1,
+              "resourceId": "2da518c9-7444-431f-95c3-7512fb85b1a6",
+              "resourceRevision": 1,
+              "secretReference": {
+                "id": "2b248230-257b-4ae8-865d-ade27fe11dd0",
+                "revision": "1"
+              }
+            }
+          }
+        ]
+      },
+      "target": {
+        "revision": 3,
+        "authoritySha256": "sha256:802f9bdc2eb0e0cad46860d0e9dade17a3f3e3f4f9898d028ecbbdda538c29d0",
+        "auxiliarySqlite": {
+          "id": "a6d1cc5b-d034-49e6-a49e-675a79dc6fd7",
+          "revision": 1,
+          "sha256": "sha256:e6edbc0c7ee7a0d32db9b584f2c61bfa732b28aec94731eaf747cac5e3cf471e"
+        }
+      },
+      "volumeId": "81607aac-d9e3-41ff-93f0-7f39f4d81f9e",
+      "acceptedAt": "2026-12-05T21:39:50.686Z",
+      "lastObservation": {
+        "status": "Running",
+        "readiness": "Healthy",
+        "health": "starting",
+        "port": 38309,
+        "at": "2026-12-05T21:39:55.650Z"
+      },
+      "containerId": "3889d72e41567061c5a992e97fdfd14b230f59c79177684d072531fa614d6fe7",
+      "readyAt": "2026-12-05T21:39:55.650Z",
+      "readiness": "Healthy",
+      "auxiliarySqlite": {
+        "preparation": {
+          "id": "a6d1cc5b-d034-49e6-a49e-675a79dc6fd7",
+          "revision": 1,
+          "sha256": "sha256:e6edbc0c7ee7a0d32db9b584f2c61bfa732b28aec94731eaf747cac5e3cf471e"
+        },
+        "path": "/app/elsa.db",
+        "uid": 1654,
+        "gid": 1654,
+        "verifiedAt": "2026-12-05T21:39:52.853193+00:00"
+      },
+      "endpoint": "http://127.0.0.1:38309",
+      "actualManifest": "sha256:cf4a72a016fb7c86ee9040e4121c2b44d26aca7166af35d2abfc87241a6f586e",
+      "firstStart": {
+        "startedAt": "2026-12-05T21:39:53.141671646Z",
+        "restarts": 0,
+        "policy": "Validate",
+        "readiness": "Healthy"
+      },
+      "openIddict": {
+        "path": "/app/elsa-identity.db",
+        "nativeInitializer": true
+      },
+      "workflow": {
+        "version": "15kdkgu2Zpe",
+        "executionId": "15kdkisQg8k",
+        "expected": "packboat-78-fbf58fcb-a3ec-4437-8563-0ece343bf389-fresh-validate",
+        "dispatchedAt": "2026-12-05T21:39:56.936Z",
+        "terminalState": "Completed",
+        "completedAt": "2026-12-05T21:39:56.957Z",
+        "actual": "packboat-78-fbf58fcb-a3ec-4437-8563-0ece343bf389-fresh-validate",
+        "readBackAt": "2026-12-05T21:39:57.048Z"
+      },
+      "ef": [
+        {
+          "resource": "primary",
+          "reference": "Shared",
+          "modules": [
+            "Activities.Design",
+            "Workflows.Design",
+            "Workflows.Publishing",
+            "Workflows.Runtime"
+          ],
+          "target": "matched",
+          "pendingMigrations": 0,
+          "at": "2026-12-05T21:39:58.547Z"
+        },
+        {
+          "resource": "diagnostics",
+          "reference": "Diagnostics",
+          "modules": [
+            "Diagnostics.OpenTelemetry",
+            "Diagnostics.StructuredLogs"
+          ],
+          "target": "matched",
+          "pendingMigrations": 0,
+          "at": "2026-12-05T21:39:59.267Z"
+        }
+      ],
+      "linked": {
+        "id": "efa8e768-087b-4a79-bd83-23d5372f6588",
+        "revision": 3,
+        "launch": "300e9a3d-24d0-4a24-b182-26c079f3d8bd",
+        "target": "8741741b-d292-0276-b21a-c66bd4e8b625",
+        "at": "2026-12-05T21:40:00.549Z"
+      }
+    }
+  ],
+  "cli": {
+    "version": "4.0.0-preview.907",
+    "assemblySha256": "ff81e7e23592061ceef307fd59eeb21591248bea84f3450bb1701eb4c02a773e"
+  },
+  "artifact": {
+    "index": "sha256:268acee5d75f23d4acde756ba09ae00629e15de6f0d21d479fd54591a1c3104c",
+    "manifest": "sha256:cf4a72a016fb7c86ee9040e4121c2b44d26aca7166af35d2abfc87241a6f586e",
+    "platform": "linux/arm64",
+    "contract": "sha256:06a6dfdffb5c4ef35dd27c576c9a1f1732dda5c15e3517274321bbfa73959a1b"
+  },
+  "target": {
+    "engine": "5e605e90-64d3-2df9-a4f1-cb5e79dcbcc2",
+    "id": "8741741b-d292-0276-b21a-c66bd4e8b625",
+    "slot": "6bb65d93-ff48-eab0-fdee-1c91e302c46e"
+  },
+  "database": {
+    "primary": [
+      "__EFMigrationsHistory_ElsaActivitiesDesign",
+      "__EFMigrationsHistory_ElsaPublishingSnapshotReview",
+      "__EFMigrationsHistory_ElsaRuntime",
+      "__EFMigrationsHistory_ElsaWorkflowsDesign"
+    ],
+    "diagnostics": [
+      "__EFMigrationsHistory_ElsaOpenTelemetry",
+      "__EFMigrationsHistory_ElsaStructuredLogs"
+    ],
+    "exactExecutions": {
+      "15kdisN1TZR": 1,
+      "15kdkisQg8k": 1
+    }
+  },
+  "linked": {
+    "id": "efa8e768-087b-4a79-bd83-23d5372f6588",
+    "revision": 2,
+    "launch": "14cf6cf9-86b9-49a8-a593-6aca6db1132f",
+    "target": "8741741b-d292-0276-b21a-c66bd4e8b625",
+    "at": "2026-12-05T21:39:35.183Z"
+  },
+  "validatePrerequisite": {
+    "launch": "f70ff7a3-fd60-4a89-8d58-6b097855e41c",
+    "http": 503,
+    "code": "shell_activation_failed",
+    "context": "IdentityIamSqliteDbContext",
+    "migration": "20260918220310_Initial",
+    "at": "2026-12-05T21:39:42.482Z"
+  },
+  "preparation": {
+    "started": "2026-12-05T21:39:43.178Z",
+    "preparedAt": "2026-12-05T21:39:45.511Z",
+    "manifest": "sha256:cf4a72a016fb7c86ee9040e4121c2b44d26aca7166af35d2abfc87241a6f586e",
+    "cliSha256": "ff81e7e23592061ceef307fd59eeb21591248bea84f3450bb1701eb4c02a773e",
+    "preparer": "2edfc7ca2eb1f37532f3b8282e729fbdfdc3d40768b26372b059412f3b1c98a6",
+    "network": "none",
+    "inventory": [
+      "Activities.Design",
+      "Identity.Iam",
+      "Identity.ProviderConfiguration",
+      "Secrets",
+      "Studio.Preferences",
+      "Workflows.Design",
+      "Workflows.Publishing",
+      "Workflows.Runtime",
+      "Workflows.Runtime.Distributed.CommandTransport",
+      "Workflows.Runtime.Distributed.Placement"
+    ],
+    "auxiliaryModules": [
+      "Identity.Iam",
+      "Identity.ProviderConfiguration",
+      "Secrets",
+      "Studio.Preferences",
+      "Workflows.Runtime.Distributed.CommandTransport",
+      "Workflows.Runtime.Distributed.Placement"
+    ],
+    "sqlitePath": "/app/elsa.db",
+    "journalMode": "delete",
+    "integrity": "ok",
+    "histories": [
+      "__EFMigrationsHistory_ElsaIdentityIam",
+      "__EFMigrationsHistory_ElsaIdentityProviderConfiguration",
+      "__EFMigrationsHistory_ElsaSecrets",
+      "__EFMigrationsHistory_ElsaStudioPreferences",
+      "__EFMigrationsHistory_ElsaDistributedCommandTransport",
+      "__EFMigrationsHistory_ElsaDistributedExecutionPlacement"
+    ],
+    "pendingMigrations": 0,
+    "postMigration": "none-required",
+    "prepId": "a6d1cc5b-d034-49e6-a49e-675a79dc6fd7",
+    "revision": 1,
+    "sha256": "sha256:e6edbc0c7ee7a0d32db9b584f2c61bfa732b28aec94731eaf747cac5e3cf471e"
+  },
+  "status": "passed",
+  "finishedAt": "2026-12-05T21:40:01.196Z",
+  "cleanup": {
+    "containersRemoved": true,
+    "networkRemoved": true
+  }
+}

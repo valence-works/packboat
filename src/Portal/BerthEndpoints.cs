@@ -28,6 +28,14 @@ internal sealed class LocalBerthClient(HttpClient http, IWebHostEnvironment envi
         return await response.Content.ReadFromJsonAsync<T>(cancellationToken: ct);
     }
 
+    public async Task<ProjectionReview?> ReviewWorkbenchAsync(Guid org, Guid slot, ProjectionReviewRequest body, CancellationToken ct)
+    {
+        using var request = Message(org, slot, HttpMethod.Post, "workbench-projection/review");
+        request.Content = JsonContent.Create(body);
+        using var response = await http.SendAsync(request, ct);
+        return response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<ProjectionReview>(cancellationToken: ct) : null;
+    }
+
     public async Task<T?> InspectMonitoringAsync<T>(MonitoringPlan plan, string action, CancellationToken ct)
     {
         using var request = Message(plan.Organization, plan.Endpoint.Slot, HttpMethod.Post, "monitoring/" + action);

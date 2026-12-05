@@ -53,7 +53,7 @@ export type WorkspaceLocation = {
   registryImage?: boolean
   mapLayer?: MapLayer
   environmentList?: EnvironmentListLocation
-  view: WorkspaceView; planSection?: PlanSection; packageQuery?: string; observation?: string; service?: string; heartbeat?: string; catalog?: 'applications'; template?: 'orchard-core' | 'elsa-essentials-development'; organization?: string; project?: string; operation?: string; deployment?: string; environment?: string; harbor?: HarborLocation; business?: { environment?: string; node?: string }; preview?: PreviewLocation
+  view: WorkspaceView; planSection?: PlanSection; packageQuery?: string; observation?: string; service?: string; heartbeat?: string; catalog?: 'applications'; template?: 'orchard-core' | 'elsa-essentials-development' | 'elsa-workbench-postgresql'; organization?: string; project?: string; operation?: string; deployment?: string; environment?: string; harbor?: HarborLocation; business?: { environment?: string; node?: string }; preview?: PreviewLocation
 }
 
 export function isProjectView(view: WorkspaceView): view is ProjectView {
@@ -77,7 +77,7 @@ export function readWorkspaceLocation(): WorkspaceLocation {
     planSection: view === 'profile' ? planSections.find(section => section === query.get('section')) : undefined,
     packageQuery: view === 'profile' ? query.get('q')?.slice(0, 100) : undefined,
     catalog: view === 'marketplace' && query.get('catalog') === 'applications' ? 'applications' : undefined,
-    template: view === 'deployments' && (template === 'orchard-core' || template === 'elsa-essentials-development') ? template : undefined,
+    template: view === 'deployments' && (template === 'orchard-core' || template === 'elsa-essentials-development' || template === 'elsa-workbench-postgresql') ? template : undefined,
     configureProject: view === 'projects' ? query.get('configure') ?? undefined : undefined,
     registryResource: view === 'registries' ? query.get('registry') ?? undefined : undefined,
     publicationReview: (view === 'builds' || view === 'workshop') && query.get('review') === 'publication',

@@ -64,6 +64,8 @@ LocalMonitoring.Map(berths);
 berths.MapGet("/templates/{templateId}", async (Guid org, Guid project, string templateId, LocalBerths service, CancellationToken ct) =>
     DeploymentTemplates.ById(templateId) is { } template
         ? Results.Ok(await service.TargetAsync(org, project, template, ct)) : Results.NotFound());
+berths.MapPost("/workbench-projection/review", async (Guid org, Guid project, ProjectionReviewRequest request, LocalBerths service, CancellationToken ct) =>
+    Results.Ok(await service.ReviewWorkbenchAsync(org, project, request, ct)));
 berths.MapGet("/platform", async (Guid org, IConfiguration config, CancellationToken ct) =>
     Results.Ok(new BerthPlatform(await LocalBerths.PlatformAsync(ct), OciSources.For(org, registry, config).ToArray())));
 berths.MapGet("/", async (Guid org, Guid project, LocalBerths service, CancellationToken ct) =>

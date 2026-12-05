@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { request } from '../api'
 import { PlacementDeploymentHeader } from './PlacementDeploymentHeader'
-import type { ExternalLaunch, ImageReview, OrchardBinding } from './registryImage'
+import type { ExternalLaunch, ImageReview, OrchardBinding, PostgresLayout } from './registryImage'
 
 type Description = Omit<OrchardBinding, 'volumeId' | 'placement'> & {
   name: string; registry: string; repository: string; reference: string; digest: string; sourceDigest: string
@@ -16,6 +16,44 @@ export function OrchardFacts({ binding, recorded = false }: { binding: OrchardBi
     {binding.contractDigest && <><dt>Template contract</dt><dd><code>{binding.contractDigest}</code></dd></>}
     <StorageFacts binding={binding} recorded={recorded}/>
     <dt>HTTP probe</dt><dd><code>{binding.readinessPath}</code></dd>
+    <ProjectionFacts binding={binding}/>
+  </>
+}
+
+function ProjectionFacts({ binding }: {binding: OrchardBinding | Description}) {
+  const projection = binding.environmentProjection
+  if (!projection) return null
+  const target = binding.projectionTarget
+  const preparation = target?.auxiliarySqlite
+  return <>
+    <dt>PostgreSQL layout</dt><dd>{projection.layout === 'shared-primary' ? 'Shared primary' : 'Paired diagnostics'}</dd>
+    {target && <><dt>Migration policy</dt><dd>{target.disposableBootstrap
+      ? <><code>AutoMigrate</code> · Applies schema migrations to verified empty disposable stores</>
+      : <><code>Validate</code> · Checks the schema at startup</>}</dd></>}
+    {preparation && <><dt>Auxiliary SQLite preparation</dt><dd>Revision {preparation.revision}
+      <details><summary>Preparation identity</summary>
+        <dl className="harbor-facts">
+          <dt>Preparation</dt><dd><code>{preparation.id}</code></dd>
+          <dt>SHA-256</dt><dd><code>{preparation.sha256}</code></dd>
+        </dl>
+      </details>
+    </dd></>}
+    {projection.assignments.map(({ slot, selection, connection }) => {
+      const name = slot === 'primary-persistence' ? 'Shared' : 'Diagnostics'
+      return <Fragment key={slot}>
+        <dt>{name} connection</dt><dd>{selection.kind === 'explicit' ? 'Explicit assignment' : 'Environment default'}
+          {' · '}revision {selection.revision}
+          <details><summary>{name} connection identity</summary>
+          <dl className="harbor-facts">
+            <dt>Assignment</dt><dd><code>{selection.id}</code> · revision {selection.revision}</dd>
+            <dt>Connection</dt><dd><code>{connection.id}</code> · revision {connection.revision}</dd>
+            <dt>Resource</dt><dd><code>{connection.resourceId}</code> · revision {connection.resourceRevision}</dd>
+            <dt>Access reference</dt><dd><code>{connection.secretReference.id}</code> · revision {connection.secretReference.revision}</dd>
+          </dl>
+          </details>
+        </dd>
+      </Fragment>
+    })}
   </>
 }
 
@@ -30,14 +68,16 @@ function StorageFacts({ binding, recorded = false }: { binding: OrchardBinding |
 }
 
 export function ApplicationTemplate({ template, base, token, canLaunch, launching, launchError, onLaunch, onInspect, workbench = false }: {
-  template: 'orchard-core' | 'elsa-essentials-development'; base: string; token: string; canLaunch: boolean; launching: boolean; launchError: string
+  template: 'orchard-core' | 'elsa-essentials-development' | 'elsa-workbench-postgresql'; base: string; token: string; canLaunch: boolean; launching: boolean; launchError: string
   onLaunch: (input: ExternalLaunch) => Promise<boolean>; onInspect: () => void; workbench?: boolean
 }) {
   const orchard = template === 'orchard-core'
-  const title = orchard ? 'Orchard Core CMS' : 'Elsa Essentials Development'
+  const postgres = template === 'elsa-workbench-postgresql'
+  const title = orchard ? 'Orchard Core CMS' : postgres ? 'Elsa Workbench PostgreSQL' : 'Elsa Essentials Development'
   const application = orchard ? 'Orchard' : title
   const url = base + '/templates/' + template
   const [detail, setDetail] = useState<Description>()
+  const [layout, setLayout] = useState<PostgresLayout>('shared-primary')
   const [name, setName] = useState(title)
   const [draft, setDraft] = useState<ExternalLaunch>()
   const [confirmationId, setConfirmationId] = useState<string>()
@@ -61,7 +101,7 @@ export function ApplicationTemplate({ template, base, token, canLaunch, launchin
     try {
       const settings = { id: crypto.randomUUID(), name: name.trim() }
       const reviewed = await request<ImageReview>(url + '/review', {method:'POST', headers:{'X-CSRF':token,'Content-Type':'application/json'},
-        body: JSON.stringify({...settings, version:detail.version, contractDigest:detail.contractDigest})})
+        body: JSON.stringify({...settings, version:detail.version, contractDigest:detail.contractDigest, ...(postgres && { layout })})})
       if (!reviewed.template) throw new Error('The review is missing its storage binding.')
       setDraft({...settings, review:reviewed, containerPort:detail.containerPort, appPath:detail.appPath})
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'The deployment could not be reviewed.') }
@@ -78,7 +118,8 @@ export function ApplicationTemplate({ template, base, token, canLaunch, launchin
   const target = reviewedPlacement?.targetId ?? detail?.targetId
   const deploymentDigest = draft?.review.digest ?? detail?.digest
   const sourceDigest = draft?.review.sourceDigest ?? detail?.sourceDigest
-  const storageEffect = binding?.storageState === 'Retained' ? 'The replacement will reuse this volume and its site data.' :
+  const storageEffect = postgres ? 'Workbench uses the reviewed PostgreSQL stores. The Docker volume holds local application files.' :
+    binding?.storageState === 'Retained' ? 'The replacement will reuse this volume and its site data.' :
     orchard ? 'The first launch opens Orchard setup. The template supplies SQLite and the Blog recipe.' :
     'The first launch creates a local SQLite volume for workflow and identity data.'
   const content = <>
@@ -103,7 +144,13 @@ export function ApplicationTemplate({ template, base, token, canLaunch, launchin
             {draft && <><dt>Verification</dt><dd>{draft.review.verification} · external registry image</dd></>}
           </dl></section>
           <section aria-label="Storage and bindings"><h2>Storage and bindings</h2>
-            <dl className="harbor-facts"><StorageFacts binding={binding}/></dl>
+            {postgres && !draft && <label className="grid gap-1">PostgreSQL layout
+              <select value={layout} disabled={pending || !detail.canManage} onChange={event => setLayout(event.target.value as PostgresLayout)}>
+                <option value="shared-primary">Shared primary</option>
+                <option value="paired-diagnostics">Paired diagnostics</option>
+              </select>
+            </label>}
+            <dl className="harbor-facts"><StorageFacts binding={binding}/><ProjectionFacts binding={binding}/></dl>
             <p>{storageEffect} Removing the container retains its named volume.</p>
           </section>
           <section aria-label="Readiness"><h2>Readiness</h2><dl className="harbor-facts">
@@ -156,7 +203,7 @@ export function ApplicationTemplate({ template, base, token, canLaunch, launchin
             onClick={async () => { setConfirmationId(draft.id); if (await onLaunch(draft)) onInspect() }}>{confirmTitle}</button>
           <button type="button" disabled={launching} onClick={() => { setDraft(undefined); setRefresh(value => value + 1) }}>Edit inputs</button>
         </> : <button type="button" className="harbor-primary-action"
-            disabled={!detail.enabled || !detail.compatible || !detail.contractAvailable || !detail.canManage || !allowedStorage || !canLaunch || !name.trim() || pending}
+            disabled={!detail.enabled || !detail.compatible || !detail.contractAvailable || !detail.canManage || !allowedStorage || !canLaunch || postgres && !detail.placement || !name.trim() || pending}
             onClick={() => void review()}>{pending ? 'Resolving deployment…' : reviewTitle}</button>}
       </div>
     </>}
