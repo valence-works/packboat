@@ -29,7 +29,7 @@ export async function checkBusinessMap({ owner, developer, outsider, portalUrl, 
   const inspect = page.getByRole('complementary',{name:'Dependency inspector'}), map = page.getByRole('region',{name:'Configured dependency map'})
   const top = page.getByRole('navigation',{name:'Packboat'})
   try {
-    await page.goto(url('world'))
+    await page.goto(url('projects'))
     await top.getByRole('link',{name:'Business map'}).click()
     await page.getByRole('combobox',{name:'Inspect resource',exact:true}).selectOption(node('service',logical.id))
     await inspect.getByText(logical.id,{exact:true}).waitFor()
@@ -46,17 +46,16 @@ export async function checkBusinessMap({ owner, developer, outsider, portalUrl, 
     await page.reload()
     await inspect.getByText(placement.id,{exact:true}).waitFor()
     await inspect.getByText('Hosted operation details require owner access.').waitFor()
-    for (const [label,view] of [['Open project in Harbor','harbor-review'],['Open project in Workbench','project']]) {
-      await inspect.getByRole('link',{name:label}).click()
-      const current = new URL(page.url()).searchParams
-      assert.equal(current.get('project'),project.id)
-      assert.equal(current.get('view') ?? 'project',view)
-      await top.getByRole('link',{name:'Business map'}).click()
-      await inspect.getByText(placement.id,{exact:true}).waitFor()
-      assert.equal(page.url(),exact)
-    }
-    await top.getByRole('link',{name:'World'}).click()
+    assert.equal(await inspect.getByRole('link',{name:'Open project in Harbor'}).count(),0)
+    await inspect.getByRole('link',{name:'Open project in Workbench'}).click()
+    const current = new URL(page.url()).searchParams
+    assert.equal(current.get('project'),project.id)
+    assert.equal(current.has('view'),false)
     await top.getByRole('link',{name:'Business map'}).click()
+    await inspect.getByText(placement.id,{exact:true}).waitFor()
+    assert.equal(page.url(),exact)
+    await page.getByRole('navigation',{name:'Workspace',exact:true}).getByRole('link',{name:'Projects',exact:true}).click()
+    await page.goBack()
     await inspect.getByText(placement.id,{exact:true}).waitFor()
     await page.getByRole('combobox',{name:'Environment',exact:true}).selectOption('')
     const wired = data.projects.find(p => p.feedId && p.registryId)

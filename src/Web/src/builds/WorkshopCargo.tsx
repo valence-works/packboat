@@ -185,9 +185,10 @@ export function CargoYard({ base, project, selection, update, targetRef, onTarge
   const dragDigest = ready ? selected?.digest : undefined
   useEffect(() => { onTargetReady(dragDigest); return () => onTargetReady(undefined) }, [dragDigest, onTargetReady])
 
-  return <section className="workshop-inspector grid min-w-0 gap-4" aria-label="Cargo Yard">
+  const inventoryTitle = "Published images"
+  return <section className="workshop-inspector grid min-w-0 gap-4" aria-label={inventoryTitle}>
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <div className="pb-entity-heading"><EntityIcon kind="registry" size={54} /><div><h2>Cargo Yard</h2>
+      <div className="pb-entity-heading"><EntityIcon kind="registry" size={36} /><div><h2>{inventoryTitle}</h2>
         {cargo?.destination && <p className="text-sm text-muted wrap-anywhere">{cargo.destination}</p>}</div></div>
       <button type="button" className="secondary" onClick={() => { setAvailability(undefined); setRevision(value => value + 1) }}>Refresh registry</button>
     </div>
@@ -233,10 +234,8 @@ export function CargoYard({ base, project, selection, update, targetRef, onTarge
         <p className="text-sm text-muted">Published <time dateTime={selected.publishedUtc}>{new Date(selected.publishedUtc).toLocaleString()}</time></p>
         {sourceBuildLink ? sourceBuildLink(selected.buildId) : <a className="project-text-link justify-self-start"
           href={workspaceHref({ ...context, view: 'builds', operation: selected.buildId })}>View source build</a>}
-        {exactSelection ? <a className="project-text-link justify-self-start"
-          href={workspaceHref({ ...context, view: 'candidates', operation: selected.id })}>Open publication in Workbench</a> :
-          <a className="project-text-link justify-self-start" href={workspaceHref({ ...context, view: 'harbor-review',
-            harbor: { facility: 'yard', digest: selected.digest, publication: selected.id } })}>Show image in Harbor</a>}
+        <a className="project-text-link justify-self-start"
+          href={workspaceHref({ ...context, view: 'candidates', operation: selected.id })}>Open publication in Workbench</a>
         <span className="text-sm wrap-anywhere">Published tag · <code>{tag(selected)}</code></span>
         <code className="text-sm wrap-anywhere">docker pull {image}</code>
         <div className="flex flex-wrap gap-2">
@@ -245,7 +244,7 @@ export function CargoYard({ base, project, selection, update, targetRef, onTarge
           {canLaunch && availabilityStatus === 'Available' && !currentReview && <button type="button" className="primary"
             disabled={!ready} onClick={openReview}>Launch container</button>}
         </div>
-        {berthOccupied && canLaunch && <p className="text-sm text-muted">The berth is occupied. Inspect the berth before launching another container.</p>}
+        {berthOccupied && canLaunch && <p className="text-sm text-muted">The runtime is occupied. Inspect it before launching another container.</p>}
         {currentReview && <form aria-label="Review launch" className="grid gap-3 border-t border-line pt-3" onSubmit={async event => {
           event.preventDefault()
           if (ready && await onLaunch(currentReview)) setReview(undefined)
@@ -302,15 +301,15 @@ export function BerthInspector({ base, runtime, onBrowse }: {
     return () => { abort.abort(); clearTimeout(timer) }
   }, [base, id, run?.status, run?.containerId, showLogs])
 
-  return <section className="workshop-inspector grid min-w-0 grid-cols-1 gap-3" aria-label="Berth">
+  return <section className="workshop-inspector grid min-w-0 grid-cols-1 gap-3" aria-label="Local runtime">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <div className="pb-entity-heading"><EntityIcon kind="target" size={48} /><h2>Berth</h2></div>
+      <div className="pb-entity-heading"><EntityIcon kind="target" size={36} /><h2>Local runtime</h2></div>
       <button type="button" className="secondary" onClick={onBrowse}>View images</button>
     </div>
     {runtime.error && <p className="notice" role="alert">{runtime.error}{runtime.state && ' Showing the last known state.'}</p>}
     {!runtime.state ? !runtime.error && <p role="status">Connecting to Local Docker…</p> : !runtime.state.enabled
       ? <p>Local Docker is unavailable in this workspace.</p>
-      : !run ? !runtime.error && <EmptyState title="Empty berth" icon="candidate">Choose an image from the Cargo Yard to launch a container.</EmptyState> : <>
+      : !run ? !runtime.error && <EmptyState title="No container running" icon="candidate">Choose a published image to launch a container.</EmptyState> : <>
         <p><strong>{berthLabel(run)}</strong> · Local Docker{run.exitCode != null && <> · Exit code {run.exitCode}</>}</p>
         <code className="text-sm wrap-anywhere">{run.image}</code>
         <p className="text-sm wrap-anywhere">Container port {run.launch.containerPort}/tcp · App path <code>{run.launch.appPath}</code></p>
@@ -331,7 +330,7 @@ export function BerthInspector({ base, runtime, onBrowse }: {
             </button>}
           {runtime.state.canManage && run.containerId && ['Stopped', 'Exited', 'Created', 'Dead'].includes(run.status) &&
             (reviewRemoval ? <div className="grid gap-2">
-              <p>Remove this container and its writable data? The published image stays in the Cargo Yard.</p>
+              <p>Remove this container and its writable data? The published image stays in its registry.</p>
               <div className="flex flex-wrap gap-2">
                 <button type="button" className="secondary" disabled={!canAct} onClick={async () => {
                   if (await runtime.remove(run.launch.id)) setReviewRemoval(false)

@@ -1,0 +1,20 @@
+{
+  "widths": [
+    1440,
+    320
+  ],
+  "freshSignIn": true,
+  "selectedEnvironment": "Staging",
+  "reviewedStockTemplate": true,
+  "templateReviewRequests": 2,
+  "infrastructureWrites": 0,
+  "pageErrors": 0,
+  "legacyWorldAndHarborRedirect": true,
+  "registryBookmark": true,
+  "organizationReturn": true,
+  "browserBackForward": true,
+  "registryReview": {
+    "digest": "sha256:b777aeb050f72e9dc1f07386b780896f21824d486956c1f3507ab57a3c4d1e64",
+    "launches": 0
+  }
+}

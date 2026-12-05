@@ -97,7 +97,7 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
               </StartingPoint>
               <StartingPoint icon="registry" title="Use an existing image">
                 <p>Review the exact image from a registry you can pull from.</p>
-                <WorkspaceLink route={{view:'deployments',organization:organization.id}} navigate={navigate} className="secondary">Open image deployments</WorkspaceLink>
+                <WorkspaceLink route={{view:'deployments',organization:organization.id,registryImage:true}} navigate={navigate} className="secondary">Review a registry image</WorkspaceLink>
               </StartingPoint>
               <StartingPoint icon="build" title="Build from packages">
                 <p>Save a project and compose an image from NuGet packages. Choose a registry when you publish.</p>

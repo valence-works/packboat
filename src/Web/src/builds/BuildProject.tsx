@@ -8,14 +8,14 @@ import { PublicationDestinationReview } from './PublicationDestinationReview'
 import { projectViews, viewForOperation, type ProjectView } from '../workspace/navigation'
 import { EmptyState, EntityIcon } from '../design/Primitives'
 
-export function BuildProject({ project, subject, token, view, operationId, onSelect, packageAction, editBuildPlan, releaseAction, operationLink, harborLink, projectPicker,
+export function BuildProject({ project, subject, token, view, operationId, onSelect, packageAction, editBuildPlan, releaseAction, operationLink, projectPicker, publicationLinks,
   canBuild, canPublish, configureProject, publicationReview, onPublicationReview }: {
   project: Project; subject: string | null; token: string; view: ProjectView | 'packages' | 'workshop'; operationId: string | null;
   onSelect: (kind: OperationKind, id: string, replace?: boolean) => void
   editBuildPlan: (plan?: string) => ReactNode
   packageAction: (primary: boolean) => ReactNode; releaseAction: (id: string) => ReactNode
   operationLink: (kind: OperationKind, id: string, label: string) => ReactNode
-  harborLink: (operation?: Operation) => ReactNode
+  publicationLinks: (id: string, digest: string) => ReactNode
   projectPicker: ReactNode; canBuild: boolean; canPublish: boolean
   configureProject?: (build?: string) => ReactNode
   publicationReview?: boolean
@@ -142,7 +142,7 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
   if (view === 'packages') return <div className="grid min-w-0 gap-5">
     <header className="flex flex-wrap items-end justify-between gap-3">
       <div><h1>Packages</h1><p className="mt-1 text-sm text-muted wrap-anywhere">{project.name}</p></div>
-      {canBuild && editBuildPlan()}
+      {canBuild && <div className="flex flex-wrap gap-2">{editBuildPlan()}{packageAction(false)}</div>}
       {projectPicker}
     </header>
     {canBuild && <div className="workspace-columns">
@@ -245,7 +245,6 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
   return <div className="project-workspace">
     <header className="project-heading">
       <h1 className="pb-entity-heading wrap-anywhere"><EntityIcon kind="project" size={44}/>{project.name}</h1>
-      {harborLink()}
       {!inWorkshop && activePhase.kind === 'Plan' && canBuild && <div className="flex flex-wrap gap-2">{packageAction(!id)}</div>}
     </header>
     {project.needsBaseImage && <div className="notice flex flex-wrap items-center gap-2" role="status">
@@ -273,7 +272,6 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
           <div className="project-operation-header">
             <div className="flex flex-wrap items-center gap-2">
               <EntityIcon kind={activePhase.kind === 'Plan' ? 'manifest' : activePhase.kind === 'Build' ? 'build' : 'candidate'} size={36}/><h2 ref={operationHeading} tabIndex={-1}>{heading}</h2>
-              {operation && harborLink(operation)}
               {id && <span aria-live="polite" data-testid="operation-status">
                 {operation?.result?.automaticReviewReason ? 'Needs explicit build' : operation
                   ? <ProgressBadge status={operation.status} stage={operation.stage} />
@@ -375,6 +373,7 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
             <pre data-testid="candidate-commands" className="whitespace-pre-wrap wrap-anywhere">{`${registryLogin}docker pull ${image}\ndocker run --rm -p 127.0.0.1:8080:8080 ${image}`}</pre>
             <div className="mt-3 flex flex-wrap gap-2">
               {releaseAction(id)}
+              {image.includes('@') && publicationLinks(id, image.split('@')[1])}
               <a className="secondary" href="http://127.0.0.1:8080/demo/hello" target="_blank" rel="noreferrer">Open sample endpoint</a>
             </div>
           </div>}

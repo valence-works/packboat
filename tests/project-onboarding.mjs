@@ -59,7 +59,7 @@ export async function proveProjectOnboarding({
   await page.getByRole('button',{name:templateReview,exact:true}).press('Enter')
   const stock = await json(await stockRequest)
   await page.getByRole('heading',{name:templateReview,exact:true}).waitFor()
-  const stockPanel = page.getByRole('complementary',{name:templateReview + ' inspector'})
+  const stockPanel = page.getByRole('region',{name:'Application template deployment'})
   await stockPanel.getByRole('button',{name:'Confirm ' + application + ' deployment',exact:true}).waitFor()
   await stockPanel.evaluate(panel => { panel.scrollTop = 0 })
   await capture('project-stock-review')

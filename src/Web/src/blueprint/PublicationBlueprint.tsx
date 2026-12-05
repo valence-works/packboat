@@ -46,8 +46,9 @@ export default function PublicationBlueprint({ project, route, navigate }: {
 
   const packages = trace?.packages ?? (trace ? [trace.package] : [])
   const nodeLabel = (key: Node) => key === 'package' && packages.length > 1 ? 'Profile packages' : nodes[key].label
-  const harbor: WorkspaceLocation = {...route, view:'harbor-review', operation:route.deployment, deployment:undefined,
-    harbor:route.deployment ? {facility:'hosted-berth'} : {facility:'yard',publication:trace?.publicationId,digest:trace?.digest}}
+  const returnRoute: WorkspaceLocation = route.deployment
+    ? {...route, view:'hosted-deployment', operation:route.deployment, deployment:undefined}
+    : {...route, view:'candidates', operation:trace?.publicationId ?? route.operation}
   const nodeButton = (key: Node, detail: string) => <button type="button" className="blueprint-node" aria-pressed={selected === key}
     onClick={() => setSelected(key)}><EntityIcon kind={nodes[key].icon} size={52}/><span><strong>{nodeLabel(key)}</strong><small>{detail}</small></span></button>
   const link = (view: WorkspaceLocation['view'], operation: string, label: string) =>
@@ -57,8 +58,8 @@ export default function PublicationBlueprint({ project, route, navigate }: {
   return <section className="publication-blueprint" aria-label="Publication Blueprint">
     <header className="blueprint-header"><div className="pb-entity-heading"><EntityIcon kind="blueprint" size={50}/><div>
       <h1>Publication Blueprint</h1><p>{project.name}</p></div></div>
-      {(trace || error || !route.operation) && <WorkspaceLink route={harbor} navigate={navigate} className="secondary">Return to Harbor</WorkspaceLink>}</header>
-    {!route.operation ? <EmptyState icon="candidate" title="Select a published image">Open a publication in the Cargo Yard to trace its build.</EmptyState>
+      {(trace || error || !route.operation) && <WorkspaceLink route={returnRoute} navigate={navigate} className="secondary">{route.deployment ? 'Return to deployment' : 'Return to candidates'}</WorkspaceLink>}</header>
+    {!route.operation ? <EmptyState icon="candidate" title="Select a published image">Open a published candidate to trace its build.</EmptyState>
       : error ? <div className="panel" role="alert">{error} <button type="button" className="secondary" onClick={() => setAttempt(n => n+1)}>Retry</button></div>
       : !trace ? <p role="status">Reading the publication records…</p> : <div className="blueprint-layout">
         <section className="blueprint-chart" aria-label="Publication relationships">
@@ -88,7 +89,7 @@ export default function PublicationBlueprint({ project, route, navigate }: {
           {selected === 'manifest' && <><dl><dt>Plan</dt><dd><code>{trace.planId}</code></dd><dt>Base image digest</dt><dd><code>{trace.baseImageDigest ?? 'Unavailable'}</code></dd></dl>{link('workshop',trace.planId,'Open source manifest')}</>}
           {selected === 'build' && <><dl><dt>Build</dt><dd><code>{trace.buildId}</code></dd><dt>Source plan</dt><dd><code>{trace.planId}</code></dd></dl>{link('builds',trace.buildId,'Open build record')}</>}
           {selected === 'publication' && <><dl><dt>Image</dt><dd><code>{trace.image}</code></dd><dt>Publication</dt><dd><code>{trace.publicationId}</code></dd></dl>{link('candidates',trace.publicationId,'Open publication')}</>}
-          {selected === 'deployment' && trace.deployment && <><dl><dt>Deployment outcome</dt><dd>{trace.deployment.status}</dd><dt>Recorded revision</dt><dd><code>{trace.deployment.revision ?? 'No successful revision recorded'}</code></dd><dt>Operation</dt><dd><code>{trace.deployment.id}</code></dd></dl><WorkspaceLink route={harbor} navigate={navigate} className="secondary">Inspect hosted Berth</WorkspaceLink></>}
+          {selected === 'deployment' && trace.deployment && <><dl><dt>Deployment outcome</dt><dd>{trace.deployment.status}</dd><dt>Recorded revision</dt><dd><code>{trace.deployment.revision ?? 'No successful revision recorded'}</code></dd><dt>Operation</dt><dd><code>{trace.deployment.id}</code></dd></dl><WorkspaceLink route={returnRoute} navigate={navigate} className="secondary">Inspect hosted deployment</WorkspaceLink></>}
         </Inspector>
       </div>}
   </section>

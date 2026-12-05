@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { request } from '../api'
-import { EmptyState, Inspector } from '../design/Primitives'
+import { EmptyState } from '../design/Primitives'
+import { PlacementDeploymentHeader } from './PlacementDeploymentHeader'
 import type { ExternalLaunch, ImageReview, RuntimeSources } from './registryImage'
 
 export function RegistryImageReview({ base, token, sources, canLaunch, launching, launchError, onLaunch, onInspect }: {
@@ -33,8 +34,10 @@ export function RegistryImageReview({ base, token, sources, canLaunch, launching
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not resolve this image.') }
     finally { setPending(false) }
   }
-  return <Inspector title={review ? 'Review deployment' : 'Deploy a registry image'} eyebrow="External OCI image" className="harbor-inspector">
-    {!source ? <EmptyState title="No authorized registry sources" icon="registry">An administrator can enable a trusted registry source for this organization.</EmptyState>
+  return <section className="pb-panel placement-deployment-panel" aria-label="Registry image deployment">
+    <PlacementDeploymentHeader title={review ? 'Review deployment' : 'Deploy a registry image'} name="External OCI image" step={review ? 'review' : 'inputs'}/>
+    {!sources.canManage ? <EmptyState title="Deployment access required" icon="registry">Ask an organization owner to review a registry image.</EmptyState>
+      : !source ? <EmptyState title="No authorized registry sources" icon="registry">An administrator can enable a trusted registry source for this organization.</EmptyState>
       : review ? <>
         <dl className="harbor-facts">
           <dt>Image</dt><dd><code>{review.review.image}</code></dd>
@@ -43,12 +46,12 @@ export function RegistryImageReview({ base, token, sources, canLaunch, launching
           {review.review.sourceDigest !== review.review.digest && <><dt>Source index digest</dt><dd><code>{review.review.sourceDigest}</code></dd></>}
           <dt>Platform</dt><dd>{review.review.platform}</dd>
           <dt>Verification</dt><dd>{review.review.verification} · external registry image</dd>
-          <dt>Target</dt><dd>{sources.target} · {sources.berth}</dd>
+          <dt>Target</dt><dd>{sources.target}</dd>
           <dt>Deployment name</dt><dd>{review.name}</dd>
           <dt>Endpoint</dt><dd>{review.containerPort ? <>Loopback → {review.containerPort}/tcp <code>{review.appPath}</code></> : 'No published port'}</dd>
         </dl>
         {launchError && <p className="notice" role="alert">{launchError}</p>}
-        {!canLaunch && <p role="status">Launch requires an available Berth on an authorized target.</p>}
+        {!canLaunch && <p role="status">Launch requires an available runtime on an authorized target.</p>}
         <div className="harbor-actions">
           <button type="button" className="harbor-primary-action" disabled={!canLaunch || launching}
             onClick={async () => { if (await onLaunch(review)) onInspect() }}>{launching ? 'Submitting…' : 'Confirm deployment'}</button>
@@ -73,6 +76,6 @@ export function RegistryImageReview({ base, token, sources, canLaunch, launching
         </fieldset>
         {error && <p className="notice" role="alert">{error}</p>}
       </form>}
-    <div className="harbor-actions"><button type="button" disabled={launching} onClick={onInspect}>Inspect Berth</button></div>
-  </Inspector>
+    <div className="harbor-actions"><button type="button" disabled={launching} onClick={onInspect}>Back to deployments</button></div>
+  </section>
 }

@@ -28,9 +28,9 @@ const formatDate = (value: string) => new Date(value).toLocaleString()
 const shortDigest = (digest: string) => digest.slice(0, 19)
 const describe = (error: unknown) => error instanceof Error ? error.message : 'The request failed.'
 
-export function ProjectReleases({ project, token, owner, selectedId, onSelect, back, harborLink }: {
-  harborLink: (candidate: Candidate) => ReactNode
+export function ProjectReleases({ project, token, owner, selectedId, onSelect, publicationLinks, back }: {
   project: Project; token: string; owner: boolean; selectedId?: string; onSelect: (id: string) => void; back: ReactNode
+  publicationLinks: (id: string, digest: string) => ReactNode
 }) {
   const root = `/api/orgs/${project.organizationId}/projects/${project.id}`
   const base = root + '/releases'
@@ -134,12 +134,12 @@ export function ProjectReleases({ project, token, owner, selectedId, onSelect, b
                   <p className="font-semibold wrap-anywhere">{item.packageId} {item.version}{item.digest === state.stableDigest && <span className="ml-2"><StatusBadge tone="success">Stable</StatusBadge></span>}</p>
                   <p className="text-sm text-muted"><code title={item.digest}>{shortDigest(item.digest)}</code> · {formatDate(item.publishedUtc)}</p>
                 </div></div>
-                {harborLink(item)}
+                <div className="flex flex-wrap items-center gap-2">{publicationLinks(item.id,item.digest)}
                 <button type="button" className="secondary" aria-pressed={selectedId === item.id} onClick={() => {
                   setCompareError('')
                   setPromotionError('')
                   onSelect(item.id)
-                }}>Compare <span className="sr-only">{item.packageId} {item.version} {shortDigest(item.digest)}</span></button>
+                }}>Compare <span className="sr-only">{item.packageId} {item.version} {shortDigest(item.digest)}</span></button></div>
               </li>)}
             </ul> : <EmptyState title="No published candidates" icon="candidate">Publish a verified candidate to start a release.</EmptyState>}
           </section>

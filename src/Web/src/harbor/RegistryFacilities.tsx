@@ -3,6 +3,7 @@ import { request, type Organization } from '../api'
 import { EmptyState, EntityIcon, Inspector } from '../design/Primitives'
 import { RegistryProvisioning } from '../workspace/RegistryProvisioning'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
+import '../harbor/district/district.css'
 import type { WorkspaceLocation } from '../workspace/navigation'
 
 type Facility = { id: string; name: string; address: string; managed: boolean; consumers: { id: string; name: string; repository: string }[] }
@@ -33,9 +34,9 @@ export function RegistryFacilities({ organization, token, selected, route, navig
   const owner = organization.role === 'Owner'
   const facility = facilities?.find(item => item.id === selected)
   function destination(registry?: string): WorkspaceLocation {
-    return { ...route, operation: undefined, harbor: { facility: 'yard', zoom: route.harbor?.zoom, registry } }
+    return { view:'registries',organization:route.organization,project:route.project,registryResource:registry }
   }
-  return <Inspector title={facility?.name ?? (selected === 'new' ? 'Draft registry facility' : 'Registry facilities')} eyebrow="Cargo Yard" className="harbor-inspector">
+  return <Inspector title={facility?.name ?? (selected === 'new' ? 'Registry creation draft' : 'Registry records')} eyebrow="Container registries" className="harbor-inspector">
     {error ? <div role="alert" className="notice">{error} <button type="button" className="secondary" onClick={reload}>Retry</button></div>
       : !facilities ? <p role="status">Reading registries…</p>
       : selected === 'new' && owner ? <RegistryProvisioning workspaceUrl={workspace} token={token} onRegistryCreated={reload} showUnavailable/>
@@ -51,10 +52,23 @@ export function RegistryFacilities({ organization, token, selected, route, navig
         {facilities.length ? <ul className="entity-list">{facilities.map(item =>
           <li key={item.id}><WorkspaceLink className="entity-list-row" route={destination(item.id)} navigate={navigate}>
             <EntityIcon kind="registry" size={40}/><div><strong>{item.name}</strong><code>{item.address}</code></div></WorkspaceLink></li>)}</ul>
-          : <EmptyState title="No visible registry facilities" icon="registry"/>}
-        {owner && <div className="harbor-actions"><WorkspaceLink route={destination('new')} navigate={navigate} className="harbor-primary-action">Draft registry facility</WorkspaceLink></div>}
+          : <EmptyState title="No visible registry records" icon="registry"/>}
+        {owner && <div className="harbor-actions"><WorkspaceLink route={destination('new')} navigate={navigate} className="harbor-primary-action">Registry creation draft</WorkspaceLink></div>}
       </> : <EmptyState title="Registry unavailable" icon="registry">Choose a registry you can access in this organization.</EmptyState>}
-    <div className="harbor-actions">{selected !== 'list' && <WorkspaceLink route={destination('list')} navigate={navigate}>All registry facilities</WorkspaceLink>}
-      <WorkspaceLink route={destination()} navigate={navigate}>Project images</WorkspaceLink></div>
+    <div className="harbor-actions"><WorkspaceLink route={{view:'registries',organization:organization.id}}
+      navigate={navigate}>Container registry workspace</WorkspaceLink>
+      {selected !== 'list' && <WorkspaceLink route={destination('list')} navigate={navigate}>All registry records</WorkspaceLink>}
+      <WorkspaceLink route={{view:route.project ? 'project-images' : 'registries',organization:route.organization,project:route.project}} navigate={navigate}>{route.project ? 'Published images' : 'Container registries'}</WorkspaceLink></div>
   </Inspector>
+}
+
+export function RegistryRecord({ organization, token, route, navigate }: {
+  organization: Organization; token: string; route: WorkspaceLocation; navigate: (next: WorkspaceLocation) => void
+}) {
+  const inventory = useRegistryFacilities(organization)
+  return <section aria-label="Container registries" className="grid gap-3">
+    <h1>Container registries</h1>
+    <RegistryFacilities organization={organization} token={token} route={route} navigate={navigate}
+      inventory={inventory} selected={route.registryResource ?? 'list'}/>
+  </section>
 }

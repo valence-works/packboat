@@ -72,12 +72,8 @@ export function OperationsLinks({ route, selection, navigate }: {
       current={route.view === 'environments'} navigate={follow}>Environments</WorkspaceLink>}
     <WorkspaceLink route={{ ...route, view: 'business-map', project, business, operation: undefined, harbor: undefined }}
       current={route.view === 'business-map'} navigate={follow}>Business map</WorkspaceLink>
-    {project && <>
-      <WorkspaceLink route={{ ...route, view: 'releases', project, operation: undefined, harbor: undefined }}
-        current={route.view === 'releases'} navigate={follow}>Workbench Releases</WorkspaceLink>
-      <WorkspaceLink route={{ ...route, view: 'harbor-review', project, operation: undefined, harbor: undefined }}
-        current={route.view === 'harbor-review'} navigate={follow}>Harbor</WorkspaceLink>
-    </>}
+    {project && <WorkspaceLink route={{ ...route, view: 'releases', project, operation: undefined, harbor: undefined }}
+      current={route.view === 'releases'} navigate={follow}>Workbench Releases</WorkspaceLink>}
   </nav>
 }
 

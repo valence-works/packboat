@@ -45,7 +45,7 @@ export async function proveHarborLaunchHistory({ developer, outsider, portalUrl,
   let interrupted = false
   try {
     await page.goto(listUrl)
-    const inspector = page.getByRole('complementary', { name: 'Service Berth inspector' })
+    const inspector = page.getByRole('region', { name:'Project runtime receipt' })
     const history = inspector.getByRole('region', { name: 'Launch history' })
     const selected = history.getByRole('link').filter({ hasText: launch.id })
     await selected.waitFor()
@@ -62,12 +62,12 @@ export async function proveHarborLaunchHistory({ developer, outsider, portalUrl,
     await page.goBack()
     await history.getByText(denied.error, { exact: true }).waitFor()
     await inspector.getByRole('button', { name: 'Overview', exact: true }).click()
-    await inspector.getByText('The pad is vacant.', { exact: true }).waitFor()
+    await inspector.getByText('No container occupies this runtime.', { exact: true }).waitFor()
     await inspector.getByRole('link', { name: 'View launch record' }).click()
     await page.reload()
     await history.getByText(launch.id, { exact: true }).waitFor()
-    const map = page.getByRole('region', { name: 'Harbor map' })
-    assert.ok((await map.boundingBox()).height <= page.viewportSize().height, 'Opening a long journal entry stretched the map')
+    assert.equal(new URL(page.url()).searchParams.get('view'),'project-runtime')
+    assert.equal(await page.locator('.harbor-map').count(),0)
     await page.screenshot({ path: resolve(evidenceDirectory, 'harbor-failed-launch.png') })
 
     await stopRunner()

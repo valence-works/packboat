@@ -2,8 +2,6 @@ import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } fr
 import { useWorkshopSelection } from './workshopSelection'
 import type { Operation, Project } from '../api'
 import { EntityIcon } from '../design/Primitives'
-import { BerthArtwork } from '../harbor/BerthArtwork'
-import { observeBerth } from '../harbor/observeBerth'
 import { stageLabels, type Connection } from './LiveWork'
 import { berthLabel, berthReserved, BerthInspector, CargoYard, dragCargoImage, imageDragType, useLocalBerth, type CargoReviewTarget } from './WorkshopCargo'
 import './release-workshop.css'
@@ -78,7 +76,6 @@ export function ReleaseWorkshop({ project, subject, base, token, releaseAction, 
   const runtime = useLocalBerth(base, token)
   const berth = runtime.state?.run
   const berthOccupied = berthReserved(berth)
-  const observation = observeBerth(runtime.state, Boolean(runtime.error))
 
   useEffect(() => {
     if (!inspector) return
@@ -163,9 +160,9 @@ export function ReleaseWorkshop({ project, subject, base, token, releaseAction, 
 
   return <section className="workshop" aria-labelledby={titleId}>
     <header className="workshop-header">
-      <h2 id={titleId}>Release Workshop</h2>
+      <h2 id={titleId}>Build and publish</h2>
     </header>
-    <div className="workshop-board" data-plan={projectPhase} data-build={imagePhase} data-publish={registryPhase}
+    <div className="workshop-board"
       onDragOver={event => {
       if (isPackageDrag(event) && !event.defaultPrevented) {
         event.preventDefault()
@@ -180,7 +177,6 @@ export function ReleaseWorkshop({ project, subject, base, token, releaseAction, 
         if (!dockLocked && files?.length) choose(files, false)
         event.currentTarget.value = ''
       }} />
-      <div className="workshop-route" aria-hidden="true"><i /><i /><i /><i data-berth={runtime.error ? undefined : berth?.status} /></div>
       <button type="button" className="workshop-station workshop-dock"
         disabled={dockLocked} draggable={Boolean(archive) && !dockLocked} data-staged={Boolean(archive)}
         data-drop-active={target === 'dock'} aria-label={archive ? 'Change NuGet package' : 'Choose NuGet package'}
@@ -195,9 +191,9 @@ export function ReleaseWorkshop({ project, subject, base, token, releaseAction, 
         }} onDragEnd={() => setTarget(undefined)}
         onDragOver={event => allowDrop(event, 'dock')} onDragLeave={() => setTarget(undefined)}
         onDrop={event => drop(event, 'dock')}>
-        <span className="workshop-illustration"><EntityIcon kind="package" size={128} /></span>
+        <span className="workshop-illustration"><EntityIcon kind="package" size={32} /></span>
         <span className="workshop-sign">
-          <strong>Loading Dock</strong>
+          <strong>Package input</strong>
           <small>{archive ? 'Package ready' : onReview ? 'Choose a .nupkg' : 'Build access required'}</small>
         </span>
       </button>
@@ -215,19 +211,16 @@ export function ReleaseWorkshop({ project, subject, base, token, releaseAction, 
         }}
         onDragOver={event => allowDrop(event, 'project')} onDragLeave={() => setTarget(undefined)}
         onDrop={event => drop(event, 'project')}>
-        <span className="workshop-illustration">
-          <EntityIcon kind="project" size={144} />
-          {(operation || (parcel && (locked || operationUnavailable))) && <EntityIcon kind="package" size={36} className="workshop-delivered" />}
-        </span>
+        <span className="workshop-illustration"><EntityIcon kind="project" size={32} /></span>
         <span className="workshop-sign">
-          <strong>{projectName}</strong>
+          <strong>Build plan</strong>
           <small>{target === 'project' ? 'Release to review' : archive ? 'Review build plan' : projectPhase === 'complete'
-            ? 'Plan ready' : projectPhase ? status : onReview ? 'Drop package here' : 'Image project'}</small>
+            ? 'Plan ready' : projectPhase ? status : onReview ? 'Drop package to review' : 'Image project'}</small>
         </span>
       </button>
       <div ref={imageStation} className="workshop-station workshop-later workshop-image-station"
         data-progress={imagePhase} tabIndex={-1} aria-labelledby={`${titleId}-image`}>
-        <span className="workshop-illustration"><EntityIcon kind={imagePhase === 'working' ? 'build' : 'candidate'} size={136} /></span>
+        <span className="workshop-illustration"><EntityIcon kind={imagePhase === 'working' ? 'build' : 'candidate'} size={32} /></span>
         <div className="workshop-sign">
           <strong id={`${titleId}-image`}>Candidate image</strong>
           {buildActionAvailable ? stalePlan ? <small>Plan needs refresh</small> :
@@ -245,9 +238,9 @@ export function ReleaseWorkshop({ project, subject, base, token, releaseAction, 
       <div ref={registryStation} className="workshop-station workshop-later workshop-registry-station"
         data-progress={registryPhase} tabIndex={-1} aria-labelledby={`${titleId}-registry`}
         draggable={Boolean(dragDigest)} onDragStart={event => dragCargoImage(event, reviewTarget.current?.digest)}>
-        <span className="workshop-illustration"><EntityIcon kind="registry" size={144} /></span>
+        <span className="workshop-illustration"><EntityIcon kind="registry" size={32} /></span>
         <div className="workshop-sign">
-          <strong id={`${titleId}-registry`}>Cargo Yard</strong>
+          <strong id={`${titleId}-registry`}>Container registry</strong>
           {publishActionAvailable ?
             <button type="button" className="workshop-action" onClick={() => {
               registryStation.current?.focus({ preventScroll: true })
@@ -271,23 +264,21 @@ export function ReleaseWorkshop({ project, subject, base, token, releaseAction, 
           event.preventDefault()
           if (reviewTarget.current?.digest === event.dataTransfer.getData(imageDragType)) reviewTarget.current.open()
         }}>
-        <div className="workshop-illustration workshop-berth-art" aria-hidden="true">
-          <BerthArtwork {...(observation ?? { phase: 'unknown', occupied: null })} />
-        </div>
+        <span className="workshop-illustration workshop-berth-art"><EntityIcon kind="deployment" size={32} /></span>
         <div className="workshop-sign">
-          <strong>Berth</strong>
+          <strong>Local runtime</strong>
           <small role="status">{runtime.error ? 'Runtime unavailable' : !runtime.state ? 'Connecting…' : !runtime.state.enabled ? 'Local Docker unavailable' : berth?.status === 'Removed' ? 'Empty' : berthLabel(berth)}</small>
-          <button type="button" className="workshop-map-link" onClick={() => openInspector('berth')}>Inspect berth</button>
+          <button type="button" className="workshop-map-link" onClick={() => openInspector('berth')}>Inspect runtime</button>
         </div>
       </div>
     </div>
     <footer className="workshop-footer">
       <div className="workshop-feedback">
         <p id={instructionsId} role="status">{archive
-          ? <><strong>{archive.name}</strong> · Drag the parcel or select {projectName} to review the plan.</>
+          ? <><strong>{archive.name}</strong> · Drag the package or select Build plan to review the inputs.</>
           : status ? <><strong>{status}</strong>{parcel && <> · {parcel}</>}</>
-            : onReview ? <>Drop a <code>.nupkg</code> on {projectName}, or choose one at the dock.</>
-              : 'Open the Cargo Yard to browse published images.'}</p>
+            : onReview ? <>Choose a <code>.nupkg</code> or drop one on Build plan.</>
+              : 'Open the container registry to browse published images.'}</p>
         {archive ? <button className="secondary" type="button" onClick={() => {
           setArchive(undefined)
           setFileError('')

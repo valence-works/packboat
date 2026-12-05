@@ -268,10 +268,8 @@ export default function DeploymentChangePreview({ organization, route, navigate,
     Boolean(selected.monitor && (selected.monitor === selected.application || !inventory?.placements.some(item => item.id === selected.monitor && item.environmentId === selected.environment)))
   return <section className={'dp-page' + (harbor ? ' dp-harbor' : '')} aria-label="HTTP monitoring preview">
     <header className="dp-heading"><div><p className="pb-kicker">{harbor ? 'Harbor construction' : 'Deployment changes'}</p><h1>{selected.execution ? 'Monitoring deployment' : 'Preview HTTP monitoring'}</h1></div>
-      <nav className="dp-controls" aria-label="Preview navigation"><WorkspaceLink route={{ ...location, view: harbor ? 'deployment-preview' : 'harbor-change-preview' }}
-        navigate={navigate} className="secondary">{harbor ? 'View in Workbench' : 'View in Harbor'}</WorkspaceLink>
-        <WorkspaceLink route={{ ...location, view: harbor ? 'harbor-review' : 'deployments', preview: undefined }}
-          navigate={navigate} className="dp-text-link">{harbor ? 'Return to Harbor' : 'Return to deployments'}</WorkspaceLink></nav>
+      <nav className="dp-controls" aria-label="Preview navigation"><WorkspaceLink route={{ ...location, view:'deployments', preview:undefined }}
+        navigate={navigate} className="dp-text-link">Return to deployments</WorkspaceLink></nav>
     </header>
     {inventory && !review && !selected.execution && <OpenExecutions base={base} route={location} navigate={navigate}/>}
     {!result ? <p role="status" className="dp-message">Reading environments and services…</p> : result.error || !inventory ?
