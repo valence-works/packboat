@@ -54,7 +54,7 @@ export async function verifyEnvironmentOverview({owner, developer, outsider, por
     assert.ok(ratio>=minimum,selector+' contrast '+ratio)
   }
   try {
-    await page.goto(href('world'))
+    await page.goto(href('projects'))
     await pressLink(rail.getByRole('link',{name:'Environments',exact:true}))
     await screen.getByRole('heading',{name:'Environments',exact:true}).waitFor()
     await cards.getByRole('link',{name:'Open environment Empty sandbox',exact:true}).waitFor()

@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { request } from '../api'
-import { Inspector } from '../design/Primitives'
 import { PlacementDeploymentHeader } from './PlacementDeploymentHeader'
 import type { ExternalLaunch, ImageReview, OrchardBinding } from './registryImage'
 
@@ -150,7 +149,7 @@ export function ApplicationTemplate({ template, base, token, canLaunch, launchin
         !detail.contractAvailable ? <p role="status">The selected template contract is unavailable on the local runner.</p> :
         !allowedStorage ? <p role="status">Storage needs attention before launch.</p> :
         !detail.canManage ? <p role="status">Your access permits inspection of this template.</p> :
-        !canLaunch ? <p role="status">{detail.placement ? 'An available placement Berth is required.' : 'An available organization Berth is required.'}</p> : null}
+        !canLaunch ? <p role="status">{detail.placement ? 'An available placement runtime is required.' : 'An available organization runtime is required.'}</p> : null}
       <div className="harbor-actions">
         {draft ? <>
           <button type="button" className="harbor-primary-action" disabled={!canLaunch || launching}
@@ -164,12 +163,15 @@ export function ApplicationTemplate({ template, base, token, canLaunch, launchin
     {error && <div role="alert" className="notice">{error} <button type="button" className="secondary" onClick={() => {setError(''); setRefresh(value => value + 1)}}>Refresh template</button></div>}
     {draft && draft.id === confirmationId && launchError && <p role="alert" className="notice">{launchError}</p>}
     {workbench && launching && <p role="status">Submitting the reviewed deployment…</p>}
-    <div className="harbor-actions"><button type="button" disabled={launching} onClick={onInspect}>{workbench ? 'Back to placement deployment' : 'Inspect Berth'}</button></div>
+    <div className="harbor-actions"><button type="button" disabled={launching} onClick={onInspect}>{workbench ? 'Back to placement deployment' : 'Back to deployments'}</button></div>
   </>
   if (workbench) return <section className="pb-panel placement-deployment-panel" aria-label="Placement deployment review">
     <PlacementDeploymentHeader title={draft ? reviewTitle : environment ? 'Prepare deployment to ' + environment : title}
       step={draft ? 'review' : 'inputs'}/>
     {content}
   </section>
-  return <Inspector title={draft ? reviewTitle : title} eyebrow="Application template" className="harbor-inspector">{content}</Inspector>
+  return <section className="pb-panel placement-deployment-panel" aria-label="Application template deployment">
+    <PlacementDeploymentHeader title={draft ? reviewTitle : title} name="Application template" step={draft ? 'review' : 'inputs'}/>
+    {content}
+  </section>
 }

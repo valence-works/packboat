@@ -75,10 +75,10 @@ export function DependencyInspector({ organization, selection, graph, data, rout
     {placed && !placed.monitoringExecutionId && <section><h3>Recorded deployment</h3>
       {recorded ? <><p className="bm-record">Revision <strong>{recorded.revision}</strong></p><code className="bm-record">{recorded.image}</code>
         <p>Completed {asTime(recorded.completedUtc)}</p>
-        {placed.project && <WorkspaceLink route={{ ...route, project: placed.project.id, view: 'harbor-review', operation: recorded.id, harbor: { facility: 'hosted-berth' } }} navigate={navigate}>Inspect hosted operation</WorkspaceLink>}
+        {placed.project && <WorkspaceLink route={{ ...route, project: placed.project.id, view: 'hosted-deployment', operation: recorded.id, harbor: undefined }} navigate={navigate}>Inspect hosted operation</WorkspaceLink>}
       </> : placed.localLaunchId ? <><p>Local Berth launch</p><code className="bm-record">{placed.localLaunchId}</code>
         {placed.project && route.mapLayer === 'evidence' && <WorkspaceLink route={{
-          ...route, project: placed.project?.id, view: placed.project ? 'harbor-review' : 'deployments', operation: undefined,
+          ...route, project: placed.project?.id, view: placed.project ? 'project-runtime' : 'deployments', operation: undefined,
           harbor: { facility: placed.project ? 'berth' : undefined, launch: placed.localLaunchId, berthTab: 'history' },
         }} navigate={navigate}>Inspect recorded launch</WorkspaceLink>}
       </> : <p>{!placed.project ? 'No deployment is linked to this placement.' : data.canManage ? 'No hosted operation is linked to this placement.' : 'Hosted operation details require owner access.'}</p>}
@@ -107,7 +107,6 @@ export function DependencyInspector({ organization, selection, graph, data, rout
       preview:{ environment:placed.environment.id, application:placed.monitoringExecutionId ? undefined : realization?.id, execution:placed.monitoringExecutionId } }}
       navigate={navigate}>{placed.monitoringExecutionId ? 'View monitoring deployment' : 'Add monitoring to this application'}</WorkspaceLink>}
     {route.view === 'business-map' && projectId && <div className="bm-project-links">
-      <WorkspaceLink route={{ ...route, project: projectId, view: 'harbor-review', operation: undefined, harbor: { facility: 'workshop', resource: projectId } }} navigate={navigate}>Open project in Harbor</WorkspaceLink>
       <WorkspaceLink route={{ ...route, project: projectId, view: 'project', operation: undefined, harbor: undefined }} navigate={navigate}>Open project in Workbench</WorkspaceLink>
     </div>}
   </aside>

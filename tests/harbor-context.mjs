@@ -7,30 +7,35 @@ export async function proveHarborContext({ owner, outsider, login, portalUrl, pu
   const digest = image.split('@')[1]
   const projectUrl = new URL(portalUrl)
   projectUrl.search = new URLSearchParams({ organization: project.organizationId, project: project.id, operation: publication, view: 'candidates' })
+  const harborUrl = new URL(portalUrl)
+  harborUrl.search = new URLSearchParams({ organization:project.organizationId, project:project.id,
+    view:'harbor-review', facility:'yard', digest, publication })
+  const workshopBookmark = operation => {
+    const url = new URL(harborUrl)
+    url.search = new URLSearchParams({organization:project.organizationId, project:project.id,
+      view:'harbor-review', facility:'workshop', resource:project.id, operation})
+    return url.href
+  }
   const start = await owner.context.newPage()
-  let harborUrl
   try {
     await start.goto(projectUrl.href)
-    const show = start.getByRole('link', { name: 'Show image in Harbor', exact: true })
-    await show.waitFor()
-    harborUrl = new URL(await show.getAttribute('href'), portalUrl)
-    assert.equal(harborUrl.searchParams.get('digest'), digest)
-    assert.equal(harborUrl.searchParams.get('publication'), publication)
+    await start.getByRole('heading', { name: 'Published candidate' }).waitFor()
+    assert.equal(await start.getByRole('link', {name:'Show image in Harbor',exact:true}).count(),0)
   } finally { await start.close() }
 
   const forbidden = await outsider.context.newPage()
   try {
     await forbidden.goto(harborUrl.href)
     await forbidden.getByText('This project is unavailable.', { exact: true }).waitFor()
-    assert.equal(await forbidden.getByRole('region', { name: 'Cargo Yard' }).count(), 0)
+    assert.equal(await forbidden.getByRole('region', { name: 'Published images' }).count(), 0)
   } finally { await forbidden.close() }
 
   const actor = await login('pilot-owner@example.invalid', harborUrl.href)
   const { page } = actor
   try {
     await page.setViewportSize({ width: 1440, height: 1000 })
-    const harbor = page.getByRole('region', { name: 'Artisan Harbor', exact: true })
-    const cargo = harbor.getByRole('region', { name: 'Cargo Yard', exact: true })
+    const harbor = page.getByRole('region', { name: 'Project delivery', exact: true })
+    const cargo = harbor.getByRole('region', { name: 'Published images', exact: true })
     const available = cargo.getByRole('status').getByText('Available in registry', { exact: true })
     const exact = cargo.getByText('docker pull ' + image, { exact: true })
     const writes = []
@@ -38,27 +43,27 @@ export async function proveHarborContext({ owner, outsider, login, portalUrl, pu
     await exact.waitFor()
     await available.waitFor()
     await cargo.getByRole('link', { name: 'View source build', exact: true }).click()
-    await page.getByRole('link', { name: 'Show build in Harbor', exact: true }).click()
-    const workshop = harbor.getByRole('complementary', { name: project.name + ' inspector' })
-    await workshop.getByText(buildId, { exact: true }).waitFor()
-    await workshop.getByRole('link', { name: 'Open workbench' }).click()
     assert.equal(new URL(page.url()).searchParams.get('operation'), buildId)
-    await page.getByRole('link', { name: 'Review source plan', exact: true }).click()
-    await page.getByRole('link', { name: 'Show plan in Harbor', exact: true }).click()
-    await workshop.getByText(planId, { exact: true }).waitFor()
+    await page.goto(workshopBookmark(buildId))
+    const details = page.getByRole('region',{name:'Operation details'})
+    await details.getByRole('heading',{name:'Build record',exact:true}).waitFor()
+    assert.equal(new URL(page.url()).searchParams.get('operation'),buildId)
+    await page.getByRole('link',{name:'Review source plan',exact:true}).click()
+    assert.equal(new URL(page.url()).searchParams.get('operation'),planId)
+    await page.goto(workshopBookmark(planId))
+    await details.waitFor()
+    assert.equal(new URL(page.url()).searchParams.get('operation'),planId)
     await page.reload()
-    await workshop.getByText(planId, { exact: true }).waitFor()
+    await details.waitFor()
     await page.goBack()
-    await page.getByRole('region', { name: 'Operation details' }).waitFor()
-    assert.equal(new URL(page.url()).searchParams.get('operation'), planId)
+    await details.waitFor()
+    assert.equal(new URL(page.url()).searchParams.get('operation'),planId)
     await page.goForward()
-    await workshop.getByText(planId, { exact: true }).waitFor()
+    await details.waitFor()
 
-    const wrongOperation = new URL(page.url())
-    wrongOperation.searchParams.set('operation', otherProjectBuild)
+    const wrongOperation = new URL(workshopBookmark(otherProjectBuild))
     await page.goto(wrongOperation.href)
-    await workshop.getByText('This operation is unavailable in this project.').waitFor()
-    assert.equal(await workshop.getByRole('link', { name: 'Open workbench' }).count(), 0)
+    await details.getByText('Operation unavailable',{exact:true}).waitFor()
     const unavailable = new URL(harborUrl)
     unavailable.searchParams.set('digest', 'sha256:' + 'f'.repeat(64))
     await page.goto(unavailable.href)
@@ -98,8 +103,7 @@ export async function proveHarborContext({ owner, outsider, login, portalUrl, pu
     await form.getByRole('button', { name: 'Cancel' }).click()
     const occupancy = await (await owner.context.request.get(owner.api + '/berth')).json()
     assert.ok(occupancy.enabled && !occupancy.run?.containerId)
-    const berth = harbor.getByRole('button', { name: /^Service Berth, Container runtime,/ })
-    await crate.dragTo(berth, { steps: 20 })
+    await cargo.getByRole('button',{name:'Launch container',exact:true}).click()
     await form.getByText(image, { exact: true }).waitFor()
     await form.getByLabel('App path').fill('/demo/hello?from=harbor')
     await page.reload()
@@ -116,7 +120,7 @@ export async function proveHarborContext({ owner, outsider, login, portalUrl, pu
     assert.equal(run.launch.publicationId, publication)
     assert.equal(run.image, image)
     assert.equal(run.launch.appPath, '/demo/hello?from=harbor')
-    const inspector = harbor.getByRole('complementary', { name: 'Service Berth inspector' })
+    const inspector = page.getByRole('region',{name:'Project runtime receipt'})
     const app = inspector.getByRole('link', { name: 'Open app' })
     await app.waitFor()
     const url = await app.getAttribute('href')
@@ -130,6 +134,6 @@ export async function proveHarborContext({ owner, outsider, login, portalUrl, pu
     await inspector.getByText('Stopped', { exact: true }).waitFor()
     await inspector.getByRole('button', { name: 'Remove container', exact: true }).click()
     await inspector.getByRole('button', { name: 'Confirm removal' }).click()
-    await inspector.getByText('The pad is vacant.').waitFor()
+    await inspector.getByText('No active deployment').waitFor()
   } finally { await actor.context.close() }
 }

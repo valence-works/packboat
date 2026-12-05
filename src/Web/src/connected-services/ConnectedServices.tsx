@@ -176,10 +176,9 @@ export default function ConnectedServices({ organization, route, navigate, recor
   const selectHeartbeat = (heartbeat: number) => navigate({ ...route, heartbeat: String(heartbeat) })
   const list = index?.value, run = detail?.value
   const returnView = route.mapLayer || route.view === 'business-connected-services' ? 'business-map'
-    : route.view === 'harbor-connected-services' ? route.project ? 'harbor-review' : 'world'
     : route.project ? 'releases' : 'deployments'
   const returnLabel = route.mapLayer ? 'Return to layered map' : {
-    'business-map': 'Return to Business map', 'harbor-review': 'Return to Harbor', world: 'Return to World',
+    'business-map': 'Return to Business map',
     releases: 'Return to Releases', deployments: 'Return to deployments',
   }[returnView]
   const destination = (observation?: string, nextService?: string) => ({ ...route, observation, service: nextService,
@@ -196,7 +195,7 @@ export default function ConnectedServices({ organization, route, navigate, recor
         navigate={next => { document.getElementById('workspace-main')?.focus({ preventScroll: true }); navigate(next) }} className="project-text-link">
         {returnLabel}</WorkspaceLink>
     </header>
-    <div className="cs-controls"><nav aria-label="Recorded run views">{(Object.keys(connectedViews) as ConnectedView[]).map(view =>
+    <div className="cs-controls"><nav aria-label="Recorded run views">{(Object.keys(connectedViews) as ConnectedView[]).filter(view=>view !== 'harbor-connected-services').map(view =>
       <WorkspaceLink key={view} route={{ ...route, view }} current={view === route.view} navigate={navigate}>{connectedViews[view]}</WorkspaceLink>)}</nav>
       {list && list.length > 0 && <label>Recorded run<select value={id ?? ''} onChange={event => navigate(destination(event.target.value, service))}>
         {!id && <option value="">Select a recorded run</option>}

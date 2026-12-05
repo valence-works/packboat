@@ -46,7 +46,7 @@ export async function proveEssentialsDevelopment({ owner, portalUrl, docker, unt
     await navigate('marketplace', { catalog: 'applications' })
     await page.getByRole('link', { name: 'Inspect Essentials template', exact: true }).click()
     await page.getByRole('button', { name: 'Review Elsa Essentials Development deployment', exact: true }).click()
-    const review = page.getByRole('complementary', { name: 'Review Elsa Essentials Development deployment inspector' })
+    const review = page.getByRole('region', { name: 'Application template deployment' })
     await review.getByText(manifest.artifact.digest, { exact: true }).waitFor()
     await review.getByText(info.contractDigest, { exact: true }).waitFor()
     await review.getByText(storageState, { exact: true }).waitFor()
@@ -160,7 +160,7 @@ export async function proveEssentialsDevelopment({ owner, portalUrl, docker, unt
       .filter(name => ['elsa-essentials.db', 'elsa-kernel.db', 'identity.db'].includes(name))
     for (const file of ['elsa-essentials.db', 'elsa-kernel.db']) assert.ok(retainedFiles.includes(file), file + ' is absent from the retained volume')
 
-    const berthInspector = page.getByRole('complementary', { name: 'Organization Berth inspector' })
+    const berthInspector = page.getByRole('region', { name: 'Organization deployment receipt' })
     await berthInspector.getByText('HTTP probe · Healthy', { exact: true }).waitFor()
     await berthInspector.getByRole('button', { name: 'Config' }).click()
     await berthInspector.getByText(initial.binding.volumeName, { exact: true }).waitFor()

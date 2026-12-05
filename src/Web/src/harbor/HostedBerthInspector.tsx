@@ -120,6 +120,7 @@ function OperationDetails({ job }: { job: HostedOperation }) {
 }
 
 export function HostedBerthInspector({ root, token, hosted, owner, registry, route, navigate }: Props) {
+  const conventional = route.view === 'hosted-deployment'
   const { inventory, error, refresh } = hosted
   const target = inventory?.target, operation = route.operation, harbor = route.harbor
   const requested = Boolean(harbor?.publication || harbor?.digest)
@@ -130,8 +131,10 @@ export function HostedBerthInspector({ root, token, hosted, owner, registry, rou
     return { ...route, operation: id, harbor: { facility: 'hosted-berth', zoom: harbor?.zoom } }
   }
   const linkSource = job ? { id: job.publicationId, digest: job.digest } : operation ? undefined : candidate
-  return <aside aria-label="Hosted Berth" className="pb-inspector harbor-inspector harbor-hosted grid min-w-0">
-    <div className="pb-entity-heading"><EntityIcon kind="target" size={44}/><div><p className="pb-kicker">Cloud runtime</p><h2>Hosted Berth</h2></div></div>
+  const content = <>
+    <div className="pb-entity-heading"><EntityIcon kind="target" size={36}/>
+      {conventional ? <h1>Hosted deployment</h1> : <div><p className="pb-kicker">Cloud runtime</p><h2>Hosted Berth</h2></div>}
+    </div>
     {!owner ? <p role="status">Hosted deployment access requires an organization owner.</p> : <>
       {error && <p className="notice" role="alert">{error}</p>}
       {!inventory && !error && <p role="status">Reading hosted target…</p>}
@@ -147,13 +150,14 @@ export function HostedBerthInspector({ root, token, hosted, owner, registry, rou
           {candidate && destination ? <>
             <strong className="wrap-anywhere">{candidate.packageId} {candidate.version}</strong>
             <code className="text-sm wrap-anywhere">{candidate.digest}</code>
-            {target && <DeploymentApproval key={candidate.id + target.id + destination} harbor root={root} token={token} hosted={hosted}
+            {target && <DeploymentApproval key={candidate.id + target.id + destination} harbor={!conventional} root={root} token={token} hosted={hosted}
               candidate={{ id: candidate.id, image: destination + '@' + candidate.digest }} onQueued={id => navigate(operationRoute(id))}/>}
           </> : <p role="status">{selection.error || (selection.pending ? 'Reading the selected publication…' : 'The exact publication and digest are unavailable in this project.')}</p>}
         </section>}
       {linkSource && <div className="flex flex-wrap gap-2">
-        <WorkspaceLink route={{ ...route, operation: undefined, harbor: { facility: 'yard', publication: linkSource.id, digest: linkSource.digest } }}
-          navigate={navigate} className="project-text-link">Open publication in Cargo Yard</WorkspaceLink>
+        <WorkspaceLink route={conventional ? { ...route, view:'candidates', operation:linkSource.id, harbor:undefined } :
+          { ...route, operation: undefined, harbor: { facility: 'yard', publication: linkSource.id, digest: linkSource.digest } }}
+          navigate={navigate} className="project-text-link">{conventional ? 'Open published candidate' : 'Open publication in Cargo Yard'}</WorkspaceLink>
         <WorkspaceLink route={{ view: 'blueprint', organization: route.organization, project: route.project, environment: route.environment,
           operation: linkSource.id, deployment: job ? job.id : undefined }} navigate={navigate} className="project-text-link">Open Blueprint</WorkspaceLink>
       </div>}
@@ -165,9 +169,14 @@ export function HostedBerthInspector({ root, token, hosted, owner, registry, rou
           </WorkspaceLink>
         </li>)}</ul>
       </nav>}
-      {!operation && !requested && target && registry && <WorkspaceLink route={{ ...route, operation: undefined, harbor: { facility: 'yard' } }}
+      {!conventional && !operation && !requested && target && registry && <WorkspaceLink route={{ ...route, operation: undefined, harbor: { facility: 'yard' } }}
         navigate={navigate} className="project-text-link">Choose a publication in Cargo Yard</WorkspaceLink>}
       <button type="button" className="secondary justify-self-start" onClick={() => { refresh(); selection.refresh() }}>Refresh hosted target</button>
     </>}
-  </aside>
+    {conventional && !linkSource && <WorkspaceLink route={{ ...route, view:'candidates', operation:harbor?.publication, harbor:undefined }}
+      navigate={navigate} className="project-text-link">Back to candidates</WorkspaceLink>}
+  </>
+  return conventional
+    ? <section aria-label="Hosted deployment" className="pb-panel placement-deployment-panel grid min-w-0 gap-4">{content}</section>
+    : <aside aria-label="Hosted Berth" className="pb-inspector harbor-inspector harbor-hosted grid min-w-0">{content}</aside>
 }

@@ -1,49 +1,220 @@
 import assert from 'node:assert/strict'
+import { join } from 'node:path'
+import { writeFile } from 'node:fs/promises'
 
-// Run in the developer's authenticated browser. World layout and sample recipes
-// must never issue an infrastructure command, even when linked to a real project.
-export async function provePortalWorld(context, project, portalUrl) {
-  const page = await context.newPage()
-  const writes = []
+// Exercise in the real signed-in portal. Direct legacy links are compatibility cases, not the normal journey.
+export async function provePortalWorld(context, project, portalUrl, directory, focused) {
+  const org = project.organizationId
+  const fresh = focused && await focused.freshOwner()
+  const page = fresh?.page ?? await context.newPage()
+  const writes = [], errors = [], reviews = []
   page.on('request', req => {
-    if (new URL(req.url()).pathname.startsWith('/api/') && !['GET', 'HEAD', 'OPTIONS'].includes(req.method())) writes.push(req.method() + ' ' + req.url())
+    const path = new URL(req.url()).pathname
+    if (!path.startsWith('/api/') || ['GET', 'HEAD', 'OPTIONS'].includes(req.method())) return
+    if (path.endsWith('/review') && path.includes('/runtime/templates/')) reviews.push(path)
+    else writes.push(req.method() + ' ' + path)
   })
+  page.on('pageerror', error => errors.push(error.message))
+  const href = (view, query={}) => portalUrl + '/?' + new URLSearchParams({ view, organization:org, ...query })
+  const params = () => new URL(page.url()).searchParams
+  const top = page.getByRole('navigation', { name: 'Packboat' })
+  const rail = page.getByRole('navigation', { name: 'Workspace', exact:true })
+  const crumb = page.getByLabel('Current location')
+  const brand = page.locator('.pb-brand-link')
+  const projects = page.getByRole('heading', {name:'Projects',exact:true})
+  const projectLink = page.getByRole('list', {name:'Image projects'}).getByRole('link',{name:project.name,exact:true})
+  const projectHeading = page.getByRole('heading',{name:project.name,exact:true})
+  async function press(link) {
+    await link.focus()
+    await page.keyboard.press('Enter')
+  }
+  async function conventional() {
+    assert.equal(await page.locator('.pb-world,.harbor-map,.workshop-berth-art svg').count(),0)
+    assert.equal(await top.getByRole('link',{name:/^(World|Harbor)$/}).count(),0)
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'Workspace overflowed')
+  }
+  async function capture(name) {
+    if (!focused) return
+    await page.evaluate(async () => {
+      window.scrollTo(0,0)
+      await Promise.all(Array.from(document.images, img => img.decode().catch(() => undefined)))
+    })
+    await page.screenshot({path:join(directory,'task-first-'+name+'.png'),animations:'disabled',fullPage:true})
+  }
   try {
-    await page.goto(portalUrl + '/?' + new URLSearchParams({ view: 'world', organization: project.organizationId, project: project.id }))
-    const top = page.getByRole('navigation', { name: 'Packboat' })
-    await page.getByRole('heading', { name: 'Your world starts here' }).waitFor()
-    await page.getByRole('button', { name: 'Create environment', exact: true }).first().click()
-    await page.getByLabel('Environment name').fill('Development')
-    await page.getByLabel('Project', { exact: true }).selectOption(project.id)
-    await page.getByRole('button', { name: 'Create preview island' }).click()
-    const island = page.getByRole('button', { name: 'Development', exact: true })
-    await island.waitFor()
-    const id = new URL(page.url()).searchParams.get('environment')
-    assert.ok(id)
+    if (!fresh) await page.goto(portalUrl)
+    const actor = fresh ?? { context }
+    const orgs = await (await actor.context.request.get(portalUrl+'/api/organizations')).json()
+    const organization = orgs.find(value => value.id === org)
+    assert.ok(organization)
+    for (const width of [1440,320]) {
+      await page.setViewportSize({width,height:width===320 ? 880 : 960})
+      if (width === 320) await page.goto(portalUrl)
+      await projects.waitFor()
+      await conventional()
+      await capture('projects-'+width)
+      await press(projectLink)
+      await projectHeading.waitFor()
+      assert.equal(params().get('project'),project.id)
+      await conventional()
+      const tab = page.getByRole('navigation',{name:'Project workspace'})
+      await press(tab.getByRole('link',{name:'Build and publish',exact:true}))
+      await page.getByRole('region',{name:'Build and publish',exact:true}).waitFor()
+      await conventional()
+      assert.equal(await page.getByRole('link',{name:/Show .* in Harbor/}).count(),0)
+      await capture('build-and-publish-'+width)
+      await page.reload()
+      await page.getByRole('region',{name:'Build and publish',exact:true}).waitFor()
+      await page.goBack()
+      await tab.getByRole('link',{name:'Build plan',exact:true}).and(page.locator('[aria-current="page"]')).waitFor()
+      await page.goForward()
+      await page.getByRole('region',{name:'Build and publish',exact:true}).waitFor()
+      await press(rail.getByRole('link',{name:'Environments',exact:true}))
+      const environments = page.getByRole('region',{name:'Environments',exact:true})
+      await environments.waitFor()
+      assert.equal(await page.evaluate(()=>document.activeElement?.id),'workspace-main')
+      if (focused) {
+        const staging = environments.getByRole('link',{name:'Open environment Staging',exact:true})
+        await press(staging)
+        await environments.getByRole('complementary',{name:'Dependency inspector'}).getByRole('heading',{name:'Staging',exact:true}).waitFor()
+        const selected = page.url()
+        assert.ok(params().get('mapEnvironment'))
+        await page.reload()
+        await environments.getByRole('complementary',{name:'Dependency inspector'}).getByRole('heading',{name:'Staging',exact:true}).waitFor()
+        assert.equal(page.url(),selected)
+      }
+      await conventional()
+      await capture('environments-'+width)
+      const previous = page.url()
+      await press(crumb.getByRole('link',{name:organization.name,exact:true}))
+      await projects.waitFor()
+      assert.equal(params().get('view'),'projects')
+      assert.equal(params().has('project'),false)
+      await page.goBack()
+      await environments.waitFor()
+      assert.equal(page.url(),previous)
+      await page.goForward()
+      await projects.waitFor()
+      await top.getByRole('link',{name:'Marketplace',exact:true}).click()
+      await page.getByRole('heading',{name:'Applications',exact:true}).waitFor()
+      assert.equal(await page.getByRole('heading',{name:'Discover ingredients'}).count(),0)
+      if (focused) {
+        const arm64 = focused.docker('version','--format','{{.Server.Arch}}') === 'arm64'
+        const app = arm64 ? 'Elsa Essentials Development' : 'Orchard'
+        await press(page.getByRole('link',{name:arm64 ? 'Inspect Essentials template' : 'Inspect template',exact:true}))
+        const stock = page.getByRole('region',{name:'Application template deployment'})
+        const review = 'Review '+app+' deployment'
+        await stock.getByRole('button',{name:review,exact:true}).press('Enter')
+        await stock.getByRole('heading',{name:review,exact:true}).waitFor()
+        await stock.getByRole('button',{name:'Confirm '+app+' deployment',exact:true}).waitFor()
+        await conventional()
+        await capture('stock-review-'+width)
+        await press(stock.getByRole('button',{name:'Back to deployments',exact:true}))
+        await page.getByRole('region',{name:'Organization deployment receipt'}).waitFor()
+        await press(page.getByRole('link',{name:'Deploy a registry image',exact:true}))
+        const registry = page.getByRole('region',{name:'Registry image deployment'})
+        await registry.getByRole('heading',{name:'Deploy a registry image',exact:true}).waitFor()
+        assert.equal(params().get('source'),'registry')
+        await page.reload()
+        await registry.getByLabel('Registry source').waitFor()
+        await conventional()
+        await capture('registry-inputs-'+width)
+        await page.goBack()
+        await page.getByRole('region',{name:'Organization deployment receipt'}).waitFor()
+        await page.goForward()
+        await registry.waitFor()
+      }
+      await press(brand)
+      await projects.waitFor()
+      assert.equal(params().get('view'),'projects')
+      assert.equal(params().get('organization'),org)
+      assert.equal(params().has('project'),false)
+    }
+    await page.setViewportSize({width:1440,height:960})
+    await page.goto(href('marketplace',{project:project.id,catalog:'applications'}))
+    await page.getByRole('heading',{name:'Applications',exact:true}).waitFor()
+    await press(page.getByRole('link',{name:'Package library',exact:true}))
+    await page.getByRole('heading',{name:'Package library',exact:true}).waitFor()
+    assert.equal(params().get('project'),project.id)
+
+    const discardedPreview = 'local-preview-only'
+    await page.goto(href('world',{project:project.id,environment:discardedPreview}))
+    await projectHeading.waitFor()
+    assert.equal(params().has('view'),false)
+    assert.equal(params().has('environment'),false)
+    await conventional()
+    await page.goto(href('world'))
+    await projects.waitFor()
+    assert.equal(params().get('view'),'projects')
+    await conventional()
+    await page.goto(href('harbor-review',{project:project.id,facility:'berth',berthTab:'history',zoom:145,study:'construction'}))
+    const runtime = page.getByRole('region',{name:'Project runtime receipt',exact:true})
+    await runtime.getByRole('heading',{name:'Local runtime'}).waitFor()
+    assert.equal(params().get('view'),'project-runtime')
+    assert.equal(params().get('project'),project.id)
+    assert.equal(params().get('berthTab'),'history')
+    assert.equal(params().has('zoom') || params().has('study'),false)
+    const address = page.url()
     await page.reload()
-    await island.waitFor()
-    await page.getByRole('button', { name: 'Enter Harbor' }).click()
-    await page.getByRole('region', { name: 'Harbor map' }).waitFor()
-    assert.equal(new URL(page.url()).searchParams.get('project'), project.id)
-    await top.getByRole('link', { name: 'World' }).click()
-    await island.waitFor()
-    assert.equal(new URL(page.url()).searchParams.get('environment'), id)
-    await top.getByRole('link', { name: 'Marketplace' }).click()
-    const filter = page.getByRole('searchbox', { name: 'Search ingredients' })
-    await filter.fill('unmatched ingredient')
-    await page.getByRole('heading', { name: 'No matching ingredients' }).waitFor()
-    await page.getByRole('button', { name: 'Clear filters' }).click()
-    const add = page.getByRole('button', { name: 'Include Elsa 4 in recipe' })
-    await add.focus()
-    await add.press('Space')
-    await page.getByRole('button', { name: 'Review draft recipe' }).click()
-    await page.getByRole('heading', { name: 'Recipe review' }).waitFor()
-    await page.getByRole('button', { name: 'Edit recipe' }).click()
-    await page.getByRole('button', { name: 'Remove Elsa 4 from recipe' }).click()
-    await page.getByRole('heading', { name: 'Your recipe is empty' }).waitFor()
-    await page.getByRole('link', { name: 'Package library' }).click()
-    await page.getByRole('heading', { name: 'Package library' }).waitFor()
-    assert.equal(new URL(page.url()).searchParams.get('project'), project.id)
-    assert.deepEqual(writes, [])
-  } finally { await page.close() }
+    await runtime.waitFor()
+    assert.equal(page.url(),address)
+    await conventional()
+    await press(brand)
+    await projects.waitFor()
+    await page.goBack()
+    await runtime.waitFor()
+    assert.equal(page.url(),address)
+    await page.goto(href('harbor-review',{project:project.id,study:'studies'}))
+    await projectHeading.waitFor()
+    assert.equal(params().has('study'),false)
+    await conventional()
+    await top.getByRole('link',{name:'Business map',exact:true}).click()
+    await page.getByRole('heading',{name:'Business map',exact:true}).waitFor()
+    assert.equal(await page.getByText('Visual studies',{exact:true}).count(),0)
+    await conventional()
+
+    if (focused) {
+      const resources = await (await actor.context.request.get(portalUrl+'/api/orgs/'+org+'/workspace')).json()
+      const registry = resources.resources.find(row => row.kind === 'Registry')
+      assert.ok(registry)
+      const registryBookmark = href('harbor-review',{project:project.id,facility:'yard',registry:registry.id})
+      await page.goto(registryBookmark)
+      const selectedRegistry = page.getByRole('complementary',{name:registry.name+' inspector',exact:true})
+      await selectedRegistry.getByText(registry.address,{exact:true}).waitFor()
+      assert.equal(params().get('view'),'registries')
+      assert.equal(params().get('registry'),registry.id)
+      await page.reload()
+      await selectedRegistry.getByText(registry.address,{exact:true}).waitFor()
+      await conventional()
+      const another = focused.member.page
+      await another.goto(href('world',{project:project.id,environment:discardedPreview}))
+      await another.getByRole('heading',{name:project.name,exact:true}).waitFor()
+      const select = another.getByLabel('Workspace organization')
+      const previous = another.url()
+      const other = await select.locator('option').evaluateAll(options=>options.find(option=>!option.selected).value)
+      await select.selectOption(other)
+      await another.getByRole('heading',{name:'Projects',exact:true}).waitFor()
+      const next = new URL(another.url()).searchParams
+      assert.equal(next.get('view'),'projects')
+      assert.equal(next.get('organization'),other)
+      assert.equal(next.has('project') || next.has('environment'),false)
+      await another.goBack()
+      await another.getByRole('heading',{name:project.name,exact:true}).waitFor()
+      assert.equal(another.url(),previous)
+      await another.goto(href('deployments',{source:'registry'}))
+      await another.getByRole('heading',{name:'Deployment access required',exact:true}).waitFor()
+      assert.equal(await another.getByRole('region',{name:'Organization deployment harbor'}).count(),0)
+    }
+    assert.deepEqual(writes,[])
+    assert.deepEqual(errors,[])
+    if (focused) {
+      assert.equal(reviews.length,2)
+      await writeFile(join(directory,'task-first-workspace.json'),JSON.stringify({
+        widths:[1440,320], freshSignIn:true, selectedEnvironment:'Staging', reviewedStockTemplate:true,
+        templateReviewRequests:reviews.length, infrastructureWrites:writes.length, pageErrors:errors.length,
+        legacyWorldAndHarborRedirect:true, registryBookmark:true, organizationReturn:true, browserBackForward:true,
+      },null,2)+'\n')
+    }
+    console.log('Task-first workspace: signed-in Projects, environment and deployment entry; conventional project controls; legacy bookmark redirects and native browser history. No infrastructure writes.')
+  } finally { if (fresh) await fresh.context.close(); else await page.close() }
 }

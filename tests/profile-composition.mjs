@@ -10,7 +10,8 @@ export async function composeProfile(page, portalUrl, projectId, evidence, decis
   const overflow = async () => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   try {
     await page.goto(portalUrl + '?view=harbor-review&facility=supply&project=' + projectId)
-    await page.getByRole('link', { name: 'Find packages', exact: true }).click()
+    await page.getByRole('heading',{name:'Package library',exact:true}).waitFor()
+    await page.getByRole('link', { name:'Add packages', exact:true }).click()
     await page.setViewportSize({width:1440,height:950})
     const pre = page.getByLabel('Include prerelease versions')
     const q = page.getByLabel('Search packages', {exact:true})

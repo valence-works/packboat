@@ -2,7 +2,7 @@ import { publishRegistryFixture } from './registry-image.mjs'
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 
-export async function proveExternalImage({ owner, other, portalUrl, repositoryHost, registry, docker, until, localImages, containers, directory }) {
+export async function proveExternalImage({ owner, other, portalUrl, repositoryHost, registry, docker, until, localImages, containers, directory, reviewOnly = false }) {
   const org = owner.project.organizationId
   const root = portalUrl + '/api/orgs/' + org + '/runtime'
   const page = await owner.context.newPage()
@@ -29,7 +29,7 @@ export async function proveExternalImage({ owner, other, portalUrl, repositoryHo
     await publishRegistryFixture(docker, registry, tag, directory)
     await page.goto(portalUrl + '/?' + new URLSearchParams({ view: 'deployments', organization: org }))
     const harbor = page.getByRole('region', { name: 'Organization deployments' })
-    await harbor.getByRole('button', { name: 'Deploy a registry image' }).click()
+    await harbor.getByRole('link', { name: 'Deploy a registry image' }).click()
     await page.getByLabel('Registry source', { exact: true }).selectOption(source.id)
     await page.getByLabel('Repository', { exact: true }).fill(repository)
     await page.getByLabel('Tag or digest').fill('fixture')
@@ -39,7 +39,7 @@ export async function proveExternalImage({ owner, other, portalUrl, repositoryHo
     await page.getByLabel('Application path').fill('/v2/')
     const resolving = page.waitForResponse(response => response.url() === root + '/review' && response.request().method() === 'POST')
     await page.getByRole('button', { name: 'Review deployment' }).click()
-    const review = page.getByRole('complementary', { name: 'Review deployment inspector' })
+    const review = page.getByRole('region', { name: 'Registry image deployment' })
     await review.getByText('Unknown · external registry image', { exact: true }).waitFor()
     const digest = await review.locator('dt').filter({ hasText: 'Exact deployment digest' }).locator('+ dd').innerText()
     assert.match(digest, /^sha256:[a-f0-9]{64}$/)
@@ -54,8 +54,19 @@ export async function proveExternalImage({ owner, other, portalUrl, repositoryHo
       assert.match((await altered.json()).error, /inputs changed/)
     }
     assert.equal((await (await owner.context.request.get(root + '/berth')).json()).run, null)
+    if (reviewOnly) {
+      for (const width of [1440,320]) {
+        await page.setViewportSize({width,height:width===320 ? 880 : 960})
+        assert.equal(await page.locator('.harbor-map').count(),0)
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
+        await page.screenshot({path:resolve(directory,'task-first-registry-review-'+width+'.png'),animations:'disabled',fullPage:true})
+      }
+      assert.equal(requests.length,1)
+      console.log('External OCI review: exact digest on desktop and at 320px with no deployment command.')
+      return { digest, launches:0 }
+    }
     await review.getByRole('button', { name: 'Confirm deployment' }).click()
-    const inspector = harbor.getByRole('complementary', { name: 'Organization Berth inspector' })
+    const inspector = harbor.getByRole('region', { name: 'Organization deployment receipt' })
     const endpoint = inspector.getByRole('link', { name: 'Open app' })
     await endpoint.waitFor({ timeout: 90000 })
     await inspector.getByText('External registry image', { exact: true }).waitFor()
@@ -84,7 +95,7 @@ export async function proveExternalImage({ owner, other, portalUrl, repositoryHo
     await inspector.getByText('Stopped', { exact: true }).waitFor()
     await inspector.getByRole('button', { name: 'Remove container' }).click()
     await inspector.getByRole('button', { name: 'Confirm removal' }).click()
-    await inspector.getByText('The pad is vacant.').waitFor()
+    await inspector.getByText('No active deployment',{exact:true}).waitFor()
     assert.equal(docker('ps', '-aq', '--filter', 'id=' + run.containerId), '')
     await inspector.getByRole('button', { name: 'History', exact: true }).click()
     await inspector.getByRole('link', { name: new RegExp(run.launch.id) }).click()
