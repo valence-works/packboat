@@ -35,6 +35,20 @@ The [real application qualification](../reviews/connected-monitoring/application
 
 **Milestone acceptance** requires two or more deployed and connected services on a controlled target, identities that survive refresh, an explicitly reviewed dependency change, an observed failure and recovery, matching observations across the three views, and preserved build/publish/runtime paths. A provider fixture qualifies only the contract it exercises.
 
+## Focused Build Plan and configuration workstream
+
+Owner-prioritized before the broader #64 operations UX and #67 Architecture Explorer; the Connected Harbor's deployment engineering continues independently.
+
+| Order | Work and gate |
+| --- | --- |
+| P0 [#72 package discovery](https://github.com/valence-works/packboat/issues/72) | Task-first package/version selection, shared profile draft, manifest review; design [PR #73](https://github.com/valence-works/packboat/pull/73). |
+| P0 [#77 sparse configuration](https://github.com/valence-works/packboat/issues/77) | Correct required-inference and default-backed overrides, coordinated with [upstream metadata](https://github.com/elsa-workflows/elsa-specifications/issues/6); independent of bindings. |
+| P0 [#79 architecture](https://github.com/valence-works/packboat/issues/79) | Reuse proven Elsa composition and shared resource semantics; decide generic metadata, native projection and environment/runtime boundary. |
+| P1 [#78 shared connection](https://github.com/valence-works/packboat/issues/78) | After #79, prove one PostgreSQL connection across supported consumers, explicit exception, secure runtime binding and existing artifact lifecycle. |
+| P1 [#76 capability-first journey](https://github.com/valence-works/packboat/issues/76) | Design alongside #72/#79; implement with #77/#78; default-backed feature activation, named integrations, intentional customization, reproducible review. |
+
+[Workstream epic #75](https://github.com/valence-works/packboat/issues/75) · [Product and architecture proposal](../discovery/feature-configuration.md). No delivery claims yet. Reuse the existing package discovery design and deployment/resource graph. Keep #50/#51's approved connected deployment work independent.
+
 ## Parallel design review
 
 The [operations experience study #64](https://github.com/valence-works/packboat/issues/64) covers a compact overview, resource inventory, environment comparison, release review, activity and the business map. The initial map and its typed API are available today. The proposed screens reuse the same resource identities, permissions and operations. Design changes return to the owner for visual review. [Working map screenshots](../reviews/handcrafted-portal/README.md#connected-harbor-business-map)
