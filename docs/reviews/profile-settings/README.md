@@ -33,7 +33,30 @@ The first conformance case uses Capability Standard draft revision `94c427cc5f80
 
 The native witness compares explicit null with omission on the same published Jint assembly and CShells version. Its configured and reset shells keep identical sibling overrides and both bind a five-second timeout. The authored plan preserves the distinction. The pinned host cannot carry that distinction into the effective timeout, so an explicit-null portable runtime mapping for this setting is unsupported. A mapping that requires effective null must refuse this projection. Elsa continues to apply its native binding.
 
-The focused browser run writes the reviewed null and reset ZIPs and identifies both plans in `jint-receipt.json`. The separate native witness reports the authored timeout state, effective options, evaluator result and loaded assembly hash for each shell.
+### Recorded qualification
+
+The focused browser and API run used Packboat commit `701d9b6c95ab836ed62a4806e9a3d98f09ac1f76` and the four published archives listed below. `PACKBOAT_JINT_ARCHIVES` pointed to those inputs, and `PORTAL_BROWSER_EXECUTABLE` pointed to local Chrome.
+
+```sh
+node tests/slice.mjs Sqlite --profile-settings
+```
+
+The receipt records the verified default-backed build, the separate null and reset plan IDs, and the byte-for-byte comparison of the earlier null plan after reset. The earlier Jint receipt documents the original qualification. [Explicit-null browser receipt](jint-explicit-null-receipt.json) · [Original qualification receipt](jint-receipt.json)
+
+The native run used the three witness files preserved in `c9fd082f9b215c587297f4279ca7f5e0ce1cbde7`. Those files are identical in the browser-tested revision. From `tests/profile-settings-native`, restore and run the pinned witness.
+
+```sh
+dotnet restore Witness.csproj --source "$PACKBOAT_JINT_ARCHIVES" --source https://api.nuget.org/v3/index.json
+dotnet run --no-restore --project Witness.csproj
+```
+
+| Native shell | Authored `ExecutionTimeout` | Effective timeout | `6 * 7` |
+| --- | --- | --- | --- |
+| `default` | Omitted, Jint enabled with defaults | 5 seconds | `42` |
+| `configured` | Explicit JSON null | 5 seconds | `42` |
+| `reset` | Omitted in the reset fixture, sibling overrides retained | 5 seconds | `42` |
+
+All three shells activated and evaluated successfully. [Native witness JSON output](jint-explicit-null-native.jsonl)
 
 ## Reproduce the checks
 
