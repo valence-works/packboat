@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
+import { environmentViewports, verifyEnvironmentSelection } from './environment-selection.mjs'
 
 export async function verifyEnvironmentOverview({owner, developer, outsider, portalUrl, directory, organizationId, service}) {
   const api = portalUrl + '/api/orgs/' + organizationId + '/system'
@@ -10,6 +11,11 @@ export async function verifyEnvironmentOverview({owner, developer, outsider, por
     headers,data:{name:'Empty sandbox',expectedRevision:0},
   })
   assert.equal(created.status(),201)
+  const repeated = await owner.context.request.put(api + '/environments/' + isolatedId, {
+    headers,data:{name:'Empty sandbox',expectedRevision:0},
+  })
+  assert.equal(repeated.status(),200)
+  assert.equal((await repeated.json()).id,isolatedId)
   const response = await developer.context.request.get(api)
   assert.equal(response.status(),200)
   const data = await response.json()
@@ -17,6 +23,31 @@ export async function verifyEnvironmentOverview({owner, developer, outsider, por
   const placement = data.placements.find(row=>row.environmentId===staging.id && row.serviceId===service.id)
   assert.ok(placement)
   const credential = await developer.context.storageState()
+  for (const viewport of environmentViewports) {
+    const reloadContext = await developer.context.browser().newContext({
+      baseURL: portalUrl,
+      storageState: { ...credential, origins: [] },
+      viewport: { width: viewport.width, height: viewport.height },
+      isMobile: viewport.isMobile,
+      hasTouch: viewport.hasTouch,
+    })
+    try {
+      const writes = []
+      await reloadContext.route('**/api/**', route => {
+        const method = route.request().method()
+        if (['GET', 'HEAD', 'OPTIONS'].includes(method)) return route.continue()
+        writes.push(method)
+        return route.abort()
+      })
+      await verifyEnvironmentSelection(await reloadContext.newPage(), {
+        organizationId, environment: { id: isolatedId, name: 'Empty sandbox' }, viewport,
+      })
+      assert.deepEqual(writes, [])
+    } finally {
+      await reloadContext.close()
+    }
+  }
+  console.log('Environment selection survived reload at 1440 px and at 320 px with touch emulation.')
   const context = await developer.context.browser().newContext({storageState:{...credential,origins:[]},
     viewport:{width:1440,height:940},reducedMotion:'reduce'})
   const page = await context.newPage()
