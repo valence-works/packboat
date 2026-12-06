@@ -1,0 +1,242 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "synthetic-essentials-acceptance-v1",
+  "kind": "synthetic-acceptance-expectations",
+  "sourceCommit": "65f32d796fba640dcec50667bdad7d8fe4b51184",
+  "evidenceFile": "docs/acceptance/essentials-acceptance-evidence.json",
+  "disposition": "not-executed",
+  "scope": "Standalone documentation fixture, not executable inputs, deployed resources, operational results or a new acceptance receipt.",
+  "scenarios": [
+    {
+      "id": "guided-project",
+      "description": "Synthetic custom project lifecycle; generic source assertions are not proof that this project builds the stock Essentials image.",
+      "organizationId": "synthetic-org",
+      "projectId": "synthetic-project",
+      "baseImageId": "synthetic-base",
+      "feedId": "synthetic-feed",
+      "planId": "synthetic-plan",
+      "buildId": "synthetic-build",
+      "publicationId": "synthetic-publication",
+      "reviewedSettings": {
+        "greeting": "Hello from the composed profile.",
+        "attemptLimit": "3"
+      },
+      "initialProject": {
+        "baseImageId": null,
+        "feedId": null,
+        "registryId": null,
+        "repository": null
+      },
+      "expectedLinks": {
+        "buildParentId": "synthetic-plan",
+        "publicationBuildId": "synthetic-build"
+      }
+    },
+    {
+      "id": "stock-placement",
+      "description": "Separate synthetic stock template track; not output of the custom build track.",
+      "organizationId": "synthetic-org",
+      "serviceId": "synthetic-essentials-service",
+      "template": {
+        "id": "elsa-essentials-development",
+        "version": "4.0.0-preview.3221",
+        "platform": "linux/arm64",
+        "database": "SQLite",
+        "processConfiguration": "Development",
+        "imageIdentityRef": "synthetic-stock-image"
+      },
+      "workflow": {
+        "authoredContentId": "synthetic-workflow-content",
+        "semanticVersion": "1.0.0",
+        "expectedOutput": "synthetic-essentials-acceptance",
+        "expectedIncidentCount": 0
+      },
+      "placements": [
+        {
+          "label": "Development",
+          "environmentId": "synthetic-env-dev",
+          "placementId": "synthetic-placement-dev",
+          "targetId": "synthetic-target-dev",
+          "slotId": "synthetic-slot-dev",
+          "volumeId": "synthetic-volume-dev",
+          "launchId": "synthetic-launch-dev",
+          "containerId": "synthetic-container-dev",
+          "definitionId": "synthetic-definition-dev",
+          "versionId": "synthetic-version-dev",
+          "publicationId": "synthetic-workflow-publication-dev",
+          "executionId": "synthetic-execution-dev",
+          "imageIdentityRef": "synthetic-stock-image",
+          "authoredContentId": "synthetic-workflow-content",
+          "processConfiguration": "Development",
+          "expectedReadiness": "Healthy"
+        },
+        {
+          "label": "Staging",
+          "environmentId": "synthetic-env-stage",
+          "placementId": "synthetic-placement-stage",
+          "targetId": "synthetic-target-stage",
+          "slotId": "synthetic-slot-stage",
+          "volumeId": "synthetic-volume-stage",
+          "launchId": "synthetic-launch-stage",
+          "containerId": "synthetic-container-stage",
+          "definitionId": "synthetic-definition-stage",
+          "versionId": "synthetic-version-stage",
+          "publicationId": "synthetic-workflow-publication-stage",
+          "executionId": "synthetic-execution-stage",
+          "imageIdentityRef": "synthetic-stock-image",
+          "authoredContentId": "synthetic-workflow-content",
+          "processConfiguration": "Development",
+          "expectedReadiness": "Healthy"
+        },
+        {
+          "label": "Production-labeled",
+          "environmentId": "synthetic-env-prod",
+          "placementId": "synthetic-placement-prod",
+          "targetId": "synthetic-target-prod",
+          "slotId": "synthetic-slot-prod",
+          "volumeId": "synthetic-volume-prod",
+          "launchId": "synthetic-launch-prod",
+          "containerId": "synthetic-container-prod",
+          "definitionId": "synthetic-definition-prod",
+          "versionId": "synthetic-version-prod",
+          "publicationId": "synthetic-workflow-publication-prod",
+          "executionId": "synthetic-execution-prod",
+          "imageIdentityRef": "synthetic-stock-image",
+          "authoredContentId": "synthetic-workflow-content",
+          "processConfiguration": "Development",
+          "expectedReadiness": "Healthy"
+        }
+      ],
+      "lifecycle": {
+        "placementId": "synthetic-placement-stage",
+        "restartContainerId": "synthetic-container-stage",
+        "replacementContainerId": "synthetic-container-stage-replacement",
+        "retainedVolumeId": "synthetic-volume-stage",
+        "retainedExecutionId": "synthetic-execution-stage",
+        "replacementImageIdentityRef": "synthetic-stock-image"
+      }
+    }
+  ],
+  "criteria": [
+    {
+      "id": "onboard-empty",
+      "scenarioId": "guided-project",
+      "expected": [
+        "Empty organization begins with no projects or resources; reviewing the stock template has no launch or resource side effects.",
+        "Cancelling a custom draft does not persist a project."
+      ],
+      "evidenceIds": [
+        "source-onboard-empty"
+      ]
+    },
+    {
+      "id": "onboard-config",
+      "scenarioId": "guided-project",
+      "expected": [
+        "Saved custom project initially has no base image, feed, registry or repository.",
+        "Planning without a base image is rejected; configured base image and feed are persisted while registry is unset."
+      ],
+      "evidenceIds": [
+        "source-onboard-config"
+      ]
+    },
+    {
+      "id": "compose",
+      "scenarioId": "guided-project",
+      "expected": [
+        "Editing a draft does not resolve or build before review.",
+        "The composed greeting and attempt limit survive draft review; prior plan has no build control.",
+        "Only explicit profile plan actions produce plan commands; sparse settings and reset persist while previous review inputs remain immutable."
+      ],
+      "evidenceIds": [
+        "source-compose"
+      ]
+    },
+    {
+      "id": "build",
+      "scenarioId": "guided-project",
+      "expected": [
+        "Reviewed package versions, feature settings, package sources and transitive dependency are pinned in reviewed inputs.",
+        "Verified build links to reviewed plan and performs no additional workspace feed reads.",
+        "Standalone repeated plan execution reuses the completed result without changing its start marker."
+      ],
+      "evidenceIds": [
+        "source-build"
+      ]
+    },
+    {
+      "id": "publish",
+      "scenarioId": "guided-project",
+      "expected": [
+        "Publication is deferred without a destination; build links back to its plan.",
+        "Cancelled or stale publication review is rejected; accepted publication ties the reviewed digest to the verified image and replay is consistent.",
+        "Subsequent revision invalidates an earlier review."
+      ],
+      "evidenceIds": [
+        "source-publish"
+      ]
+    },
+    {
+      "id": "deploy-dev",
+      "scenarioId": "stock-placement",
+      "expected": [
+        "Stock template binding matches its contract digest, image and source identity; Development uses ARM64 and a distinct persistent volume.",
+        "Runtime user and data ownership match template expectations; default shell is active and readiness is healthy."
+      ],
+      "evidenceIds": [
+        "source-deploy-dev"
+      ]
+    },
+    {
+      "id": "deploy-stage",
+      "scenarioId": "stock-placement",
+      "expected": [
+        "Staging has a distinct placement, target, launch slot and volume; duplicate links and stale reviews are rejected.",
+        "Staging reviewed and running image matches Development image and source digest; readiness is healthy."
+      ],
+      "evidenceIds": [
+        "source-deploy-stage"
+      ]
+    },
+    {
+      "id": "workflow",
+      "scenarioId": "stock-placement",
+      "expected": [
+        "Target-local Staging authoring retains the same authored state and semantic version as Development, with separate local publication and execution records.",
+        "Both complete the expected output with zero incidents; execution histories remain placement-local."
+      ],
+      "evidenceIds": [
+        "source-workflow"
+      ]
+    },
+    {
+      "id": "lifecycle",
+      "scenarioId": "stock-placement",
+      "expected": [
+        "Stop/restart keeps the same container and persisted execution state.",
+        "Remove retains the volume; replacement uses a new container with the same image and volume, retaining execution state.",
+        "Development retains its database files and execution state after its own replacement; Development and Staging remain independent after replacement."
+      ],
+      "evidenceIds": [
+        "source-lifecycle"
+      ]
+    },
+    {
+      "id": "production-label",
+      "scenarioId": "stock-placement",
+      "expected": [
+        "A historical stock qualification describes a separate Production-labeled placement with independent target, slot and volume and matching authored content.",
+        "This scenario uses the Development process configuration, not native Production qualification."
+      ],
+      "evidenceIds": [
+        "source-production-label"
+      ]
+    }
+  ],
+  "limitations": [
+    "All identifiers and expected outcomes in scenarios are synthetic; none represents a real run or credentials.",
+    "Generic project composition/build and stock template deployment are distinct tracks; no verified custom-build-to-stock-deployment chain.",
+    "Native Production configuration, release bundle portability, backup, restore, rollback and candidate operational qualification are not established.",
+    "No provisioning, container launch, publication, workflow execution or existing test execution is performed by this fixture."
+  ]
+}

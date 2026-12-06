@@ -1,0 +1,420 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "synthetic-essentials-acceptance-v1",
+  "fixtureFile": "docs/acceptance/essentials-acceptance-fixture.json",
+  "sourceCommit": "65f32d796fba640dcec50667bdad7d8fe4b51184",
+  "kind": "acceptance-evidence-manifest",
+  "candidateVerdict": "UNVERIFIED",
+  "evidence": [
+    {
+      "id": "source-onboard-empty",
+      "criterionId": "onboard-empty",
+      "kind": "static-source-assertion",
+      "status": "UNVERIFIED",
+      "inspection": "Pinned source bytes and Git blob identity checked; candidate criterion not executed or independently accepted.",
+      "summary": "Stock review and cancelled draft assertions; stock template chosen by architecture.",
+      "locators": [
+        {
+          "path": "tests/project-onboarding.mjs",
+          "commit": "65f32d796fba640dcec50667bdad7d8fe4b51184",
+          "blobSha": "3cb7d8b15861c49ca2615277af03954b4a6a62c5",
+          "bytes": 14906,
+          "lines": [
+            42,
+            77
+          ]
+        }
+      ]
+    },
+    {
+      "id": "source-onboard-config",
+      "criterionId": "onboard-config",
+      "kind": "static-source-assertion",
+      "status": "UNVERIFIED",
+      "inspection": "Pinned source bytes and Git blob identity checked; candidate criterion not executed or independently accepted.",
+      "summary": "Custom configuration and missing-base planning rejection.",
+      "locators": [
+        {
+          "path": "tests/project-onboarding.mjs",
+          "commit": "65f32d796fba640dcec50667bdad7d8fe4b51184",
+          "blobSha": "3cb7d8b15861c49ca2615277af03954b4a6a62c5",
+          "bytes": 14906,
+          "lines": [
+            78,
+            114
+          ]
+        }
+      ]
+    },
+    {
+      "id": "source-compose",
+      "criterionId": "compose",
+      "kind": "static-source-assertion",
+      "status": "UNVERIFIED",
+      "inspection": "Pinned source bytes and Git blob identity checked; candidate criterion not executed or independently accepted.",
+      "summary": "Explicit plan commands, draft review, sparse/reset persistence and unchanged prior inputs.",
+      "locators": [
+        {
+          "path": "tests/profile-composition.mjs",
+          "commit": "65f32d796fba640dcec50667bdad7d8fe4b51184",
+          "blobSha": "b09c367a4cd1bd60b9acca38d9787d5b6517c8e6",
+          "bytes": 11173,
+          "lines": [
+            159,
+            202
+          ]
+        },
+        {
+          "path": "tests/profile-settings.mjs",
+          "commit": "65f32d796fba640dcec50667bdad7d8fe4b51184",
+          "blobSha": "61c72829bb08e58e619828fcdb9d38a85c944937",
+          "bytes": 18712,
+          "lines": [
+            79,
+            100
+          ]
+        }
+      ]
+    },
+    {
+      "id": "source-build",
+      "criterionId": "build",
+      "kind": "static-source-assertion",
+      "status": "UNVERIFIED",
+      "inspection": "Pinned source bytes and Git blob identity checked; candidate criterion not executed or independently accepted.",
+      "summary": "Generic composition/build source assertions, not a stock Essentials build receipt.",
+      "locators": [
+        {
+          "path": "tests/slice.mjs",
+          "commit": "65f32d796fba640dcec50667bdad7d8fe4b51184",
+          "blobSha": "9130dcf4f82a072cf07008057338e0f70f7f633f",
+          "bytes": 107907,
+          "lines": [
+            1215,
+            1262
+          ]
+        },
+        {
+          "path": "tests/slice.mjs",
+          "commit": "65f32d796fba640dcec50667bdad7d8fe4b51184",
+          "blobSha": "9130dcf4f82a072cf07008057338e0f70f7f633f",
+          "bytes": 107907,
+          "lines": [
+            1582,
+            1594
+          ]
+        }
+      ]
+    },
+    {
+      "id": "source-publish",
+      "criterionId": "publish",
+      "kind": "static-source-assertion",
+      "status": "UNVERIFIED",
+      "inspection": "Pinned source bytes and Git blob identity checked; candidate criterion not executed or independently accepted.",
+      "summary": "Deferred publication, reviewed image digest, cancellation/stale revision and replay assertions.",
+      "locators": [
+        {
+          "path": "tests/project-onboarding.mjs",
+          "commit": "65f32d796fba640dcec50667bdad7d8fe4b51184",
+          "blobSha": "3cb7d8b15861c49ca2615277af03954b4a6a62c5",
+          "bytes": 14906,
+          "lines": [
+            115,
+            132
+          ]
+        },
+        {
+          "path": "tests/project-onboarding.mjs",
+          "commit": "65f32d796fba640dcec50667bdad7d8fe4b51184",
+          "blobSha": "3cb7d8b15861c49ca2615277af03954b4a6a62c5",
+          "bytes": 14906,
+          "lines": [
+            154,
+            201
+          ]
+        }
+      ]
+    },
+    {
+      "id": "source-deploy-dev",
+      "criterionId": "deploy-dev",
+      "kind": "static-source-assertion",
+      "status": "UNVERIFIED",
+      "inspection": "Pinned source bytes and Git blob identity checked; candidate criterion not executed or independently accepted.",
+      "summary": "Template binding, pinned ARM64 artifact, user and data ownership, default shell readiness.",
+      "locators": [
+        {
+          "path": "tests/essentials-development.mjs",
+          "commit": "65f32d796fba640dcec50667bdad7d8fe4b51184",
+          "blobSha": "27146143a977519b30d3e87a6e8a0678eeaefcce",
+          "bytes": 12623,
+          "lines": [
+            61,
+            78
+          ]
+        },
+        {
+          "path": "tests/OciRegistryChecks/TemplateChecks.cs",
+          "commit": "65f32d796fba640dcec50667bdad7d8fe4b51184",
+          "blobSha": "cf5a67fc711adc5771af793a127b73a7efa0a7fa",
+          "bytes": 7482,
+          "lines": [
+            34,
+            56
+          ]
+        },
+        {
+          "path": "src/Persistence/Templates/elsa-essentials-development-4.0.0-preview.3221.json",
+          "commit": "65f32d796fba640dcec50667bdad7d8fe4b51184",
+          "blobSha": "379740ef9d5e6d129aba9f4b7c240570a9e6f6eb",
+          "bytes": 1964
+        }
+      ]
+    },
+    {
+      "id": "source-deploy-stage",
+      "criterionId": "deploy-stage",
+      "kind": "static-source-assertion",
+      "status": "UNVERIFIED",
+      "inspection": "Pinned source bytes and Git blob identity checked; candidate criterion not executed or independently accepted.",
+      "summary": "Separate staging placement volume, duplicate and stale review rejection, same artifact and readiness.",
+      "locators": [
+        {
+          "path": "tests/essentials-placement-promotion.mjs",
+          "commit": "65f32d796fba640dcec50667bdad7d8fe4b51184",
+          "blobSha": "6b91a0086635c329003f976dd31a06997cf416fb",
+          "bytes": 24727,
+          "lines": [
+            119,
+            148
+          ]
+        },
+        {
+          "path": "tests/essentials-placement-promotion.mjs",
+          "commit": "65f32d796fba640dcec50667bdad7d8fe4b51184",
+          "blobSha": "6b91a0086635c329003f976dd31a06997cf416fb",
+          "bytes": 24727,
+          "lines": [
+            208,
+            223
+          ]
+        }
+      ]
+    },
+    {
+      "id": "source-workflow",
+      "criterionId": "workflow",
+      "kind": "static-source-assertion",
+      "status": "UNVERIFIED",
+      "inspection": "Pinned source bytes and Git blob identity checked; candidate criterion not executed or independently accepted.",
+      "summary": "Target-local equivalent workflow state and version, expected output and zero incidents; cross-placement execution isolation.",
+      "locators": [
+        {
+          "path": "tests/essentials-development.mjs",
+          "commit": "65f32d796fba640dcec50667bdad7d8fe4b51184",
+          "blobSha": "27146143a977519b30d3e87a6e8a0678eeaefcce",
+          "bytes": 12623,
+          "lines": [
+            145,
+            161
+          ]
+        },
+        {
+          "path": "tests/essentials-placement-promotion.mjs",
+          "commit": "65f32d796fba640dcec50667bdad7d8fe4b51184",
+          "blobSha": "6b91a0086635c329003f976dd31a06997cf416fb",
+          "bytes": 24727,
+          "lines": [
+            294,
+            315
+          ]
+        },
+        {
+          "path": "tests/essentials-placement-promotion.mjs",
+          "commit": "65f32d796fba640dcec50667bdad7d8fe4b51184",
+          "blobSha": "6b91a0086635c329003f976dd31a06997cf416fb",
+          "bytes": 24727,
+          "lines": [
+            350,
+            366
+          ]
+        }
+      ]
+    },
+    {
+      "id": "source-lifecycle",
+      "criterionId": "lifecycle",
+      "kind": "static-source-assertion",
+      "status": "UNVERIFIED",
+      "inspection": "Pinned source bytes and Git blob identity checked; candidate criterion not executed or independently accepted.",
+      "summary": "Same-container restart, retained-volume replacement and independent execution history; generic berth lifecycle corroboration.",
+      "locators": [
+        {
+          "path": "tests/essentials-development.mjs",
+          "commit": "65f32d796fba640dcec50667bdad7d8fe4b51184",
+          "blobSha": "27146143a977519b30d3e87a6e8a0678eeaefcce",
+          "bytes": 12623,
+          "lines": [
+            159,
+            181
+          ]
+        },
+        {
+          "path": "tests/essentials-placement-promotion.mjs",
+          "commit": "65f32d796fba640dcec50667bdad7d8fe4b51184",
+          "blobSha": "6b91a0086635c329003f976dd31a06997cf416fb",
+          "bytes": 24727,
+          "lines": [
+            316,
+            366
+          ]
+        },
+        {
+          "path": "tests/berth-lifecycle.mjs",
+          "commit": "65f32d796fba640dcec50667bdad7d8fe4b51184",
+          "blobSha": "cc3a5bc81cbac5a5f992521ba40cee738850041d",
+          "bytes": 21900,
+          "lines": [
+            231,
+            248
+          ]
+        }
+      ]
+    },
+    {
+      "id": "source-production-label",
+      "criterionId": "production-label",
+      "kind": "historical-receipt-reference",
+      "status": "UNVERIFIED",
+      "inspection": "Pinned source bytes and Git blob identity checked; candidate criterion not executed or independently accepted.",
+      "summary": "Historical documentation only; not an executable source assertion or current production qualification.",
+      "locators": [
+        {
+          "path": "docs/reviews/essentials-authored-content/README.md",
+          "commit": "65f32d796fba640dcec50667bdad7d8fe4b51184",
+          "blobSha": "77bf51f80c7ea5665a89f248ef2f3df87195f70f",
+          "bytes": 3534
+        },
+        {
+          "path": "docs/reviews/essentials-authored-content/receipt.json",
+          "commit": "65f32d796fba640dcec50667bdad7d8fe4b51184",
+          "blobSha": "b02d37d46cecb6301e9a2fb8ef42c0e77b87a332",
+          "bytes": 12584
+        }
+      ]
+    }
+  ],
+  "baselineEvidence": [
+    {
+      "id": "baseline-default-ci",
+      "kind": "previously-reported-baseline-checks",
+      "commit": "65f32d796fba640dcec50667bdad7d8fe4b51184",
+      "verification": "Reported freshly verified by Coordinator/Owner; not queried or rerun by fixture author for this manifest.",
+      "runId": 47595897348,
+      "appId": 15368,
+      "checks": [
+        {
+          "name": "vertical-slice (Sqlite)",
+          "jobId": 145912697257,
+          "reportedConclusion": "success"
+        },
+        {
+          "name": "vertical-slice (SqlServer)",
+          "jobId": 145912697029,
+          "reportedConclusion": "success"
+        }
+      ],
+      "limitation": "Default baseline checks are not candidate-head results and do not establish focused onboarding or placement-promotion execution in both providers."
+    },
+    {
+      "id": "focused-qualification",
+      "kind": "supplier-reported-execution",
+      "verification": "Not independently rerun or verified as execution by fixture author.",
+      "summary": "Supplier reported focused onboarding on SQLite native ARM64 and focused placement promotion on SQLite only.",
+      "locators": [
+        {
+          "path": "tests/slice.mjs",
+          "commit": "65f32d796fba640dcec50667bdad7d8fe4b51184",
+          "blobSha": "9130dcf4f82a072cf07008057338e0f70f7f633f",
+          "bytes": 107907,
+          "lines": [
+            479,
+            491
+          ]
+        },
+        {
+          "path": "tests/slice.mjs",
+          "commit": "65f32d796fba640dcec50667bdad7d8fe4b51184",
+          "blobSha": "9130dcf4f82a072cf07008057338e0f70f7f633f",
+          "bytes": 107907,
+          "lines": [
+            500,
+            516
+          ]
+        }
+      ],
+      "limitation": "Focused branches are not default matrix evidence."
+    },
+    {
+      "id": "historical-stock-three-placements",
+      "kind": "retained-historical-receipt",
+      "verification": "Pinned receipt and README bytes inspected; reported historical outcomes not independently rerun.",
+      "reportedCompletedAt": "2026-12-04T23:06:28.226Z",
+      "reportedStatus": "passed",
+      "reportedRunSource": {
+        "packboatMain": "7e1821ef473eca0f244497093523643a85db7d1b",
+        "packboatReviewedHead": "926e8990a50567ce6d80db6e06d352c5bf2297bc",
+        "elsaCommit": "fefd8d8089cd97a017ffaf44d22137ab04bd6e71"
+      },
+      "locators": [
+        {
+          "path": "docs/reviews/essentials-authored-content/receipt.json",
+          "commit": "65f32d796fba640dcec50667bdad7d8fe4b51184",
+          "blobSha": "b02d37d46cecb6301e9a2fb8ef42c0e77b87a332",
+          "bytes": 12584
+        },
+        {
+          "path": "docs/reviews/essentials-authored-content/README.md",
+          "commit": "65f32d796fba640dcec50667bdad7d8fe4b51184",
+          "blobSha": "77bf51f80c7ea5665a89f248ef2f3df87195f70f",
+          "bytes": 3534
+        }
+      ],
+      "summary": "Receipt records three disposable placements, same stock image and authored content, local executions and cleanup. All use Development process configuration.",
+      "limitation": "Not native Production qualification or candidate execution."
+    },
+    {
+      "id": "stock-image-contract",
+      "kind": "static-template",
+      "locators": [
+        {
+          "path": "src/Persistence/Templates/elsa-essentials-development-4.0.0-preview.3221.json",
+          "commit": "65f32d796fba640dcec50667bdad7d8fe4b51184",
+          "blobSha": "379740ef9d5e6d129aba9f4b7c240570a9e6f6eb",
+          "bytes": 1964
+        }
+      ],
+      "verification": "Pinned template inspected, no image pulled.",
+      "image": {
+        "version": "4.0.0-preview.3221",
+        "platform": "linux/arm64",
+        "sourceDigest": "sha256:652998012d4bc3031c919b15b992a384d2c9d5749bbf2e11e81c413f243f9158",
+        "manifestDigest": "sha256:0d956dacb587801f42293eb9274ddc377e3cbf47d58a8035ad48b31b39054b40"
+      },
+      "limitation": "Actual candidate deployment and image provenance not qualified by documentation."
+    }
+  ],
+  "openGaps": [
+    "No candidate operational execution or independent criterion verdict.",
+    "No proof of custom build continuity into stock Essentials deployment.",
+    "Native Production configuration, native release bundles, backup, restore and rollback remain open.",
+    "Trusted exact-head candidate CI and independent external QA receipt required before merge; documentation cannot self-certify acceptance."
+  ],
+  "candidateAcceptance": {
+    "head": null,
+    "trustedChecks": [],
+    "independentQaReceipt": null,
+    "status": "pending"
+  }
+}
