@@ -25,8 +25,16 @@ var sha256 = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(typeof(J
 if (sha256 != "a9ac744538018e3ee81b103665ae335b8b13ecb8c823ec116d79c3b7be208960")
     throw new InvalidOperationException("The loaded Jint feature differs from the published archive.");
 
-foreach (var (name, depth, statements) in new[] { ("default", 64, 10_000_000), ("configured", 42, 0) })
+using var authored = JsonDocument.Parse(File.ReadAllBytes("shells.json"));
+var authoredShells = authored.RootElement.GetProperty("CShells").GetProperty("Shells");
+foreach (var (name, depth, statements, expectedAuthoredTimeout) in new[]
+    { ("default", 64, 10_000_000, JsonValueKind.Undefined), ("configured", 42, 0, JsonValueKind.Null), ("reset", 42, 0, JsonValueKind.Undefined) })
 {
+    var feature = authoredShells.GetProperty(name).GetProperty("Features").GetProperty("JavaScriptJintEngine");
+    var authoredTimeout = feature.ValueKind == JsonValueKind.Object && feature.TryGetProperty("ExecutionTimeout", out var timeout)
+        ? timeout.ValueKind : JsonValueKind.Undefined;
+    if (authoredTimeout != expectedAuthoredTimeout)
+        throw new InvalidOperationException($"Unexpected authored timeout state in shell '{name}'.");
     var shell = await registry.GetOrActivateAsync(name);
     await using var scope = shell.BeginScope();
     var options = scope.ServiceProvider.GetRequiredService<IOptions<FeatureOptions>>().Value;
@@ -35,5 +43,5 @@ foreach (var (name, depth, statements) in new[] { ("default", 64, 10_000_000), (
     if (result.GetInt32() != 42 || options.MaxInputDepth != depth || options.MaxStatements != statements ||
         options.ExecutionTimeout != TimeSpan.FromSeconds(5))
         throw new InvalidOperationException($"Unexpected options or evaluation result from shell '{name}'.");
-    Console.WriteLine(JsonSerializer.Serialize(new { name, options, result, sha256 }));
+    Console.WriteLine(JsonSerializer.Serialize(new { name, authoredTimeout = authoredTimeout == JsonValueKind.Null ? "null" : "omitted", options, result, sha256 }));
 }
