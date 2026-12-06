@@ -52,7 +52,7 @@
       "kind": "static-source-assertion",
       "status": "UNVERIFIED",
       "inspection": "Pinned source bytes and Git blob identity checked; candidate criterion not executed or independently accepted.",
-      "summary": "Explicit plan commands, draft review, sparse/reset persistence and unchanged prior inputs.",
+      "summary": "Explicit plan commands, draft review and sparse/reset persistence. Immutability of prior accepted plan inputs is a desired outcome; the settings test asserts unchanged inputs only if a prior accepted plan exists and retrieval of its original inputs succeeds (if (original)).",
       "locators": [
         {
           "path": "tests/profile-composition.mjs",
@@ -407,6 +407,7 @@
   ],
   "openGaps": [
     "No candidate operational execution or independent criterion verdict.",
+    "Compose immutability coverage is conditional: if there is no prior accepted plan or original input retrieval is not successful, profile-settings.mjs lines 79–100 can pass without asserting prior input immutability. Unconditional immutability coverage remains unverified.",
     "No proof of custom build continuity into stock Essentials deployment.",
     "Native Production configuration, native release bundles, backup, restore and rollback remain open.",
     "Trusted exact-head candidate CI and independent external QA receipt required before merge; documentation cannot self-certify acceptance."

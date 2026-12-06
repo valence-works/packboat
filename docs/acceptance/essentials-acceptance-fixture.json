@@ -146,7 +146,7 @@
       "expected": [
         "Editing a draft does not resolve or build before review.",
         "The composed greeting and attempt limit survive draft review; prior plan has no build control.",
-        "Only explicit profile plan actions produce plan commands; sparse settings and reset persist while previous review inputs remain immutable."
+        "Only explicit profile plan actions produce plan commands; sparse settings and reset persist. Prior accepted plan inputs are expected to remain immutable; the pinned settings test checks immutability only when a prior accepted plan exists and retrieval of its original inputs succeeds."
       ],
       "evidenceIds": [
         "source-compose"
