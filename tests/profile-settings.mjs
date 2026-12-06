@@ -49,8 +49,8 @@ with ZipFile(argv[2], 'w') as package:
   assert.equal(feature.settings.find(s => s.name === 'Enabled').defaultSource, null)
   assert.ok(!(await metadata.text()).includes('fixture-sensitive-default'))
 
-  const review = (shellSettings, packageIds = [id]) => context.request.post(api + '/profile/plans', {
-    headers, data: { packageIds, shellSettings, projectRevision: previous.projectRevision, profilePlanId: previous.profilePlanId },
+  const review = (shellSettings, packageIds = [id], current = previous) => context.request.post(api + '/profile/plans', {
+    headers, data: { packageIds, shellSettings, projectRevision: current.projectRevision, profilePlanId: current.profilePlanId },
   })
   const profile = features => ({ CShells: { Shells: { north: { Features: features } } } })
   for (const [source, error] of [
@@ -90,6 +90,13 @@ with ZipFile(argv[2], 'w') as package:
   assert.equal(accepted.status(), 202, await accepted.text())
   const saved = await getProfile()
   assert.deepEqual(JSON.parse(saved.shellSettings), sparse)
+  const reset = structuredClone(sparse)
+  delete reset.CShells.Shells.north.Features[0].Settings.Maybe
+  const acceptedReset = await review(reset, [id], saved)
+  assert.equal(acceptedReset.status(), 202, await acceptedReset.text())
+  const savedReset = await getProfile()
+  assert.notEqual(savedReset.profilePlanId, saved.profilePlanId)
+  assert.deepEqual(JSON.parse(savedReset.shellSettings), reset)
   if (original) assert.deepEqual(await (await context.request.get(api + '/operations/' + previous.planId + '/inputs')).body(), original)
 }
 
