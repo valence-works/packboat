@@ -27,6 +27,37 @@ The native witness loaded DLL SHA-256 `a9ac744538018e3ee81b103665ae335b8b13ecb8c
 | Verify the resulting image | The normal build action exercised stock-host startup and shell activation with networking disabled. [Build record](jint-verified-build.png) |
 | Override and reset | Explicit zero survived a disable, reload, and re-enable. The browser then removed it using Reset, checked clearing a numeric value, inspected an explicit null, corrected malformed raw JSON, and reviewed a new plan with an empty Jint settings object. The API regression compares a prior exported archive byte for byte after a subsequent review. [Override](jint-override.png) · [Plan, build, and reset receipt](jint-receipt.json) |
 
+## Explicit-null conformance
+
+The first conformance case uses Capability Standard draft revision `94c427cc5f80f2de1e79acfd3872ea8a09a26803` to compare authored configuration with the effective host setting. In the signed-in Jint build profile, explicitly setting `ExecutionTimeout` to null keeps the key and its JSON value through reload and export. Reset removes the key from a new review. The previous null plan stays byte-for-byte identical. The initial default-backed plan enables Jint without authoring a timeout. The regular signed-in API fixture also reviews a nullable setting and removes it in a second review while retaining explicit false, zero, empty values and unrelated settings. It validates an explicit authored requirement independently of nullability and preserves the unknown status of an ambiguous legacy requirement.
+
+The native witness compares explicit null with omission on the same published Jint assembly and CShells version. Its configured and reset shells keep identical sibling overrides and both bind a five-second timeout. The authored plan preserves the distinction. The pinned host cannot carry that distinction into the effective timeout, so an explicit-null portable runtime mapping for this setting is unsupported. A mapping that requires effective null must refuse this projection. Elsa continues to apply its native binding.
+
+### Recorded qualification
+
+The focused browser and API run used Packboat commit `701d9b6c95ab836ed62a4806e9a3d98f09ac1f76` and the four published archives listed below. `PACKBOAT_JINT_ARCHIVES` pointed to those inputs, and `PORTAL_BROWSER_EXECUTABLE` pointed to local Chrome.
+
+```sh
+node tests/slice.mjs Sqlite --profile-settings
+```
+
+The receipt records the verified default-backed build, the separate null and reset plan IDs, and the byte-for-byte comparison of the earlier null plan after reset. The earlier Jint receipt documents the original qualification. [Explicit-null browser receipt](jint-explicit-null-receipt.json) · [Original qualification receipt](jint-receipt.json)
+
+The native run used the three witness files preserved in `c9fd082f9b215c587297f4279ca7f5e0ce1cbde7`. Those files are identical in the browser-tested revision. From `tests/profile-settings-native`, restore and run the pinned witness.
+
+```sh
+dotnet restore Witness.csproj --source "$PACKBOAT_JINT_ARCHIVES" --source https://api.nuget.org/v3/index.json
+dotnet run --no-restore --project Witness.csproj
+```
+
+| Native shell | Authored `ExecutionTimeout` | Effective timeout | `6 * 7` |
+| --- | --- | --- | --- |
+| `default` | Omitted, Jint enabled with defaults | 5 seconds | `42` |
+| `configured` | Explicit JSON null | 5 seconds | `42` |
+| `reset` | Omitted in the reset fixture, sibling overrides retained | 5 seconds | `42` |
+
+All three shells activated and evaluated successfully. [Native witness JSON output](jint-explicit-null-native.jsonl)
+
 ## Reproduce the checks
 
 The focused browser check uses a directory containing the published Jint 4.0.24-preview, JavaScript Core 4.0.17-preview, Expressions Core 4.0.28-preview and Primitives 4.0.28-preview archives. The browser uploads these as explicit selections. With the normal README prerequisites installed, set `PACKBOAT_JINT_ARCHIVES` to that directory. The regular browser suite exercises the signed-in API regression with a controlled package. The focused run exercises it alongside real Jint review and verification.

@@ -5,6 +5,10 @@
       "configured": {
         "Configuration": { "JavaScriptJintEngine": { "MaxInputDepth": 21 } },
         "Features": { "JavaScriptJintEngine": { "MaxInputDepth": "42", "MaxStatements": 0, "ExecutionTimeout": null } }
+      },
+      "reset": {
+        "Configuration": { "JavaScriptJintEngine": { "MaxInputDepth": 21 } },
+        "Features": { "JavaScriptJintEngine": { "MaxInputDepth": "42", "MaxStatements": 0 } }
       }
     }
   }

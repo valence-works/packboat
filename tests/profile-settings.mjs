@@ -49,8 +49,8 @@ with ZipFile(argv[2], 'w') as package:
   assert.equal(feature.settings.find(s => s.name === 'Enabled').defaultSource, null)
   assert.ok(!(await metadata.text()).includes('fixture-sensitive-default'))
 
-  const review = (shellSettings, packageIds = [id]) => context.request.post(api + '/profile/plans', {
-    headers, data: { packageIds, shellSettings, projectRevision: previous.projectRevision, profilePlanId: previous.profilePlanId },
+  const review = (shellSettings, packageIds = [id], current = previous) => context.request.post(api + '/profile/plans', {
+    headers, data: { packageIds, shellSettings, projectRevision: current.projectRevision, profilePlanId: current.profilePlanId },
   })
   const profile = features => ({ CShells: { Shells: { north: { Features: features } } } })
   for (const [source, error] of [
@@ -90,6 +90,13 @@ with ZipFile(argv[2], 'w') as package:
   assert.equal(accepted.status(), 202, await accepted.text())
   const saved = await getProfile()
   assert.deepEqual(JSON.parse(saved.shellSettings), sparse)
+  const reset = structuredClone(sparse)
+  delete reset.CShells.Shells.north.Features[0].Settings.Maybe
+  const acceptedReset = await review(reset, [id], saved)
+  assert.equal(acceptedReset.status(), 202, await acceptedReset.text())
+  const savedReset = await getProfile()
+  assert.notEqual(savedReset.profilePlanId, saved.profilePlanId)
+  assert.deepEqual(JSON.parse(savedReset.shellSettings), reset)
   if (original) assert.deepEqual(await (await context.request.get(api + '/operations/' + previous.planId + '/inputs')).body(), original)
 }
 
@@ -177,13 +184,23 @@ export async function proveJint({ actor, portalUrl, directory, source, until, ru
   await page.screenshot({ path: resolve(directory, 'jint-after-mobile.png') })
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.screenshot({ path: resolve(directory, 'jint-after.png'), fullPage: true })
-  await sections.getByRole('button', { name: 'Manifest' }).click()
-  const posted = page.waitForResponse(response => response.url() === api + '/profile/plans' && response.request().method() === 'POST')
-  await page.getByRole('button', { name: 'Resolve build manifest' }).click()
-  const submitted = await posted
-  assert.equal(submitted.status(), 202)
-  await page.waitForURL(url => url.searchParams.has('operation'))
-  const plan = new URL(page.url()).searchParams.get('operation')
+  async function resolvePlan(previousPlan) {
+    await sections.getByRole('button', { name: 'Manifest' }).click()
+    const posted = page.waitForResponse(response => response.url() === api + '/profile/plans' && response.request().method() === 'POST')
+    await page.getByRole('button', { name: 'Resolve build manifest' }).click()
+    const submitted = await posted
+    assert.equal(submitted.status(), 202, await submitted.text())
+    await page.waitForURL(url => url.searchParams.has('operation') && url.searchParams.get('operation') !== previousPlan)
+    return new URL(page.url()).searchParams.get('operation')
+  }
+  async function exportPlan(id, filename) {
+    const response = await context.request.get(api + '/operations/' + id + '/inputs')
+    assert.equal(response.status(), 200)
+    const path = resolve(directory, filename)
+    await writeFile(path, await response.body())
+    return path
+  }
+  const plan = await resolvePlan()
   const operation = async id => (await context.request.get(api + '/operations/' + id)).json()
   const finished = async id => {
     const record = await until(async () => {
@@ -194,8 +211,7 @@ export async function proveJint({ actor, portalUrl, directory, source, until, ru
     return record
   }
   await finished(plan)
-  const bundle = resolve(directory, 'jint-inputs.zip')
-  await writeFile(bundle, await (await context.request.get(api + '/operations/' + plan + '/inputs')).body())
+  const bundle = await exportPlan(plan, 'jint-inputs.zip')
   const settings = JSON.parse(run(['unzip', '-p', bundle, 'shells.json']))
   assert.equal(settings.CShells.Shells.demo.Features.JavaScriptJintEngine, true)
   const sources = JSON.parse(run(['unzip', '-p', bundle, 'package-sources.json']))
@@ -229,11 +245,27 @@ export async function proveJint({ actor, portalUrl, directory, source, until, ru
   await statements.fill('100')
   await statements.clear()
   await page.getByRole('button', { name: 'Set Execution timeout to null' }).click()
-  await page.getByText('Shell settings JSON', { exact: true }).click()
   const raw = page.getByLabel('Profile shell settings JSON')
+  const openRaw = async () => {
+    if (!await raw.isVisible()) await page.getByText('Shell settings JSON', { exact: true }).click()
+  }
+  await openRaw()
   const jintInput = async () => JSON.parse(await raw.inputValue()).CShells.Shells.demo.Features.JavaScriptJintEngine
   assert.deepEqual(await jintInput(), { ExecutionTimeout: null })
+  await page.reload()
+  await page.getByRole('button', { name: 'Reset Execution timeout' }).waitFor()
+  await openRaw()
+  assert.deepEqual(await jintInput(), { ExecutionTimeout: null })
+  const nullPlan = await resolvePlan(plan)
+  await finished(nullPlan)
+  const nullBundle = await exportPlan(nullPlan, 'jint-null-inputs.zip')
+  const nullSettings = JSON.parse(run(['unzip', '-p', nullBundle, 'shells.json']))
+  assert.deepEqual(nullSettings.CShells.Shells.demo.Features.JavaScriptJintEngine, { ExecutionTimeout: null })
+  const reviewedNullBytes = await readFile(nullBundle)
+
+  await page.goto(profile + '&operation=' + nullPlan + '&section=configuration')
   await page.getByRole('button', { name: 'Reset Execution timeout' }).click()
+  await openRaw()
   assert.deepEqual(await jintInput(), {})
   const corrected = await raw.inputValue()
   await raw.fill('{')
@@ -246,21 +278,20 @@ export async function proveJint({ actor, portalUrl, directory, source, until, ru
   await page.reload()
   await statements.fill('12')
   await page.getByRole('button', { name: 'Reset Max statements' }).click()
-  await page.getByText('Shell settings JSON', { exact: true }).click()
+  await openRaw()
   assert.match(await raw.inputValue(), /"UnknownLargeInteger":\s*9007199254740993/)
-  await sections.getByRole('button', { name: 'Manifest' }).click()
-  const reReview = page.waitForResponse(response => response.url() === api + '/profile/plans' && response.request().method() === 'POST')
-  await page.getByRole('button', { name: 'Resolve build manifest' }).click()
-  assert.equal((await reReview).status(), 202)
-  await page.waitForURL(url => url.searchParams.has('operation') && url.searchParams.get('operation') !== plan)
-  const resetPlan = new URL(page.url()).searchParams.get('operation')
+  const resetPlan = await resolvePlan(nullPlan)
   await finished(resetPlan)
-  const inputs = await context.request.get(api + '/operations/' + resetPlan + '/inputs')
-  assert.equal(inputs.status(), 200)
-  const resetBundle = resolve(directory, 'jint-reset-inputs.zip')
-  await writeFile(resetBundle, await inputs.body())
+  const resetBundle = await exportPlan(resetPlan, 'jint-reset-inputs.zip')
   const resetSettings = run(['unzip', '-p', resetBundle, 'shells.json'])
   assert.match(resetSettings, /"UnknownLargeInteger":\s*9007199254740993/)
   assert.deepEqual(JSON.parse(resetSettings).CShells.Shells.demo.Features.JavaScriptJintEngine, {})
-  await writeFile(resolve(directory, 'jint-receipt.json'), JSON.stringify({ plan, build, resetPlan, digest, settings }, null, 2))
+  const historicalNull = await context.request.get(api + '/operations/' + nullPlan + '/inputs')
+  assert.equal(historicalNull.status(), 200)
+  assert.deepEqual(await historicalNull.body(), reviewedNullBytes)
+  await writeFile(resolve(directory, 'jint-receipt.json'), JSON.stringify({ plan, build, nullPlan, resetPlan, digest, settings,
+    executionTimeout: { authored: nullSettings.CShells.Shells.demo.Features.JavaScriptJintEngine,
+      afterReset: JSON.parse(resetSettings).CShells.Shells.demo.Features.JavaScriptJintEngine,
+      previousPlanPreserved: true },
+  }, null, 2))
 }
