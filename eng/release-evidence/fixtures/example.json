@@ -1,0 +1,318 @@
+{
+  "schema": 1,
+  "mode": "synthetic-only",
+  "source": {
+    "commit": "1111111111111111111111111111111111111111",
+    "tree": "2222222222222222222222222222222222222222",
+    "recipe": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+    "workflow": "sha256:0000000000000000000000000000000000000000000000000000000000000002",
+    "tool": "sha256:0000000000000000000000000000000000000000000000000000000000000003"
+  },
+  "gates": [
+    {
+      "id": "custody",
+      "status": "OPEN",
+      "reason": "Synthetic placeholder; no qualification performed.",
+      "owner": "Example reviewer"
+    },
+    {
+      "id": "independent-qa",
+      "status": "OPEN",
+      "reason": "Synthetic placeholder; no qualification performed.",
+      "owner": "Example reviewer"
+    },
+    {
+      "id": "locked-entry",
+      "status": "OPEN",
+      "reason": "Synthetic placeholder; no qualification performed.",
+      "owner": "Example reviewer"
+    },
+    {
+      "id": "protected-review",
+      "status": "OPEN",
+      "reason": "Synthetic placeholder; no qualification performed.",
+      "owner": "Example reviewer"
+    },
+    {
+      "id": "qualification",
+      "status": "OPEN",
+      "reason": "Synthetic placeholder; no qualification performed.",
+      "owner": "Example reviewer"
+    },
+    {
+      "id": "retention",
+      "status": "OPEN",
+      "reason": "Synthetic placeholder; no qualification performed.",
+      "owner": "Example reviewer"
+    },
+    {
+      "id": "rights",
+      "status": "OPEN",
+      "reason": "Synthetic placeholder; no qualification performed.",
+      "owner": "Example reviewer"
+    },
+    {
+      "id": "runner-entitlement",
+      "status": "OPEN",
+      "reason": "Synthetic placeholder; no qualification performed.",
+      "owner": "Example reviewer"
+    },
+    {
+      "id": "signer",
+      "status": "OPEN",
+      "reason": "Synthetic placeholder; no qualification performed.",
+      "owner": "Example reviewer"
+    }
+  ],
+  "subjects": [
+    {
+      "role": "portal",
+      "platform": "linux/amd64",
+      "digest": "sha256:000000000000000000000000000000000000000000000000000000000000000b",
+      "materials": [
+        {
+          "id": "example-material",
+          "expected": "sha256:0000000000000000000000000000000000000000000000000000000000000015",
+          "observed": "sha256:0000000000000000000000000000000000000000000000000000000000000015",
+          "classification": "shipped"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "graph",
+          "locator": "synthetic:portal-graph",
+          "checksum": "sha256:0000000000000000000000000000000000000000000000000000000000000064",
+          "subject": "sha256:000000000000000000000000000000000000000000000000000000000000000b"
+        },
+        {
+          "kind": "license",
+          "locator": "synthetic:portal-license",
+          "checksum": "sha256:0000000000000000000000000000000000000000000000000000000000000065",
+          "subject": "sha256:000000000000000000000000000000000000000000000000000000000000000b"
+        },
+        {
+          "kind": "manifest",
+          "locator": "synthetic:portal-manifest",
+          "checksum": "sha256:0000000000000000000000000000000000000000000000000000000000000066",
+          "subject": "sha256:000000000000000000000000000000000000000000000000000000000000000b"
+        },
+        {
+          "kind": "provenance",
+          "locator": "synthetic:portal-provenance",
+          "checksum": "sha256:0000000000000000000000000000000000000000000000000000000000000067",
+          "subject": "sha256:000000000000000000000000000000000000000000000000000000000000000b"
+        },
+        {
+          "kind": "sbom",
+          "locator": "synthetic:portal-sbom",
+          "checksum": "sha256:0000000000000000000000000000000000000000000000000000000000000068",
+          "subject": "sha256:000000000000000000000000000000000000000000000000000000000000000b"
+        },
+        {
+          "kind": "test",
+          "locator": "synthetic:portal-test",
+          "checksum": "sha256:0000000000000000000000000000000000000000000000000000000000000069",
+          "subject": "sha256:000000000000000000000000000000000000000000000000000000000000000b"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "SY-R01",
+          "status": "OPEN",
+          "reason": "Synthetic placeholder; no qualification performed.",
+          "owner": "Example reviewer"
+        },
+        {
+          "id": "SY-R02",
+          "status": "OPEN",
+          "reason": "Synthetic placeholder; no qualification performed.",
+          "owner": "Example reviewer"
+        },
+        {
+          "id": "SY-R03",
+          "status": "OPEN",
+          "reason": "Synthetic placeholder; no qualification performed.",
+          "owner": "Example reviewer"
+        },
+        {
+          "id": "SY-R04",
+          "status": "OPEN",
+          "reason": "Synthetic placeholder; no qualification performed.",
+          "owner": "Example reviewer"
+        },
+        {
+          "id": "SY-R05",
+          "status": "OPEN",
+          "reason": "Synthetic placeholder; no qualification performed.",
+          "owner": "Example reviewer"
+        }
+      ]
+    },
+    {
+      "role": "runner",
+      "platform": "linux/amd64",
+      "digest": "sha256:000000000000000000000000000000000000000000000000000000000000000c",
+      "materials": [
+        {
+          "id": "example-material",
+          "expected": "sha256:0000000000000000000000000000000000000000000000000000000000000016",
+          "observed": "sha256:0000000000000000000000000000000000000000000000000000000000000016",
+          "classification": "shipped"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "graph",
+          "locator": "synthetic:runner-graph",
+          "checksum": "sha256:00000000000000000000000000000000000000000000000000000000000000c8",
+          "subject": "sha256:000000000000000000000000000000000000000000000000000000000000000c"
+        },
+        {
+          "kind": "license",
+          "locator": "synthetic:runner-license",
+          "checksum": "sha256:00000000000000000000000000000000000000000000000000000000000000c9",
+          "subject": "sha256:000000000000000000000000000000000000000000000000000000000000000c"
+        },
+        {
+          "kind": "manifest",
+          "locator": "synthetic:runner-manifest",
+          "checksum": "sha256:00000000000000000000000000000000000000000000000000000000000000ca",
+          "subject": "sha256:000000000000000000000000000000000000000000000000000000000000000c"
+        },
+        {
+          "kind": "provenance",
+          "locator": "synthetic:runner-provenance",
+          "checksum": "sha256:00000000000000000000000000000000000000000000000000000000000000cb",
+          "subject": "sha256:000000000000000000000000000000000000000000000000000000000000000c"
+        },
+        {
+          "kind": "sbom",
+          "locator": "synthetic:runner-sbom",
+          "checksum": "sha256:00000000000000000000000000000000000000000000000000000000000000cc",
+          "subject": "sha256:000000000000000000000000000000000000000000000000000000000000000c"
+        },
+        {
+          "kind": "test",
+          "locator": "synthetic:runner-test",
+          "checksum": "sha256:00000000000000000000000000000000000000000000000000000000000000cd",
+          "subject": "sha256:000000000000000000000000000000000000000000000000000000000000000c"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "SY-R01",
+          "status": "OPEN",
+          "reason": "Synthetic placeholder; no qualification performed.",
+          "owner": "Example reviewer"
+        },
+        {
+          "id": "SY-R02",
+          "status": "OPEN",
+          "reason": "Synthetic placeholder; no qualification performed.",
+          "owner": "Example reviewer"
+        },
+        {
+          "id": "SY-R03",
+          "status": "OPEN",
+          "reason": "Synthetic placeholder; no qualification performed.",
+          "owner": "Example reviewer"
+        },
+        {
+          "id": "SY-R04",
+          "status": "OPEN",
+          "reason": "Synthetic placeholder; no qualification performed.",
+          "owner": "Example reviewer"
+        },
+        {
+          "id": "SY-R05",
+          "status": "OPEN",
+          "reason": "Synthetic placeholder; no qualification performed.",
+          "owner": "Example reviewer"
+        }
+      ]
+    },
+    {
+      "role": "worker",
+      "platform": "linux/amd64",
+      "digest": "sha256:000000000000000000000000000000000000000000000000000000000000000d",
+      "materials": [
+        {
+          "id": "example-material",
+          "expected": "sha256:0000000000000000000000000000000000000000000000000000000000000017",
+          "observed": "sha256:0000000000000000000000000000000000000000000000000000000000000017",
+          "classification": "shipped"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "graph",
+          "locator": "synthetic:worker-graph",
+          "checksum": "sha256:000000000000000000000000000000000000000000000000000000000000012c",
+          "subject": "sha256:000000000000000000000000000000000000000000000000000000000000000d"
+        },
+        {
+          "kind": "license",
+          "locator": "synthetic:worker-license",
+          "checksum": "sha256:000000000000000000000000000000000000000000000000000000000000012d",
+          "subject": "sha256:000000000000000000000000000000000000000000000000000000000000000d"
+        },
+        {
+          "kind": "manifest",
+          "locator": "synthetic:worker-manifest",
+          "checksum": "sha256:000000000000000000000000000000000000000000000000000000000000012e",
+          "subject": "sha256:000000000000000000000000000000000000000000000000000000000000000d"
+        },
+        {
+          "kind": "provenance",
+          "locator": "synthetic:worker-provenance",
+          "checksum": "sha256:000000000000000000000000000000000000000000000000000000000000012f",
+          "subject": "sha256:000000000000000000000000000000000000000000000000000000000000000d"
+        },
+        {
+          "kind": "sbom",
+          "locator": "synthetic:worker-sbom",
+          "checksum": "sha256:0000000000000000000000000000000000000000000000000000000000000130",
+          "subject": "sha256:000000000000000000000000000000000000000000000000000000000000000d"
+        },
+        {
+          "kind": "test",
+          "locator": "synthetic:worker-test",
+          "checksum": "sha256:0000000000000000000000000000000000000000000000000000000000000131",
+          "subject": "sha256:000000000000000000000000000000000000000000000000000000000000000d"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "SY-R01",
+          "status": "OPEN",
+          "reason": "Synthetic placeholder; no qualification performed.",
+          "owner": "Example reviewer"
+        },
+        {
+          "id": "SY-R02",
+          "status": "OPEN",
+          "reason": "Synthetic placeholder; no qualification performed.",
+          "owner": "Example reviewer"
+        },
+        {
+          "id": "SY-R03",
+          "status": "OPEN",
+          "reason": "Synthetic placeholder; no qualification performed.",
+          "owner": "Example reviewer"
+        },
+        {
+          "id": "SY-R04",
+          "status": "OPEN",
+          "reason": "Synthetic placeholder; no qualification performed.",
+          "owner": "Example reviewer"
+        },
+        {
+          "id": "SY-R05",
+          "status": "OPEN",
+          "reason": "Synthetic placeholder; no qualification performed.",
+          "owner": "Example reviewer"
+        }
+      ]
+    }
+  ]
+}
