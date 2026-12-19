@@ -1,6 +1,6 @@
 export type RegistrySource = { id: string; name: string; registry: string; namespace: string }
 export type RuntimeSources = {
-  enabled: boolean; canManage: boolean; target: string; berth: string; sources: RegistrySource[]
+  enabled: boolean; canManage: boolean; connections?: { id: string; application: string; environment: string }[]; target: string; berth: string; sources: RegistrySource[]
 }
 
 export type PostgresLayout = 'shared-primary' | 'paired-diagnostics'

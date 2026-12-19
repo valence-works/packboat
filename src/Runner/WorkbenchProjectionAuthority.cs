@@ -54,7 +54,7 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
     private sealed record Assignment(Scope Scope, Guid? Placement, string Slot, Guid Id, int Revision, Guid ConnectionId);
     private sealed record Authority(int SchemaVersion, EngineGrant[] Targets, Store[] Stores, Assignment[] Assignments);
     private sealed record PgLogin(string Username, string Password);
-    internal sealed record Inputs(ProjectionReview Review, string NetworkId, string[] Environment, byte[]? AuxiliarySqlite = null, string? Continuity = null);
+    internal sealed record Inputs(ProjectionReview Review, string NetworkId, string[] Environment, byte[]? AuxiliarySqlite = null, string? Continuity = null, string[]? Databases = null);
 
     public async Task<ProjectionReview> ReviewAsync(Guid org, Guid slot, ProjectionReviewRequest request, CancellationToken ct) =>
         (await ResolveAsync(org, slot, request, materialize: false, ct)).Review;
@@ -203,13 +203,14 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
             var hostBytes = ReadAccess(hostPath, target.HostSettings.Sha256);
             var storeBytes = stores.Select((store, index) => ReadAccess(storePaths[index], store.AccessSha256)).ToArray();
             var review = new ProjectionReview("resolved", projection, reviewedTarget);
-            if (!materialize && !target.BootstrapEmptyStores) return new(review, target.NetworkId, [], Continuity: continuity);
+            var databases = split ? stores.Select(store => store.Database).ToArray() : null;
+            if (!materialize && !target.BootstrapEmptyStores) return new(review, target.NetworkId, [], Continuity: continuity, Databases: databases);
             var logins = storeBytes.Select(Decode<PgLogin>).ToArray();
             if (logins.Any(login => !SafeValue(login.Username) || !SafeValue(login.Password)))
                 return Missing("refused");
             if (target.BootstrapEmptyStores && !await IndependentlyEmptyAsync(target, stores, logins, ct))
                 return Missing("bootstrap-refused");
-            if (!materialize) return new(review, target.NetworkId, [], Continuity: continuity);
+            if (!materialize) return new(review, target.NetworkId, [], Continuity: continuity, Databases: databases);
 
             var settings = Decode<Dictionary<string, string>>(hostBytes);
             var requiredSettings = shared?.RequiredSettings ?? HostSettings;
@@ -230,7 +231,7 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
                 environment.Add((index == 0 ? "ConnectionStrings__Shared=" : split ? "ConnectionStrings__Separate=" : "ConnectionStrings__Diagnostics=") + connection.ConnectionString);
             }
 
-            return new(review, target.NetworkId, environment.ToArray(), auxiliary, continuity);
+            return new(review, target.NetworkId, environment.ToArray(), auxiliary, continuity, databases);
         }
         catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException)
         {

@@ -46,3 +46,11 @@
   .placement-deployment-panel .harbor-actions :is(a, button) { min-height:44px; }
   .placement-deployment-panel .harbor-primary-action { width:100%; }
 }
+
+.connection-review { max-width: 62rem; }
+.connection-review > :is(details, .connection-recovery, [role=alert], [role=status]) { margin-bottom: 1rem; }
+.connection-review .connection-recovery { border-left: 3px solid var(--pb-teal); padding: 1rem; background: var(--pb-raised); }
+.connection-review .connection-recovery h2 { font-size: 1rem; }
+.connection-review .connection-recovery p { margin-top: .5rem; max-width: 75ch; }
+.connection-review .harbor-facts { margin-top: .6rem; }
+.connection-review .placement-deployment-facts dd { font-family: var(--font-mono, monospace); }

@@ -61,6 +61,7 @@ var berths = app.MapGroup("/berths/{org:guid}/{project:guid}").AddEndpointFilter
         }
     });
 LocalMonitoring.Map(berths);
+ConnectionChanges.Map(berths, builder.Configuration);
 berths.MapGet("/templates/{templateId}", async (Guid org, Guid project, string templateId, LocalBerths service, CancellationToken ct) =>
     DeploymentTemplates.ById(templateId) is { } template
         ? Results.Ok(await service.TargetAsync(org, project, template, ct)) : Results.NotFound());

@@ -43,7 +43,12 @@ internal static partial class OciRuntimeEndpoints
         group.MapGet("/sources", async (Guid org, HttpContext http, LocalBerthClient runner, PortalDb db, IConfiguration config, CancellationToken ct) =>
         {
             var sources = await SourcesAsync(org, runner, db, config, ct);
-            return Results.Ok(new { runner.Enabled, CanManage = BerthEndpoints.CanManage(http), Target = "Local Docker", Berth = "Organization Berth",
+            var connections = new List<object>();
+            if (runner.Enabled && config.GetValue<bool>("Berth:RequirementsPilot"))
+                foreach (var id in await runner.ReadAsync<Guid[]>(org, Slot, "connection-placements", ct) ?? [])
+                    if (await ReadPlacementAsync(db, org, id, ct) is { CanReview: true, Placement.LocalLaunchId: null } scope)
+                        connections.Add(new { id, Application = scope.ServiceName, Environment = scope.Environment.Name });
+            return Results.Ok(new { runner.Enabled, CanManage = BerthEndpoints.CanManage(http), Connections = connections, Target = "Local Docker", Berth = "Organization Berth",
                 Sources = sources.Select(s => new { s.Id, s.Name, s.Registry, s.Namespace }) });
         });
         group.MapGet("/templates", () => Results.Ok(DeploymentTemplates.Current.Select(template =>
@@ -54,6 +59,33 @@ internal static partial class OciRuntimeEndpoints
         MapTemplateBerth(group);
         var scoped = group.MapGroup("/placements/{placement:guid}").AddEndpointFilter(RequirePlacementAsync);
         MapTemplateBerth(scoped);
+        scoped.MapGet("/connection-change", (Guid org, HttpContext http, LocalBerthClient client, CancellationToken ct) =>
+            ConnectionChangeAsync(org, "status", null, http, client, ct));
+        scoped.MapPost("/connection-change/{action}", (Guid org, string action, ConfirmChange input, HttpContext http,
+            LocalBerthClient client, CancellationToken ct) => ConnectionChangeAsync(org, action, input.Review, http, client, ct));
+    }
+
+    private sealed record ConfirmChange(string? Review);
+
+    private static Task<IResult> ConnectionChangeAsync(Guid org, string action, string? review, HttpContext http,
+        LocalBerthClient client, CancellationToken ct)
+    {
+        if (!http.RequestServices.GetRequiredService<IConfiguration>().GetValue<bool>("Berth:RequirementsPilot") ||
+            PlacementContext(http) is not { CanReview: true, Placement.LocalLaunchId: null } scope ||
+            action is not ("status" or "review" or "apply")) return Task.FromResult(Results.NotFound());
+        if (action != "status" && http.Items[typeof(Membership)] is not Membership { Role: MembershipRole.Owner })
+            return Task.FromResult(Results.StatusCode(403));
+        var tickets = http.RequestServices.GetRequiredService<IDataProtectionProvider>()
+            .CreateProtector("packboat.connections.v1", org.ToString("N"), scope.Placement.Id.ToString("N"),
+                http.User.FindFirstValue(PortalFeature.IssuerClaim)!, http.User.FindFirstValue("sub")!).ToTimeLimitedDataProtector();
+        if (action == "apply")
+        {
+            if (review is not { Length: > 0 and <= 4096 }) return Task.FromResult(Results.BadRequest());
+            try { review = tickets.Unprotect(review); }
+            catch (CryptographicException) { return Task.FromResult<IResult>(Results.Ok(new ConnectionChange("stale"))); }
+        }
+        return client.ConnectionChangeAsync(org, new(scope.Bind(""), action, review), value =>
+            Results.Ok(value.Review is null ? value : value with { Review = tickets.Protect(value.Review, TimeSpan.FromMinutes(15)) }), ct);
     }
 
     private static void MapTemplateBerth(RouteGroupBuilder group)
@@ -119,6 +151,9 @@ internal static partial class OciRuntimeEndpoints
         }
         catch (CryptographicException) { return Results.BadRequest(new { error = "The review expired or belongs to a different session. Review the image again." }); }
         var scope = PlacementContext(http);
+        if (scope is not null && config.GetValue<bool>("Berth:RequirementsPilot") &&
+            (await runner.ReadAsync<Guid[]>(org, Slot, "connection-placements", ct))?.Contains(scope.Placement.Id) == true)
+            return Results.Conflict(new { error = "This placement is managed through Deployment connections." });
         var reviewed = artifact.Template?.Placement;
         if (scope?.Placement.Id != reviewed?.Id)
             return Results.Conflict(new { error = "The review belongs to a different placement." });

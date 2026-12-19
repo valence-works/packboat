@@ -49,8 +49,8 @@ def invoke(action, *args, refused=False, recovered=False):
     return result.stdout.strip()
 
 
-def provision(name, engine):
-    placement, environment = uid(), uid()
+def provision(name, engine, ids=None):
+    placement, environment = ids or (uid(), uid())
     scope = dict(organization=org, environment=environment)
     prefix = "acs54-" + placement.replace("-", "")
     label = "io.packboat.workbench-qualification=" + org + "/" + placement
@@ -165,13 +165,13 @@ def prove():
     return receipt
 
 
-def run(proof):
+def run(proof, *, save=True):
     global work
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp)
         try:
             receipt = proof()
-            if len(sys.argv) > 2:
+            if save and len(sys.argv) > 2:
                 Path(sys.argv[2]).write_text(json.dumps(receipt, indent=2) + "\n")
         finally:
             for env in environments:

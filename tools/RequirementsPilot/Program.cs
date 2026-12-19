@@ -54,7 +54,7 @@ try
     var review = new
     {
         organization = org, placement, approved.ImageIndex, manifest.Application, manifest.PlanDigest, manifest.Mapping, target,
-        manifest.RequirementsList, projection, grant, active
+        manifest.RequirementsList, projection, grant, active, resolved.Databases
     };
     var reviewed = JsonSerializer.SerializeToUtf8Bytes(review, json);
     if (args[0] is "review" or "review-change")
@@ -114,7 +114,7 @@ try
             manifest.PlanDigest, profile.ManifestSha256, approved.ImageIndex, imageDigest = actual.Out.Trim(), reviewDigest = Sha256(reviewed),
             assignment.Selection.Kind, connectionId = assignment.Connection.Id, assignment.Connection.ResourceId,
             connectionRevision = assignment.Connection.Revision, logicalConnection = manifest.Connections[0].Id,
-            container = id, secondary, previous = active,
+            container = id, secondary, previous = active, resolved.Databases,
             consumers = manifest.RequirementsList.Select(r => r.Consumer)
         }, json));
         return 0;

@@ -36,6 +36,7 @@ const provider = process.argv[2] ?? 'Sqlite'
 assert.ok(['Sqlite', 'SqlServer'].includes(provider))
 const profileSettings = process.argv.includes('--profile-settings')
 const projectOnboarding = process.argv.includes('--project-onboarding')
+const connectionChange = process.argv.includes('--connection-change')
 const workbenchPostgres = process.argv.includes('--workbench-postgresql')
 const acmeOrganization = '11111111-1111-4111-8111-111111111111'
 const cloud = process.env.NUPLANE_AZURE_PROOF ? JSON.parse(await readFile(process.env.NUPLANE_AZURE_PROOF, 'utf8')) : null
@@ -150,7 +151,7 @@ qualification: try {
   await writeFile(realm, JSON.stringify(keycloakSource))
   const keycloak = container('-p', '127.0.0.1::8080', '-v', realm + ':/opt/keycloak/data/import/nuplane-realm.json:ro',
     'quay.io/keycloak/keycloak:26.5.6', 'start-dev', '--import-realm')
-  const registry = container('-p', '127.0.0.1::5000', 'registry:2')
+  const registry = container('-p', '127.0.0.1::5000', ...(connectionChange ? ['--tmpfs', '/var/lib/registry'] : []), 'registry:2')
   const issuer = `http://127.0.0.1:${publishedPort(keycloak, 8080)}/realms/nuplane`
   const repositoryHost = `127.0.0.1:${publishedPort(registry, 5000)}`
 
@@ -307,6 +308,11 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     workbenchAuthority = await mkdtemp('/tmp/packboat-workbench-postgres-')
     runnerEnv.Runner__WorkbenchPostgres__AuthorityFile = resolve(workbenchAuthority, 'authority.json')
   }
+  if (connectionChange) {
+    workbenchAuthority = await mkdtemp('/tmp/packboat-connections-')
+    runnerEnv.Runner__RequirementsPilot__Directory = workbenchAuthority
+    runnerEnv.Runner__RequirementsPilot__Assembly = resolve(root, 'tools/RequirementsPilot/bin/Release/net10.0/Packboat.RequirementsPilot.dll')
+  }
   let runner = start('Runner', runnerPort, runnerEnv)
   await checkHttp(runnerUrl + '/health')
   const workspaceKey = randomBytes(32).toString('base64')
@@ -318,7 +324,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     Identity__Authority: issuer, Identity__ClientSecret: 'nuplane-local-development', AutomaticBuilds__PollSeconds: '1',
     Feed__ServiceIndex: feedOrigin + '/v3/index.json', Feed__ReadToken: feedToken, Feed__AllowLoopback: 'true',
     Workspace__CredentialKey: workspaceKey, Workspace__DevelopmentRegistry: repositoryHost,
-    Berth__Endpoint: observationGate.url, Berth__Token: token,
+    Berth__Endpoint: observationGate.url, Berth__Token: token, Berth__RequirementsPilot:String(connectionChange),
     Portal__Seed: 'true', Identity__OperatorSubjects__0: '33333333-3333-4333-8333-333333333333', ASPNETCORE_WEBROOT: resolve(root, 'src/Web/dist'),
   }
   const portal = start('Portal', portalPort, portalEnvironment)
@@ -497,7 +503,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
       authorityDirectory:workbenchAuthority })
     break qualification
   }
-  if (process.argv.includes('--essentials-placement-promotion')) {
+  if (connectionChange || process.argv.includes('--essentials-placement-promotion')) {
     assert.equal(provider, 'Sqlite')
     const org = owner.project.organizationId
     const access = `/api/orgs/${org}/access`
@@ -511,6 +517,11 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     assert.equal((await owner.context.request.put(portalUrl + access + '/members/' + membership.id, {
       headers:{'X-CSRF':owner.csrfToken}, data:{role:'Developer',revision:membership.revision,canBuild:false,canPublish:false},
     })).status(), 200)
+    if (connectionChange) {
+      const { proveConnectionChange } = await import('./connection-change.mjs')
+      await proveConnectionChange({ owner, reader, other:contoso, portalUrl, root, directory, authority:workbenchAuthority, token:common.Runner__Token })
+      break qualification
+    }
     const { proveEssentialsPlacementPromotion } = await import('./essentials-placement-promotion.mjs')
     await proveEssentialsPlacementPromotion({ owner, reader, other:contoso, portalUrl, docker, until, containers, volumes, directory })
     break qualification

@@ -1,0 +1,55 @@
+{
+  "image": "sha256:42df308f49020a544d44069e8afdde91558a2fc700824e79c34e62b4583232c2",
+  "before": {
+    "writeLine": {
+      "version": "167nq0pZIEb",
+      "artifact": "artifact-c0c7c73302a0",
+      "execution": "D41444087E7EA02764175E2D4AA85BBCBAFD69794920E307E50ACDF52B83E541",
+      "status": "Completed",
+      "incidents": 0
+    },
+    "approval": {
+      "version": "167nqElSUHh",
+      "artifact": "artifact-759ee46e6ead",
+      "execution": "EA90A0D51EF2621961021CA1078A139E816B46FE7F929FC8E969F1B166E2565B",
+      "status": "Completed",
+      "incidents": 0
+    },
+    "asset": "decision-11f5f0f6fe644e2b991e11195857a4b1",
+    "version": "version-d2f61dc8de6641408d49442bccdedb02",
+    "contentHash": "4d50ea39b9a201d5540a2ee094ced4bad90722290248ea879926e681ff238f70",
+    "input": 500,
+    "result": "Automatic"
+  },
+  "after": {
+    "writeLine": {
+      "version": "167ntlonEro",
+      "artifact": "artifact-6b5dc7e7477e",
+      "execution": "DB555776B2626A5C2E7D3FF3DB425B33A9BB41959EAD62A23F7F68685BE683E9",
+      "status": "Completed",
+      "incidents": 0
+    },
+    "approval": {
+      "version": "167ntuCxf54",
+      "artifact": "artifact-1a6130d9dd0a",
+      "execution": "CE86E5A240A61D77848638DA5CE3A62D2B00A6D2C7C5A4EAF1BD582F9F9B9119",
+      "status": "Completed",
+      "incidents": 0
+    },
+    "asset": "decision-08dc3f1ab05c45eca349e88fbf29555f",
+    "version": "version-a6b736d30b7b45c78a9d2005480baf55",
+    "contentHash": "4d50ea39b9a201d5540a2ee094ced4bad90722290248ea879926e681ff238f70",
+    "input": 500,
+    "result": "Automatic"
+  },
+  "primary": "development_approval",
+  "databases": [
+    "decisions_current",
+    "decisions_next"
+  ],
+  "staleRefused": true,
+  "recovered": true,
+  "readOnly": true,
+  "outsideOrganizationRefused": true,
+  "reloaded": true
+}

@@ -5,6 +5,7 @@ import { berthReserved, useLocalBerth } from '../builds/WorkshopCargo'
 import { EmptyState } from '../design/Primitives'
 import { HarborRuntimeInspector } from '../harbor/HarborRuntimeInspector'
 import { observeBerth } from '../harbor/observeBerth'
+import { ConnectionReview } from './ConnectionReview'
 import { ApplicationTemplate } from './OrchardTemplate'
 import { PlacementDeploymentHeader } from './PlacementDeploymentHeader'
 import { RegistryImageReview } from './RegistryImageReview'
@@ -117,6 +118,7 @@ export default function OrganizationBerth({ organization, subject, token, route,
     {linkError && <p className="notice" role="alert">{linkError}</p>}
     {bindingError && <p className="notice" role="alert">{bindingError}</p>}
   </>
+  const connection = sources?.connections?.find(item => item.id === scope)
   const unavailable = error || !sources || !sources.enabled
   const sourceNotice = error ? <><p role="alert">{error}</p><button className="secondary" onClick={() => setRetry(retry + 1)}>Retry</button></>
     : !sources ? <p role="status">Loading deployment target…</p>
@@ -127,8 +129,14 @@ export default function OrganizationBerth({ organization, subject, token, route,
         <WorkspaceLink route={{view:'deployments', organization:organization.id, registryImage:true}} navigate={navigate} className="primary">Deploy a registry image</WorkspaceLink>}
       <WorkspaceLink route={{view:'marketplace', organization:organization.id, catalog:'applications'}} navigate={navigate} className="secondary">Application templates</WorkspaceLink>
       <WorkspaceLink route={{view:'deployment-preview',organization:organization.id}} navigate={navigate} className="secondary">Preview monitoring</WorkspaceLink>
+      {sources?.connections?.map(item => <WorkspaceLink key={item.id} className="secondary" navigate={navigate}
+        route={{view:'deployments', organization:organization.id, runtimePlacement:item.id}}>
+        {item.application} · {item.environment} connections
+      </WorkspaceLink>)}
     </nav>}
-    {route.template ? <ApplicationTemplate key={route.template} template={route.template} base={base} token={token} workbench={Boolean(scope)}
+    {connection ? <ConnectionReview key={base} base={base} token={token} owner={organization.role === 'Owner'}
+        application={connection.application} environment={connection.environment}/>
+      : route.template ? <ApplicationTemplate key={route.template} template={route.template} base={base} token={token} workbench={Boolean(scope)}
           canLaunch={Boolean(runtime.state?.enabled && runtime.state.canManage && !runtime.error && !berthReserved(runtime.state.run))}
           launching={runtime.busy} launchError={runtime.actionError} onLaunch={runtime.launch} onInspect={openDeployments}/>
       : unavailable ? <section className="pb-panel placement-deployment-panel" aria-label="Deployment target">

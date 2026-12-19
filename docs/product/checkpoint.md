@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Application requirements pilot · signed-in connection changes
+
+On Packboat base `7acc66f`, the opt-in local deployment page shows an owner which consumers will change, which keep their database, and how startup recovery works. The [browser proof and receipt](../reviews/connection-change/README.md) cover the Deployments entry point, desktop and narrow review, access boundaries, stale approval, verified recovery, a fresh review and a successful switch on the same ARM64 image. The operator prepared the destination separately. No hosted deployment, issue, release or Elsa 4 GA change accompanies this pilot.
+
 ## Application requirements pilot · local reconfiguration
 
 On Packboat base `3889f12`, the [Phase 5.5 pilot](../../tools/RequirementsPilot/README.md#phase-55--change-only-the-decisions-binding) changed the explicit Decisions binding on one disposable ARM64 placement. The [receipt](../../tools/RequirementsPilot/reconfiguration-receipt.json) records six refusals, restoration of the previous container after a missing database prevented activation, a newly reviewed switch to a separately prepared database, and readback after restart. All four workflow executions remained on the original primary. The platform image digest and split application manifest stayed fixed. This headless stop/start exercise leaves portal and hosted deployments, #117 and Elsa 4 GA scope unchanged.

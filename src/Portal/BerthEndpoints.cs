@@ -28,6 +28,14 @@ internal sealed class LocalBerthClient(HttpClient http, IWebHostEnvironment envi
         return await response.Content.ReadFromJsonAsync<T>(cancellationToken: ct);
     }
 
+    public Task<IResult> ConnectionChangeAsync(Guid org, ConnectionCommand command, Func<ConnectionChange, IResult> success, CancellationToken ct)
+    {
+        // This typed client is transient. Only an explicit cutover needs the extended recovery deadline.
+        if (command.Action == "apply") http.Timeout = TimeSpan.FromMinutes(4);
+        return ForwardAsync<ConnectionChange>(org, command.Placement.SlotId, HttpMethod.Post, "connection-change",
+            command, success, ct, "Unable to verify the local deployment. Check its status before trying again.");
+    }
+
     public async Task<ProjectionReview?> ReviewWorkbenchAsync(Guid org, Guid slot, ProjectionReviewRequest body, CancellationToken ct)
     {
         using var request = Message(org, slot, HttpMethod.Post, "workbench-projection/review");

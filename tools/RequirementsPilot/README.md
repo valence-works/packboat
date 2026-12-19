@@ -1,5 +1,9 @@
 # Packboat application requirements pilot
 
+## Phase 5.6 · Signed-in review
+
+[Review the user journey](ui.md) or [run the signed-in connection change test](../../docs/reviews/connection-change/README.md). This opt-in local UI uses the Phase 5.5 change and recovery path.
+
 ## Phase 5.4 · One application, two PostgreSQL bindings
 
 This headless Packboat pilot consumes Keelchart's [application requirements](application-requirements.json). Development and Staging each resolve the logical connection `primary` through their own Packboat environment default. The operator [approval](approved-image.json) pins the plan, mapping, consumer set, platform manifest and locally loaded OCI index from the Phase 5.3 native receipt. The [run receipt](receipt.json) shows the same image and manifest digests alongside different placement, resource and connection identities.
