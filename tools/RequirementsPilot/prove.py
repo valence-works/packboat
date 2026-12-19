@@ -42,10 +42,10 @@ def access(value):
     return dict(reference=ref, sha256="sha256:" + hashlib.sha256(file.read_bytes()).hexdigest())
 
 
-def invoke(action, *args, refused=False):
+def invoke(action, *args, refused=False, recovered=False):
     result = subprocess.run(["dotnet", PILOT, action, org, *args], text=True, capture_output=True,
-                            env={**os.environ, "PACKBOAT_PILOT_TOKEN": token}, timeout=135)
-    check(result.returncode == (2 if refused else 0), f"Unexpected Packboat {action} result ({result.returncode})")
+                            env={**os.environ, "PACKBOAT_PILOT_TOKEN": token}, timeout=230)
+    check(result.returncode == (2 if refused else 3 if recovered else 0), f"Unexpected Packboat {action} result ({result.returncode})")
     return result.stdout.strip()
 
 
@@ -165,15 +165,23 @@ def prove():
     return receipt
 
 
-with tempfile.TemporaryDirectory() as temp:
-    work = Path(temp)
-    try:
-        receipt = prove()
-        if len(sys.argv) > 2:
-            Path(sys.argv[2]).write_text(json.dumps(receipt, indent=2) + "\n")
-        print("Both placements retained their own results after restart")
-    finally:
-        for env in environments:
-            for name in ("host", "pg"):
-                docker("rm", "-f", "-v", env[name], required=False)
-            docker("network", "rm", env["network"])
+def run(proof):
+    global work
+    with tempfile.TemporaryDirectory() as temp:
+        work = Path(temp)
+        try:
+            receipt = proof()
+            if len(sys.argv) > 2:
+                Path(sys.argv[2]).write_text(json.dumps(receipt, indent=2) + "\n")
+        finally:
+            for env in environments:
+                for name in [*env.get("candidates", []), env["host"], env["pg"]]:
+                    docker("rm", "-f", "-v", name, required=False)
+                docker("network", "rm", env["network"])
+                if env.get("volume") and docker("volume", "inspect", env["volume"], required=False):
+                    docker("volume", "rm", env["volume"])
+
+
+if __name__ == "__main__":
+    run(prove)
+    print("Both placements retained their own results after restart")

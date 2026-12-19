@@ -1,4 +1,6 @@
-# Phase 5.4 · One application, two PostgreSQL bindings
+# Packboat application requirements pilot
+
+## Phase 5.4 · One application, two PostgreSQL bindings
 
 This headless Packboat pilot consumes Keelchart's [application requirements](application-requirements.json). Development and Staging each resolve the logical connection `primary` through their own Packboat environment default. The operator [approval](approved-image.json) pins the plan, mapping, consumer set, platform manifest and locally loaded OCI index from the Phase 5.3 native receipt. The [run receipt](receipt.json) shows the same image and manifest digests alongside different placement, resource and connection identities.
 
@@ -25,3 +27,24 @@ python3 -B "$pilot/prove.py" "$ACS" "$out/receipt.json"
 [Export](export_manifest.py) reuses the ACS image probe and Keelchart CLI. The Packboat adapter reads standalone JSON and has no Keelchart dependency. The [test driver](prove.py) provisions temporary grants and servers, invokes Packboat review and apply, then uses the Phase 5.3 workflow and SQL checks. Write Line and Purchase Approval must finish without incidents. The driver checks that the other placement's executions and decision asset are absent, restarts each application and reads back both executions and the approval. It checks the reviews and receipt for credential values and removes temporary containers, volumes, networks and files.
 
 The seven refusal cases cover missing defaults, a foreign explicit assignment over a valid default, assignment revision drift, review replay across placements, image substitution, an unsupported read-only role and a missing consumer. The pilot has no portal route or general-purpose launch API. It does not qualify hosted deployment, production migration policy or credential rotation.
+
+## Phase 5.5 · Change only the Decisions binding
+
+The same ARM64 image also supports Keelchart's approved [explicit override plan](split-requirements.json). This run starts with Workflows on the environment default and Decisions on a separate database. Only the physical assignment for the second connection changes. Both deployments use the same split manifest. Moving from a shared to a split application plan is outside this test.
+
+Use the prerequisites above. Run the proofs sequentially if Docker has limited address space.
+
+```sh
+python3 -B "$pilot/export_manifest.py" "$ACS" "$out/split.json" --split
+cmp "$out/split.json" "$pilot/split-requirements.json"
+python3 -B "$pilot/reconfigure.py" "$ACS" "$out/reconfiguration-receipt.json"
+```
+
+[The driver](reconfigure.py) exercises the headless adapter and records a [receipt](reconfiguration-receipt.json).
+
+1. Bootstrap the two empty stores on a private disposable PostgreSQL server. Run Write Line and Purchase Approval and check their persisted records.
+2. Review a new Decisions binding against the active container, launch, start time, data volume and previous connection. A keyed fingerprint on the launch pins the primary assignment, physical store, host access, placement, network and application intent. The runner resolves grants again before creating and starting a replacement. Assignment and access revision drift invalidate approval. A changed primary or absent override blocks review. The original process must keep its start time through all four refusals.
+3. Exercise a genuine failure with a missing destination database. [The replacement](ActiveDeployment.cs) reuses the auxiliary volume, stops the old writer and starts the candidate under the EF Validate policy. Application readiness decides success. On failure Packboat removes the candidate, restarts the previous container with its original settings and checks readiness. The driver requires PostgreSQL evidence of the failed connection, authenticated readback, SQL checks and rejection of the old review after restart.
+4. With test clients idle, the fixture prepares the destination separately using a PostgreSQL dump and restore. Review again and switch. Check both old and new results, all four executions on the original primary, and the new decision exclusively on the new database. Reject replay of the superseded review, restart and read both results again.
+
+This is a single-operator, stop/start experiment with a brief interruption. It covers recoverable startup failure while the runner is alive. It assumes a prepared destination and a trusted local Docker engine. It does not automate data migration, reverse database writes, provide crash recovery or guarantee availability during replacement. The portal and hosted deployment paths remain unchanged. No Elsa 4 GA dependency.

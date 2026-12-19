@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Application requirements pilot · local reconfiguration
+
+On Packboat base `3889f12`, the [Phase 5.5 pilot](../../tools/RequirementsPilot/README.md#phase-55--change-only-the-decisions-binding) changed the explicit Decisions binding on one disposable ARM64 placement. The [receipt](../../tools/RequirementsPilot/reconfiguration-receipt.json) records six refusals, restoration of the previous container after a missing database prevented activation, a newly reviewed switch to a separately prepared database, and readback after restart. All four workflow executions remained on the original primary. The platform image digest and split application manifest stayed fixed. This headless stop/start exercise leaves portal and hosted deployments, #117 and Elsa 4 GA scope unchanged.
+
 ## Application requirements pilot · local ARM64
 
 On Packboat base `dc07cdafb2699b9f0569911ea8266d9c34c5840b`, a [headless qualification](../../tools/RequirementsPilot/README.md) consumes a single Keelchart application requirements manifest against two disposable Packboat placements. Both use the Phase 5.3 Essentials + Decisions image. Each gets its own PostgreSQL assignment. The [receipt](../../tools/RequirementsPilot/receipt.json) records SQL isolation, workflow results, restart readback and seven refusals. This separate experiment leaves the Workbench template, signed-in portal, hosted environments, #117 and Elsa 4 GA scope unchanged. No issue, PR or rollout accompanies the local proof.

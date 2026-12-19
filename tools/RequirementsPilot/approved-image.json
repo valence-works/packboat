@@ -11,5 +11,6 @@
   "consumers": [
     "example/decisions",
     "example/workflows"
-  ]
+  ],
+  "splitPlanDigest": "sha256:d3b83dcff87269fcf3bab062b4e205a9a09457c20e36335076108da4ac9f52d4"
 }
