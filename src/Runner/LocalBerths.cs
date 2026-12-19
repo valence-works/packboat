@@ -230,21 +230,27 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
         var bytes = WorkbenchProjection.Overlay(template.Definition.EnvironmentProjection!, binding.EnvironmentProjection!.Layout);
         await File.WriteAllBytesAsync(overlay, bytes, ct);
 
-        var temporary = Directory.CreateTempSubdirectory("packboat-workbench-");
+        create.AddRange(["--mount", $"type=bind,source={overlay},target={WorkbenchProjection.OverlayPath},readonly"]);
+        return await CreateWithEnvironmentAsync(create, run.Image, inputs.NetworkId, inputs.Environment, ct);
+    }
+
+    internal static async Task<DockerOutput> CreateWithEnvironmentAsync(List<string> create, string image, string networkId,
+        IEnumerable<string> environment, CancellationToken ct)
+    {
+        var temporary = Directory.CreateTempSubdirectory("packboat-postgres-");
         try
         {
-            var environmentPath = Path.Combine(temporary.FullName, "workbench.env");
+            var environmentPath = Path.Combine(temporary.FullName, "container.env");
             var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
             if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
             await using (var stream = new FileStream(environmentPath, options))
             await using (var writer = new StreamWriter(stream))
-                foreach (var entry in inputs.Environment)
+                foreach (var entry in environment)
                     await writer.WriteLineAsync(entry.AsMemory(), ct);
 
-            create.AddRange(["--network", inputs.NetworkId, "--mount",
-                $"type=bind,source={overlay},target={WorkbenchProjection.OverlayPath},readonly", "--env-file", environmentPath, run.Image]);
+            create.AddRange(["--network", networkId, "--env-file", environmentPath, image]);
             var created = await DockerAsync(create.ToArray(), ct);
-            if (!created.Success) throw new InvalidOperationException("Could not create the reviewed Workbench container.");
+            if (!created.Success) throw new InvalidOperationException("Could not create the reviewed container.");
             return created;
         }
         finally

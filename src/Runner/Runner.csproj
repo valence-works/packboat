@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup><AssemblyName>Nuplane.Portal.Runner</AssemblyName></PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Packboat.RequirementsPilot" />
     <ProjectReference Include="../Persistence/Persistence.csproj" />
     <PackageReference Include="NuGet.Packaging" />
     <PackageReference Include="Nuplane.ImageBuilder" />

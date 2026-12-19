@@ -67,7 +67,7 @@ public static class WorkbenchProjection
     public static bool ValidAuxiliarySqlite(ProjectionAuxiliarySqlite? seed) =>
         seed is { Revision: > 0 } && seed.Id != Guid.Empty && ContainerRegistryReleases.IsDigest(seed.Sha256);
 
-    private static bool ValidAssignment(ProjectionAssignment? assignment, string slot) =>
+    public static bool ValidAssignment(ProjectionAssignment? assignment, string slot) =>
         assignment is { Selection: { Revision: > 0 } selection, Connection: { Revision: > 0, ResourceRevision: > 0 } connection } &&
         assignment.Slot == slot && (selection.Kind == "explicit" || slot == PrimarySlot && selection.Kind == "environment-default") &&
         selection.Id != Guid.Empty && connection.Id != Guid.Empty && connection.ResourceId != Guid.Empty &&

@@ -68,10 +68,18 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
         return resolved;
     }
 
-    private async Task<Inputs> ResolveAsync(Guid org, Guid slot, ProjectionReviewRequest request, bool materialize, CancellationToken ct)
+    // Headless qualification shares the scoped authority and empty-store guards. It has no Workbench overlay.
+    internal sealed record SharedProfile(string ManifestSha256, string SettingsSha256, string Platform, string[] RequiredSettings);
+
+    internal Task<Inputs> ResolveSharedAsync(Guid org, TemplatePlacement placement, SharedProfile profile, bool materialize, CancellationToken ct) =>
+        ResolveAsync(org, placement.SlotId, new(WorkbenchProjection.Shared, placement), materialize, ct, profile);
+
+    private async Task<Inputs> ResolveAsync(Guid org, Guid slot, ProjectionReviewRequest request, bool materialize, CancellationToken ct,
+        SharedProfile? shared = null)
     {
+        var template = shared is null ? DeploymentTemplates.ById(WorkbenchProjection.Id) : null;
         if (org == Guid.Empty || request.Placement is not { } placement || !placement.IsValid() || placement.SlotId != slot ||
-            !WorkbenchProjection.Supports(request.Layout) || DeploymentTemplates.ById(WorkbenchProjection.Id) is not { } template)
+            !WorkbenchProjection.Supports(request.Layout) || (shared is null && template is null))
             return Missing("unsupported");
         if (configuration["Runner:WorkbenchPostgres:AuthorityFile"] is not { Length: > 0 } path || !Path.IsPathFullyQualified(path))
             return Missing("unavailable");
@@ -84,6 +92,8 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
             var targets = authority.Targets.Where(x => x.Scope == scope && x.Placement == placement.Id).ToArray();
             if (targets.Length != 1) return Missing(targets.Length == 0 ? "unresolved" : "conflicting");
             var target = targets[0];
+            if (shared is not null && (!target.BootstrapEmptyStores || target.AuxiliarySqlite is not null))
+                return Missing("bootstrap-refused");
             if (target.Engine != placement.Engine || target.Revision <= 0 || !DockerId(target.NetworkId) ||
                 !ValidAccess(target.HostSettings.Reference, target.HostSettings.Sha256))
                 return Missing("refused");
@@ -119,9 +129,11 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
                 primary.Host != diagnostics.Host || primary.Port != diagnostics.Port || primary.Database == diagnostics.Database))
                 return Missing("conflicting");
 
-            var declaration = template.Definition.EnvironmentProjection!;
-            var projection = new EnvironmentProjection(WorkbenchProjection.Id, 1, request.Layout, template.ContractDigest,
-                declaration.OverlaySha256[request.Layout], projected.MoveToImmutable());
+            var projection = shared is null
+                ? new EnvironmentProjection(WorkbenchProjection.Id, 1, request.Layout, template!.ContractDigest,
+                    template.Definition.EnvironmentProjection!.OverlaySha256[request.Layout], projected.MoveToImmutable())
+                : new EnvironmentProjection("application-requirements", 1, request.Layout, shared.ManifestSha256,
+                    shared.SettingsSha256, projected.MoveToImmutable());
             var authorityBytes = JsonSerializer.SerializeToUtf8Bytes(new
             {
                 target.Scope, target.Placement, target.Engine, target.Revision, target.NetworkId, target.BootstrapEmptyStores,
@@ -133,10 +145,12 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
             var authorityKey = Encoding.UTF8.GetBytes(configuration["Runner:Token"]!);
             var targetFingerprint = "sha256:" + Convert.ToHexStringLower(HMACSHA256.HashData(authorityKey, authorityBytes));
             var reviewedTarget = new ProjectionTarget(target.Revision, targetFingerprint, target.BootstrapEmptyStores, target.AuxiliarySqlite?.File);
-            if (!WorkbenchProjection.Matches(template, projection, reviewedTarget)) return Missing("refused");
+            if (shared is null ? !WorkbenchProjection.Matches(template!, projection, reviewedTarget)
+                : !WorkbenchProjection.ValidAssignment(projection.Assignments.Single(), WorkbenchProjection.PrimarySlot))
+                return Missing("refused");
 
             var engine = await LocalMonitoring.TargetAsync(org, ct);
-            if (engine.Id != placement.Engine || engine.Platform != template.Definition.Artifact.Platform)
+            if (engine.Id != placement.Engine || engine.Platform != (shared?.Platform ?? template!.Definition.Artifact.Platform))
                 return Missing("refused");
             var network = await LocalBerths.DockerAsync(["network", "inspect", "--format", "{{.Id}} {{.Driver}}{{range $id, $member := .Containers}} {{$id}}/{{$member.Name}}{{end}}", target.NetworkId], ct);
             var members = network.Out.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
@@ -151,7 +165,7 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
             byte[]? auxiliary = null;
             if (target.AuxiliarySqlite is { } preparation)
             {
-                if (preparation.ImageManifest != template.Definition.Artifact.Digest ||
+                if (preparation.ImageManifest != template!.Definition.Artifact.Digest ||
                     preparation.ToolSha256 != WorkbenchSqlitePreparation.ToolSha256 ||
                     !await IsDisposableTargetAsync(target, stores[0], ct))
                     return Missing("auxiliary-refused");
@@ -175,7 +189,8 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
             if (!materialize) return new(review, target.NetworkId, []);
 
             var settings = Decode<Dictionary<string, string>>(hostBytes);
-            if (settings.Count != HostSettings.Length || HostSettings.Any(name => !settings.TryGetValue(name, out var value) || !SafeValue(value)))
+            var requiredSettings = shared?.RequiredSettings ?? HostSettings;
+            if (settings.Count != requiredSettings.Length || requiredSettings.Any(name => !settings.TryGetValue(name, out var value) || !SafeValue(value)))
                 return Missing("refused");
             var policy = target.BootstrapEmptyStores ? "AutoMigrate" : "Validate";
             var environment = settings.Select(x => x.Key + "=" + x.Value).ToList();
