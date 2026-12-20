@@ -1,0 +1,137 @@
+{
+  "stage": "replay",
+  "variant": "scheduled",
+  "manifest": "sha256:1433a75cbb6b4b1dc69cf156f2e0f70eed39f168d9915bd93f412d72881e71d3",
+  "container": "7259413abf82a158be43dd9c4b6083022af64ee2ace6a822fe8e60c92b22710e",
+  "emptyCache": true,
+  "readySeconds": 8.247,
+  "core": {
+    "unauthenticatedStatus": 401,
+    "loginStatus": "authenticated",
+    "executionId": "465C637DB84A7B2D130937D999BC326BB3BA2AA532593F76E7DBFDD0F126FA27",
+    "workflowStatus": "Completed",
+    "output": "elsa-profile-smoke-0f6541e4b7ad4d2fb299606ea3357a51-42",
+    "outputExpressionType": "JavaScript",
+    "standaloneTriggerTypes": null,
+    "activityHistoryEventId": "history:09f1901f981e442ad31411374951a8d17af95add557e4e2596bd76d6c6c9a958"
+  },
+  "timerDefinitions": 1,
+  "triggerCatalogStatus": 200,
+  "activePackage": {
+    "packageId": "Elsa.Activities.Scheduling",
+    "version": "4.0.33-preview",
+    "archiveHash": "sha512:dalsNLeBAF3wFvAXxkMxAhYzk9GEsmXCfJSxLOnkgRjbg+IeTtkn+s92AJAmryE68smpYB+84lUexJL19ii9gQ==",
+    "discoverable": true
+  },
+  "delivery": {
+    "deliveryId": "dv1.WyJydW50aW1lLWluZ3Jlc3M6djE6MTdkY2Q3NTcwZTQ1YzcwNzk1YTBmZTNkOThjNTZhZTlhZTg4NTBmOWIzYmU5OTA3MjQ1ZTY2MzU0ZGE1M2NhMiIsInRyaWdnZXItOWY5OGNhYzVmOWVhNzMyZjIxZDA2ZTc4ZDExYjcwZWEiXQ",
+    "occurrenceId": "recurring-resource:v1:resource-recurring:v1:9475879f41740d4d6baa325bb9d9a7bd1f1b86e0ccca769936f5188f397b701b:3:639333893198450134",
+    "acceptedTriggerRevision": 3,
+    "executionId": "A1A32CEFBEAF5ABA0AC2E44DA89AE99A5BAC36DF06029CB3DDD230950AF86348",
+    "status": "Completed",
+    "activityHistoryEventId": "history:e3b9ca08a4643febcea1aa04dbd31653fd387dd650046398c6fafa7ce9290933",
+    "triggerId": "trigger-9f98cac5f9ea732f21d06e78d11b70ea",
+    "definitionId": "169L3LB4fXg",
+    "definitionVersionId": "169L3LAtPSH",
+    "artifactId": "artifact-f1aa291fd114",
+    "output": "keelchart-recurring-f1929a6666ec48cc830b511d96381ec4",
+    "producer": null
+  },
+  "recurring": {
+    "workflowExecutionId": "A1A32CEFBEAF5ABA0AC2E44DA89AE99A5BAC36DF06029CB3DDD230950AF86348",
+    "artifactId": "artifact-f1aa291fd114",
+    "definitionId": "169L3LB4fXg",
+    "runKind": "PublishedRun",
+    "startedAt": "2026-12-20T18:48:43.073+00:00",
+    "completedAt": "2026-12-20T18:48:43.078+00:00",
+    "status": "Completed",
+    "incidentCount": null,
+    "incidents": [],
+    "committed": {
+      "write-line": "history:e3b9ca08a4643febcea1aa04dbd31653fd387dd650046398c6fafa7ce9290933",
+      "root": "history:8cf28e3ce5d22dba66b4e29c2ded309ef69e47d37b076bd90305d4a0467e3d4f"
+    },
+    "output": "keelchart-recurring-f1929a6666ec48cc830b511d96381ec4"
+  },
+  "fireNow": {
+    "workflowExecutionId": "3395EAE6AEACC5C30643D87B1CBD7201B6E414A206FB61502B114514923AFD45",
+    "artifactId": "artifact-ce898f313803",
+    "definitionId": "169L4oGSbCv",
+    "runKind": "TestRun",
+    "startedAt": "2026-12-20T18:48:45.226+00:00",
+    "completedAt": "2026-12-20T18:48:45.24+00:00",
+    "status": "Completed",
+    "incidentCount": null,
+    "incidents": [],
+    "committed": {
+      "authored-timer": "history:c137140bd8b916fd228919b66a992aae807d0ac504852897373c3685dcda090c",
+      "write-line": "history:47382d614cd97f6b133251c9de48dfbde8eb30f8bfcaf20e7e7f46c7e03d34f7",
+      "root": "history:a80e5426d1ce775be6c13c8fd24cdf569671f992643dab842ef482052542ab17"
+    },
+    "output": "keelchart-fire-now-48e30fbddce743538e5ce7d924ca87e7"
+  },
+  "authored": {
+    "workflowExecutionId": "5FB2752052028C67633441756911DEB1B5373C9C49D51684115A5D42257DF836",
+    "artifactId": "artifact-a86287001a0d",
+    "definitionId": "169L4vOHkmw",
+    "runKind": "PublishedRun",
+    "startedAt": "2026-12-20T18:49:08.149+00:00",
+    "completedAt": "2026-12-20T18:49:08.157+00:00",
+    "status": "Completed",
+    "incidentCount": null,
+    "incidents": [],
+    "committed": {
+      "authored-timer": "history:8faa857e85af471d47ecf9c6c0902c35246a484d49dbd6b66f448c79dfc5bfba",
+      "write-line": "history:f5aea4d53e9717f0b92dd2f2af41adf746f3f96beb0ec5517a9073c396a103ab",
+      "root": "history:87d8c96e320b05d9869a61b713ccd496bf154081a63d3d0629e56560c4fd8b5f"
+    },
+    "output": "keelchart-authored-7e9641c25aad4fe1a945308ec2761d70"
+  },
+  "repeat": {
+    "workflowExecutionId": "982437C70A5FB8C29205FA6E0CEF93589B35135900C30A14A42C3372A36A1B96",
+    "artifactId": "artifact-a86287001a0d",
+    "definitionId": "169L4vOHkmw",
+    "runKind": "PublishedRun",
+    "startedAt": "2026-12-20T18:49:25.186+00:00",
+    "completedAt": "2026-12-20T18:49:25.192+00:00",
+    "status": "Completed",
+    "incidentCount": null,
+    "incidents": [],
+    "committed": {
+      "authored-timer": "history:45c08faf394922aaf5e4ac25d76b9e47436ad5ba7c9b5b6db77dc385d91b762b",
+      "write-line": "history:9bc34c0ad144cf1949b83006ed40dc64b6c90d24ac11f6f840294e8cc705b998",
+      "root": "history:1ed0df35785cfc18681bd7a1ffa0e53556dbbe91cdbbf21dd6ebe475e6fd4318"
+    },
+    "output": "keelchart-authored-7e9641c25aad4fe1a945308ec2761d70"
+  },
+  "afterScheduling": {
+    "unauthenticatedStatus": 401,
+    "loginStatus": "authenticated",
+    "executionId": "79959B3D2B3A803A09EBE1539A0B5503B5A96659F544C1061CEBF7693149C110",
+    "workflowStatus": "Completed",
+    "output": "elsa-profile-smoke-c7a7387c4652494f8ab5474d8b4f44e3-42",
+    "outputExpressionType": "JavaScript",
+    "standaloneTriggerTypes": [
+      "cron",
+      "timer"
+    ],
+    "activityHistoryEventId": "history:1b77be51a091522c54819eb0f3e2915589b8ae6e6f2826d3a3156397c939f020"
+  },
+  "finalReadiness": {
+    "status": "ready",
+    "shells": [
+      {
+        "name": "default",
+        "state": "Active",
+        "generation": 1,
+        "active": true,
+        "reason": null
+      }
+    ]
+  },
+  "restartRequiredOnReconcile": true,
+  "analyzerDiscoveryWarning": true,
+  "failureCategories": [
+    "fail: Elsa.Foundation.Hosting.NuplaneIntegrationOptionsSetup[0]"
+  ]
+}

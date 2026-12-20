@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { request, type Operation, type OperationKind, type Project, type StoredPackage } from '../api'
 import { LiveWork, ProgressBadge, QueueMessage, useLiveWork } from './LiveWork'
+import { PresetBuilder } from './PresetBuilder'
 import { ReleaseWorkshop } from './ReleaseWorkshop'
 import { reviewedShells } from './FeatureSettings'
 import { AutomaticBuildWatch } from './AutomaticBuildWatch'
@@ -268,6 +269,7 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
     {!inWorkshop && error && <p className="notice" role="alert">{error}</p>}
     <div className="workspace-build">
       <div className="project-stage">
+        {view === 'project' && !operationId && canBuild && <PresetBuilder key={base} base={base} token={token} />}
         <section className="panel project-operation" aria-label="Operation details">
           <div className="project-operation-header">
             <div className="flex flex-wrap items-center gap-2">

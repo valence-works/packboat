@@ -24,6 +24,7 @@ builder.Services.AddSingleton<LocalBerths>(services => new(storage, registry, bu
     services.GetRequiredService<IHostApplicationLifetime>(), services.GetRequiredService<ILogger<LocalBerths>>()));
 builder.Services.AddSingleton<LocalMonitoring>();
 builder.Services.AddSingleton<JobJournal>();
+builder.Services.AddSingleton<PresetJobs>();
 if (builder.Configuration["Testing:ReleaseVerificationFile"] is { Length: > 0 } verificationFile)
     builder.Services.AddSingleton(new VerificationGate(verificationFile));
 builder.Services.AddHostedService<JobExecutor>();
@@ -61,6 +62,7 @@ var berths = app.MapGroup("/berths/{org:guid}/{project:guid}").AddEndpointFilter
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
     });
+PresetJobs.Map(berths);
 LocalMonitoring.Map(berths);
 ConnectionChanges.Map(berths, builder.Configuration);
 berths.MapGet("/templates/{templateId}", async (Guid org, Guid project, string templateId, LocalBerths service, CancellationToken ct) =>

@@ -47,6 +47,7 @@ public sealed class PortalFeature : IWebShellFeature
             return await next(context);
         });
         var build = project.MapGroup("").AddEndpointFilter((context, next) => RequirePermission(context, next, publish: false));
+        build.MapPresets(environment);
         build.MapPost("/packages", BuildEndpoints.UploadAsync);
         build.MapPost("/packages/from-feed", BuildEndpoints.ImportAsync);
         build.MapPost("/plans/{package:guid}", BuildEndpoints.PlanAsync);

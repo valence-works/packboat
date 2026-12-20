@@ -51,6 +51,8 @@ Select **Open Blueprint** on a published image or hosted deployment to see the r
 
 ## Run locally
 
+For the optional [Elsa Core + Scheduling preset pilot](docs/reviews/preset-authoring/README.md), install the qualified Keelchart inputs before starting the local runner. Open **Workbench → hello-host → Build plan**. Package-based builds remain available.
+
 Prerequisites are .NET 10, Node.js 22, Docker, and Docker Buildx. For custom builds, select a builder with OCI export support. The runner includes the Rivetline SDK. You can deploy an existing registry image without running a build.
 
 ```sh

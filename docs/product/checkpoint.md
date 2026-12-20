@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Preset and capability authoring · local pilot
+
+On Packboat base `65fb1c1`, a signed-in project builder can select Elsa Core, optionally add Run on a schedule, review Keelchart's plan and build both locked images through the Rivetline SDK. [Evidence, installation and limits](../reviews/preset-authoring/README.md) include stock and scheduled Server runs, the unchanged Studio manifest, a recurring start, manual and repeated Timer executions, scope checks and the observed restart requirement. The local pilot stops at verified downloads. It leaves hosted delivery, #117 and Elsa 4 GA unchanged.
+
 ## Rivetline build provider
 
 On Packboat base `8fda7e7`, [decision 0008](decisions/0008-image-build-providers.md) now has its first implementation. Both runner entry points use the Rivetline 1.0.0 SDK for custom image assembly. The [local ARM64 proof](../reviews/rivetline-build/README.md) covers reviewed input checks, a private feed, offline startup, publication, HTTP, locked replay and refusal of changed inputs. Existing registry images and the Studio import pilot bypass the provider. No hosted rollout, change to #117 or Elsa 4 GA dependency.
