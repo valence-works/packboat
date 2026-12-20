@@ -16,7 +16,7 @@ import qualify as witness
 from qualify import check, docker, IDENTITY, PG
 
 HERE = Path(__file__).resolve().parent
-MANIFEST = HERE / "application-requirements.json"
+MANIFEST = Path(sys.argv[3]) if __name__ == "__main__" and len(sys.argv) == 4 else HERE / "application-requirements.json"
 PILOT = HERE / "bin/Release/net10.0/Packboat.RequirementsPilot.dll"
 org = str(uuid.uuid4())
 token = secrets.token_hex(32)
@@ -56,7 +56,9 @@ def provision(name, engine, ids=None):
     label = "io.packboat.workbench-qualification=" + org + "/" + placement
     pg = prefix + "-db"
     db = name.lower() + "_approval"
-    network = docker("network", "create", "--internal", "--label", label, prefix)
+    subnet = os.environ.get("PACKBOAT_PILOT_SUBNET_" + name.upper())
+    network = docker("network", "create", "--internal", "--label", label,
+                     *(["--subnet", subnet] if subnet else []), prefix)
     record = dict(host=prefix, pg=pg, network=network, db=db, admin="Aa9!" + secrets.token_hex(24))
     environments.append(record)
     password = secrets.token_hex(24)
@@ -114,22 +116,46 @@ def prove():
     first["revision"] -= 1
     write(authority, data)
     invoke("apply", *stage["args"][:-1], dev["review"], refused=True)
-    for key in ["target", "role", "consumer"]:
+    for key in ["target", "role", "consumer", "plan", "mapping", "physical"]:
         bad = json.loads(MANIFEST.read_bytes())
         if key == "target":
             bad["targets"][0]["imageDigest"] = "sha256:" + "a" * 64
         elif key == "role":
             bad["requirements"][0]["role"] = "read-only"
+        elif key == "plan":
+            bad["planDigest"] = "sha256:" + "0" * 64
+        elif key == "mapping":
+            bad["mapping"]["revision"] = "unapproved"
+        elif key == "physical":
+            bad["connections"][0]["connectionString"] = "invalid"
         else:
             bad["requirements"].pop()
         invoke("review", write(work / "invalid.json", bad), *dev["args"][1:], refused=True)
     for env, assignment in zip(environments, data["assignments"]):
         check(not docker("container", "inspect", "-f", "{{.Id}}", env["host"], required=False), "Unexpected launch")
         env["launch"] = json.loads(invoke("apply", *env["args"]))
+        check(env["launch"]["manifestSha256"] == "sha256:" + hashlib.sha256(MANIFEST.read_bytes()).hexdigest() and
+              env["launch"]["imageDigest"] == json.loads(MANIFEST.read_bytes())["targets"][0]["imageDigest"],
+              "The imported manifest or image changed")
         check(env["launch"]["connectionId"] == assignment["connectionId"],
               "Wrong environment assignment")
         print("Packboat launched", env["launch"]["environment"], flush=True)
 
+    verify_deployments()
+    receipt = dict(postgresImage=PG, isolatedStores=True, restartReadback=True,
+                refused=["missing-default", "foreign-explicit", "stale-assignment", "wrong-placement",
+                         "changed-image", "read-only", "missing-consumer", "changed-plan", "changed-mapping", "physical-value"],
+                deployments=[dict(**e["launch"], database=e["db"], runtime=e["result"]) for e in environments])
+    public = json.dumps(receipt) + "".join(e["review"].read_text() for e in environments)
+    for file in (work / "access").glob("*/*.json"):
+        for key, value in json.loads(file.read_bytes()).items():
+            if key != "username":
+                check(value not in public, "Credential found in review or receipt")
+    return receipt
+
+
+def verify_deployments():
+    dev, stage = environments
     check(dev["launch"]["resourceId"] != stage["launch"]["resourceId"] and
           dev["launch"]["connectionId"] != stage["launch"]["connectionId"], "Duplicate physical assignment")
     for env in environments:
@@ -139,7 +165,7 @@ def prove():
         record = witness.exercise()
         record["migrations"] = witness.verify_rows(record, env["db"], env["db"])
         env["result"] = record
-        print("Verified", env["db"], record["result"], flush=True)
+        print("Verified", env["db"], record["result"], flush=True, file=sys.stderr)
     check(dev["launch"]["imageDigest"] == stage["launch"]["imageDigest"] and
           dev["launch"]["manifestSha256"] == stage["launch"]["manifestSha256"], "Image or manifest changed")
     for env, other in [(dev, stage), (stage, dev)]:
@@ -153,16 +179,6 @@ def prove():
         witness.wait_ready()
         witness.login(env["admin"])
         witness.verify_readback(env["result"])
-    receipt = dict(postgresImage=PG, isolatedStores=True, restartReadback=True,
-                refused=["missing-default", "foreign-explicit", "stale-assignment", "wrong-placement",
-                         "changed-image", "read-only", "missing-consumer"],
-                deployments=[dict(**e["launch"], database=e["db"], runtime=e["result"]) for e in environments])
-    public = json.dumps(receipt) + "".join(e["review"].read_text() for e in environments)
-    for file in (work / "access").glob("*/*.json"):
-        for key, value in json.loads(file.read_bytes()).items():
-            if key != "username":
-                check(value not in public, "Credential found in review or receipt")
-    return receipt
 
 
 def run(proof, *, save=True):

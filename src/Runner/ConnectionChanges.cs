@@ -18,7 +18,8 @@ internal static class ConnectionChanges
             if (project != Guid.Empty) return Results.NotFound();
             var folder = Path.Combine(root, org.ToString("N"));
             var ids = Directory.Exists(folder) ? Directory.EnumerateDirectories(folder)
-                .Where(path => Guid.TryParseExact(Path.GetFileName(path), "N", out _) && File.Exists(Path.Combine(path, "current.json")))
+                .Where(path => Guid.TryParseExact(Path.GetFileName(path), "N", out _) &&
+                    (File.Exists(Path.Combine(path, "current.json")) || File.Exists(Path.Combine(path, "import-image"))))
                 .Select(path => Guid.Parse(Path.GetFileName(path))).ToArray() : Array.Empty<Guid>();
             return Results.Ok(ids);
         });
@@ -47,6 +48,14 @@ internal static class ConnectionChanges
         });
     }
 
+    private static ConsumerChange[] Bindings(JsonElement requirements, JsonElement databases) =>
+        requirements.EnumerateArray().Select(row =>
+        {
+            var logical = row.GetProperty("connection").GetString()!;
+            var index = logical switch { "primary" => 0, "secondary" => 1, _ => throw new InvalidOperationException() };
+            return new ConsumerChange(row.GetProperty("consumer").GetString()!, "", databases[index].GetString()!, logical);
+        }).ToArray();
+
     private static async Task<ConnectionChange> ExecuteAsync(string folder, string assembly, Guid org,
         ConnectionCommand command, string token, CancellationToken ct)
     {
@@ -55,9 +64,30 @@ internal static class ConnectionChanges
         var pending = FileAt("applying");
         var recovered = FileAt("recovered");
         if (File.Exists(pending)) return new("unknown");
-        var current = JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(statePath));
-        var container = current.GetProperty("container").GetString()!;
-        var digest = current.GetProperty("imageDigest").GetString()!;
+        var installed = FileAt("application-requirements.json");
+        var importing = !File.Exists(statePath);
+        var current = importing ? default : JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(statePath));
+        var digest = importing ? File.ReadAllText(FileAt("import-image")).Trim() : current.GetProperty("imageDigest").GetString()!;
+        var manifest = File.Exists(installed) ? installed : FileAt("split-requirements.json");
+        if (importing)
+        {
+            if (command.Action == "status") return new("import", digest);
+            if (command.Manifest is not { Length: > 0 and <= 16384 }) return new("invalid");
+            manifest = FileAt(Guid.NewGuid().ToString("N") + ".upload");
+        }
+        else
+        {
+            if (command.Manifest is not null) return new("stale");
+            if (File.Exists(installed) && (File.Exists(FileAt("import-image")) ||
+                current.GetProperty("secondary").ValueKind == JsonValueKind.Null))
+            {
+                if (command.Action != "status") return new("stale");
+                var bytes = File.ReadAllBytes(installed);
+                if (WorkbenchProjection.Sha256(bytes) != current.GetProperty("manifestSha256").GetString()) return new("unknown");
+                var imported = JsonSerializer.Deserialize<JsonElement>(bytes);
+                return new("deployed", digest, Bindings(imported.GetProperty("requirements"), current.GetProperty("databases")));
+            }
+        }
         var file = FileAt(Guid.NewGuid().ToString("N") + ".review");
 
         async Task<(int Exit, string Output)> RunAsync(string action)
@@ -65,9 +95,10 @@ internal static class ConnectionChanges
             var start = new ProcessStartInfo("dotnet")
             {
                 UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
-                ArgumentList = { assembly, action, org.ToString("D"), FileAt("split-requirements.json"),
-                    FileAt("placement.json"), FileAt("authority.json"), file, container }
+                ArgumentList = { assembly, action, org.ToString("D"), manifest,
+                    FileAt("placement.json"), FileAt("authority.json"), file }
             };
+            if (!importing) start.ArgumentList.Add(current.GetProperty("container").GetString()!);
             start.Environment["PACKBOAT_PILOT_TOKEN"] = token;
             using var child = Process.Start(start) ?? throw new InvalidOperationException();
             var output = child.StandardOutput.ReadToEndAsync();
@@ -81,10 +112,32 @@ internal static class ConnectionChanges
         try
         {
             var applying = command.Action == "apply";
-            if ((await RunAsync("review-change")).Exit != 0)
-                return new(applying ? "stale" : "blocked");
+            if (importing) File.WriteAllText(manifest, command.Manifest);
+            if ((await RunAsync(importing ? "review" : "review-change")).Exit != 0)
+                return new(applying ? "stale" : importing ? "invalid" : "blocked");
             var bytes = File.ReadAllBytes(file);
             var review = JsonSerializer.Deserialize<JsonElement>(bytes);
+            if (importing)
+            {
+                if (review.GetProperty("target").GetProperty("imageDigest").GetString() != digest) return new("invalid");
+                var bindings = Bindings(review.GetProperty("requirementsList"), review.GetProperty("databases"));
+                var hash = WorkbenchProjection.Sha256(bytes);
+                if (!applying) return new("preview", digest, bindings, hash);
+                if (command.Review != hash) return new("stale");
+                ct.ThrowIfCancellationRequested();
+                File.WriteAllText(pending, hash);
+                var launched = await RunAsync("apply");
+                if (launched.Exit != 0) return new("unknown");
+                var launch = JsonSerializer.Deserialize<JsonElement>(launched.Output);
+                if (launch.GetProperty("reviewDigest").GetString() != hash ||
+                    launch.GetProperty("manifestSha256").GetString() != WorkbenchProjection.Sha256(File.ReadAllBytes(manifest)) ||
+                    launch.GetProperty("imageDigest").GetString() != digest) return new("unknown");
+                File.Move(manifest, installed);
+                File.WriteAllText(statePath + ".tmp", launched.Output);
+                File.Move(statePath + ".tmp", statePath);
+                File.Delete(pending);
+                return new("deployed", digest, bindings);
+            }
             var active = review.GetProperty("active");
             var old = current.GetProperty("databases");
             var next = review.GetProperty("databases");
@@ -136,6 +189,10 @@ internal static class ConnectionChanges
             File.Delete(pending);
             return new("applied", digest, impacts);
         }
-        finally { File.Delete(file); }
+        finally
+        {
+            File.Delete(file);
+            if (importing) File.Delete(manifest);
+        }
     }
 }

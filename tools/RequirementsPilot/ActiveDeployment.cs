@@ -16,7 +16,7 @@ internal sealed record ActiveDeployment(string Container, Guid Launch, string St
         return new(id, Guid.Parse(launch), started, volume, Guid.Parse(secondary));
     }
 
-    private static async Task ReadyAsync(string id, CancellationToken ct)
+    internal static async Task ReadyAsync(string id, CancellationToken ct)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(TimeSpan.FromSeconds(60));

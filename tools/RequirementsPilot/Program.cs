@@ -5,7 +5,7 @@ using Nuplane.Portal.Persistence;
 using Nuplane.Portal.Runner;
 using static Nuplane.Portal.Persistence.WorkbenchProjection;
 
-// Local-only adapter for the reviewed Phase 5.3 image. No registry pull or hosted API.
+// Local-only adapter for independently reviewed local images. No registry pull or hosted API.
 using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
 var ct = timeout.Token;
 var json = new JsonSerializerOptions(JsonSerializerDefaults.Web)
@@ -24,13 +24,17 @@ try
     }
     var change = args is ["review-change" or "apply-change", _, _, _, _, _, _];
     if (!change && args is not ["review" or "apply", _, _, _, _, _]) throw new InvalidDataException();
+    if (new FileInfo(args[2]).Length is <= 0 or > 16384) throw new InvalidDataException();
     var bytes = File.ReadAllBytes(args[2]);
     var manifest = JsonSerializer.Deserialize<Requirements>(bytes, json)!;
     // The operator's approval is independent of the manifest supplied for this deployment.
-    using var pinned = typeof(Requirements).Assembly.GetManifestResourceStream("approved-image.json")!;
-    var approved = JsonSerializer.Deserialize<ApprovedImage>(pinned, json)!;
-    var settings = manifest.Settings(approved);
     var target = manifest.Targets.Single();
+    var approved = new[] { "approved-image.json", "approved-rivetline.json" }.Select(name =>
+    {
+        using var pinned = typeof(Requirements).Assembly.GetManifestResourceStream(name)!;
+        return JsonSerializer.Deserialize<ApprovedImage>(pinned, json)!;
+    }).Single(pin => pin.ImageDigest == target.ImageDigest);
+    var settings = manifest.Settings(approved);
     var placementBytes = File.ReadAllBytes(args[3]);
     var placement = JsonSerializer.Deserialize<TemplatePlacement>(placementBytes, json)!;
     var profile = new WorkbenchProjectionAuthority.SharedProfile(Sha256(bytes),
@@ -95,7 +99,10 @@ try
         if (actual.Out.Trim() != target.ImageDigest) throw new InvalidDataException();
         await ConfirmAsync();
         if (active is null)
+        {
             await LocalBerths.RequireAsync(["container", "start", id], "Launch failed.", ct);
+            await ActiveDeployment.ReadyAsync(id, ct);
+        }
         else
         {
             handedOff = true;

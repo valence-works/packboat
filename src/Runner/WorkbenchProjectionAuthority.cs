@@ -203,7 +203,7 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
             var hostBytes = ReadAccess(hostPath, target.HostSettings.Sha256);
             var storeBytes = stores.Select((store, index) => ReadAccess(storePaths[index], store.AccessSha256)).ToArray();
             var review = new ProjectionReview("resolved", projection, reviewedTarget);
-            var databases = split ? stores.Select(store => store.Database).ToArray() : null;
+            var databases = shared is not null ? stores.Select(store => store.Database).ToArray() : null;
             if (!materialize && !target.BootstrapEmptyStores) return new(review, target.NetworkId, [], Continuity: continuity, Databases: databases);
             var logins = storeBytes.Select(Decode<PgLogin>).ToArray();
             if (logins.Any(login => !SafeValue(login.Username) || !SafeValue(login.Password)))

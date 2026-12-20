@@ -1,4 +1,6 @@
 """Change one explicit binding on a disposable Packboat placement."""
+import sys
+from pathlib import Path
 import hashlib
 import json
 import subprocess
@@ -30,7 +32,8 @@ def prove():
     binding = dict(default, slot="secondary-persistence", placement=target["placement"], id=uid(), connectionId=first)
     data["assignments"].append(binding)
     authority = write(pilot.work / "authority.json", data)
-    args = [HERE / "split-requirements.json", env["placement"], authority, env["review"]]
+    manifest = Path(sys.argv[3]) if len(sys.argv) == 4 else HERE / "split-requirements.json"
+    args = [manifest, env["placement"], authority, env["review"]]
     invoke("review", *args)
     initial = json.loads(invoke("apply", *args))
     active = initial["container"]

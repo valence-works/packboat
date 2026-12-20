@@ -1,5 +1,9 @@
 # Packboat application requirements pilot
 
+## Phase 5.8 · Import from Rivetline
+
+[Review the import flow](import.md) or [reproduce the signed-in journey and headless checks](../../docs/reviews/requirements-import/README.md). The optional third argument to `prove.py` or `reconfigure.py` is the exported requirements file. Omitting it retains the earlier fixtures.
+
 ## Phase 5.6 · Signed-in review
 
 [Review the user journey](ui.md) or [run the signed-in connection change test](../../docs/reviews/connection-change/README.md). This opt-in local UI uses the Phase 5.5 change and recovery path.
@@ -30,7 +34,7 @@ python3 -B "$pilot/prove.py" "$ACS" "$out/receipt.json"
 
 [Export](export_manifest.py) reuses the ACS image probe and Keelchart CLI. The Packboat adapter reads standalone JSON and has no Keelchart dependency. The [test driver](prove.py) provisions temporary grants and servers, invokes Packboat review and apply, then uses the Phase 5.3 workflow and SQL checks. Write Line and Purchase Approval must finish without incidents. The driver checks that the other placement's executions and decision asset are absent, restarts each application and reads back both executions and the approval. It checks the reviews and receipt for credential values and removes temporary containers, volumes, networks and files.
 
-The seven refusal cases cover missing defaults, a foreign explicit assignment over a valid default, assignment revision drift, review replay across placements, image substitution, an unsupported read-only role and a missing consumer. The pilot has no portal route or general-purpose launch API. It does not qualify hosted deployment, production migration policy or credential rotation.
+The original seven refusal cases covered missing defaults, a foreign explicit assignment over a valid default, assignment revision drift, review replay across placements, image substitution, an unsupported read-only role and a missing consumer. The driver now also checks for changed plan and mapping metadata and rejects physical connection strings. The Phase 5.4 adapter runs without the portal. It does not qualify hosted deployment, production migration policy or credential rotation.
 
 ## Phase 5.5 · Change only the Decisions binding
 
@@ -51,4 +55,4 @@ python3 -B "$pilot/reconfigure.py" "$ACS" "$out/reconfiguration-receipt.json"
 3. Exercise a genuine failure with a missing destination database. [The replacement](ActiveDeployment.cs) reuses the auxiliary volume, stops the old writer and starts the candidate under the EF Validate policy. Application readiness decides success. On failure Packboat removes the candidate, restarts the previous container with its original settings and checks readiness. The driver requires PostgreSQL evidence of the failed connection, authenticated readback, SQL checks and rejection of the old review after restart.
 4. With test clients idle, the fixture prepares the destination separately using a PostgreSQL dump and restore. Review again and switch. Check both old and new results, all four executions on the original primary, and the new decision exclusively on the new database. Reject replay of the superseded review, restart and read both results again.
 
-This is a single-operator, stop/start experiment with a brief interruption. It covers recoverable startup failure while the runner is alive. It assumes a prepared destination and a trusted local Docker engine. It does not automate data migration, reverse database writes, provide crash recovery or guarantee availability during replacement. The portal and hosted deployment paths remain unchanged. No Elsa 4 GA dependency.
+This is a single-operator, stop/start experiment with a brief interruption. It covers recoverable startup failure while the runner is alive. It assumes a prepared destination and a trusted local Docker engine. It does not automate data migration, reverse database writes, provide crash recovery or guarantee availability during replacement. Phase 5.5 left the portal and hosted deployment paths unchanged. It has no Elsa 4 GA dependency.

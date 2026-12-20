@@ -1,11 +1,12 @@
+import { RequirementsImport } from './RequirementsImport'
 import { useEffect, useState } from 'react'
 import { request } from '../api'
 import { StatusBadge } from '../design/Primitives'
 import { PlacementDeploymentHeader } from './PlacementDeploymentHeader'
 
-type Change = {
-  state: 'available' | 'review' | 'stale' | 'blocked' | 'unknown' | 'recovered' | 'current' | 'applied'
-  consumers?: { consumer: string; current: string; proposed: string }[]
+export type Change = {
+  state: 'available' | 'review' | 'stale' | 'blocked' | 'unknown' | 'recovered' | 'current' | 'applied' | 'import' | 'preview' | 'invalid' | 'deployed'
+  consumers?: { consumer: string; current: string; proposed: string; logical?: string }[]
   imageDigest?: string
   review?: string
 }
@@ -30,6 +31,9 @@ export function ConnectionReview({ base, token, owner, application, environment 
 
   if (!change) return <p role="status">Checking deployment connections…</p>
   const {state, consumers, imageDigest} = change
+  if (state === 'import' || state === 'deployed') return <RequirementsImport
+    initial={change} path={path} owner={owner} token={token} name={[application,environment,'Local Docker'].join(' · ')}
+    reload={() => setRefresh(x => x+1)}/>
   const reviewing = state === 'review'
   const done = state === 'applied' || state === 'current'
   const blocked = state === 'blocked' || state === 'unknown'

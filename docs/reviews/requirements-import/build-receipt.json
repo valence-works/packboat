@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "builderVersion": "1.0.0\u002Bd8ba7a2cdf98898603bb513fa0a403344d4f1b08",
+  "recipeSha256": "sha256:90026d582f42351a526d41571d0089a9033f98024008fd0832cc9c22e5e6f192",
+  "lockSha256": "sha256:cc4db42e9591be551cae31715b12e90ad6f6398fb21ba5341e86579a2f255160",
+  "source": {
+    "repository": "https://github.com/elsa-workflows/elsa-foundation",
+    "revision": "e86858b3a40f285457f69eb868292ce07aca5bb9"
+  },
+  "targets": [
+    {
+      "name": "server",
+      "platform": "linux/arm64",
+      "baseImage": "local/essentials@sha256:13d0f447d02d6ef99ff6c17f329de39aaf2f5b3ddaec95fb30c26f735ae7691d",
+      "basePlatformDigest": "sha256:42df308f49020a544d44069e8afdde91558a2fc700824e79c34e62b4583232c2",
+      "imageManifestDigest": "sha256:6585dd2bbe5f64e0e6b3b60d08d4f266e3bad40988318fc0db4b1e8f4a80011c",
+      "configDigest": "sha256:53dc14af9975192b7f61231ea7ad764259b74f08ce30aadfbea2ae2907d34513",
+      "archive": "server.oci.tar",
+      "archiveSha256": "sha256:798f64ef42b1ecf6201308affd08ab29b54acd594fd0cfada99fa2bcf5cddcf9",
+      "packages": []
+    }
+  ],
+  "toolchain": {
+    "dotNetSdkVersion": "10.0.404",
+    "buildxVersion": "v0.37.2",
+    "builder": "rivetline-demo",
+    "buildKitVersions": [
+      "v0.35.1"
+    ]
+  }
+}

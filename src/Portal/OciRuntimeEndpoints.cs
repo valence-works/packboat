@@ -60,14 +60,14 @@ internal static partial class OciRuntimeEndpoints
         var scoped = group.MapGroup("/placements/{placement:guid}").AddEndpointFilter(RequirePlacementAsync);
         MapTemplateBerth(scoped);
         scoped.MapGet("/connection-change", (Guid org, HttpContext http, LocalBerthClient client, CancellationToken ct) =>
-            ConnectionChangeAsync(org, "status", null, http, client, ct));
+            ConnectionChangeAsync(org, "status", null, null, http, client, ct));
         scoped.MapPost("/connection-change/{action}", (Guid org, string action, ConfirmChange input, HttpContext http,
-            LocalBerthClient client, CancellationToken ct) => ConnectionChangeAsync(org, action, input.Review, http, client, ct));
+            LocalBerthClient client, CancellationToken ct) => ConnectionChangeAsync(org, action, input.Review, input.Manifest, http, client, ct));
     }
 
-    private sealed record ConfirmChange(string? Review);
+    private sealed record ConfirmChange(string? Review, string? Manifest = null);
 
-    private static Task<IResult> ConnectionChangeAsync(Guid org, string action, string? review, HttpContext http,
+    private static Task<IResult> ConnectionChangeAsync(Guid org, string action, string? review, string? manifest, HttpContext http,
         LocalBerthClient client, CancellationToken ct)
     {
         if (!http.RequestServices.GetRequiredService<IConfiguration>().GetValue<bool>("Berth:RequirementsPilot") ||
@@ -75,8 +75,10 @@ internal static partial class OciRuntimeEndpoints
             action is not ("status" or "review" or "apply")) return Task.FromResult(Results.NotFound());
         if (action != "status" && http.Items[typeof(Membership)] is not Membership { Role: MembershipRole.Owner })
             return Task.FromResult(Results.StatusCode(403));
+        if (manifest is not null && (manifest.Length is 0 or > 16384 || action == "status"))
+            return Task.FromResult(Results.BadRequest());
         var tickets = http.RequestServices.GetRequiredService<IDataProtectionProvider>()
-            .CreateProtector("packboat.connections.v1", org.ToString("N"), scope.Placement.Id.ToString("N"),
+            .CreateProtector(manifest is null ? "packboat.connections.v1" : "packboat.import.v1", org.ToString("N"), scope.Placement.Id.ToString("N"),
                 http.User.FindFirstValue(PortalFeature.IssuerClaim)!, http.User.FindFirstValue("sub")!).ToTimeLimitedDataProtector();
         if (action == "apply")
         {
@@ -84,7 +86,7 @@ internal static partial class OciRuntimeEndpoints
             try { review = tickets.Unprotect(review); }
             catch (CryptographicException) { return Task.FromResult<IResult>(Results.Ok(new ConnectionChange("stale"))); }
         }
-        return client.ConnectionChangeAsync(org, new(scope.Bind(""), action, review), value =>
+        return client.ConnectionChangeAsync(org, new(scope.Bind(""), action, review, manifest), value =>
             Results.Ok(value.Review is null ? value : value with { Review = tickets.Protect(value.Review, TimeSpan.FromMinutes(15)) }), ct);
     }
 

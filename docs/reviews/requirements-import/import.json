@@ -1,0 +1,114 @@
+{
+  "isolatedStores": true,
+  "restartReadback": true,
+  "deployments": [
+    {
+      "launch": "08fc8f51-1a61-4360-a7f0-bc192ada957d",
+      "environment": "Development",
+      "environmentId": "28e4456a-0cef-4157-bc02-df2d07cd1c44",
+      "placementId": "cdc85abb-c7fd-4701-86dc-ad33d4a97d3a",
+      "planDigest": "sha256:d5d3836816c926d05e51238257373d075124d9f4dc639f6446a8de1d3b5082f6",
+      "manifestSha256": "sha256:5a0fcf1ce4e8086f608672c3cdae4aa95c67ddc79e22624a2d50fdca6f15abd9",
+      "imageIndex": "sha256:6585dd2bbe5f64e0e6b3b60d08d4f266e3bad40988318fc0db4b1e8f4a80011c",
+      "imageDigest": "sha256:6585dd2bbe5f64e0e6b3b60d08d4f266e3bad40988318fc0db4b1e8f4a80011c",
+      "reviewDigest": "sha256:4f5bfd9938d9d086d1ae8b5eb4298579ab24def1048a5d0d35865ea0debbaddd",
+      "kind": "environment-default",
+      "connectionId": "4ae5d749-289f-4b94-9c7d-4a0fab94633e",
+      "resourceId": "f67c1fbe-bbc8-44d0-bf9d-afbc4b7944d9",
+      "connectionRevision": 1,
+      "logicalConnection": "primary",
+      "container": "d94ae66449e9fcc4b8e2bcb5170f898837ea236254a7bb628464d749271f5c69",
+      "secondary": null,
+      "previous": null,
+      "databases": [
+        "development_approval"
+      ],
+      "consumers": [
+        "example/decisions",
+        "example/workflows"
+      ],
+      "runtime": {
+        "writeLine": {
+          "version": "168zr5FchTq",
+          "artifact": "artifact-445097208465",
+          "execution": "CB89BD968F514277E375767DED63702C10FB12AB359FB57ADB224E57B64712C0",
+          "status": "Completed",
+          "incidents": 0
+        },
+        "approval": {
+          "version": "168zrBb6NQl",
+          "artifact": "artifact-0f447313c85d",
+          "execution": "F3B26D865B7F15C8BD799DACCB630E1CD7B3FBEE5FF75171FEAD57561FBD68DA",
+          "status": "Completed",
+          "incidents": 0
+        },
+        "asset": "decision-356d85aa8a6e425284337ae72fc416e7",
+        "version": "version-ed70ef27991b4ddfa81bd24ce08fe57a",
+        "contentHash": "4d50ea39b9a201d5540a2ee094ced4bad90722290248ea879926e681ff238f70",
+        "input": 500,
+        "result": "Automatic",
+        "migrations": {
+          "Decisions": 1,
+          "WorkflowsDesign": 5,
+          "Runtime": 21,
+          "ActivitiesDesign": 2,
+          "PublishingSnapshotReview": 2
+        }
+      }
+    },
+    {
+      "launch": "a2a67472-4bce-4ee6-b01b-151e28928154",
+      "environment": "Staging",
+      "environmentId": "24b26888-d7e9-428a-880e-b011b53374ad",
+      "placementId": "5dd286eb-800f-4f44-b930-b38a124e87e9",
+      "planDigest": "sha256:d5d3836816c926d05e51238257373d075124d9f4dc639f6446a8de1d3b5082f6",
+      "manifestSha256": "sha256:5a0fcf1ce4e8086f608672c3cdae4aa95c67ddc79e22624a2d50fdca6f15abd9",
+      "imageIndex": "sha256:6585dd2bbe5f64e0e6b3b60d08d4f266e3bad40988318fc0db4b1e8f4a80011c",
+      "imageDigest": "sha256:6585dd2bbe5f64e0e6b3b60d08d4f266e3bad40988318fc0db4b1e8f4a80011c",
+      "reviewDigest": "sha256:82850306380fcfe6b6b6a537359be7d14286a7a882c322bd3e61150dd4fd2476",
+      "kind": "environment-default",
+      "connectionId": "37f83af3-0898-4698-a763-58188963c508",
+      "resourceId": "16d80117-79aa-4dad-aa8e-9176f6dbe906",
+      "connectionRevision": 1,
+      "logicalConnection": "primary",
+      "container": "1cf111fbc5f645d27afc553d0dc3152903f6b667a4d7964e0f35897e8471175a",
+      "secondary": null,
+      "previous": null,
+      "databases": [
+        "staging_approval"
+      ],
+      "consumers": [
+        "example/decisions",
+        "example/workflows"
+      ],
+      "runtime": {
+        "writeLine": {
+          "version": "168zrKj1foB",
+          "artifact": "artifact-be15ddfa060b",
+          "execution": "BDA217894B449938D1CC7E209B514E0E342004213530E23E4FF65E50D7EB6381",
+          "status": "Completed",
+          "incidents": 0
+        },
+        "approval": {
+          "version": "168zrRAymzK",
+          "artifact": "artifact-55c6f7ebdb1b",
+          "execution": "2D193F1E50EAB958AC54D76CA308F364C8452FD138A57438091556A8D2EF4F43",
+          "status": "Completed",
+          "incidents": 0
+        },
+        "asset": "decision-fc56dcbceeb8445399c4e542c18aba6a",
+        "version": "version-7e3f0bc2ebe24abcbac3a9a0c4fd0465",
+        "contentHash": "4d50ea39b9a201d5540a2ee094ced4bad90722290248ea879926e681ff238f70",
+        "input": 500,
+        "result": "Automatic",
+        "migrations": {
+          "Decisions": 1,
+          "WorkflowsDesign": 5,
+          "Runtime": 21,
+          "ActivitiesDesign": 2,
+          "PublishingSnapshotReview": 2
+        }
+      }
+    }
+  ]
+}

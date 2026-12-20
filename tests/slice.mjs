@@ -36,7 +36,8 @@ const provider = process.argv[2] ?? 'Sqlite'
 assert.ok(['Sqlite', 'SqlServer'].includes(provider))
 const profileSettings = process.argv.includes('--profile-settings')
 const projectOnboarding = process.argv.includes('--project-onboarding')
-const connectionChange = process.argv.includes('--connection-change')
+const requirementsImport = process.argv.includes('--requirements-import')
+const connectionChange = requirementsImport || process.argv.includes('--connection-change')
 const workbenchPostgres = process.argv.includes('--workbench-postgresql')
 const acmeOrganization = '11111111-1111-4111-8111-111111111111'
 const cloud = process.env.NUPLANE_AZURE_PROOF ? JSON.parse(await readFile(process.env.NUPLANE_AZURE_PROOF, 'utf8')) : null
@@ -518,7 +519,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
       headers:{'X-CSRF':owner.csrfToken}, data:{role:'Developer',revision:membership.revision,canBuild:false,canPublish:false},
     })).status(), 200)
     if (connectionChange) {
-      const { proveConnectionChange } = await import('./connection-change.mjs')
+      const { proveConnectionChange } = requirementsImport ? await import('./requirements-import.mjs') : await import('./connection-change.mjs')
       await proveConnectionChange({ owner, reader, other:contoso, portalUrl, root, directory, authority:workbenchAuthority, token:common.Runner__Token })
       break qualification
     }
