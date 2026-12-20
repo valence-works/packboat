@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Phase 5.9 · Interactive Studio build to Packboat deployment
+
+On Packboat base `357638f`, the opt-in local preview connects a trusted Rivetline Studio recipe to two independent placements. Owners select a verified build and a prepared PostgreSQL database, review the consumers, explicitly deploy and recheck readiness. The [signed-in proof](../reviews/interactive-import/README.md) shows one fresh Essentials + Decisions build deployed twice with different databases, workflow and decision execution, isolation and restart readback. The standalone Phase 5.8 import also passed. Local ARM64 only, with disposable data and development identity. No hosted deployment, issue, release or change to Elsa 4 GA. [Decision 0008](decisions/0008-image-build-providers.md) records the separate future SDK integration.
+
 ## Phase 5.8 · Rivetline requirements import
 
 On Packboat base `e6622f0`, an organization owner can import Rivetline’s original `application-requirements.json` in **Deployments**, review how each consumer will use the placement’s PostgreSQL database and confirm deployment. The local operator separately approves the image and prepares each placement and grant. The [signed-in run and reproduction steps](../reviews/requirements-import/README.md) cover the same ARM64 image and file in Development and Staging, different databases, workflow and purchase approval execution, isolation and readback after restart. A separate headless run used the split export to exercise recovery and a reviewed database change. The existing signed-in connection change test also passed. This opt-in local pilot leaves hosted delivery, #117 and Elsa 4 GA unchanged.

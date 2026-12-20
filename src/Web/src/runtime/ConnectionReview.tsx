@@ -5,10 +5,13 @@ import { StatusBadge } from '../design/Primitives'
 import { PlacementDeploymentHeader } from './PlacementDeploymentHeader'
 
 export type Change = {
-  state: 'available' | 'review' | 'stale' | 'blocked' | 'unknown' | 'recovered' | 'current' | 'applied' | 'import' | 'preview' | 'invalid' | 'deployed'
+  state: 'available' | 'review' | 'stale' | 'blocked' | 'unknown' | 'recovered' | 'current' | 'applied' | 'import' | 'preview' | 'invalid' | 'deployed' | 'download-failed'
   consumers?: { consumer: string; current: string; proposed: string; logical?: string }[]
   imageDigest?: string
   review?: string
+  options?: { recipeUrl: string; offline: boolean; builds: { id: string; createdAt: string }[]; databases: { id: string; name: string }[] }
+  build?: string
+  ready?: boolean
 }
 
 export function ConnectionReview({ base, token, owner, application, environment }: {

@@ -41,7 +41,7 @@ internal static class ConnectionChanges
                 return Results.Ok(await ExecuteAsync(folder, assembly, org, command, config["Runner:Token"]!, ct));
             }
             catch (Exception ex) when (ex is IOException or JsonException or InvalidOperationException or
-                KeyNotFoundException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+                KeyNotFoundException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidDataException or FormatException)
             {
                 return Results.Ok(new ConnectionChange("unknown"));
             }
@@ -68,16 +68,27 @@ internal static class ConnectionChanges
         var importing = !File.Exists(statePath);
         var current = importing ? default : JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(statePath));
         var digest = importing ? File.ReadAllText(FileAt("import-image")).Trim() : current.GetProperty("imageDigest").GetString()!;
+        var studio = importing ? StudioImport.Read(folder) : null;
+        var selection = command.Selection;
+        var authority = FileAt("authority.json");
         var manifest = File.Exists(installed) ? installed : FileAt("split-requirements.json");
+        var file = FileAt(Guid.NewGuid().ToString("N") + ".review");
         if (importing)
         {
-            if (command.Action == "status") return new("import", digest);
-            if (command.Manifest is not { Length: > 0 and <= 16384 }) return new("invalid");
+            if (command.Action == "status") return new("import", digest, Options:
+                studio is null ? null : await studio.OptionsAsync(folder, digest, ct));
+            if (studio is not null)
+            {
+                if (selection is null || command.Manifest is not null) return new("invalid");
+                authority = StudioImport.Grant(folder, selection.Database);
+                if (!File.Exists(authority)) return new("stale");
+            }
+            else if (selection is not null || command.Manifest is not { Length: > 0 and <= 16384 }) return new("invalid");
             manifest = FileAt(Guid.NewGuid().ToString("N") + ".upload");
         }
         else
         {
-            if (command.Manifest is not null) return new("stale");
+            if (command.Manifest is not null || selection is not null) return new("stale");
             if (File.Exists(installed) && (File.Exists(FileAt("import-image")) ||
                 current.GetProperty("secondary").ValueKind == JsonValueKind.Null))
             {
@@ -85,18 +96,19 @@ internal static class ConnectionChanges
                 var bytes = File.ReadAllBytes(installed);
                 if (WorkbenchProjection.Sha256(bytes) != current.GetProperty("manifestSha256").GetString()) return new("unknown");
                 var imported = JsonSerializer.Deserialize<JsonElement>(bytes);
-                return new("deployed", digest, Bindings(imported.GetProperty("requirements"), current.GetProperty("databases")));
+                var build = current.TryGetProperty("studioBuild", out var buildId) ? buildId.GetGuid() : (Guid?)null;
+                bool? ready = build is null ? null : (await RunAsync("probe")).Exit == 0;
+                return new("deployed", digest, Bindings(imported.GetProperty("requirements"), current.GetProperty("databases")),
+                    Build: build, Ready: ready);
             }
         }
-        var file = FileAt(Guid.NewGuid().ToString("N") + ".review");
-
         async Task<(int Exit, string Output)> RunAsync(string action)
         {
             var start = new ProcessStartInfo("dotnet")
             {
                 UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
                 ArgumentList = { assembly, action, org.ToString("D"), manifest,
-                    FileAt("placement.json"), FileAt("authority.json"), file }
+                    FileAt("placement.json"), authority, file }
             };
             if (!importing) start.ArgumentList.Add(current.GetProperty("container").GetString()!);
             start.Environment["PACKBOAT_PILOT_TOKEN"] = token;
@@ -112,7 +124,21 @@ internal static class ConnectionChanges
         try
         {
             var applying = command.Action == "apply";
-            if (importing) File.WriteAllText(manifest, command.Manifest);
+            string? archive = null;
+            if (studio is not null)
+            {
+                try
+                {
+                    var input = await studio.ResolveAsync(selection!.Build, digest, ct);
+                    File.WriteAllBytes(manifest, input.Manifest);
+                    archive = input.Archive;
+                }
+                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidDataException)
+                {
+                    return new(applying ? "stale" : "invalid");
+                }
+            }
+            else if (importing) File.WriteAllText(manifest, command.Manifest);
             if ((await RunAsync(importing ? "review" : "review-change")).Exit != 0)
                 return new(applying ? "stale" : importing ? "invalid" : "blocked");
             var bytes = File.ReadAllBytes(file);
@@ -122,8 +148,23 @@ internal static class ConnectionChanges
                 if (review.GetProperty("target").GetProperty("imageDigest").GetString() != digest) return new("invalid");
                 var bindings = Bindings(review.GetProperty("requirementsList"), review.GetProperty("databases"));
                 var hash = WorkbenchProjection.Sha256(bytes);
-                if (!applying) return new("preview", digest, bindings, hash);
-                if (command.Review != hash) return new("stale");
+                var approval = hash;
+                if (studio is not null)
+                {
+                    var resolved = review.GetProperty("projection").GetProperty("assignments")[0].GetProperty("connection");
+                    if (resolved.GetProperty("id").GetGuid() != selection!.Database) return new("stale");
+                    approval = WorkbenchProjection.Sha256(JsonSerializer.SerializeToUtf8Bytes(new { studio, selection, archive, hash }));
+                }
+                if (!applying) return new("preview", digest, bindings, approval, Build: selection?.Build);
+                if (command.Review != approval) return new("stale");
+                if (studio is not null)
+                {
+                    try { await studio.LoadAsync(selection!.Build, archive!, digest, ct); }
+                    catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or InvalidDataException or JsonException)
+                    {
+                        return new("download-failed");
+                    }
+                }
                 ct.ThrowIfCancellationRequested();
                 File.WriteAllText(pending, hash);
                 var launched = await RunAsync("apply");
@@ -132,11 +173,19 @@ internal static class ConnectionChanges
                 if (launch.GetProperty("reviewDigest").GetString() != hash ||
                     launch.GetProperty("manifestSha256").GetString() != WorkbenchProjection.Sha256(File.ReadAllBytes(manifest)) ||
                     launch.GetProperty("imageDigest").GetString() != digest) return new("unknown");
+                var output = launched.Output;
+                if (selection is not null)
+                {
+                    var stored = System.Text.Json.Nodes.JsonNode.Parse(output)!;
+                    stored["studioBuild"] = selection.Build;
+                    stored["archiveSha256"] = archive;
+                    output = stored.ToJsonString();
+                }
                 File.Move(manifest, installed);
-                File.WriteAllText(statePath + ".tmp", launched.Output);
+                File.WriteAllText(statePath + ".tmp", output);
                 File.Move(statePath + ".tmp", statePath);
                 File.Delete(pending);
-                return new("deployed", digest, bindings);
+                return new("deployed", digest, bindings, Build: selection?.Build, Ready: selection is null ? null : true);
             }
             var active = review.GetProperty("active");
             var old = current.GetProperty("databases");

@@ -1,5 +1,9 @@
 # Packboat application requirements pilot
 
+## Phase 5.9 · Interactive deployment
+
+[Run the local preview](../../docs/reviews/interactive-import/README.md) or [review the interaction design](interactive.md). Choose a verified Studio build and an approved PostgreSQL database for each environment. Packboat imports the original requirements and OCI archive and checks readiness.
+
 ## Phase 5.8 · Import from Rivetline
 
 [Review the import flow](import.md) or [reproduce the signed-in journey and headless checks](../../docs/reviews/requirements-import/README.md). The optional third argument to `prove.py` or `reconfigure.py` is the exported requirements file. Omitting it retains the earlier fixtures.

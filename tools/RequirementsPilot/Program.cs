@@ -22,6 +22,12 @@ try
         Console.WriteLine((await LocalMonitoring.TargetAsync(org, ct)).Id);
         return 0;
     }
+    if (args is ["probe", _, _, _, _, _, var container])
+    {
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        await ActiveDeployment.ReadyAsync(container, ct);
+        return 0;
+    }
     var change = args is ["review-change" or "apply-change", _, _, _, _, _, _];
     if (!change && args is not ["review" or "apply", _, _, _, _, _]) throw new InvalidDataException();
     if (new FileInfo(args[2]).Length is <= 0 or > 16384) throw new InvalidDataException();

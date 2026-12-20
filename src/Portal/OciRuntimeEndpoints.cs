@@ -60,25 +60,27 @@ internal static partial class OciRuntimeEndpoints
         var scoped = group.MapGroup("/placements/{placement:guid}").AddEndpointFilter(RequirePlacementAsync);
         MapTemplateBerth(scoped);
         scoped.MapGet("/connection-change", (Guid org, HttpContext http, LocalBerthClient client, CancellationToken ct) =>
-            ConnectionChangeAsync(org, "status", null, null, http, client, ct));
+            ConnectionChangeAsync(org, "status", null, null, null, http, client, ct));
         scoped.MapPost("/connection-change/{action}", (Guid org, string action, ConfirmChange input, HttpContext http,
-            LocalBerthClient client, CancellationToken ct) => ConnectionChangeAsync(org, action, input.Review, input.Manifest, http, client, ct));
+            LocalBerthClient client, CancellationToken ct) => ConnectionChangeAsync(org, action, input.Review, input.Manifest, input.Selection, http, client, ct));
     }
 
-    private sealed record ConfirmChange(string? Review, string? Manifest = null);
+    private sealed record ConfirmChange(string? Review, string? Manifest = null, ImportSelection? Selection = null);
 
-    private static Task<IResult> ConnectionChangeAsync(Guid org, string action, string? review, string? manifest, HttpContext http,
+    private static Task<IResult> ConnectionChangeAsync(Guid org, string action, string? review, string? manifest, ImportSelection? selection, HttpContext http,
         LocalBerthClient client, CancellationToken ct)
     {
         if (!http.RequestServices.GetRequiredService<IConfiguration>().GetValue<bool>("Berth:RequirementsPilot") ||
             PlacementContext(http) is not { CanReview: true, Placement.LocalLaunchId: null } scope ||
             action is not ("status" or "review" or "apply")) return Task.FromResult(Results.NotFound());
-        if (action != "status" && http.Items[typeof(Membership)] is not Membership { Role: MembershipRole.Owner })
+        var owner = http.Items[typeof(Membership)] is Membership { Role: MembershipRole.Owner };
+        if (action != "status" && !owner)
             return Task.FromResult(Results.StatusCode(403));
-        if (manifest is not null && (manifest.Length is 0 or > 16384 || action == "status"))
+        if (selection is not null && (manifest is not null || action == "status") ||
+            manifest is not null && (manifest.Length is 0 or > 16384 || action == "status"))
             return Task.FromResult(Results.BadRequest());
         var tickets = http.RequestServices.GetRequiredService<IDataProtectionProvider>()
-            .CreateProtector(manifest is null ? "packboat.connections.v1" : "packboat.import.v1", org.ToString("N"), scope.Placement.Id.ToString("N"),
+            .CreateProtector(selection is not null ? "packboat.studio.v1" : manifest is null ? "packboat.connections.v1" : "packboat.import.v1", org.ToString("N"), scope.Placement.Id.ToString("N"),
                 http.User.FindFirstValue(PortalFeature.IssuerClaim)!, http.User.FindFirstValue("sub")!).ToTimeLimitedDataProtector();
         if (action == "apply")
         {
@@ -86,8 +88,9 @@ internal static partial class OciRuntimeEndpoints
             try { review = tickets.Unprotect(review); }
             catch (CryptographicException) { return Task.FromResult<IResult>(Results.Ok(new ConnectionChange("stale"))); }
         }
-        return client.ConnectionChangeAsync(org, new(scope.Bind(""), action, review, manifest), value =>
-            Results.Ok(value.Review is null ? value : value with { Review = tickets.Protect(value.Review, TimeSpan.FromMinutes(15)) }), ct);
+        return client.ConnectionChangeAsync(org, new(scope.Bind(""), action, review, manifest, selection), value =>
+            Results.Ok(!owner ? value with { Options = null, Review = null } :
+                value.Review is null ? value : value with { Review = tickets.Protect(value.Review, TimeSpan.FromMinutes(15)) }), ct);
     }
 
     private static void MapTemplateBerth(RouteGroupBuilder group)
