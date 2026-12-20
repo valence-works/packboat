@@ -19,6 +19,7 @@ if (args is ["--protected-reader"])
 // Exercise the real metadata resolver with scoped SQLite credentials and controlled
 // Distribution responses. All HTTP traffic, including the private token service, stays in memory.
 TemplateChecks.Run();
+await ApplicationReleaseChecks.RunAsync();
 var org = Guid.NewGuid();
 var other = Guid.NewGuid();
 var resource = Guid.NewGuid();

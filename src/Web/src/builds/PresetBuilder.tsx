@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { HttpError, request } from '../api'
+import { ApplicationReleases } from './ApplicationReleases'
 import { EntityIcon } from '../design/Primitives'
 
 type Selection = { preset: string; capabilities: string[]; reviewId: string; approval: string }
@@ -24,7 +25,7 @@ type Profile = {
   latest?: Latest
 }
 
-export function PresetBuilder({ base, token }: { base: string; token: string }) {
+export function PresetBuilder({ base, token, canPublish }: { base: string; token: string; canPublish: boolean }) {
   const url = base + '/preset'
   const [profile, setProfile] = useState<Profile>()
   const [selected, setSelected] = useState<string[]>([])
@@ -153,6 +154,8 @@ export function PresetBuilder({ base, token }: { base: string; token: string }) 
             <a href={download + 'build-receipt.json'} download>Build receipt</a></div>
         </>}
       </div>}
+      {!editing && <ApplicationReleases key={latest?.reviewId} url={url} token={token} titles={profile.targets}
+        build={latest?.state === 'Succeeded' ? latest.reviewId : undefined} canPublish={canPublish}/>}
     </>}
     {error && <div role="alert">{error} <button onClick={() => { setError(''); setRetry(retry + 1) }}>Reload preset</button></div>}
   </section>

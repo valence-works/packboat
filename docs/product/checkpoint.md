@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Phase 6.1 · Publish a preset build locally
+
+On Packboat base `370eeb0`, project publishers can review a verified preset build and publish all named images as one digest-pinned application release. The [local registry proof](../reviews/application-release/README.md) covers Core with Scheduling, registry readback, failure before the final manifest and retry. The pilot leaves deployment, stable promotion and Elsa 4 GA independent.
+
 ## Preset and capability authoring · local pilot
 
 On Packboat base `65fb1c1`, a signed-in project builder can select Elsa Core, optionally add Run on a schedule, review Keelchart's plan and build both locked images through the Rivetline SDK. [Evidence, installation and limits](../reviews/preset-authoring/README.md) include stock and scheduled Server runs, the unchanged Studio manifest, a recurring start, manual and repeated Timer executions, scope checks and the observed restart requirement. The local pilot stops at verified downloads. It leaves hosted delivery, #117 and Elsa 4 GA unchanged.

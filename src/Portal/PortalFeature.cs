@@ -48,6 +48,13 @@ public sealed class PortalFeature : IWebShellFeature
         });
         var build = project.MapGroup("").AddEndpointFilter((context, next) => RequirePermission(context, next, publish: false));
         build.MapPresets(environment);
+        if (environment?.IsDevelopment() == true)
+        {
+            build.MapGet("/preset/releases", ApplicationReleases.History);
+            build.MapGet("/preset/{id:guid}/release", ApplicationReleases.ReviewAsync);
+            build.MapPost("/preset/{id:guid}/release", ApplicationReleases.PublishAsync)
+                .AddEndpointFilter((context, next) => RequirePermission(context, next, publish: true));
+        }
         build.MapPost("/packages", BuildEndpoints.UploadAsync);
         build.MapPost("/packages/from-feed", BuildEndpoints.ImportAsync);
         build.MapPost("/plans/{package:guid}", BuildEndpoints.PlanAsync);
