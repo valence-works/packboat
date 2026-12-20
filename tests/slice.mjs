@@ -27,6 +27,7 @@ import { composeProfile } from './profile-composition.mjs'
 import { checkProfileSettings, proveJint } from './profile-settings.mjs'
 import { provePortalWorld } from './portal-world.mjs'
 import { proveHarborLaunchHistory } from './harbor-launch-history.mjs'
+import { checkRivetlineBuild } from './rivetline-build.mjs'
 import { proveWorkshopBuild } from './workshop-build.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
@@ -788,6 +789,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await writeFile(releaseVerification, 'ready')
   const build = await waitStatus(developer, buildId)
   assert.equal(build.externalExecutionId, executionId)
+  await checkRivetlineBuild(resolve(jobs, id(planId)), jobDir)
   await waitStatus(developer, queuedId)
   await badge.getByText('Succeeded', { exact: true }).waitFor()
   await liveWork.getByText('0 queued · 0 executing', { exact: true }).waitFor()
@@ -1253,6 +1255,8 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const managedBuild = await waitNewOperation(managed, reviewed)
   const verifiedBuild = await waitStatus(managed, managedBuild)
   assert.equal(verifiedBuild.parentId, reviewed)
+  const managedJobs = resolve(artifacts, id(owner.project.organizationId), id(configured.id), 'jobs')
+  await checkRivetlineBuild(resolve(managedJobs, id(reviewed)), resolve(managedJobs, id(managedBuild)))
   await managed.page.getByText('Host started offline and configured shells activated.').waitFor()
   await managed.page.screenshot({path: resolve(directory, 'composition-verified.png'), fullPage: true})
   assert.equal(workspaceReads, afterPlanning)
@@ -1601,7 +1605,24 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   localImages.push('nuplane-local/candidate:' + id(buildInput.operationId))
   assert.equal(run(['dotnet', runnerAssembly, '--execute-job', nodeWorkspace, buildFile]), 'Succeeded')
   const buildWorkspace = resolve(projectWorkspace, 'jobs', id(buildInput.operationId))
-  await access(resolve(buildWorkspace, 'verified-image.tar'))
+  await checkRivetlineBuild(planWorkspace, buildWorkspace)
+
+  // Drift must fail before invoking the SDK or exporting a candidate.
+  const otherPlatform = buildInput.platform === 'linux/amd64' ? 'linux/arm64' : 'linux/amd64'
+  for (const [changes, reason] of [
+    [{ shellSettings: '{}' }, /shell settings differ from the approved plan/],
+    [{ sha512: 'mismatch' }, /differs from the approved snapshot/],
+    [{ platform: otherPlatform }, /platform or base image changed/],
+  ]) {
+    const changed = { ...buildInput, operationId: randomUUID(), ...changes }
+    await writeFile(buildFile, JSON.stringify(changed))
+    const refused = spawnSync('dotnet', [runnerAssembly, '--execute-job', nodeWorkspace, buildFile])
+    assert.equal(refused.status, 1)
+    const refusedDir = resolve(projectWorkspace, 'jobs', id(changed.operationId))
+    assert.match(await readFile(resolve(refusedDir, 'build.log'), 'utf8'), reason)
+    for (const file of ['distribution.recipe.json', 'verified-image.tar'])
+      await assert.rejects(access(resolve(refusedDir, file)), { code: 'ENOENT' })
+  }
   console.log(`${provider}: a standalone runner prepared the plan, reused the completed result, and produced a verified image archive.`)
   await checkProfileSettings(owner, run, directory)
 } finally {

@@ -19,6 +19,7 @@
     <PackageVersion Include="Pulumi.Automation" Version="3.121.0" />
     <PackageVersion Include="Pulumi.Azure" Version="6.40.2" />
     <PackageVersion Include="Nuplane.ImageBuilder" Version="0.1.0-preview.2" />
+    <PackageVersion Include="ValenceWorks.Rivetline" Version="1.0.0" />
     <PackageVersion Include="ValenceWorks.MinimalEndpoints" Version="1.0.0" />
     <PackageVersion Include="WolverineFx.EntityFrameworkCore" Version="6.66.1" />
     <PackageVersion Include="WolverineFx.RuntimeCompilation" Version="6.66.1" />

@@ -27,7 +27,7 @@ internal static class IsolatedJob
             if (job.State is "Accepted" or "Running")
             {
                 using var loggerFactory = LoggerFactory.Create(logging => logging.AddSimpleConsole());
-                var executor = new JobExecutor(journal, new ImageOperations(paths, null), loggerFactory.CreateLogger<JobExecutor>());
+                var executor = new JobExecutor(journal, new ImageOperations(paths, null, new RivetlineBuildProvider()), loggerFactory.CreateLogger<JobExecutor>());
                 await executor.ExecuteJobAsync(JobJournal.AcceptedFile(directory.FullName), ct);
                 job = (await journal.ReadAsync(directory.FullName, input.OperationId, ct))!;
             }

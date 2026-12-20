@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
@@ -10,10 +11,10 @@ using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal.Runner;
 
-public sealed partial class ImageOperations(ArtifactPaths paths, string? registry)
+public sealed partial class ImageOperations(ArtifactPaths paths, string? registry, IImageBuildProvider provider)
 {
     private static readonly string[] RecipeFiles = ["recipe.json", "recipe.lock.json", "shells.json", "NuGet.Config"];
-    private readonly ImageProfileBuilder builder = new();
+    private readonly ImageProfileBuilder profiles = new();
 
     public Task<OperationResult> ExecuteAsync(OperationInput input, string directory,
         Func<ExecutionStage, CancellationToken, Task> reportStage, CancellationToken ct) =>
@@ -56,14 +57,14 @@ public sealed partial class ImageOperations(ArtifactPaths paths, string? registr
             await File.WriteAllTextAsync(recipePath, PortalJson.Encode(recipe), ct);
             ProfileLock plan;
             var usedFeed = false;
-            try { plan = await builder.PlanAsync(recipePath, lockPath, ct); }
+            try { plan = await profiles.PlanAsync(recipePath, lockPath, ct); }
             catch (InvalidOperationException error) when (baseline is not null && DependencyFailure(error))
             {
                 usedFeed = true;
                 foreach (var package in baseline.Where(package => !roots.Any(root => root.NuGetId == package.Id)))
                     File.Delete(Path.Combine(feed.FullName, ArchiveName(package.Id, package.Version)));
                 await File.WriteAllTextAsync(configPath, configuration.ToString(), ct);
-                try { plan = await builder.PlanAsync(recipePath, lockPath, ct); }
+                try { plan = await profiles.PlanAsync(recipePath, lockPath, ct); }
                 catch (InvalidOperationException retry) when (DependencyFailure(retry))
                 {
                     return new OperationResult(ProjectRevision: input.ProjectRevision,
@@ -229,24 +230,74 @@ public sealed partial class ImageOperations(ArtifactPaths paths, string? registr
         foreach (var nupkg in Directory.EnumerateFiles(Path.Combine(planDir, "feed"), "*.nupkg"))
             File.Copy(nupkg, Path.Combine(feed.FullName, Path.GetFileName(nupkg)));
         var manifest = Path.Combine(planDir, "package-sources.json");
-        if (File.Exists(manifest)) await VerifySnapshotAsync(manifest, feed.FullName, ct);
+        if (File.Exists(manifest)) await VerifySnapshotAsync(manifest, feed.FullName, input.DirectPackages(), ct);
 
         var tag = LocalTag(input.OperationId);
         var progress = new BuildLog(Path.Combine(directory, "build.log"));
-        var result = await builder.BuildAsync(Path.Combine(directory, "recipe.json"),
-            Path.Combine(directory, "recipe.lock.json"), tag, progress, ct);
+        var request = await ReviewedInputsAsync(input, directory, ct);
+        var image = await provider.BuildAsync(request, progress, ct);
+        await using (var stream = File.OpenRead(image.ArchivePath))
+            if ("sha256:" + Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, ct)) != image.ArchiveSha256)
+                throw new InvalidDataException("The built archive no longer matches its receipt.");
+
+        var output = await DockerAsync(directory, ["load", "--input", image.ArchivePath], ct);
+        // Containerd addresses a single-manifest image by manifest digest, classic Docker by config digest.
+        var id = output.Split('\n', StringSplitOptions.TrimEntries)
+            .SingleOrDefault(line => line.StartsWith("Loaded image ID: ", StringComparison.Ordinal))?["Loaded image ID: ".Length..];
+        if (id is null || (id != image.ManifestDigest && id != image.ConfigDigest))
+            throw new InvalidDataException("Docker did not load the image identified by the build receipt.");
+        await DockerAsync(directory, ["tag", id, tag], ct);
         progress.Report("Verifying the stock host with networking disabled.");
         await reportStage(ExecutionStage.VerifyingImage, ct);
-        await builder.VerifyAsync(result.ImageId, TimeSpan.FromMinutes(1), ct);
+        await profiles.VerifyAsync(id, TimeSpan.FromMinutes(1), ct);
         await reportStage(ExecutionStage.SavingImage, ct);
         await DockerAsync(directory, ["save", "--output", Path.Combine(directory, "verified-image.tar"), tag], ct);
         progress.Report("Verified image saved.");
-        return new OperationResult(Image: result.ImageId);
+        return new OperationResult(Image: id);
     }
 
-    private static async Task VerifySnapshotAsync(string manifest, string feed, CancellationToken ct)
+    private async Task<ImageBuildRequest> ReviewedInputsAsync(OperationInput input, string directory, CancellationToken ct)
+    {
+        var plan = PortalJson.Decode<ProfileLock>(await File.ReadAllTextAsync(Path.Combine(directory, "recipe.lock.json"), ct));
+        var recipe = PortalJson.Decode<ImageRecipe>(await File.ReadAllTextAsync(Path.Combine(directory, "recipe.json"), ct));
+        var roots = input.DirectPackages();
+        if (plan.ShellSettingsSha256 != Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(input.ShellSettings))))
+            throw new InvalidDataException("The shell settings differ from the approved plan.");
+        if (recipe.SchemaVersion != 1 || plan is not { SchemaVersion: 2, BaseImageDigest: { } pinned, BaseImageId: null } ||
+            plan.Platform != input.Platform || recipe.Platform != input.Platform || recipe.BaseImage != input.BaseImage ||
+            !recipe.PullBaseImage || recipe.Shells != "shells.json" || recipe.NuGetConfig != "NuGet.Config" ||
+            recipe.Packages.Count != roots.Length || roots.Any(p => recipe.Packages.GetValueOrDefault(p.NuGetId) != p.Version) ||
+            !MatchesBase(input.BaseImage, pinned))
+            throw new InvalidDataException("The approved recipe, platform or base image changed.");
+
+        // Recheck NuGet and the host-provided subset against only the reviewed archives. Never refresh a tag.
+        var pinnedPath = Path.Combine(directory, "pinned.recipe.json");
+        await File.WriteAllTextAsync(pinnedPath, PortalJson.Encode(recipe with { BaseImage = pinned }), ct);
+        await File.WriteAllTextAsync(Path.Combine(directory, "NuGet.Config"), BakedConfiguration().ToString(), ct);
+        var actual = await profiles.PlanAsync(pinnedPath, Path.Combine(directory, "checked.lock.json"), ct);
+        if (actual.ShellSettingsSha256 != plan.ShellSettingsSha256 || actual.TargetFramework != plan.TargetFramework ||
+            actual.BaseImageDigest != pinned || actual.Platform != plan.Platform || !actual.Packages.SequenceEqual(plan.Packages) ||
+            !JsonElement.DeepEquals(actual.NuGetLock, plan.NuGetLock))
+            throw new InvalidDataException("The resolved profile differs from the approved lock.");
+        return new(directory, pinned, plan.Platform, plan.ShellSettingsSha256,
+            plan.Packages.Select(p => new BakedPackage(p.Id, p.Version, p.Sha512)).ToArray());
+    }
+
+    private static bool MatchesBase(string requested, string pinned)
+    {
+        var name = requested.Split('@')[0];
+        var tag = name.LastIndexOf(':');
+        var repository = tag > name.LastIndexOf('/') ? name[..tag] : name;
+        var parts = pinned.Split('@');
+        return parts.Length == 2 && parts[0] == repository && ContainerRegistryReleases.IsDigest(parts[1]) &&
+            (!requested.Contains('@') || requested.EndsWith("@" + parts[1], StringComparison.Ordinal));
+    }
+
+    private static async Task VerifySnapshotAsync(string manifest, string feed, ProfilePackage[] roots, CancellationToken ct)
     {
         var packages = PortalJson.Decode<PackageEvidence[]>(await File.ReadAllTextAsync(manifest, ct));
+        if (roots.Any(root => !packages.Any(p => p.Id == root.NuGetId && p.Version == root.Version && p.Sha512 == root.Sha512)))
+            throw new InvalidDataException("A requested package differs from the approved snapshot.");
         var remaining = Directory.EnumerateFiles(feed, "*.nupkg").Select(Path.GetFileName).ToHashSet(StringComparer.Ordinal);
         foreach (var package in packages)
         {

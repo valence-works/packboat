@@ -18,7 +18,8 @@ var storage = new ArtifactPaths(builder.Configuration["Portal:Artifacts"]
 var registry = builder.Configuration["Runner:Registry"]
     ?? throw new InvalidOperationException("Set Runner:Registry to a test registry host and port.");
 builder.Services.AddSingleton(storage);
-builder.Services.AddSingleton(new ImageOperations(storage, registry));
+builder.Services.AddSingleton<IImageBuildProvider, RivetlineBuildProvider>();
+builder.Services.AddSingleton(services => new ImageOperations(storage, registry, services.GetRequiredService<IImageBuildProvider>()));
 builder.Services.AddSingleton<LocalBerths>(services => new(storage, registry, builder.Configuration,
     services.GetRequiredService<IHostApplicationLifetime>(), services.GetRequiredService<ILogger<LocalBerths>>()));
 builder.Services.AddSingleton<LocalMonitoring>();

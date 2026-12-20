@@ -36,7 +36,7 @@ World and Artisan Harbor are archived design studies. Old links now open the cor
 | --- | --- |
 | **Choose a package** | Upload a `.nupkg` to your organization's image project, or select an exact version from the project's assigned feed. |
 | **Review the plan** | Inspect the resolved dependencies, base image, and CShells settings. Download the build inputs to reproduce the plan with the CLI. |
-| **Build and verify** | Start the build after reviewing the plan. **Live work** shows queued and executing operations, the current stage, and streaming logs. |
+| **Build and verify** | Choose **Build image**. The runner uses the [Rivetline SDK](docs/reviews/rivetline-build/README.md) to assemble the approved profile, then checks startup offline. **Live work** shows queued and executing operations, the current stage, and streaming logs. |
 | **Publish and run** | Publish the verified candidate to the registry, then copy its digest-pinned Docker commands. The sample HTTP feature serves `/demo/hello`. |
 
 ![Illustrated build workflow from a NuGet package through a reviewed plan and verification to the registry](docs/images/nuplane-workflow.jpg)
@@ -51,7 +51,7 @@ Select **Open Blueprint** on a published image or hosted deployment to see the r
 
 ## Run locally
 
-Prerequisites are .NET 10, Node.js 22, Docker, and Docker Buildx.
+Prerequisites are .NET 10, Node.js 22, Docker, and Docker Buildx. For custom builds, select a builder with OCI export support. The runner includes the Rivetline SDK. You can deploy an existing registry image without running a build.
 
 ```sh
 npm --prefix src/Web ci
