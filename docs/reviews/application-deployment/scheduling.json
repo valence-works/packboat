@@ -1,0 +1,69 @@
+{
+  "recurring": {
+    "workflowExecutionId": "6EBD4DD989227411950903AF5D6FD12EBFD155994D5718E326FB681C8D61557C",
+    "artifactId": "artifact-660c08010c23",
+    "definitionId": "169Qqz49Tnj",
+    "runKind": "PublishedRun",
+    "startedAt": "2026-12-20T20:09:56.888+00:00",
+    "completedAt": "2026-12-20T20:09:56.947+00:00",
+    "status": "Completed",
+    "incidentCount": null,
+    "incidents": [],
+    "committed": {
+      "write-line": "history:99b0787449f25cd1a5779430ebd9b5f8968b67a35a478fdfc4408071e54bad31",
+      "root": "history:5341acaed4fb09fd70d72197b04070bdea6638177176ca3449afd6757c4889ae"
+    },
+    "output": "keelchart-recurring-77c12330241e4c7b83e828fee0cc824d"
+  },
+  "fireNow": {
+    "workflowExecutionId": "8C145FB409A3E33FE670F9519F1F5616AAD868B4AD2741072D6FBB2B2D2EBB5D",
+    "artifactId": "artifact-328fe2a3c504",
+    "definitionId": "169Qsitz2pH",
+    "runKind": "TestRun",
+    "startedAt": "2026-12-20T20:09:58.83+00:00",
+    "completedAt": "2026-12-20T20:09:58.84+00:00",
+    "status": "Completed",
+    "incidentCount": null,
+    "incidents": [],
+    "committed": {
+      "authored-timer": "history:8ff1129f0b63d37550ec414fff2cbd212986a60ef4b5d2f8aca83d682d854de4",
+      "write-line": "history:ff5112fe896fca00e19d3fcb973a592fcc5c258fa5ee46aeb06985e3135cb206",
+      "root": "history:1f166217aeed5ca765fedfd227fbd90cae98a2b8a52b1ef5a9b05b72c7299b70"
+    },
+    "output": "keelchart-fire-now-3566562f2b0d4bfa9ba1e9d6190deba7"
+  },
+  "authored": {
+    "workflowExecutionId": "827D28A32942240CF01BEB531994512EE16C2A34ECDD3DC967616DB4B8C0FD1D",
+    "artifactId": "artifact-6ae15dda1d64",
+    "definitionId": "169QsoCP755",
+    "runKind": "PublishedRun",
+    "startedAt": "2026-12-20T20:10:23.97+00:00",
+    "completedAt": "2026-12-20T20:10:23.973+00:00",
+    "status": "Completed",
+    "incidentCount": null,
+    "incidents": [],
+    "committed": {
+      "authored-timer": "history:824176a76ea5b9cf3566159202322e4ca49fc80f049dd19b1cd58771cd8e0822",
+      "write-line": "history:085ca596bb99862f69012efaf6fc7341953d0e7dba87a35b9fb6c43d9f4256ce",
+      "root": "history:5a7d0119057b006525ffd9cb81254302d89109c9b9267e0db33136f0d1fc2374"
+    },
+    "output": "keelchart-authored-86bcdd29467544269f896e20b4a8d119"
+  },
+  "repeat": {
+    "workflowExecutionId": "4873457BAA85DB52D2C36010771CB9DCD0C7A3D60ADAB35BF74A5398D8CC900E",
+    "artifactId": "artifact-6ae15dda1d64",
+    "definitionId": "169QsoCP755",
+    "runKind": "PublishedRun",
+    "startedAt": "2026-12-20T20:10:38.066+00:00",
+    "completedAt": "2026-12-20T20:10:38.075+00:00",
+    "status": "Completed",
+    "incidentCount": null,
+    "incidents": [],
+    "committed": {
+      "authored-timer": "history:48e976640b2c5793f3833a2af0c5958260eba5fd5c1c69f9d516c984953ab67b",
+      "write-line": "history:f9357a12b86385b317b8d01359ee8d3545701ba642cf28b61d88df897a1cafce",
+      "root": "history:e0c946b230e498677e80e539f948ade810562ae82552dc959fcb635c953ae51f"
+    },
+    "output": "keelchart-authored-86bcdd29467544269f896e20b4a8d119"
+  }
+}

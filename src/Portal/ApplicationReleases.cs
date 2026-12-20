@@ -3,7 +3,7 @@ using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal;
 
-internal static class ApplicationReleases
+internal static partial class ApplicationReleases
 {
     internal sealed record Approval(string Reference, int Revision);
     private sealed record Published(string Reference, ApplicationRelease Release);

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { ApplicationDeployment } from './ApplicationDeployment'
 import { request } from '../api'
 
 type Publication = {
@@ -76,6 +77,8 @@ export function ApplicationReleases({ url, token, build, titles, canPublish }: {
     } finally { setPending(false) }
   }
 
+  const deployment = (item: Publication) => <ApplicationDeployment url={url + '/' + item.release.buildId + '/deployment'}
+    token={token} reference={item.reference} titles={titles} images={item.release.images}/>
   const current = history?.find(item => item.release.buildId === build)
   const previous = history?.filter(item => item !== current)
   return <div className="grid min-w-0 gap-3 text-sm" aria-live="polite">
@@ -95,14 +98,16 @@ export function ApplicationReleases({ url, token, build, titles, canPublish }: {
     {error && <p role="alert">{error} {!history && <button onClick={() => { setError(''); setReload(reload + 1) }}>Retry</button>}</p>}
     {current && <section aria-label="Published application release" className="grid min-w-0 gap-2 border-t border-line pt-3">
       <h3 className="font-semibold">Application release published</h3>
-      <p>All images are pinned by digest. Nothing was deployed.</p>
+      <p>All images are pinned by digest.</p>
       <Details item={current} titles={titles}/>
+      {deployment(current)}
     </section>}
     {!!previous?.length && <details>
       <summary className="cursor-pointer">Earlier application releases ({previous.length})</summary>
       {previous.map(item => <div key={item.reference} className="mt-3 border-t border-line pt-3">
         <p className="mb-1">{item.release.preset} · {item.release.buildId.slice(0, 8)}</p>
         <Details item={item} titles={titles}/>
+        {deployment(item)}
       </div>)}
     </details>}
   </div>

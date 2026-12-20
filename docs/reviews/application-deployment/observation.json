@@ -1,0 +1,22 @@
+{
+  "reference": "localhost:5318/nuplane/22222222222242228222222222222221/22222222222242228222222222222222/applications@sha256:b0003a2254965d1ec212feee888e55e080454d3aff8ed9705ac8c0e7d82e7ee6",
+  "buildId": "bdbbc9df-9974-46f7-adb1-fb261c96cdca",
+  "redeployment": [
+    {
+      "target": "server",
+      "reference": "localhost:5318/nuplane/22222222222242228222222222222221/22222222222242228222222222222222/applications@sha256:1433a75cbb6b4b1dc69cf156f2e0f70eed39f168d9915bd93f412d72881e71d3",
+      "container": "62eb54feb748d422fa66aa2cfb1a9bab15a1f5bb97aba028ea68c1f4737262f8",
+      "manifest": "sha256:1433a75cbb6b4b1dc69cf156f2e0f70eed39f168d9915bd93f412d72881e71d3",
+      "probe": "/health/ready",
+      "httpStatus": 200
+    },
+    {
+      "target": "studio",
+      "reference": "localhost:5318/nuplane/22222222222242228222222222222221/22222222222242228222222222222222/applications@sha256:60d7a87bfc96d1537d04002d4c528461bdeca5a3e8875919fd1e394b16d600dc",
+      "container": "88972b01a8c748e8ccf44230d782fd1c62e29f1171f1823c6b7fd025a1521e7b",
+      "manifest": "sha256:60d7a87bfc96d1537d04002d4c528461bdeca5a3e8875919fd1e394b16d600dc",
+      "probe": "/",
+      "httpStatus": 200
+    }
+  ]
+}

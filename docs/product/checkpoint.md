@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Phase 6.2 · Deploy a published release locally
+
+On Packboat base `fb5c54c`, builders can review a published application release, deploy every named image by digest to local Docker, inspect readiness and remove only that deployment. [Local deployment evidence](../reviews/application-deployment/README.md) covers a browser launch, scheduling executions, removal and a fresh deployment of the same two immutable images with the build untouched. This pilot uses operator-installed settings and temporary storage. Releases with additional requirements still need a binding workflow.
+
 ## Phase 6.1 · Publish a preset build locally
 
 On Packboat base `370eeb0`, project publishers can review a verified preset build and publish all named images as one digest-pinned application release. The [local registry proof](../reviews/application-release/README.md) covers Core with Scheduling, registry readback, failure before the final manifest and retry. The pilot leaves deployment, stable promotion and Elsa 4 GA independent.

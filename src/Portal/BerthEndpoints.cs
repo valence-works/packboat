@@ -28,6 +28,14 @@ internal sealed class LocalBerthClient(HttpClient http, IWebHostEnvironment envi
         return await response.Content.ReadFromJsonAsync<T>(cancellationToken: ct);
     }
 
+    internal Task<IResult> ApplicationAsync(ImageProject project, LocalApplicationRequest input, CancellationToken ct)
+    {
+        if (input.Command.Action == "deploy") http.Timeout = TimeSpan.FromMinutes(3);
+        return ForwardAsync<System.Text.Json.Nodes.JsonObject>(project, HttpMethod.Post, "application", input,
+            result => result["error"] is null ? Results.Ok(result) : Results.Conflict(result), ct,
+            "The local runner did not respond. Refresh deployment status before trying again.");
+    }
+
     public Task<IResult> ConnectionChangeAsync(Guid org, ConnectionCommand command, Func<ConnectionChange, IResult> success, CancellationToken ct)
     {
         // This typed client is transient. Only an explicit cutover needs the extended recovery deadline.

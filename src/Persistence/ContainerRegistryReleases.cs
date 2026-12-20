@@ -153,7 +153,7 @@ public sealed partial class ContainerRegistryReleases(HttpClient http, PortalDb 
         // A short-lived pull grant may be forwarded only to the loopback runner for this repository.
         public string? PullToken => bearer;
 
-        public async Task<JsonDocument> ReadConfigAsync(string digest, HttpClient publicDownloads, CancellationToken ct)
+        public async Task<JsonDocument> ReadConfigAsync(string digest, HttpClient? publicDownloads, CancellationToken ct)
         {
             if (!IsDigest(digest)) throw new InvalidDataException("Invalid image configuration digest.");
             using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(endpoint, "../blobs/" + digest));
@@ -163,7 +163,7 @@ public sealed partial class ContainerRegistryReleases(HttpClient http, PortalDb 
             {
                 // Distribution registries can return a signed CDN URL for a blob. Start an
                 // anonymous request on the public-only transport; never copy registry headers.
-                if (response.Headers.Location is not { IsAbsoluteUri: true, Scheme: "https", UserInfo.Length: 0 } location)
+                if (publicDownloads is null || response.Headers.Location is not { IsAbsoluteUri: true, Scheme: "https", UserInfo.Length: 0 } location)
                     throw new InvalidDataException("Unsupported registry blob redirect.");
                 using var redirected = await publicDownloads.GetAsync(location, HttpCompletionOption.ResponseHeadersRead, ct);
                 return await Decode(redirected);

@@ -51,6 +51,8 @@ public sealed class PortalFeature : IWebShellFeature
         if (environment?.IsDevelopment() == true)
         {
             build.MapGet("/preset/releases", ApplicationReleases.History);
+            build.MapGet("/preset/{id:guid}/deployment", ApplicationReleases.StatusAsync);
+            build.MapPost("/preset/{id:guid}/deployment", ApplicationReleases.DeployAsync);
             build.MapGet("/preset/{id:guid}/release", ApplicationReleases.ReviewAsync);
             build.MapPost("/preset/{id:guid}/release", ApplicationReleases.PublishAsync)
                 .AddEndpointFilter((context, next) => RequirePermission(context, next, publish: true));

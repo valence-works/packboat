@@ -14,9 +14,10 @@ internal sealed record ApplicationRelease(Guid BuildId, string Preset, string Re
     private sealed record Accepted(Guid Org, Guid Project, PresetSelection Selection);
     private sealed record Package(string Id, string Version, string Sha512);
     private const string ManifestType = "application/vnd.oci.image.manifest.v1+json";
-    private const string ConfigType = "application/vnd.packboat.application.release.v1+json";
+    internal const string ConfigType = "application/vnd.packboat.application.release.v1+json";
     private static string Digest(byte[] bytes) => "sha256:" + Convert.ToHexStringLower(SHA256.HashData(bytes));
     private static byte[] Json(object value) => JsonSerializer.SerializeToUtf8Bytes(value, PortalJson.Options);
+    internal static string ConfigDigest(ApplicationRelease release) => Digest(Json(release));
     private static string Field(JsonElement element, string key) =>
         element.GetProperty(key).GetString() ?? throw new InvalidDataException();
 

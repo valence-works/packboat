@@ -63,6 +63,7 @@ var berths = app.MapGroup("/berths/{org:guid}/{project:guid}").AddEndpointFilter
         }
     });
 PresetJobs.Map(berths);
+LocalApplications.Map(berths, builder.Configuration, registry);
 LocalMonitoring.Map(berths);
 ConnectionChanges.Map(berths, builder.Configuration);
 berths.MapGet("/templates/{templateId}", async (Guid org, Guid project, string templateId, LocalBerths service, CancellationToken ct) =>
