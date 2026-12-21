@@ -5,9 +5,9 @@ namespace Nuplane.Portal;
 
 internal static partial class ApplicationReleases
 {
-    internal static Task<IResult> StatusAsync(Guid id, HttpContext http, IConfiguration config,
+    internal static Task<IResult> StatusAsync(Guid id, Guid? placement, bool? placements, HttpContext http, IConfiguration config,
         ContainerRegistryReleases registries, LocalBerthClient client, CancellationToken ct) =>
-        DeploymentAsync(id, null, BuildEndpoints.Project(http), config, registries, client, ct);
+        DeploymentAsync(id, null, BuildEndpoints.Project(http), config, registries, client, ct, placement, placements == true);
 
     internal static Task<IResult> DeployAsync(Guid id, DeploymentCommand command, HttpContext http, IConfiguration config,
         ContainerRegistryReleases registries, LocalBerthClient client, CancellationToken ct) =>
@@ -17,21 +17,22 @@ internal static partial class ApplicationReleases
 
     // The local receipt locates the release. Authorize the exact registry bytes again at confirmation.
     private static async Task<IResult> DeploymentAsync(Guid id, DeploymentCommand? command, ImageProject project,
-        IConfiguration config, ContainerRegistryReleases registries, LocalBerthClient client, CancellationToken ct)
+        IConfiguration config, ContainerRegistryReleases registries, LocalBerthClient client, CancellationToken ct,
+        Guid? placement = null, bool list = false)
     {
         if (config["Portal:Artifacts"] is null) return Results.NotFound();
         var path = Path.Combine(Root(config, project), id.ToString("N"), "release.json");
         if (!File.Exists(path)) return Results.NotFound();
         var published = PortalJson.Decode<Published>(await File.ReadAllTextAsync(path, ct));
         var release = published.Release;
-        command ??= new("status", published.Reference);
+        command ??= new(list ? "placements" : "status", published.Reference, Placement: placement);
         if (release.BuildId != id || command.Reference != published.Reference)
             return Results.Conflict(new { error = "Refresh the published release before continuing." });
 
         ReleaseRequirements? binding = null;
         const string filename = "application-requirements.json";
         var bound = release.Evidence.TryGetValue(filename, out var requirements);
-        if (bound && command.Action == "status") binding = new(requirements!, "", []);
+        if (bound) binding = new(requirements!, "", []);
         if (command.Action is "review" or "deploy")
         {
             var target = await registries.ResolveAsync(project, ct);

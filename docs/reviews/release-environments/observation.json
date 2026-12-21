@@ -1,0 +1,56 @@
+{
+  "release": "localhost:5318/nuplane/22222222222242228222222222222221/22222222222242228222222222222222/applications@sha256:a0574dc5b461408ff40e9e1d1e4743f5070284e2dfc4f0ec0ddd85c5a9f02b6e",
+  "image": "localhost:5318/nuplane/22222222222242228222222222222221/22222222222242228222222222222222/applications@sha256:6585dd2bbe5f64e0e6b3b60d08d4f266e3bad40988318fc0db4b1e8f4a80011c",
+  "evidence": {
+    "distribution.lock.json": "sha256:cc4db42e9591be551cae31715b12e90ad6f6398fb21ba5341e86579a2f255160",
+    "build-receipt.json": "sha256:e9d510b0cfb480605e236b3d4ca84eaa6f848b8d3e56c31d450b02779df00667",
+    "application-requirements.json": "sha256:5a0fcf1ce4e8086f608672c3cdae4aa95c67ddc79e22624a2d50fdca6f15abd9"
+  },
+  "isolatedAfterRestarts": true,
+  "environments": {
+    "Development": {
+      "database": "development_approval_3",
+      "writeLine": {
+        "version": "16AceKZU4Qj",
+        "artifact": "artifact-af1aa79b4635",
+        "execution": "E6CC2AE852F698642250A14DCF068FEF1C56F8238588CDB98C7DA4AC055C45B4",
+        "status": "Completed",
+        "incidents": 0
+      },
+      "approval": {
+        "version": "16AceXLdmFk",
+        "artifact": "artifact-c8ed5b9006bc",
+        "execution": "A3DB34AF775032C8192B70D0B90098109E9BE6756C855587A4B6EE699BA0881E",
+        "status": "Completed",
+        "incidents": 0
+      },
+      "asset": "decision-2d9b5698fb594c89807725c862e21e70",
+      "version": "version-2299f9fd95934d058a6a5c1099746055",
+      "contentHash": "4d50ea39b9a201d5540a2ee094ced4bad90722290248ea879926e681ff238f70",
+      "input": 500,
+      "result": "Automatic"
+    },
+    "Staging": {
+      "database": "staging_approval",
+      "writeLine": {
+        "version": "16AceerhEgR",
+        "artifact": "artifact-6c13b42bcc48",
+        "execution": "A8D66375C47AEB2C04F16883871192B2A1B705AE30598EADB716439027459BB2",
+        "status": "Completed",
+        "incidents": 0
+      },
+      "approval": {
+        "version": "16AcenqNM0o",
+        "artifact": "artifact-7d073f5c988a",
+        "execution": "B5AEDFD981A0120016A399F3E5F469759EEEFC32C64E85FFE3A40260E01141CB",
+        "status": "Completed",
+        "incidents": 0
+      },
+      "asset": "decision-eccef72ae60043829c3331f018c14b17",
+      "version": "version-8deb5ff1109f4136bd4b05dc4661416a",
+      "contentHash": "4d50ea39b9a201d5540a2ee094ced4bad90722290248ea879926e681ff238f70",
+      "input": 500,
+      "result": "Automatic"
+    }
+  }
+}

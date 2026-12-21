@@ -97,7 +97,7 @@ export function ApplicationReleases({ url, token, build, titles, canPublish, imp
   }
 
   const deployment = (item: Publication) => <ApplicationDeployment url={url + '/' + item.release.buildId + '/deployment'}
-    token={token} reference={item.reference} titles={titles} images={item.release.images}/>
+    bound={!!item.release.evidence['application-requirements.json']} token={token} reference={item.reference} titles={titles} images={item.release.images}/>
   const current = history?.find(item => item.release.buildId === build)
   const previous = imported ? [] : history?.filter(item => item !== current && item.release.evidence['plan.json'])
   return <div className="grid min-w-0 gap-3 text-sm" aria-live="polite">

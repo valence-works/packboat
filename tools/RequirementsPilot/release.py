@@ -13,17 +13,13 @@ from urllib.parse import urlparse
 import prove as pilot
 from prove import check, docker, write
 
-_, acs, artifacts, organization, project, build = sys.argv
+_, acs, artifacts, organization, project, build, *options = sys.argv
 pilot.org = str(uuid.UUID(organization))
 base = Path(artifacts).resolve() / uuid.UUID(organization).hex / uuid.UUID(project).hex
 build = uuid.UUID(build)
-source = os.environ["RIVETLINE_ORIGIN"]
-check(urlparse(source).hostname == "127.0.0.1" and urlparse(source).scheme == "http", "Use local Studio")
-url = f"{source}/api/builds/{build}"
 pin = json.loads((pilot.HERE / "approved-rivetline.json").read_bytes())
 folder = base / "preset-builds" / build.hex
 bindings = base / "application-bindings" / build.hex
-check(base.is_dir() and not folder.exists() and not bindings.exists(), "Use a fresh build in an existing project")
 os.umask(0o077)
 
 
@@ -35,6 +31,60 @@ def digest(path):
         return "sha256:" + digest.hexdigest()
 
 
+def prepare(name):
+    pilot.provision(name, pilot.invoke("engine"))
+    env = pilot.environments[0]
+    env["placement"].rename(pilot.work / "placement.json")
+    for alternate in (False, True):
+        grant = copy.deepcopy(pilot.data)
+        store = grant["stores"][0]
+        if alternate:
+            store["database"] += "_alternate"
+            docker("exec", env["pg"], "createdb", "-U", "postgres", store["database"])
+            store["identity"].update(id=pilot.uid(), resourceId=pilot.uid())
+        identity = store["identity"]["id"]
+        grant["assignments"][0].update(id=pilot.uid(), connectionId=identity,
+                                       placement=grant["targets"][0]["placement"])
+        write(pilot.work / ("grant-" + uuid.UUID(identity).hex + ".json"), grant)
+
+
+def cleanup():
+    for env in pilot.environments:
+        docker("rm", "-fv", env["pg"], required=False)
+        docker("network", "rm", env["network"], required=False)
+
+
+if options:
+    check(len(options) == 2 and options[0] == "--add-environment", "Expected --add-environment NAME")
+    name = options[1]
+    check(name.isascii() and name.isalpha() and len(name) <= 32, "Use a short alphabetic pilot environment name")
+    release = json.loads((folder / "release.json").read_bytes())["release"]
+    profile = json.loads((bindings / "local-deployment.json").read_bytes())
+    check(release["buildId"] == str(build) and release["evidence"]["application-requirements.json"] == profile["requirements"]
+          and release["images"][0]["reference"].endswith("@" + profile["image"]) and profile["image"] == pin["imageDigest"],
+          "Use the existing approved release")
+    extra = bindings / "placements"
+    extra.mkdir(exist_ok=True)
+    for path in [bindings / "placement.json", *extra.glob("*/placement.json")]:
+        check(json.loads(path.read_bytes())["environmentName"].casefold() != name.casefold(), "Environment already installed")
+    with tempfile.TemporaryDirectory(dir=base) as temp:
+        pilot.work = Path(temp) / "bindings"
+        pilot.work.mkdir()
+        try:
+            prepare(name)
+            placement = json.loads((pilot.work / "placement.json").read_bytes())
+            pilot.work.rename(extra / uuid.UUID(placement["id"]).hex)
+        except BaseException:
+            cleanup()
+            raise
+    print("Prepared", name, "for published build", build)
+    sys.exit(0)
+
+
+check(base.is_dir() and not folder.exists() and not bindings.exists(), "Use a fresh build in an existing project")
+source = os.environ["RIVETLINE_ORIGIN"]
+check(urlparse(source).hostname == "127.0.0.1" and urlparse(source).scheme == "http", "Use local Studio")
+url = f"{source}/api/builds/{build}"
 with tempfile.TemporaryDirectory(dir=base) as temp:
     root = Path(temp)
     imported = root / "import"
@@ -64,27 +114,12 @@ with tempfile.TemporaryDirectory(dir=base) as temp:
     pilot.work.mkdir()
     write(pilot.work / "local-deployment.json", profile)
     try:
-        pilot.provision("Development", pilot.invoke("engine"))
-        env = pilot.environments[0]
-        env["placement"].rename(pilot.work / "placement.json")
-        for alternate in (False, True):
-            grant = copy.deepcopy(pilot.data)
-            store = grant["stores"][0]
-            if alternate:
-                store["database"] += "_alternate"
-                docker("exec", env["pg"], "createdb", "-U", "postgres", store["database"])
-                store["identity"].update(id=pilot.uid(), resourceId=pilot.uid())
-            identity = store["identity"]["id"]
-            grant["assignments"][0].update(id=pilot.uid(), connectionId=identity,
-                                           placement=grant["targets"][0]["placement"])
-            write(pilot.work / ("grant-" + uuid.UUID(identity).hex + ".json"), grant)
+        prepare("Development")
         folder.parent.mkdir(exist_ok=True)
         bindings.parent.mkdir(exist_ok=True)
         pilot.work.rename(bindings)
         imported.rename(folder)
     except BaseException:
-        for env in pilot.environments:
-            docker("rm", "-fv", env["pg"], required=False)
-            docker("network", "rm", env["network"], required=False)
+        cleanup()
         raise
     print("Staged verified build", build, "and disposable PostgreSQL grants for", project)

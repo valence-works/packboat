@@ -23,15 +23,18 @@ try {
   const other = await signIn('acme-dev')
   const [build] = await (await page.request.get(endpoint + '/imports')).json()
   const root = endpoint + '/' + build.buildId
-  const region = page.getByRole('region', { name: build.title, exact: true })
+  const panel = page.getByRole('region', { name: build.title, exact: true })
+  const place = process.argv.includes('--staging') ? 'Staging' : 'Development'
+  const region = panel.getByRole('region', { name: place + ' deployment', exact: true })
   const button = name => region.getByRole('button', { name, exact: true })
   const capture = async name => {
     if (process.env.RELEASE_SCREENSHOTS)
-      await region.screenshot({ path: process.env.RELEASE_SCREENSHOTS + '/' + name + '.png' })
+      await panel.screenshot({ path: process.env.RELEASE_SCREENSHOTS + '/' + name + '.png' })
   }
   async function click(name, path, method = 'POST') {
     const done = page.waitForResponse(r => r.url() === root + path && r.request().method() === method, { timeout: 180000 })
-    await button(name).click()
+    const action = path === '/release' ? panel.getByRole('button', { name, exact: true }) : button(name)
+    await action.click()
     const result = await done
     assert.equal(result.status(), 200, await result.text())
     return result.json()
@@ -51,10 +54,25 @@ try {
   assert.ok(release.published)
   const { reference } = release
   console.log('Published', reference)
-  const state = await get('/deployment')
-  const post = data => page.request.post(root + '/deployment', { headers, data: { reference, ...data } })
+  const { placements } = await get('/deployment?placements=true')
+  const placement = placements.find(item => item.name === place).id
+  const sibling = placements.find(item => item.id !== placement)
+  const siblingPath = sibling && '/deployment?placement=' + sibling.id
+  const prior = sibling && await get(siblingPath)
+  const path = '/deployment?placement=' + placement
+  const state = await get(path)
+  const post = data => page.request.post(root + '/deployment', { headers, data: { reference, placement, ...data } })
   assert.equal((await other.page.request.get(root + '/deployment')).status(), 404)
   assert.equal((await page.request.post(root + '/deployment', { data: { action: 'review', reference } })).status(), 400)
+  assert.equal((await other.page.request.get(root + '/deployment?placements=true')).status(), 404)
+  if (sibling) {
+    const unknown = '00000000-0000-0000-0000-000000000001'
+    assert.equal((await post({ action: 'review', placement: unknown })).status(), 409)
+    assert.equal((await post({ action: 'review', placement: null })).status(), 409)
+    const foreign = prior.instances[0]?.binding.id ?? prior.databases[0].id
+    assert.equal((await post({ action: 'review', database: foreign })).status(), 409)
+    assert.equal((await post({ action: 'remove', approval: prior.change })).status(), 409)
+  }
   if (state.instances.length === 0) {
     const [primary, alternate] = state.databases
     assert.equal((await post({ action: 'review', database: '00000000-0000-0000-0000-000000000001' })).status(), 409)
@@ -66,6 +84,7 @@ try {
     const review = await (await preview).json()
     assert.deepEqual(review.binding.consumers.sort(), ['example/decisions', 'example/workflows'])
     assert.equal(review.binding.name, primary.name)
+    assert.equal(review.binding.environment, place)
     await capture('binding')
     await chooser.selectOption(alternate.id)
     assert.equal(await button('Deploy release').count(), 0)
@@ -90,14 +109,28 @@ try {
   if (state.instances.length || process.argv.includes('--deploy')) {
     await page.reload()
     await region.getByText('Local Docker · Ready').waitFor()
-    const actual = await get('/deployment')
+    const actual = await get(path)
     const [target] = actual.instances
     await region.getByText('primary → ' + target.binding.name).waitFor()
     assert.equal((await page.request.get(target.url)).status(), 200)
     assert.equal(actual.instances.length, 1)
     assert.equal((await get('/release')).reference, reference)
     assert.deepEqual((await (await page.request.get(endpoint)).json()).latest, before)
+    await button('Remove deployment').click()
+    await region.getByText('Remove the deployment in ' + place, { exact: false }).waitFor()
+    if (sibling) {
+      const otherPanel = panel.getByRole('region', { name: sibling.name + ' deployment', exact: true })
+      assert.equal(await otherPanel.getByRole('button', { name: 'Confirm removal' }).count(), 0)
+    }
+    await button('Cancel').click()
+    await region.getByText('Local Docker · Ready').waitFor()
+    assert.deepEqual((await get(path)).instances, actual.instances)
+    await page.setViewportSize({ width: 375, height: 812 })
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await capture('ready-mobile')
+    await page.setViewportSize({ width: 1440, height: 960 })
     await capture('ready')
     console.log('Ready', target.container, target.url, target.binding.name)
   }
+  if (sibling) assert.deepEqual(await get(siblingPath), prior)
 } finally { await browser.close() }

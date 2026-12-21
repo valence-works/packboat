@@ -23,15 +23,29 @@ internal static class LocalApplications
     internal static void Map(RouteGroupBuilder group, IConfiguration config, string registry) =>
         group.MapPost("/application", async (Guid org, Guid project, LocalApplicationRequest input, ArtifactPaths paths, CancellationToken ct) =>
         {
-            var database = input.Requirements is null ? null : new ReleaseDatabase(org,
-                Path.Combine(paths.Project(org, project), "application-bindings", input.BuildId.ToString("N")), config["Runner:Token"]!);
-            var root = database?.Folder ?? config["Runner:PresetRoot"];
-            if (string.IsNullOrEmpty(root) && input.Command.Action is not "remove") return Results.NotFound();
             var mutation = input.Command.Action is "deploy" or "remove";
             if (mutation && !await Changes.WaitAsync(0, ct)) return Results.Ok(new { error = "A deployment is in progress. Refresh status shortly." });
             try
             {
-                return await RunAsync($"{org:N}.{project:N}.{input.BuildId:N}", input, registry, root ?? "", database, ct);
+                var scope = $"{org:N}.{project:N}.{input.BuildId:N}";
+                var root = config["Runner:PresetRoot"];
+                ReleaseDatabase? database = null;
+                if (input.Requirements is not null)
+                {
+                    root = Path.Combine(paths.Project(org, project), "application-bindings", input.BuildId.ToString("N"));
+                    var installed = ReleaseDatabase.Installed(org, root, config["Runner:Token"]!);
+                    if (input.Command.Action == "placements")
+                        return Results.Ok(new { placements = installed.Select(d => new { d.Placement.Id, name = d.Placement.EnvironmentName }) });
+                    database = input.Command.Placement is { } id
+                        ? installed.SingleOrDefault(d => d.Placement.Id == id)
+                        : installed.Length == 1 || input.Command.Action == "status" ? installed.FirstOrDefault() : null;
+                    if (database is null) return Results.Ok(new { error = "Choose an installed environment for this release." });
+                    if (!database.Primary) scope += "." + database.Placement.Id.ToString("N");
+                }
+                else if (input.Command.Placement is not null || input.Command.Action == "placements")
+                    return Results.Ok(new { error = "This release has no configured environments." });
+                if (string.IsNullOrEmpty(root) && input.Command.Action is not "remove") return Results.NotFound();
+                return await RunAsync(scope, input, registry, root ?? "", database, ct);
             }
             catch (Exception ex) when (ex is IOException or InvalidOperationException or JsonException or KeyNotFoundException
                 or ArgumentException or SocketException or InvalidDataException)
@@ -46,7 +60,7 @@ internal static class LocalApplications
         var command = input.Command;
         var platform = await PlatformAsync(ct);
         var instances = await InspectAsync(scope, input, ct);
-        string Change() => Hash(PortalJson.Encode(new { scope, command.Reference, ids = instances.Select(i => i.Container) }));
+        string Change() => Hash(PortalJson.Encode(new { scope, command.Reference, placement = database?.Placement, ids = instances.Select(i => i.Container) }));
         if (command.Action == "status") return Results.Ok(new { instances, change = Change(),
             databases = instances.Length == 0 ? database?.Options() : null });
         if (command.Action == "remove")
@@ -57,7 +71,12 @@ internal static class LocalApplications
             return Results.Ok(new { instances = Array.Empty<Instance>() });
         }
         if (command.Action is not ("review" or "deploy")) return Results.BadRequest();
-        if (instances.Length > 0) return Results.Ok(new { instances, change = Change() });
+        if (instances.Length > 0)
+        {
+            if (database is not null && instances.Any(i => i.Binding?.Id != command.Database))
+                return Results.Ok(new { error = "This environment already has a deployment. Refresh status." });
+            return Results.Ok(new { instances, change = Change() });
+        }
         var path = Path.Combine(root, "local-deployment.json");
         if (!File.Exists(path)) return Results.Ok(new { error = "Install a local deployment profile for this application first." });
         var settings = await File.ReadAllTextAsync(path, ct);

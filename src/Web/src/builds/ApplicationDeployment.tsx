@@ -11,9 +11,31 @@ type Status = {
   platform?: string
 }
 
-export function ApplicationDeployment({ url, token, reference, titles, images }: {
+type Placement = { id: string; name: string }
+type Props = {
   url: string; token: string; reference: string; titles: Record<string, string>; images: { id: string }[]
-}) {
+}
+
+export function ApplicationDeployment({ bound, ...props }: Props & { bound: boolean }) {
+  const [placements, setPlacements] = useState<Placement[]>()
+  const [error, setError] = useState('')
+  useEffect(() => {
+    if (!bound) return
+    let active = true
+    request<{ placements: Placement[] }>(props.url + '?placements=true')
+      .then(result => { if (active) setPlacements(result.placements) })
+      .catch(e => { if (active) setError(e.message) })
+    return () => { active = false }
+  }, [bound, props.url])
+  if (!bound) return <Deployment {...props} />
+  if (error) return <p role="alert">{error} Reload to check environments again.</p>
+  if (!placements) return <p>Checking environments…</p>
+  if (!placements.length) return <p>No environments have been prepared for this release.</p>
+  return placements.map(placement => <Deployment key={placement.id} {...props} placement={placement}/>)
+}
+
+function Deployment({ url, token, reference, titles, images, placement }: Props & { placement?: Placement }) {
+  const statusUrl = placement ? url + '?placement=' + placement.id : url
   const [status, setStatus] = useState<Status>()
   const [database, setDatabase] = useState('')
   const [pending, setPending] = useState('')
@@ -22,10 +44,10 @@ export function ApplicationDeployment({ url, token, reference, titles, images }:
   const [reload, setReload] = useState(0)
   useEffect(() => {
     let active = true
-    request<Status>(url).then(result => { if (active) setStatus(result) })
+    request<Status>(statusUrl).then(result => { if (active) setStatus(result) })
       .catch(e => { if (active) setError(e.message) })
     return () => { active = false }
-  }, [url, reload])
+  }, [statusUrl, reload])
 
   function refresh() {
     setRemove(false)
@@ -41,7 +63,7 @@ export function ApplicationDeployment({ url, token, reference, titles, images }:
     try {
       const result = await request<Status>(url, {
         method: 'POST', headers: { 'X-CSRF': token, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, reference, database: database || undefined, approval: action === 'remove' ? status?.change : status?.approval }),
+        body: JSON.stringify({ action, reference, placement: placement?.id, database: database || undefined, approval: action === 'remove' ? status?.change : status?.approval }),
       })
       if (action === 'remove') { setDatabase(''); refresh() }
       else setStatus({ ...result, databases: status?.databases })
@@ -54,8 +76,11 @@ export function ApplicationDeployment({ url, token, reference, titles, images }:
   const deployed = !!status?.instances.length
   const binding = status?.instances[0]?.binding ?? status?.binding
   const ready = deployed && images.every(image => status?.instances.some(i => i.id === image.id && i.state === 'Ready'))
-  return <section aria-label="Local deployment" className="grid min-w-0 gap-2 border-t border-line pt-3">
-    <strong>Local Docker{deployed && (ready ? ' · Ready' : ' · Check targets')}</strong>
+  return <section aria-label={placement ? placement.name + ' deployment' : 'Local deployment'} className="grid min-w-0 gap-2 border-t border-line pt-3">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      {placement && <h3 className="font-semibold">{placement.name}</h3>}
+      <strong>Local Docker{deployed && (ready ? ' · Ready' : ' · Check targets')}</strong>
+    </div>
     {!status && !error && <p>Checking deployment…</p>}
     {error && <div role="alert">{error} <button onClick={refresh}>Refresh status</button></div>}
     {!deployed && status?.databases && (status.databases.length ?
@@ -69,16 +94,16 @@ export function ApplicationDeployment({ url, token, reference, titles, images }:
         </select>
       </label> : <p>No approved PostgreSQL databases are available for this release.</p>)}
     {binding && <div className="grid gap-1 rounded-lg border border-line p-3">
-      <strong>{binding.environment} · PostgreSQL</strong>
+      <strong>PostgreSQL · read and write</strong>
       <p>{binding.connection} → {binding.name}</p>
-      <p>Shared by {binding.consumers.join(' and ')} · read and write</p>
-      {!deployed && <p>Packboat will initialize this empty database. Removing the application keeps the database.</p>}
+      <p>Shared by {binding.consumers.join(' and ')}</p>
+      {!deployed && <p>Packboat will initialize this empty database. Removing this deployment keeps the database.</p>}
     </div>}
     {pending === 'deploy' && <p role="status">Pulling the pinned images and checking each endpoint. This can take up to two minutes.</p>}
     {status && !deployed && <>
       {status.approval && <>
         <p>Run {images.map(i => titles[i.id] ?? i.id).join(' + ')} on {status.platform} using the published digests.</p>
-        <p>Uses the installed development settings and automatic loopback ports. Removing the deployment deletes temporary container data.</p>
+        <p>Uses the installed local settings and automatic loopback ports. Removing the deployment deletes temporary container data.</p>
       </>}
       <div className="flex flex-wrap gap-2">
         <button className="primary" disabled={!!pending || (!!status.databases && !status.databases.some(db => db.id === database))} onClick={() => void submit(status.approval ? 'deploy' : 'review')}>
@@ -95,7 +120,7 @@ export function ApplicationDeployment({ url, token, reference, titles, images }:
           {instance?.state === 'Ready' && <a href={instance.url} target="_blank" rel="noreferrer">Open {titles[image.id] ?? image.id} ↗</a>}
         </div>
       })}
-      {remove && <p>Remove these containers and their temporary data? The published release{binding ? ' and PostgreSQL database remain' : ' stays'} available.</p>}
+      {remove && <p>Remove {placement ? 'the deployment in ' + placement.name : 'this deployment'} and its temporary data? The published release{binding ? ' and PostgreSQL database remain' : ' stays'} available.</p>}
       <div className="flex flex-wrap gap-2">
         <button disabled={!!pending} onClick={refresh}>{remove ? 'Cancel' : 'Refresh status'}</button>
         <button disabled={!!pending} onClick={() => remove ? void submit('remove') : setRemove(true)}>

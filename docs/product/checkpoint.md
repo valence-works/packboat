@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Phase 6.4 · One immutable release in Development and Staging
+
+On Packboat base `2b80c3d`, builders can deploy a published release to a second prepared environment from Build plan. The [local two-environment proof](../reviews/release-environments/README.md) records independent PostgreSQL bindings, purchase approvals, isolation and application restart readback for Essentials + Decisions. The original release, build evidence and Development container were retained. This is a local pilot with disposable stores and no Elsa 4 GA dependency.
+
 ## Phase 6.3 · Deploy a release with shared PostgreSQL
 
 On Packboat base `e5e911e`, a builder can publish a verified Rivetline import, select a prepared PostgreSQL database and review the consumers sharing it before deploying by digest. The [local proof and setup](../reviews/release-bindings/README.md) cover Essentials + Decisions, persisted purchase approval after an application restart, stale review rejection and redeployment to a fresh database. Scope is one server, one logical connection and disposable local storage. This pilot is independent of Elsa 4 GA.
