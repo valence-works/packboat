@@ -1,4 +1,5 @@
 import { selectPresetBuild } from './select-preset-build.mjs'
+import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 const { chromium } = createRequire(new URL('../src/Web/package.json', import.meta.url))('playwright')
@@ -26,14 +27,30 @@ try {
   if (authored !== undefined) assert.ok(authored, 'Specify a preset build ID')
   const build = authored ? { buildId: authored } : (await (await page.request.get(endpoint + '/imports')).json())[0]
   const root = endpoint + '/' + build.buildId
-  const panel = authored ? (await selectPresetBuild(page, endpoint, authored)).panel :
-    page.getByRole('region', { name: build.title, exact: true })
+  const publication = authored && (await (await page.request.get(endpoint + '/releases')).json())
+    .find(item => item.release.buildId === authored && item.release.evidence['plan.json'])
+  const openBuild = async () => {
+    if (!authored) return page.getByRole('region', { name: build.title, exact: true })
+    if (!publication) return (await selectPresetBuild(page, endpoint, authored)).panel
+    const preset = page.getByRole('region', { name: 'Application preset' })
+    await preset.getByRole('combobox', { name: 'Application preset' }).selectOption(publication.release.preset)
+    if ((await latest())?.reviewId === authored)
+      return preset.getByRole('region', { name: 'Published application release', exact: true })
+    await preset.getByText(/^Earlier application releases/).click()
+    return preset.getByRole('region', { name: 'Application release ' + authored, exact: true })
+  }
+  async function latest() {
+    const catalog = await (await page.request.get(endpoint)).json()
+    return authored ? [catalog, ...catalog.alternatives].find(p => publication ?
+      p.preset.id === publication.release.preset : p.latest?.reviewId === authored)?.latest : catalog.latest
+  }
+  const panel = await openBuild()
   const place = process.argv.includes('--staging') ? 'Staging' : 'Development'
   const region = panel.getByRole('region', { name: place + ' deployment', exact: true })
   const button = name => region.getByRole('button', { name, exact: true })
-  const capture = async name => {
+  const capture = async (name, area = panel) => {
     if (process.env.RELEASE_SCREENSHOTS)
-      await panel.screenshot({ path: process.env.RELEASE_SCREENSHOTS + '/' + name + '.png' })
+      await area.screenshot({ path: process.env.RELEASE_SCREENSHOTS + '/' + name + '.png' })
   }
   async function click(name, path, method = 'POST') {
     const done = page.waitForResponse(r => r.url() === root + path && r.request().method() === method, { timeout: 180000 })
@@ -48,10 +65,6 @@ try {
     assert.equal(r.status(), 200, await r.text())
     return r.json()
   }
-  const latest = async () => {
-    const catalog = await (await page.request.get(endpoint)).json()
-    return authored ? [catalog, ...catalog.alternatives].find(p => p.latest?.reviewId === authored)?.latest : catalog.latest
-  }
   const before = await latest()
   assert.ok(before)
   let release = await get('/release')
@@ -63,8 +76,12 @@ try {
   assert.ok(release.published)
   assert.equal(release.release.buildId, build.buildId)
   if (authored) {
-    assert.ok(release.release.evidence['plan.json'])
-    assert.equal(release.release.evidence['application-requirements.json'], before.images[0].requirementsSha256)
+    if (publication) assert.equal(release.reference, publication.reference)
+    for (const artifact of ['plan.json', 'application-requirements.json']) {
+      const file = await page.request.get(root + '/' + artifact)
+      assert.equal(file.status(), 200)
+      assert.equal(release.release.evidence[artifact], 'sha256:' + createHash('sha256').update(await file.body()).digest('hex'))
+    }
   }
   const { reference } = release
   console.log('Published', reference)
@@ -116,6 +133,7 @@ try {
     assert.deepEqual(updated.placements, [...placements, created.placement])
     placements = updated.placements
     await page.reload()
+    await openBuild()
     await region.getByRole('combobox', { name: 'PostgreSQL database' }).waitFor()
     await page.setViewportSize({ width: 1280, height: 900 })
     console.log('Prepared', place, confirmed.database)
@@ -166,8 +184,13 @@ try {
     await button(apply).waitFor()
     await page.setViewportSize({ width: 375, height: 812 })
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-    await capture(restore ? 'review-restore' : 'review-change')
+    const summary = region.locator('[tabindex="-1"]')
+    await summary.getByText(place + ' · Build ' + build.buildId.slice(0, 8)).waitFor()
+    await summary.getByText('Unchanged · ' + sibling.name).waitFor()
+    assert.ok(await summary.evaluate(el => document.activeElement === el))
+    await capture(restore ? 'review-restore' : 'review-change', region)
     const data = { action: 'apply-change', database: target.id, approval: plan.approval }
+    assert.equal((await post({ ...data, reference: reference + '0' })).status(), 409)
     assert.equal((await post({ ...data, approval: 'stale' })).status(), 409)
     assert.equal((await post({ ...data, placement: sibling.id })).status(), 409)
     if (!restore) {
@@ -184,6 +207,7 @@ try {
       console.log(result.message)
       const recovered = process.argv.includes('--expect-recovery')
       assert.equal(!!result.recovered, recovered)
+      await region.getByText(result.message, { exact: true }).waitFor()
       const actual = await get(path)
       assert.equal(actual.instances[0].state, 'Ready')
       assert.equal(actual.instances[0].url, current.url)
@@ -228,6 +252,7 @@ try {
   }
   if (state.instances.length || process.argv.includes('--deploy')) {
     await page.reload()
+    await openBuild()
     await region.getByText('Local Docker · Ready').waitFor()
     const actual = await get(path)
     const [target] = actual.instances

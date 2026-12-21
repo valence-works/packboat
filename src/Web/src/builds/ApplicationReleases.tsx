@@ -96,7 +96,7 @@ export function ApplicationReleases({ url, token, build, titles, canPublish, imp
     } finally { setPending(false) }
   }
 
-  const deployment = (item: Publication) => <ApplicationDeployment url={url + '/' + item.release.buildId + '/deployment'}
+  const deployment = (item: Publication) => <ApplicationDeployment buildId={item.release.buildId} url={url + '/' + item.release.buildId + '/deployment'}
     bound={!!item.release.evidence['application-requirements.json']} token={token} reference={item.reference} titles={titles} images={item.release.images}/>
   const current = history?.find(item => item.release.buildId === build)
   const previous = imported ? [] : history?.filter(item => item !== current && item.release.preset === preset && item.release.evidence['plan.json'])
@@ -123,11 +123,11 @@ export function ApplicationReleases({ url, token, build, titles, canPublish, imp
     </section>}
     {!!previous?.length && <details>
       <summary className="cursor-pointer">Earlier application releases ({previous.length})</summary>
-      {previous.map(item => <div key={item.reference} className="mt-3 border-t border-line pt-3">
-        <p className="mb-1">{item.release.preset} · {item.release.buildId.slice(0, 8)}</p>
+      {previous.map(item => <section key={item.reference} aria-label={`Application release ${item.release.buildId}`} className="mt-3 border-t border-line pt-3">
+        <h3 className="mb-1 font-semibold">{item.release.preset} · {item.release.buildId.slice(0, 8)}</h3>
         <Details item={item} titles={titles}/>
         {deployment(item)}
-      </div>)}
+      </section>)}
     </details>}
   </div>
 }

@@ -19,7 +19,7 @@ type Placement = { id: string; name: string; selected?: string }
 type Environments = { placements: Placement[]; available?: string[] }
 type SetupReview = { approval: string; connection: string; consumers: string[]; database: string }
 type Props = {
-  url: string; token: string; reference: string; titles: Record<string, string>; images: { id: string }[]
+  buildId: string; url: string; token: string; reference: string; titles: Record<string, string>; images: { id: string }[]
 }
 
 export function ApplicationDeployment({ bound, ...props }: Props & { bound: boolean }) {
@@ -44,7 +44,8 @@ export function ApplicationDeployment({ bound, ...props }: Props & { bound: bool
   if (!placements.length && !available.length)
     return <p>No environments are available. Ask the operator to install a matching deployment profile.</p>
   return <>
-    {placements.map(placement => <Deployment key={placement.id} {...props} placement={placement}/>)}
+    {placements.map(placement => <Deployment key={placement.id} {...props} placement={placement}
+      unchanged={placements.filter(item => item.id !== placement.id).map(item => item.name)}/>)}
     {available.map(name => <Setup key={name} {...props} name={name} refresh={refresh}
       created={placement => setEnvironments(current => current && ({
         placements: [...current.placements, placement], available: current.available?.filter(item => item !== name),
@@ -92,7 +93,7 @@ function Setup({ url, token, reference, name, created, refresh }: Props & {
   </section>
 }
 
-function Deployment({ url, token, reference, titles, images, placement }: Props & { placement?: Placement }) {
+function Deployment({ buildId, url, token, reference, titles, images, placement, unchanged = [] }: Props & { placement?: Placement; unchanged?: string[] }) {
   const statusUrl = placement ? url + '?placement=' + placement.id : url
   const [status, setStatus] = useState<Status>()
   const [database, setDatabase] = useState(placement?.selected ?? '')
@@ -115,6 +116,7 @@ function Deployment({ url, token, reference, titles, images, placement }: Props 
 
   function refresh() {
     setChanging(false)
+    if (changing) setDatabase('')
     setRemove(false)
     setError('')
     setStatus(undefined)
@@ -195,10 +197,13 @@ function Deployment({ url, token, reference, titles, images, placement }: Props 
         </div>
       </> : changing ? <>
         {status?.approval && status.binding && binding && <div ref={review} tabIndex={-1} className="grid gap-1 rounded-lg border border-line p-3">
-          <strong>{binding.name} → {status.binding.name}</strong>
-          <p>Moves {binding.consumers.join(' and ')} together. Other environments stay unchanged.</p>
-          <p>{status.restoring ? 'Restores the retained server and its existing data.' : 'Starts with an empty database.'} No data is copied or merged.</p>
-          <p>{placement?.name} will briefly stop. If startup fails, Packboat will try to restart {binding.name} and check readiness.</p>
+          <strong>{placement?.name} · Build {buildId.slice(0, 8)}</strong>
+          <p>{binding.connection} · {binding.name} → {status.binding.name}</p>
+          <p>Moves {binding.consumers.join(' and ')} together. The release and image stay the same.</p>
+          {unchanged.length > 0 && <p>Unchanged · {unchanged.join(', ')}</p>}
+          <p>{status.restoring ? 'Restarts the retained deployment with its saved data.' : 'Starts with an empty database.'} No data is copied or merged.</p>
+          <p>{placement?.name} will briefly stop. If startup fails, Packboat will try to restart the current deployment and check readiness.</p>
+          <p>After a successful switch, you can review a return to {binding.name}.</p>
         </div>}
         {pending === 'apply-change' && <p role="status">Switching databases and checking readiness. Recovery can take several minutes.</p>}
         <div className="flex flex-wrap gap-2">

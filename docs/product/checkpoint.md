@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Phase 6.9 · Change and recover a Packboat-authored release
+
+On Packboat base `5de1a25`, the change review identifies the deployed build, affected consumers and unchanged environments. The [signed-in proof](../reviews/authored-recovery/README.md) switched an earlier release's Staging database, interrupted a restore, verified automatic recovery and restored the original binding. Development stayed running. Both Staging histories were preserved without rebuilding. The local pilot retains one previous deployment per environment.
+
 ## Phase 6.8 · Self-service PostgreSQL setup
 
 On Packboat base `70d66e6`, builders can review and provision isolated local PostgreSQL environments from a published application release. The runner uses a trusted deployment profile and generates credentials for each placement. Deployment remains separately reviewed. The [signed-in proof](../reviews/self-service-environments/README.md) covers Development and Staging, isolation after restarts, exhausted network pools and retry. Storage is disposable.

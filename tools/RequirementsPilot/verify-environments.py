@@ -1,10 +1,10 @@
-"""Exercise and restart the two local pilot servers. Leaves both running."""
+"""Exercise both pilot servers, or verify a Staging switch without restarting either."""
 import json
 from pathlib import Path
 import sys
 import uuid
 
-_, acs, artifacts, organization, project, build = sys.argv
+_, acs, artifacts, organization, project, build, *args = sys.argv
 sys.path.insert(0, str(Path(acs).resolve() / "conformance/essentials-postgresql"))
 import qualify as witness
 from qualify import check, docker, sql
@@ -56,8 +56,11 @@ def connect(env):
 
 def verify(env, other):
     connect(env)
-    record, foreign, db = env["result"], other["result"], env["db"]
-    witness.verify_readback(record)
+    witness.verify_readback(env["result"])
+    verify_store(env["db"], env["result"], other["result"])
+
+
+def verify_store(db, record, foreign):
     actors = sql('select "Reference" from "FoundationActorList"', db).splitlines()
     outputs = sql('select "Reference" from "FoundationWorkflowTerminalOutputs"', db).splitlines()
     decisions = sql("""select "Id", "OwnerId", "Json"::jsonb->'artifact'->>'contentHash'
@@ -75,7 +78,39 @@ stage, = [target(path.parent) for path in (folder / "placements").glob("*/placem
           if json.loads(path.read_bytes())["environmentName"] == "Staging"]
 check(dev["name"] == "Development" and all(dev[key] != stage[key] for key in ("pg", "network", "access", "host")),
       "Expected two independent pilot deployments")
+
+def verify_switch(mode, baseline, *observations):
+    check(mode in ("--change", "--restore", "--recovered") and
+          len(observations) == (0 if mode == "--change" else 1), "Expected a baseline and, after change, its observation")
+    before = json.loads(Path(baseline).read_bytes())
+    original = before["environments"]["Staging"]
+    dev["result"] = before["environments"]["Development"]
+    check(before["release"] == receipt["reference"] and before["image"] == image["reference"] and
+          dev["result"]["database"] == dev["db"], "Wrong release or Development binding")
+    verify(dev, stage | {"result": original})
+    connect(stage)
+    if mode == "--change":
+        check(stage["db"] != original["database"], "Change Staging before running the witness")
+        alternate = dict(database=stage["db"], **witness.exercise())
+    else:
+        observed = json.loads(Path(observations[0]).read_bytes())
+        check(observed["release"] == receipt["reference"], "Observation from another release")
+        alternate = observed["alternate"]
+    stage["result"] = original if mode == "--restore" else alternate
+    check(stage["db"] == stage["result"]["database"], "Unexpected active Staging database")
+    witness.verify_readback(stage["result"])
+    for record, other in ((original, alternate), (alternate, original)):
+        verify_store(record["database"], record, other)
+        verify_store(record["database"], record, dev["result"])
+    verify(dev, stage | {"result": alternate})
+    print(json.dumps(dict(release=receipt["reference"], image=image["reference"], alternate=alternate,
+                          active=stage["db"], development=dev["db"], isolated=True), indent=2))
+
+
 try:
+    if args:
+        verify_switch(*args)
+        sys.exit(0)
     for env in (dev, stage):
         connect(env)
         env["result"] = witness.exercise()
