@@ -32,6 +32,22 @@ internal static class ApplicationReleaseChecks
             }
             var release = new ApplicationRelease(Guid.NewGuid(), "sample", "1", [], repo, [Archive("web"), Archive("worker")], []);
             CheckRequirements(release with { Images = [release.Images[0]] });
+            var requirementsPath = Path.Combine(output.FullName, "application-requirements.json");
+            var fileBytes = "requirements"u8.ToArray();
+            var verified = JsonSerializer.SerializeToElement(new[] { new { requirementsSha256 = Hash(fileBytes) } });
+            void RejectFile(JsonElement images)
+            {
+                try { ApplicationRelease.ReadRequirements(output.FullName, images); throw new Exception("Accepted unverified requirements."); }
+                catch (InvalidDataException) { }
+            }
+            RejectFile(verified);
+            File.WriteAllBytes(requirementsPath, fileBytes);
+            if (!ApplicationRelease.ReadRequirements(output.FullName, verified)!.SequenceEqual(fileBytes))
+                throw new Exception("Lost verified requirements.");
+            RejectFile(JsonSerializer.SerializeToElement(new[] { new { id = "web" } }));
+            File.AppendAllText(requirementsPath, "changed");
+            RejectFile(verified);
+            File.Delete(requirementsPath);
             var descriptor = "application"u8.ToArray();
             content[Hash(descriptor)] = descriptor;
             var prepared = new ApplicationRelease.Prepared(release, new(Hash(descriptor), type, descriptor), []);
@@ -92,6 +108,10 @@ internal static class ApplicationReleaseChecks
             try { Read(invalid); throw new Exception("Accepted mismatched requirements."); }
             catch (InvalidDataException) { }
         }
+        release = release with { Application = "sample/app" };
+        Reject(manifest);
+        manifest = manifest with { application = release.Application };
+        _ = Read(manifest);
         Reject(manifest with { targets = [target with { imageDigest = "other" }] });
         Reject(manifest with { connections = [connection with { provider = "other" }] });
         Reject(manifest with { requirements = [one, one with { connection = "elsewhere" }] });

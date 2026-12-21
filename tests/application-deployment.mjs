@@ -21,9 +21,9 @@ const signIn = async user => {
 try {
   const { page, endpoint, headers } = await signIn('contoso-dev')
   const other = await signIn('acme-dev')
-  const before = (await (await page.request.get(endpoint)).json()).latest
+  const { latest: before, preset } = await (await page.request.get(endpoint)).json()
   const publications = await (await page.request.get(endpoint + '/releases')).json()
-  const { reference, release } = publications.find(p => p.release.buildId === before.reviewId)
+  const { reference, release } = publications.find(p => p.release.preset === preset.id && p.release.evidence['plan.json'])
   const url = endpoint + '/' + release.buildId + '/deployment'
   const post = data => page.request.post(url, { headers, data: { reference, ...data }, timeout: 180000 })
   const read = async () => {
@@ -31,9 +31,15 @@ try {
     assert.equal(response.status(), 200, await response.text())
     return response.json()
   }
-  const deployment = page.getByRole('region', { name: 'Application preset' })
-    .getByRole('region', { name: 'Published application release' })
-    .getByRole('region', { name: 'Local deployment' })
+  const panel = page.getByRole('region', { name: 'Application preset' })
+  const current = before.reviewId === release.buildId
+  const showRelease = async () => {
+    if (!current) await panel.getByText(/^Earlier application releases/).click()
+  }
+  await showRelease()
+  const card = current ? panel.getByRole('region', { name: 'Published application release' }) :
+    panel.getByText(release.preset + ' · ' + release.buildId.slice(0, 8), { exact: true }).locator('..')
+  const deployment = card.getByRole('region', { name: 'Local deployment' })
   const button = name => deployment.getByRole('button', { name, exact: true })
   const capture = async name => {
     if (process.env.RELEASE_SCREENSHOTS)
@@ -80,6 +86,7 @@ try {
     assert.equal(instances.length, release.images.length)
     assert.equal((await post({ action: 'remove', approval: 'stale' })).status(), 409)
     await page.reload()
+    await showRelease()
     await deployment.getByText('Local Docker · Ready').waitFor()
     for (const item of instances) {
       assert.equal(item.state, 'Ready')

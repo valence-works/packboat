@@ -84,7 +84,7 @@ internal static partial class ApplicationReleases
         var connection = manifest.GetProperty("connections").EnumerateArray().Single();
         var name = Value(connection, "id");
         var requirements = manifest.GetProperty("requirements").EnumerateArray().ToArray();
-        if (Value(manifest, "schema") != "acs/application-requirements/pilot-1" || Value(manifest, "application") != release.Preset ||
+        if (Value(manifest, "schema") != "acs/application-requirements/pilot-1" || Value(manifest, "application") != (release.Application ?? release.Preset) ||
             Value(target, "id") != image.Id || Value(target, "platform") != image.Platform ||
             image.Reference != release.Repository + "@" + Value(target, "imageDigest") ||
             Value(connection, "type") != "relational" || Value(connection, "provider") != "postgresql" ||

@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Phase 6.6 · Author from installed presets
+
+On Packboat base `5791b32`, project builders can select an installed preset in Build plan, add a capability, review the feature change and shared logical connections, and build through the Rivetline SDK. The [local authoring proof](../reviews/unified-presets/README.md) covers Core with Scheduling and Essentials with Decisions. Keelchart generated the same requirements bytes as the qualified Studio build. The new builds reached release review. Publication and environment grants remain separate.
+
 ## Phase 6.5 · Change and restore a release binding
 
 On Packboat base `c649bff`, builders can review a shared PostgreSQL change in one environment, switch to an empty approved database and restore the retained container with its original database. The [signed-in Staging proof](../reviews/release-recovery/README.md) covers a failed replacement with verified automatic recovery, switching both consumers, independent data and explicit restore on the same port. Development remained online. The local pilot retains one previous container, does not migrate data and remains independent of Elsa 4 GA.

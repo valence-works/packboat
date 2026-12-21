@@ -31,6 +31,15 @@ internal static class PresetEndpoints
         if (job.State != "Succeeded" || job.Result?.Plan is not { } images) return Results.NotFound();
         if (artifact is "plan.json" or "distribution.lock.json")
             return Results.File(Path.Combine(directory, artifact), "application/json", artifact);
+        if (artifact == "application-requirements.json")
+        {
+            try
+            {
+                var bytes = ApplicationRelease.ReadRequirements(Path.Combine(directory, "output"), images);
+                return bytes is null ? Results.NotFound() : Results.File(bytes, "application/json", artifact);
+            }
+            catch (InvalidDataException) { return Results.Conflict(new { error = "Requirements no longer match the build." }); }
+        }
         if (artifact != "build-receipt.json" &&
             !images.EnumerateArray().Any(i => i.GetProperty("id").GetString() + ".oci.tar" == artifact))
             return Results.NotFound();

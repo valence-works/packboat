@@ -10,6 +10,9 @@ namespace Nuplane.Portal;
 internal sealed record ApplicationRelease(Guid BuildId, string Preset, string Revision, string[] Capabilities,
     string Repository, ApplicationRelease.Image[] Images, Dictionary<string, string> Evidence)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Application { get; init; }
+
     internal sealed record Image(string Id, string Platform, string Reference, string ArchiveSha256);
     private sealed record Accepted(Guid Org, Guid Project, PresetSelection Selection);
     private sealed record Package(string Id, string Version, string Sha512);
@@ -75,8 +78,12 @@ internal sealed record ApplicationRelease(Guid BuildId, string Preset, string Re
             ["build-receipt.json"] = File.ReadAllBytes(Path.Combine(output, "build-receipt.json"))
         };
         const string requirements = "application-requirements.json";
-        if (File.Exists(Path.Combine(output, requirements)))
-            files[requirements] = File.ReadAllBytes(Path.Combine(output, requirements));
+        string? application = null;
+        if (ReadRequirements(output, verified) is { } bytes)
+        {
+            files[requirements] = bytes;
+            application = Field(JsonSerializer.Deserialize<JsonElement>(bytes), "application");
+        }
 
         var plan = JsonSerializer.Deserialize<JsonElement>(files["plan.json"]);
         var intent = plan.GetProperty("intent");
@@ -110,14 +117,26 @@ internal sealed record ApplicationRelease(Guid BuildId, string Preset, string Re
             pins.Add(new(name, Field(image, "platform"), repository + "@" + digest, archive));
         }
 
-        return Pack(id, selection.Preset, Field(preset, "revision"), selection.Capabilities, repository, pins.ToArray(), files);
+        return Pack(id, selection.Preset, Field(preset, "revision"), selection.Capabilities, repository, pins.ToArray(), files, application);
+    }
+
+    internal static byte[]? ReadRequirements(string output, JsonElement verified)
+    {
+        var path = Path.Combine(output, "application-requirements.json");
+        var expected = verified.EnumerateArray().Select(i =>
+            i.TryGetProperty("requirementsSha256", out var pin) ? pin.GetString() : null).Distinct().Single();
+        if (expected is null && !File.Exists(path)) return null;
+        if (expected is null || !File.Exists(path)) throw new InvalidDataException();
+        var bytes = File.ReadAllBytes(path);
+        if (Digest(bytes) != expected) throw new InvalidDataException();
+        return bytes;
     }
 
     private static Prepared Pack(Guid id, string preset, string revision, string[] capabilities, string repository,
-        Image[] images, Dictionary<string, byte[]> files)
+        Image[] images, Dictionary<string, byte[]> files, string? application = null)
     {
         var evidence = files.ToDictionary(f => f.Key, f => Digest(f.Value));
-        var release = new ApplicationRelease(id, preset, revision, capabilities, repository, images, evidence);
+        var release = new ApplicationRelease(id, preset, revision, capabilities, repository, images, evidence) { Application = application };
         var config = Json(release);
         var blobs = files.ToDictionary(f => evidence[f.Key], f => f.Value);
         blobs.Add(Digest(config), config);

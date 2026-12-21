@@ -62,8 +62,8 @@ export function ImportedBuilds({ base, token, canPublish }: { base: string; toke
   </section>)
 }
 
-export function ApplicationReleases({ url, token, build, titles, canPublish, imported }: {
-  url: string; token: string; imported?: boolean; build?: string; titles: Record<string, string>; canPublish: boolean
+export function ApplicationReleases({ url, token, build, titles, canPublish, imported, preset }: {
+  url: string; token: string; imported?: boolean; preset?: string; build?: string; titles: Record<string, string>; canPublish: boolean
 }) {
   const [history, setHistory] = useState<Publication[]>()
   const [review, setReview] = useState<Review>()
@@ -99,7 +99,7 @@ export function ApplicationReleases({ url, token, build, titles, canPublish, imp
   const deployment = (item: Publication) => <ApplicationDeployment url={url + '/' + item.release.buildId + '/deployment'}
     bound={!!item.release.evidence['application-requirements.json']} token={token} reference={item.reference} titles={titles} images={item.release.images}/>
   const current = history?.find(item => item.release.buildId === build)
-  const previous = imported ? [] : history?.filter(item => item !== current && item.release.evidence['plan.json'])
+  const previous = imported ? [] : history?.filter(item => item !== current && item.release.preset === preset && item.release.evidence['plan.json'])
   return <div className="grid min-w-0 gap-3 text-sm" aria-live="polite">
     {history && build && !current && (canPublish ? <>
       {review && <div className="grid min-w-0 gap-2 border-t border-line pt-3">

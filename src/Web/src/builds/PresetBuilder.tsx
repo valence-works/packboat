@@ -12,22 +12,33 @@ type Target = {
 }
 type Review = {
   selection: Selection
+  requirements?: {
+    plan: { connections: { id: string; provider: string }[]; requirements: { consumer: string; connection: string }[] }
+    pendingBindings: string[]
+  }
   plan: { targets: Target[]; reasons: { sourceKind: string; source: string; kind: string; id: string; target: string }[] }
 }
 type Latest = {
   reviewId: string; capabilities: string[]; state: 'Accepted' | 'Running' | 'Succeeded' | 'Failed'
-  images?: { id: string; manifestDigest: string }[]
+  images?: { id: string; manifestDigest: string; requirementsSha256?: string }[]
 }
 type Profile = {
   available: boolean; preset: { id: string; revision: string }; title: string; description: string
   counts: Record<string, { packages: number; features: number }>
   targets: Record<string, string>; capabilities: { id: string; title: string; contributions: string[] }[]
+  defaults: string[]; labels?: Record<string, string>
   latest?: Latest
+}
+
+function optional(profile: Profile) {
+  return profile.latest?.capabilities.filter(id => !profile.defaults.includes(id)) ?? []
 }
 
 export function PresetBuilder({ base, token, canPublish }: { base: string; token: string; canPublish: boolean }) {
   const url = base + '/preset'
-  const [profile, setProfile] = useState<Profile>()
+  const [profiles, setProfiles] = useState<Profile[]>([])
+  const [choice, setChoice] = useState(() => sessionStorage.getItem(url))
+  const profile = profiles.find(p => p.preset.id === choice) ?? profiles[0]
   const [selected, setSelected] = useState<string[]>([])
   const [editing, setEditing] = useState(false)
   const [review, setReview] = useState<Review>()
@@ -42,11 +53,12 @@ export function PresetBuilder({ base, token, canPublish }: { base: string; token
     let timer: number
     async function refresh() {
       try {
-        const next = await request<Profile>(url)
+        const catalog = await request<Profile & { alternatives: Profile[] }>(url)
         if (disposed) return
-        if (!next.available) { setProfile(undefined); return }
-        setProfile(next)
-        if (!running && next.latest) setSelected(next.latest.capabilities)
+        if (!catalog.available) { setProfiles([]); return }
+        const all = [catalog, ...catalog.alternatives]
+        const next = all.find(p => p.preset.id === choice) ?? catalog
+        setProfiles(all)
         if (running && ['Accepted', 'Running'].includes(next.latest?.state ?? ''))
           timer = window.setTimeout(refresh, 1500)
       } catch (e) {
@@ -56,7 +68,7 @@ export function PresetBuilder({ base, token, canPublish }: { base: string; token
     }
     void refresh()
     return () => { disposed = true; window.clearTimeout(timer) }
-  }, [url, running, retry])
+  }, [url, running, retry, choice])
 
   async function submit() {
     if (!profile || pending || running) return
@@ -65,11 +77,13 @@ export function PresetBuilder({ base, token, canPublish }: { base: string; token
     try {
       const result = await request<Review | { reviewId: string }>(url, {
         method: 'POST', headers: { 'X-CSRF': token, 'Content-Type': 'application/json' },
-        body: JSON.stringify(review?.selection ?? { preset: profile.preset.id, capabilities: selected }),
+        body: JSON.stringify(review?.selection ?? { preset: profile.preset.id, capabilities: selected.length ? selected : profile.defaults }),
       })
       if ('reviewId' in result) {
         setEditing(false)
-        setProfile({ ...profile, latest: { reviewId: result.reviewId, capabilities: selected, state: 'Accepted' } })
+        setProfiles(profiles.map(p => p !== profile ? p : {
+          ...p, latest: { reviewId: result.reviewId, capabilities: selected, state: 'Accepted' },
+        }))
         setReview(undefined)
       } else setReview(result)
     } catch (e) {
@@ -79,20 +93,35 @@ export function PresetBuilder({ base, token, canPublish }: { base: string; token
   }
 
   if (!profile && !error) return null
+  const requirements = review?.requirements
   const download = url + '/' + latest?.reviewId + '/'
   return <section className="panel grid min-w-0 gap-4 wrap-anywhere" aria-label="Application preset">
     {profile && <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
           <EntityIcon kind="project" size={44}/>
-          <div><p className="pb-kicker">Application preset</p><h2>{profile.title}</h2></div>
+          <label className="grid min-w-0 gap-1">
+            <span className="pb-kicker">Application preset</span>
+            <select aria-label="Application preset" className="min-w-0 font-semibold" value={profile.preset.id}
+              disabled={pending} onChange={event => {
+                const id = event.target.value
+                const next = profiles.find(p => p.preset.id === id)!
+                sessionStorage.setItem(url, id)
+                setChoice(id); setSelected(optional(next)); setReview(undefined); setError('')
+                setEditing(!next.latest)
+              }}>
+              {profiles.map(p => <option key={p.preset.id} value={p.preset.id}>{p.title}</option>)}
+            </select>
+          </label>
         </div>
-        {!editing && !running && <button className="primary" onClick={() => setEditing(true)}>
+        {!editing && !running && <button className="primary" onClick={() => { setSelected(optional(profile)); setEditing(true) }}>
           {latest ? 'Configure preset' : 'Use ' + profile.title}
         </button>}
       </div>
       <p className="text-sm text-muted">{profile.description}</p>
       {editing && !running && <>
+        <p className="text-sm">{Object.entries(profile.counts).map(([id, count]) =>
+          profile.targets[id] + ' · ' + count.features + ' included features').join(' / ')}</p>
         <fieldset className="grid gap-2" disabled={pending}>
           <legend className="mb-2 font-semibold">Optional capabilities</legend>
           {profile.capabilities.map(c => <label key={c.id} className="flex cursor-pointer items-start gap-3 rounded-lg border border-line p-3">
@@ -101,7 +130,7 @@ export function PresetBuilder({ base, token, canPublish }: { base: string; token
               setReview(undefined); setError('')
             }}/>
             <span><strong>{c.title}</strong><span className="block text-sm text-muted">
-              {c.contributions.map(s => s.split('/').pop()?.replaceAll('-', ' ')).join(' · ')}
+              {c.contributions.map(s => profile.labels?.[s] ?? s.split('/').pop()?.replaceAll('-', ' ')).join(' · ')}
             </span></span>
           </label>)}
         </fieldset>
@@ -115,9 +144,9 @@ export function PresetBuilder({ base, token, canPublish }: { base: string; token
             const packages = target.packages.filter(pkg => reasons.some(r => r.kind === 'package' && r.id === pkg.id))
             return <div key={target.id} className="grid gap-2 border-t border-line pt-3 text-sm">
               <strong>{profile.targets[target.id]} · {target.platform}</strong>
-              <p>{target.packages.length} packages · {target.closure.length} features</p>
-              {selected.length > 0 && (reasons.length === 0 ? <p className="text-muted">Unchanged from the preset</p> :
-                <p className="font-medium">Adds {addedPackages} package{addedPackages === 1 ? '' : 's'} and {added} feature{added === 1 ? '' : 's'}</p>)}
+              <p>{target.packages.length ? target.packages.length + ' packages' : 'Base image · No additional packages'} · {target.closure.length} features</p>
+              {selected.length > 0 && (added === 0 && addedPackages === 0 ? <p className="text-muted">Unchanged from the preset</p> :
+                <p className="font-medium">Adds {addedPackages > 0 && <>{addedPackages} package{addedPackages === 1 ? '' : 's'} and </>}{added} feature{added === 1 ? '' : 's'}</p>)}
               <details><summary className="cursor-pointer">Packages, features and sources</summary>
                 <p className="my-2">{target.baseImage}</p>
                 {packages.map(pkg => <p key={pkg.id}><strong>{pkg.id} {pkg.version}</strong></p>)}
@@ -130,13 +159,23 @@ export function PresetBuilder({ base, token, canPublish }: { base: string; token
               </details>
             </div>
           })}
+          {requirements?.plan.connections.map(connection => {
+            const consumers = requirements.plan.requirements.filter(r => r.connection === connection.id)
+              .map(r => profile.labels?.[r.consumer] ?? r.consumer)
+            return <div key={connection.id} className="grid gap-1 border-t border-line pt-3 text-sm">
+              <strong>{profile.labels?.[connection.provider] ?? connection.provider} · {connection.id}</strong>
+              <p>Used by {[...new Set(consumers)].join(', ')}</p>
+              {requirements.pendingBindings.includes(connection.id) &&
+                <p className="text-muted">Ready to build. Bind this connection in each environment before deployment.</p>}
+            </div>
+          })}
           <p className="text-sm text-muted">Revision {profile.preset.revision.slice(0, 8)} · Builds local OCI archives. Publication and deployment are separate.</p>
         </div>}
         <div className="flex flex-wrap gap-2">
           <button className="primary" disabled={pending} onClick={() => void submit()}>
             {pending ? (review ? 'Submitting…' : 'Planning…') : review ? 'Build images' : 'Review preset'}
           </button>
-          <button disabled={pending} onClick={() => { setEditing(false); setReview(undefined); setError(''); setSelected(latest?.capabilities ?? []) }}>Cancel</button>
+          <button disabled={pending} onClick={() => { setEditing(false); setReview(undefined); setError(''); setSelected(optional(profile)) }}>Cancel</button>
         </div>
       </>}
       {latest && !editing && <div aria-live="polite" className="grid min-w-0 gap-2 border-t border-line pt-3 text-sm">
@@ -151,10 +190,12 @@ export function PresetBuilder({ base, token, canPublish }: { base: string; token
           </div>)}
           <div className="flex flex-wrap gap-4"><a href={download + 'plan.json'} download>Keelchart plan</a>
             <a href={download + 'distribution.lock.json'} download>Build lock</a>
-            <a href={download + 'build-receipt.json'} download>Build receipt</a></div>
+            <a href={download + 'build-receipt.json'} download>Build receipt</a>
+            {latest.images?.[0]?.requirementsSha256 &&
+              <a href={download + 'application-requirements.json'} download>Application requirements</a>}</div>
         </>}
       </div>}
-      {!editing && <ApplicationReleases key={latest?.reviewId} url={url} token={token} titles={profile.targets}
+      {!editing && <ApplicationReleases key={latest?.reviewId ?? profile.preset.id} preset={profile.preset.id} url={url} token={token} titles={profile.targets}
         build={latest?.state === 'Succeeded' ? latest.reviewId : undefined} canPublish={canPublish}/>}
     </>}
     {error && <div role="alert">{error} <button onClick={() => { setError(''); setRetry(retry + 1) }}>Reload preset</button></div>}

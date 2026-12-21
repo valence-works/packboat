@@ -14,7 +14,7 @@ Check signed-in publication, narrow layout, keyboard and cancellation, rejected 
 
 ## Try it locally
 
-1. Sign in as `contoso-dev` and open **Workbench → hello-host → Build plan**. The **Essentials + Decisions** imported build appears above the existing preset.
+1. Sign in as `contoso-dev` and open **Workbench → hello-host → Build plan**. The **Essentials + Decisions** imported build appears below the preset panel.
 2. On a fresh installation use **Review release → Publish release** once. Expand **Images** and **Composition and build evidence** to see the image, requirements, lock and receipt digests.
 3. Choose an approved empty database. Select **Review deployment** and check the environment, logical connection and consumers. Select **Deploy release**. The runner pulls the named target by digest and rechecks the grant before startup.
 4. **Open server** opens the readiness response. This release has one server target. **Remove deployment** removes its app container and temporary files after confirmation. The database survives removal, so choose the empty alternate on a subsequent deployment. Packboat refuses to initialize a populated store.

@@ -270,8 +270,8 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
     {!inWorkshop && error && <p className="notice" role="alert">{error}</p>}
     <div className="workspace-build">
       <div className="project-stage">
-        {view === 'project' && !operationId && canBuild && <ImportedBuilds key={base + '/imports'} base={base} token={token} canPublish={canPublish} />}
         {view === 'project' && !operationId && canBuild && <PresetBuilder key={base} base={base} token={token} canPublish={canPublish} />}
+        {view === 'project' && !operationId && canBuild && <ImportedBuilds key={base + '/imports'} base={base} token={token} canPublish={canPublish} />}
         <section className="panel project-operation" aria-label="Operation details">
           <div className="project-operation-header">
             <div className="flex flex-wrap items-center gap-2">
