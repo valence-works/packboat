@@ -238,6 +238,7 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
   }
   const needsExplicitBuild = operation && operation.kind !== 'Publish' && operation.automaticBaselineId &&
     (operation.status === 'Failed' || operation.result?.automaticReviewReason)
+  const canAddPackages = view === 'project' && canBuild
   const latestBuild = snapshot?.items.reduce<Project['latestBuild']>((latest, item) =>
     item.kind === 'Build' && (!latest || item.id === latest.id || item.createdUtc > latest.createdUtc) ? item : latest,
   project.latestBuild) ?? project.latestBuild
@@ -245,11 +246,12 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
   return <div className="project-workspace">
     <header className="project-heading">
       <h1 className="pb-entity-heading wrap-anywhere"><EntityIcon kind="project" size={44}/>{project.name}</h1>
-      {!inWorkshop && activePhase.kind === 'Plan' && canBuild && <div className="flex flex-wrap gap-2">{packageAction(!id)}</div>}
+      {canAddPackages && !project.needsBaseImage && <div className="flex flex-wrap gap-2">{packageAction(!id)}</div>}
     </header>
     {project.needsBaseImage && <div className="notice flex flex-wrap items-center gap-2" role="status">
       <span>Choose a base image before reviewing a build plan.</span>
       {configureProject ? configureProject() : <span>Ask an organization owner to configure this project.</span>}
+      {canAddPackages && packageAction(false)}
     </div>}
     {inWorkshop && <ReleaseWorkshop project={project} subject={subject} base={base} token={token} releaseAction={releaseAction}
       busy={busy} submitting={submitting} observing={Boolean(operationId && !selectionReady)} operation={operation}
