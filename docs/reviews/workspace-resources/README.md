@@ -4,6 +4,17 @@
 
 On 22 December 2026, `npm --prefix src/Web run test:e2e -- Sqlite --saved-resource` passed against local Docker on product revision `e9b48f5`. The [test](../../../tests/saved-resource.mjs) reopens Harbor Notes v1 with an unassigned MongoDB requirement. Both the UI and API refuse review until the operator supplies the server. It verifies the [review](saved-resource-review.png), writes a unique note, signs in again and reads it before and after saving v2. The [redacted result](saved-resource.json) records the unchanged running version, image and container. The saved definition contains no server selection, generated account, physical database name or administrator password. The test removes its own application and server. This run covers Docker and the SQLite Packboat store.
 
+## Allocation identity
+
+The [allocation design](../../product/allocations.md) separates the database, its binding and the current scoped account. On product revision `90f79f08a899142bd5d63a2e9d1e22b4a00e373b`, the [signed-in test](../../../tests/workspace-resources.mjs) passed on local Docker with both [SQLite](allocations-sqlite.json) and [SQL Server](allocations-sqlserver.json) as the Packboat store. MongoDB held the application data in both runs. Run the test with `npm --prefix src/Web run test:e2e -- Sqlite --workspace-resources` or substitute `SqlServer`.
+
+- Both applications asked for `notes` on one workspace server. Each wrote and read a different record with a separate scoped account. The server and volume matched, while the database names and allocation IDs differed.
+- After writing real data, the test recreated the earlier journal shape for one disposable application and restarted the runner. Reading that receipt left its bytes, physical name, user, volume, container and record intact. Temporarily hiding the owning receipt and adding a duplicate owner each resulted in **Needs review**. Both cases blocked a change review and removal. Restoring the original ownership returned the application to **Ready**. No live workspace was upgraded.
+- Changing to `archive` selected a different allocation. Returning to `notes` restored the original one. [Rotating credentials](allocation-rotation.png) kept the database, binding ID, image and records while replacing the scoped account. The other consumer retained its container and data.
+- The test also rejected stale reviews, blocked removal of an in-use server, verified user revocation on removal and recovered from failed readiness and runner interruption. The SQLite saved-version and single-image-to-three-service composer checks passed again on this code.
+
+These checks cover private allocations on a shared server. A second application reading the first application's records requires a separate grant. That part of the pilot is pending.
+
 ## Independent databases
 
 Two independently deployed applications can share the cost and maintenance of one database server while keeping separate databases and accounts. A server outage affects both applications. Use a dedicated resource when independent availability or capacity matters.

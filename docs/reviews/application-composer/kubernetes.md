@@ -37,6 +37,8 @@ The local SQLite run on macOS ARM64, Docker on OrbStack, kind 0.30.0 and Kuberne
 
 The first standalone harness run failed before Kubernetes execution. Its restrictive file creation mask made the relay source unreadable by the image's unprivileged user. The fixture now sets the copied source mode explicitly. The repeat passed with the restrictive mask intact.
 
+The [SQLite result](kubernetes-result.json) and first runner module are in `8818b50`. After the database allocation changes, `tests/local-kubernetes.sh SqlServer` passed on product revision `90f79f08a899142bd5d63a2e9d1e22b4a00e373b` with a fresh kind cluster. The [SQL Server result](kubernetes-sqlserver.json) records the same relay digest, a new workspace and independent deployments. Both passes exercised service discovery, runner restart, scoped secrets, stale review rejection, failure cleanup and continued Docker reads. SQLite and SQL Server were Packboat's own stores. The relay workload was stateless in both cases.
+
 ## Limits
 
 Local, existing targets only. Kubernetes currently accepts saved stateless versions with public or preloaded images and numeric user IDs or the image default. Standalone Pods preserve explicit restart policies. There is no automatic replacement of deleted Pods, external routing, storage provisioning, private pull credential distribution or managed database binding on this target yet. General configuration rollout and recovery are separate work. The original preview and release environments are unchanged.

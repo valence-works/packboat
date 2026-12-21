@@ -1,12 +1,20 @@
 # Implementation checkpoint
 
+## Stable database allocations · local Docker
+
+Product revision `90f79f0` preserves the [identity of a database](allocations.md) across credential rotation and can reopen existing receipts without rewriting them. **Applications → Connection → Database** and **Resources** show the allocation ID in the details. Ambiguous or missing ownership blocks changes and removal. The [local evidence](../reviews/workspace-resources/README.md#allocation-identity) covers SQLite and SQL Server, real MongoDB data, isolation, credential rotation and recovery. No change was applied to the existing preview.
+
+The next decision concerns how long an explicit read-only grant to a different application lasts. Independent grants and revocation come before the shared configuration work. That work covers environment settings, protected secret references, named connections, selective rollout and interruption recovery. Repeat the applicable checks on the isolated Kubernetes target as support becomes available. All work stays independent of Elsa GA.
+
 ## Kubernetes in the local runner
+
+Local implementation and first cluster evidence are in `8818b50`. A [fresh cluster check with SQL Server](../reviews/application-composer/kubernetes-sqlserver.json) passed on `90f79f0` after the allocation changes.
 
 With the optional [namespace-scoped runner module](decisions/0010-kubernetes-runner.md), open a saved stateless version, select the target and review both deployments under **Applications**. The [signed-in local proof](../reviews/application-composer/kubernetes.md) ran the same version and digest on Docker and a disposable kind cluster, verified a peer read and scoped secret, rejected stale and replayed reviews, cleaned up a partial failure after a runner restart, and preserved the original Docker deployment. Database grants, storage and configuration rollouts on Kubernetes remain open.
 
 ## Saved Harbor Notes with MongoDB · Docker
 
-The [signed-in test](../../tests/saved-resource.mjs) on local product revision `e9b48f5` closed the gap between the saved-version check and the original MongoDB pilot. [Review](../reviews/workspace-resources/saved-resource-review.png) · [Redacted runtime evidence](../reviews/workspace-resources/saved-resource.json). The next resource checks cover allocation identities, explicit read-only grants and revocation. Configuration work follows with versioned settings, protected secrets, named connections, selective rollout and interruption recovery. These checks stay distinct from Kubernetes qualification and the independent PostgreSQL work.
+The [signed-in test](../../tests/saved-resource.mjs) on local product revision `e9b48f5` closed the gap between the saved-version check and the original MongoDB pilot. Local commit `92bed1e` records the [review](../reviews/workspace-resources/saved-resource-review.png) and [redacted runtime evidence](../reviews/workspace-resources/saved-resource.json). These checks stay distinct from Kubernetes qualification and the independent PostgreSQL work.
 
 ## Saved application versions · local Docker
 
