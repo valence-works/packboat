@@ -15,33 +15,87 @@ type Status = {
   platform?: string
 }
 
-type Placement = { id: string; name: string }
+type Placement = { id: string; name: string; selected?: string }
+type Environments = { placements: Placement[]; available?: string[] }
+type SetupReview = { approval: string; connection: string; consumers: string[]; database: string }
 type Props = {
   url: string; token: string; reference: string; titles: Record<string, string>; images: { id: string }[]
 }
 
 export function ApplicationDeployment({ bound, ...props }: Props & { bound: boolean }) {
-  const [placements, setPlacements] = useState<Placement[]>()
+  const [environments, setEnvironments] = useState<Environments>()
   const [error, setError] = useState('')
+  const [reload, setReload] = useState(0)
   useEffect(() => {
     if (!bound) return
     let active = true
-    request<{ placements: Placement[] }>(props.url + '?placements=true')
-      .then(result => { if (active) setPlacements(result.placements) })
+    request<Environments>(props.url + '?placements=true')
+      .then(result => { if (active) setEnvironments(result) })
       .catch(e => { if (active) setError(e.message) })
     return () => { active = false }
-  }, [bound, props.url])
+  }, [bound, props.url, reload])
+  function refresh() {
+    setError(''); setEnvironments(undefined); setReload(reload + 1)
+  }
   if (!bound) return <Deployment {...props} />
-  if (error) return <p role="alert">{error} Reload to check environments again.</p>
-  if (!placements) return <p>Checking environments…</p>
-  if (!placements.length) return <p>No environments have been prepared for this release.</p>
-  return placements.map(placement => <Deployment key={placement.id} {...props} placement={placement}/>)
+  if (error) return <p role="alert">{error} <button onClick={refresh}>Refresh environments</button></p>
+  if (!environments) return <p>Checking environments…</p>
+  const { placements, available = [] } = environments
+  if (!placements.length && !available.length)
+    return <p>No environments are available. Ask the operator to install a matching deployment profile.</p>
+  return <>
+    {placements.map(placement => <Deployment key={placement.id} {...props} placement={placement}/>)}
+    {available.map(name => <Setup key={name} {...props} name={name} refresh={refresh}
+      created={placement => setEnvironments(current => current && ({
+        placements: [...current.placements, placement], available: current.available?.filter(item => item !== name),
+      }))}/>)}
+  </>
+}
+
+function Setup({ url, token, reference, name, created, refresh }: Props & {
+  name: string; created: (placement: Placement) => void; refresh: () => void
+}) {
+  const [review, setReview] = useState<SetupReview>()
+  const [error, setError] = useState('')
+  const [pending, setPending] = useState(false)
+  async function submit() {
+    if (pending) return
+    setPending(true)
+    try {
+      const result = await request<SetupReview | { placement: Placement; database: string }>(url, {
+        method: 'POST', headers: { 'X-CSRF': token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: review ? 'setup' : 'review-setup', reference, environment: name, approval: review?.approval }),
+      })
+      if ('placement' in result) created({ ...result.placement, selected: result.database })
+      else setReview(result)
+    } catch (e) {
+      setReview(undefined)
+      setError(e instanceof Error ? e.message : 'Refresh and review setup again.')
+    } finally { setPending(false) }
+  }
+  return <section aria-label={name + ' setup'} className="grid min-w-0 gap-2 border-t border-line pt-3">
+    <div className="flex flex-wrap justify-between gap-2"><h3 className="font-semibold">{name}</h3><span>Local Docker</span></div>
+    {error ? <div role="alert">{error} <button onClick={refresh}>Refresh environments</button></div> : <>
+      {review ? <div className="grid gap-1 rounded-lg border border-line p-3">
+        <strong>{review.connection} → {review.database}</strong>
+        <p>Shared by {review.consumers.join(' and ')}</p>
+        <p>Packboat will create a private PostgreSQL server for {name}, generate credentials and prepare two empty databases. The second is for testing changes.</p>
+        <p>Stopping the database container erases its data. You’ll review deployment separately.</p>
+      </div> : <p>Set up an isolated PostgreSQL database for this release.</p>}
+      <div className="flex flex-wrap gap-2">
+        <button className="primary" disabled={pending} onClick={() => void submit()}>
+          {pending ? (review ? 'Creating PostgreSQL…' : 'Checking…') : review ? 'Create PostgreSQL' : 'Review setup'}
+        </button>
+        {review && <button disabled={pending} onClick={() => setReview(undefined)}>Cancel</button>}
+      </div>
+    </>}
+  </section>
 }
 
 function Deployment({ url, token, reference, titles, images, placement }: Props & { placement?: Placement }) {
   const statusUrl = placement ? url + '?placement=' + placement.id : url
   const [status, setStatus] = useState<Status>()
-  const [database, setDatabase] = useState('')
+  const [database, setDatabase] = useState(placement?.selected ?? '')
   const [pending, setPending] = useState('')
   const [error, setError] = useState('')
   const review = useRef<HTMLDivElement>(null)

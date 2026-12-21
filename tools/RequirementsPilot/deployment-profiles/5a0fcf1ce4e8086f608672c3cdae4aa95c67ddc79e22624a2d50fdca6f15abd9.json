@@ -1,0 +1,43 @@
+{
+  "profile": {
+    "preset": "trial.elsa/essentials",
+    "revision": "e86858b3a40f285457f69eb868292ce07aca5bb9",
+    "requirements": "sha256:5a0fcf1ce4e8086f608672c3cdae4aa95c67ddc79e22624a2d50fdca6f15abd9",
+    "image": "sha256:6585dd2bbe5f64e0e6b3b60d08d4f266e3bad40988318fc0db4b1e8f4a80011c",
+    "requiredSettings": [
+      "CShells__Shells__default__Features__FoundationIdentityOpenIddict__SigningKey",
+      "CShells__Shells__default__Features__FoundationIdentityOpenIddict__EncryptionKey",
+      "CShells__Shells__default__Features__FoundationIdentityAspNetCoreIdentityEntityFrameworkCore__SeedAdminPassword"
+    ],
+    "connectionVariable": "ConnectionStrings__Shared",
+    "targets": [
+      {
+        "id": "server",
+        "port": 8080,
+        "readiness": "/health/ready",
+        "environment": {
+          "Elsa__Persistence__DefaultResource": "primary",
+          "Elsa__Persistence__Resources__primary__Provider": "PostgreSql",
+          "Elsa__Persistence__Resources__primary__ConnectionName": "Shared",
+          "ASPNETCORE_ENVIRONMENT": "Development",
+          "DOTNET_ENVIRONMENT": "Development",
+          "Elsa__Authentication__Enabled": "true",
+          "Elsa__Identity__OpenIddict__EntityFrameworkCore__Enabled": "true",
+          "ConnectionStrings__Elsa": "Data Source=/app/data/auxiliary.db",
+          "Elsa__Persistence__EntityFramework__Migrate__GuardFeatureActivation": "true",
+          "CShells__Shells__default__Features__FoundationIdentityOpenIddict__IsDevelopmentOrDemo": "false",
+          "CShells__Shells__default__Features__FoundationIdentityOpenIddict__ConnectionString": "Data Source=/app/data/identity.db",
+          "CShells__Shells__default__Features__FoundationIdentityOpenIddict__AutoMigrate": "true",
+          "CShells__Shells__default__Features__FoundationIdentityAspNetCoreIdentityEntityFrameworkCore__SeedAdminUserName": "admin",
+          "CShells__Shells__default__Features__FoundationIdentityAspNetCoreIdentityEntityFrameworkCore__SeedAdminEmail": "fixture@local.invalid",
+          "Elsa__Persistence__EntityFramework__Migrate__Policy": "AutoMigrate"
+        }
+      }
+    ]
+  },
+  "secretKinds": {
+    "CShells__Shells__default__Features__FoundationIdentityOpenIddict__SigningKey": "rsa-pkcs8",
+    "CShells__Shells__default__Features__FoundationIdentityOpenIddict__EncryptionKey": "random-32",
+    "CShells__Shells__default__Features__FoundationIdentityAspNetCoreIdentityEntityFrameworkCore__SeedAdminPassword": "password"
+  }
+}

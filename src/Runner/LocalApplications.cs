@@ -23,7 +23,7 @@ internal static partial class LocalApplications
     internal static void Map(RouteGroupBuilder group, IConfiguration config, string registry) =>
         group.MapPost("/application", async (Guid org, Guid project, LocalApplicationRequest input, ArtifactPaths paths, CancellationToken ct) =>
         {
-            var mutation = input.Command.Action is "deploy" or "remove" or "apply-change" or "recover";
+            var mutation = input.Command.Action is "setup" or "deploy" or "remove" or "apply-change" or "recover";
             if (mutation && !await Changes.WaitAsync(0, ct)) return Results.Ok(new { error = "A deployment is in progress. Refresh status shortly." });
             try
             {
@@ -34,8 +34,8 @@ internal static partial class LocalApplications
                 {
                     root = Path.Combine(paths.Project(org, project), "application-bindings", input.BuildId.ToString("N"));
                     var installed = ReleaseDatabase.Installed(org, root, config["Runner:Token"]!);
-                    if (input.Command.Action == "placements")
-                        return Results.Ok(new { placements = installed.Select(d => new { d.Placement.Id, name = d.Placement.EnvironmentName }) });
+                    if (input.Command.Action is "placements" or "review-setup" or "setup")
+                        return await EnvironmentsAsync(org, scope, config, registry, input, root, installed, ct);
                     database = input.Command.Placement is { } id
                         ? installed.SingleOrDefault(d => d.Placement.Id == id)
                         : installed.Length == 1 || input.Command.Action == "status" ? installed.FirstOrDefault() : null;

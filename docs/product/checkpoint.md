@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Phase 6.8 · Self-service PostgreSQL setup
+
+On Packboat base `70d66e6`, builders can review and provision isolated local PostgreSQL environments from a published application release. The runner uses a trusted deployment profile and generates credentials for each placement. Deployment remains separately reviewed. The [signed-in proof](../reviews/self-service-environments/README.md) covers Development and Staging, isolation after restarts, exhausted network pools and retry. Storage is disposable.
+
 ## Phase 6.7 · Publish and deploy a Packboat-authored release
 
 On Packboat base `38f519c`, the [signed-in deployment proof](../reviews/authored-release/README.md) published the existing Essentials + Decisions preset build to the local registry. Development and Staging ran the same pinned release with independent PostgreSQL grants. Both completed the workflow and decision checks, retained isolated data across independent application restarts and left the imported release running. The pilot uses disposable local databases.

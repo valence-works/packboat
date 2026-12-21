@@ -30,7 +30,7 @@ internal sealed class LocalBerthClient(HttpClient http, IWebHostEnvironment envi
 
     internal Task<IResult> ApplicationAsync(ImageProject project, LocalApplicationRequest input, CancellationToken ct)
     {
-        if (input.Command.Action is "deploy" or "apply-change" or "recover") http.Timeout = TimeSpan.FromMinutes(4);
+        if (input.Command.Action is "setup" or "deploy" or "apply-change" or "recover") http.Timeout = TimeSpan.FromMinutes(4);
         return ForwardAsync<System.Text.Json.Nodes.JsonObject>(project, HttpMethod.Post, "application", input,
             result => result["error"] is null ? Results.Ok(result) : Results.Conflict(result), ct,
             "The local runner did not respond. Refresh deployment status before trying again.");

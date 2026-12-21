@@ -18,7 +18,7 @@ const signIn = async user => {
   return { page, endpoint: url(project), headers: { 'X-CSRF': session.csrfToken } }
 }
 
-// Run against an operator-installed Contoso fixture. Writes require --publish, --deploy, --apply-change or --restore.
+// Run against an operator-installed Contoso fixture. Writes require --publish, --setup, --deploy, --apply-change or --restore.
 try {
   const { page, endpoint, headers } = await signIn('contoso-dev')
   const other = await signIn('acme-dev')
@@ -68,7 +68,58 @@ try {
   }
   const { reference } = release
   console.log('Published', reference)
-  const { placements } = await get('/deployment?placements=true')
+  let { placements, available } = await get('/deployment?placements=true')
+  if (process.argv.includes('--setup') && !placements.some(item => item.name === place)) {
+    assert.ok(authored && available?.includes(place), 'Install a trusted profile for the requested preset build')
+    const setup = panel.getByRole('region', { name: place + ' setup', exact: true })
+    const action = name => setup.getByRole('button', { name, exact: true })
+    const submit = data => page.request.post(root + '/deployment', { headers, data: { reference, environment: place, ...data } })
+    assert.equal((await other.page.request.post(root + '/deployment', { headers: other.headers,
+      data: { reference, action: 'review-setup', environment: place } })).status(), 404)
+    assert.equal((await page.request.post(root + '/deployment', {
+      data: { reference, action: 'review-setup', environment: place } })).status(), 400)
+    assert.equal((await submit({ action: 'review-setup', environment: 'Unknown' })).status(), 400)
+    assert.equal((await submit({ action: 'review-setup', reference: reference + '0' })).status(), 409)
+    const review = async () => {
+      const pending = page.waitForResponse(r => r.url() === root + '/deployment' && r.request().postDataJSON()?.action === 'review-setup')
+      await action('Review setup').focus()
+      await page.keyboard.press('Enter')
+      const response = await pending
+      assert.equal(response.status(), 200, await response.text())
+      const preview = await response.json()
+      assert.deepEqual(preview.consumers.sort(), ['example/decisions', 'example/workflows'])
+      assert.equal(preview.connection, 'primary')
+      await setup.getByText('primary → ' + preview.database).waitFor()
+      return preview
+    }
+    const preview = await review()
+    await capture('setup-' + place)
+    await action('Cancel').click()
+    assert.deepEqual((await get('/deployment?placements=true')).placements, placements)
+    assert.equal((await submit({ action: 'setup', approval: 'stale' })).status(), 409)
+    assert.equal((await submit({ action: 'setup', approval: preview.approval,
+      environment: place === 'Development' ? 'Staging' : 'Development' })).status(), 409)
+    assert.equal((await submit({ action: 'setup', approval: preview.approval, database: '00000000-0000-0000-0000-000000000001' })).status(), 400)
+    await page.setViewportSize({ width: 375, height: 812 })
+    const confirmed = await review()
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    const pending = page.waitForResponse(r => r.url() === root + '/deployment' && r.request().postDataJSON()?.action === 'setup',
+      { timeout: 120000 })
+    await action('Create PostgreSQL').click()
+    const result = await pending
+    assert.equal(result.status(), 200, await result.text())
+    const created = await result.json()
+    assert.equal(created.placement.name, place)
+    assert.equal(await region.getByRole('combobox', { name: 'PostgreSQL database' }).inputValue(), created.database)
+    assert.equal((await submit({ action: 'setup', approval: confirmed.approval })).status(), 409)
+    const updated = await get('/deployment?placements=true')
+    assert.deepEqual(updated.placements, [...placements, created.placement])
+    placements = updated.placements
+    await page.reload()
+    await region.getByRole('combobox', { name: 'PostgreSQL database' }).waitFor()
+    await page.setViewportSize({ width: 1280, height: 900 })
+    console.log('Prepared', place, confirmed.database)
+  }
   const placement = placements.find(item => item.name === place).id
   const sibling = placements.find(item => item.id !== placement)
   const siblingPath = sibling && '/deployment?placement=' + sibling.id

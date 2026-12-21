@@ -12,7 +12,7 @@ namespace Nuplane.Portal.Runner;
 
 /// <summary>Provisions the bounded Workbench Docker target with scoped grants from its operator. The
 /// adapter consumes connection and resource identities rather than owning their canonical lifecycle.</summary>
-internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
+internal sealed partial class WorkbenchProjectionAuthority(IConfiguration configuration)
 {
     private static readonly JsonSerializerOptions Strict = new(JsonSerializerDefaults.Web)
     {
