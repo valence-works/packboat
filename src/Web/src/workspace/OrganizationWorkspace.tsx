@@ -28,9 +28,9 @@ function errorText(error: unknown) {
   return error instanceof Error ? error.message : 'The request could not be completed.'
 }
 
-export function OrganizationWorkspace({ organization, section, token, projects, navigate, onProjectsChanged, configureProject, returnBuild }: {
+export function OrganizationWorkspace({ organization, section, token, projects, navigate, onProjectsChanged, configureProject, returnBuild, returnToPlan }: {
   organization: Organization; section: Section; token: string; projects: Project[]
-  navigate: (next: WorkspaceLocation) => void; onProjectsChanged: () => void; configureProject?: string; returnBuild?: string
+  navigate: (next: WorkspaceLocation) => void; onProjectsChanged: () => void; configureProject?: string; returnBuild?: string; returnToPlan: boolean
 }) {
   const [workspace, setWorkspace] = useState<Workspace>()
   const [error, setError] = useState('')
@@ -38,9 +38,11 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
   const [custom, setCustom] = useState(false)
   const [created, setCreated] = useState<Settings>()
   const startingPoint = useRef<HTMLHeadingElement>(null)
+  const savedProject = useRef<HTMLDivElement>(null)
   const url = `/api/orgs/${organization.id}/workspace`
   const selected = configureProject ? workspace?.projects.find(row => row.id === configureProject) : editing
   useEffect(() => { if (selected === 'new' && !custom) startingPoint.current?.focus() }, [selected, custom])
+  useEffect(() => { if (created) savedProject.current?.focus() }, [created])
 
   useEffect(() => {
     const abort = new AbortController()
@@ -64,9 +66,12 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
   function closeEditor() {
     setEditing(undefined)
     if (configureProject) {
-      navigate(returnBuild
-        ? { view:'builds', organization:organization.id, project:configureProject, operation:returnBuild, publicationReview:true }
-        : { view:'projects', organization:organization.id })
+      if (returnBuild)
+        navigate({ view:'builds', organization:organization.id, project:configureProject, operation:returnBuild, publicationReview:true })
+      else if (returnToPlan)
+        navigate({ view:'project', organization:organization.id, project:configureProject })
+      else
+        navigate({ view:'projects', organization:organization.id })
       document.getElementById('workspace-main')?.focus()
     }
   }
@@ -78,13 +83,13 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
   return <div className="grid min-w-0 gap-5">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <h1>{labels[section]}</h1>
-      {workspace && section === 'Projects' && !selected && <div className="flex flex-wrap gap-2"><WorkspaceLink route={{view:'system-configuration', organization:organization.id}} navigate={navigate} className="secondary">Configure environments and services</WorkspaceLink><button className="primary" type="button" onClick={() => { setCustom(false); setCreated(undefined); setEditing('new') }}>New project</button></div>}
+      {workspace && section === 'Projects' && !selected && <div className="flex flex-wrap gap-2"><WorkspaceLink route={{view:'system-configuration', organization:organization.id}} navigate={navigate} className="secondary">Configure environments and services</WorkspaceLink><button className={created ? 'secondary' : 'primary'} type="button" onClick={() => { setCustom(false); setCreated(undefined); setEditing('new') }}>New project</button></div>}
     </header>
     {error ? <p className="notice" role="alert">{error}</p> : !workspace ? <p role="status">Loading organization…</p> :
       section === 'Projects' ? <>
-          {created && <div className="panel flex flex-wrap items-center gap-3">
+          {created && <div ref={savedProject} tabIndex={-1} className="panel flex flex-wrap items-center gap-3">
             <p role="status">{created.name} saved.</p>
-            <WorkspaceLink route={{view:'project',organization:organization.id,project:created.id}} navigate={navigate} className="secondary">Open build plan</WorkspaceLink>
+            <WorkspaceLink route={{view:'project',organization:organization.id,project:created.id}} navigate={navigate} className="primary">Open build plan</WorkspaceLink>
           </div>}
           {configureProject && !selected && <p role="status">Project settings are unavailable.</p>}
           {selected === 'new' && !custom && <section className="panel grid gap-3" aria-label="Project starting point">
