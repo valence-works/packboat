@@ -23,6 +23,20 @@ The following applies to ordinary service connections. For scoped database acces
 - **Running** describes containers. **Ready** requires running members and at least one configured HTTP check with all configured checks passing. Only a check that exercises a dependency verifies connectivity to it. Starting a provider does not wait for application-specific readiness. Consumers should retry transient failures.
 - [Target registration](../../../src/Portal/ContainerApplicationEndpoints.cs) selects an enabled operator-provided adapter. [Local Docker](../../../src/Portal/LocalDockerTarget.cs) is the only implementation. The runner rechecks launch identity, ownership, active services and storage. Target provisioning, Kubernetes, cloud deployments and automatic Score import are outside this pilot. Project releases and Elsa GA are independent.
 
+## Multi-target baseline
+
+On 21 December 2026 the local merge `d21c77e` preserved both the Docker checkpoint `388976d` and the cached main revision `5284f23`. The two sides added separate entries to the product checkpoint. Both entries were retained. No running workspace was migrated.
+
+| Local check | Result |
+| --- | --- |
+| [Signed-in composer](../../../tests/application-composer.mjs) on SQLite, Chromium and Docker | Passed on the merge and again with the target guard. A single image grew into three services. The original container survived, the reader reached both peers, stale approvals failed, and the application recovered from an outage before removal. |
+| Target selection with a valid review | A repeated target returned 400 and an unknown target returned 404. Neither launched the service. An explicit `local-docker` query found the application deployed through the default route. |
+| [Project onboarding](../../../tests/project-onboarding.mjs) | Passed on the merge through build and publication to the disposable loopback registry. An initial machine-cache override hid the test feed. Scoping that override to the sample package restored the test's own source mapping. |
+| .NET and web builds, [artwork checks](../../../tests/harbor-art.mjs) and [OCI checks](../../../tests/OciRegistryChecks/Program.cs) | Passed. The .NET build reported ASPIRE010. Restore used the local cache with NuGet auditing off. The earlier dependency advisory below remains unassessed. |
+| [Shared MongoDB runtime](../workspace-resources/README.md#local-evidence--21-december-2026) and public Docker Hub | Earlier pilot evidence. The merge left the runner, persistence, runtime UI and these two tests unchanged. The live database and public registry suites were not repeated during consolidation. |
+
+The [composer draft](../../../src/Web/src/runtime/application.ts) can hold transient secret values. The [deployment receipt](../../../src/Persistence/ContainerApplications.cs) identifies concrete launches. Neither is safe to reuse as a portable definition. The [Score example](../../../samples/score/README.md) already expresses a workload's database requirement. The [identity decision](../../product/decisions/0002-system-identities.md) already separates logical services from environmental placements. How the composer should persist editable intent across those boundaries is still open.
+
 ## Local verification · 21 December 2026
 
 From the repository root with local Docker, the .NET SDK, installed web dependencies and Playwright Chromium, run the following checks. Use distinct free private /28 ranges via `PACKBOAT_PILOT_SUBNET_SERVICES` for the two container suites if Docker has exhausted its default network pools.

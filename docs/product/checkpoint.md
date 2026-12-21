@@ -1,5 +1,11 @@
 # Implementation checkpoint
 
+## Multi-target preparation · local Docker baseline
+
+The local merge `d21c77e` joins the Docker composer and workspace resources (`388976d`) with the project setup handoff (`5284f23`). The [target selector](../../src/Portal/ContainerApplicationEndpoints.cs) now rejects repeated targets before dispatch. Existing requests without a target still select Local Docker. The [signed-in check](../../tests/application-composer.mjs) verifies that an ambiguous or unknown target cannot start a service with a valid approval.
+
+The [local verification record](../reviews/application-composer/README.md#multi-target-baseline) distinguishes the tests repeated on this branch from the earlier MongoDB pilot. The only registered composer target is Local Docker. The editable, target-independent application contract remains open.
+
 ## Workspace resources and scoped bindings · local Docker
 
 **Workbench → Resources** lists workspace and dedicated database servers, their consumers and removal impact. **Applications → Compose application → Add resource** creates a scoped connection for a new service. Existing standalone deployments keep their original ownership. [Local walkthrough and evidence](../reviews/workspace-resources/README.md) cover two independent applications on one server, database isolation, outage recovery, reviewed reconfiguration using the same image, failed readiness, runner interruption and independent removal. See the [interaction sketch](workspace-resources.md) and [browser test](../../tests/workspace-resources.mjs). This is a local pilot, independent of hosted delivery and Elsa GA.

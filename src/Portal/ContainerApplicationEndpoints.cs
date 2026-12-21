@@ -37,7 +37,10 @@ internal static partial class OciRuntimeEndpoints
             var http = context.HttpContext;
             if (!HttpMethods.IsGet(http.Request.Method) && !BerthEndpoints.CanManage(http))
                 return Results.StatusCode(403);
-            var id = http.Request.Query["target"].FirstOrDefault() ?? "local-docker";
+            var requested = http.Request.Query["target"];
+            if (requested.Count > 1)
+                return Results.BadRequest(new { error = "Choose one deployment target." });
+            var id = requested.Count == 0 ? "local-docker" : requested[0];
             var target = http.RequestServices.GetServices<IApplicationTarget>().SingleOrDefault(t => t.Info.Id == id && t.Info.Enabled);
             if (target is null) return Results.NotFound();
             http.Items[typeof(IApplicationTarget)] = target;

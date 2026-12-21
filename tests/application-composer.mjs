@@ -117,12 +117,17 @@ CMD ["node","/relay.mjs"]
     const first = await submit('Review deployment','/review')
     assert.equal(first.application.members.length,1)
     assert.ok(!(await page.locator('main').innerText()).includes(key))
+    // An ambiguous or unavailable target must never dispatch a valid review to the default runner.
+    assert.equal((await post('/applications?target=local-docker&target=unknown',{ticket:first.ticket})).status(),400)
+    assert.equal((await post('/applications?target=unknown',{ticket:first.ticket})).status(),404)
+    assert.equal(await current('first'),null)
     await button('Back to editing').press('Enter')
     assert.ok((await field('Variable value 2').inputValue()) === key)
     await submit('Review deployment','/review')
     const {application} = await submit('Deploy application','')
     const {id} = application
     await observe(id,'Ready')
+    assert.ok((await read('/applications?target=local-docker')).some(a => a.receipt.application.id === id))
     const run = await current('first')
     assert.equal(first.application.members[0].service,'first')
     containers.push(run.containerId)
