@@ -13,7 +13,11 @@ internal static partial class OciRuntimeEndpoints
 {
     // An organization placement has no backing build project. Real project IDs are nonempty.
     private static readonly Guid Slot = Guid.Empty;
-    private sealed record SelectImage(string SourceId, string Repository, string Reference, Guid Id, string Name, int? ContainerPort, string? AppPath);
+    internal sealed record SelectImage(string SourceId, string Repository, string Reference, Guid Id, string Name, int? ContainerPort, string? AppPath,
+        ContainerInput? Container = null);
+    internal sealed record ContainerInput(string Restart, string? User, string? Volume, string? MountPath, ContainerVariable[]? Variables,
+        string? ServiceName = null, ContainerDependency? Dependency = null);
+    private sealed record ReviewedLaunch(BerthLaunch Launch, ContainerVariable[]? Variables);
     private sealed record Confirm(Guid Id, string Name, int? ContainerPort, string? AppPath, OciArtifact? Review);
 
     public static void MapOciRuntime(this RouteGroupBuilder api)
@@ -32,6 +36,8 @@ internal static partial class OciRuntimeEndpoints
             http.Items[typeof(Membership)] = member;
             try { return await next(context); }
             catch (InvalidDataException ex) { return Results.Conflict(new { error = ex.Message }); }
+            catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.TooManyRequests)
+            { return Results.Json(new { error = "The registry pull limit was reached. Wait before trying again." }, statusCode: 429); }
             catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound) { return Results.NotFound(new { error = "The referenced image or configuration is unavailable." }); }
             catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             { return Results.Conflict(new { error = "The registry did not authorize this repository pull." }); }
@@ -49,13 +55,21 @@ internal static partial class OciRuntimeEndpoints
                     if (await ReadPlacementAsync(db, org, id, ct) is { CanReview: true, Placement.LocalLaunchId: null } scope)
                         connections.Add(new { id, Application = scope.ServiceName, Environment = scope.Environment.Name });
             return Results.Ok(new { runner.Enabled, CanManage = BerthEndpoints.CanManage(http), Connections = connections, Target = "Local Docker", Berth = "Organization Berth",
-                Sources = sources.Select(s => new { s.Id, s.Name, s.Registry, s.Namespace }) });
+                DatabaseProviders = DatabaseProviders.All.Where(p => sources.Any(s => s.Id == "docker-hub" &&
+                    s.Registry == "docker.io" && s.Contains(p.Repository))).Select(p => new { p.Id, p.Name, p.Port, p.Prefix, p.Repository }),
+                LocalExample = config["Oci:LocalExample"], Sources = sources.Select(s => new { s.Id, s.Name, s.Registry, s.Namespace }) });
         });
         group.MapGet("/templates", () => Results.Ok(DeploymentTemplates.Current.Select(template =>
             new { template.Definition.Id, template.Definition.Name, template.Definition.Version, template.Definition.SchemaVersion, template.ContractDigest })));
         group.MapGet("/templates/{templateId}/versions/{version}", (string templateId, string version) =>
             DeploymentTemplates.ByVersion(templateId, version) is { } template ? Results.Bytes(template.Manifest, "application/json") : Results.NotFound());
         group.MapPost("/review", ReviewAsync);
+        MapApplications(group);
+        group.MapGet("/services", (Guid org, LocalBerthClient runner, CancellationToken ct) =>
+            runner.ForwardAsync<ContainerService[]>(org, Slot, HttpMethod.Get, "services", null, Results.Ok, ct));
+        MapBerthOperations(group.MapGroup("/services/{serviceName}").AddEndpointFilter(async (context, next) =>
+            ContainerSettings.ValidService(context.HttpContext.Request.RouteValues["serviceName"] as string)
+                ? await next(context) : Results.NotFound()));
         MapTemplateBerth(group);
         var scoped = group.MapGroup("/placements/{placement:guid}").AddEndpointFilter(RequirePlacementAsync);
         MapTemplateBerth(scoped);
@@ -98,46 +112,99 @@ internal static partial class OciRuntimeEndpoints
         group.MapGet("/templates/{templateId}", TemplateDescriptorAsync);
         group.MapPost("/templates/{templateId}/review", ReviewTemplateAsync);
         group.MapPost("/berth", LaunchAsync);
+        MapBerthOperations(group);
+    }
+
+    private static void MapBerthOperations(RouteGroupBuilder group)
+    {
+        static string Prefix(HttpContext http) => http.Request.RouteValues["serviceName"] is string name ? $"services/{name}/" : "";
+
         group.MapGet("/berth", (Guid org, HttpContext http, LocalBerthClient runner, CancellationToken ct) =>
-            runner.Enabled ? runner.ForwardAsync<BerthState>(org, RuntimeSlot(http), HttpMethod.Get, "", null,
+            runner.Enabled ? runner.ForwardAsync<BerthState>(org, RuntimeSlot(http), HttpMethod.Get, Prefix(http), null,
                 state => Results.Ok(state with { CanManage = BerthEndpoints.CanManage(http), CanLaunchHere = BerthEndpoints.CanManage(http) }), ct)
                 : Task.FromResult(Results.Ok(new BerthState(false, false, null))));
         foreach (var command in new[] { "stop", "restart", "remove" })
             group.MapPost("/berth/{id:guid}/" + command, (Guid org, Guid id, HttpContext http, LocalBerthClient runner, CancellationToken ct) =>
-                BerthEndpoints.CanManage(http) ? runner.ForwardAsync<BerthRun>(org, RuntimeSlot(http), HttpMethod.Post, $"{id:D}/{command}", null, run => Results.Accepted(value: run), ct)
+                BerthEndpoints.CanManage(http) ? runner.ForwardAsync<BerthRun>(org, RuntimeSlot(http), HttpMethod.Post, Prefix(http) + $"{id:D}/{command}", null, run => Results.Accepted(value: run), ct)
                     : Task.FromResult(Results.StatusCode(403)));
         group.MapGet("/berth/{id:guid}/logs", (Guid org, Guid id, HttpContext http, LocalBerthClient runner, CancellationToken ct) =>
-            runner.ForwardAsync<BerthLog>(org, RuntimeSlot(http), HttpMethod.Get, $"{id:D}/logs", null, Results.Ok, ct));
+            runner.ForwardAsync<BerthLog>(org, RuntimeSlot(http), HttpMethod.Get, Prefix(http) + $"{id:D}/logs", null, Results.Ok, ct));
         group.MapGet("/berth/launches", (Guid org, HttpContext http, LocalBerthClient runner, CancellationToken ct) =>
-            runner.ForwardAsync<BerthLaunchRecord[]>(org, RuntimeSlot(http), HttpMethod.Get, "launches", null, Results.Ok, ct, "The local runner’s launch records are unavailable."));
+            runner.ForwardAsync<BerthLaunchRecord[]>(org, RuntimeSlot(http), HttpMethod.Get, Prefix(http) + "launches", null, Results.Ok, ct, "The local runner’s launch records are unavailable."));
         group.MapGet("/berth/launches/{id:guid}", (Guid org, Guid id, HttpContext http, LocalBerthClient runner, CancellationToken ct) =>
-            runner.ForwardAsync<BerthLaunchRecord>(org, RuntimeSlot(http), HttpMethod.Get, $"launches/{id:D}", null, Results.Ok, ct, "The local runner’s launch records are unavailable."));
+            runner.ForwardAsync<BerthLaunchRecord>(org, RuntimeSlot(http), HttpMethod.Get, Prefix(http) + $"launches/{id:D}", null, Results.Ok, ct, "The local runner’s launch records are unavailable."));
     }
 
-    private static async Task<IResult> ReviewAsync(Guid org, SelectImage draft, HttpContext http, LocalBerthClient runner, OciRegistry registries,
-        PortalDb db, IConfiguration config, IDataProtectionProvider protection, CancellationToken ct)
+    private static Task<IResult> ReviewAsync(Guid org, SelectImage draft, HttpContext http, LocalBerthClient runner, OciRegistry registries,
+        PortalDb db, IConfiguration config, IDataProtectionProvider protection, CancellationToken ct) =>
+        ResolveImageAsync(org, draft, http, runner, registries, db, config, ct, null,
+            launch => ProtectReview(org, draft.Id, draft.Name, draft.ContainerPort, draft.AppPath, launch.Source!, http, protection, draft.Container?.Variables));
+
+    internal static async Task<IResult> ResolveImageAsync(Guid org, SelectImage draft, HttpContext http, LocalBerthClient runner, OciRegistry registries,
+        PortalDb db, IConfiguration config, CancellationToken ct, ContainerDependency? planned, Func<BerthLaunch, IResult> resolved,
+        Action<JsonElement>? inspect = null)
     {
         if (!runner.Enabled) return Results.NotFound();
+        if (!BerthEndpoints.CanManage(http)) return Results.StatusCode(403);
         var source = (await SourcesAsync(org, runner, db, config, ct)).FirstOrDefault(s => s.Id == draft.SourceId);
         if (source is null) return Results.NotFound();
+        if (source.Registry == "docker.io" && draft.Repository is { Length: > 0 } repo && !repo.Contains('/'))
+            draft = draft with { Repository = "library/" + repo };
         if (draft.Repository is null || !source.Contains(draft.Repository) || !OciSources.Reference(draft.Reference))
             return Results.BadRequest(new { error = "Select a repository inside the authorized namespace and enter a valid tag or SHA-256 digest." });
+        ContainerSettings? settings = null;
+        if (draft.Container is { } input)
+        {
+            var variables = input.Variables ?? [];
+            if (variables.Length > 24 || variables.Any(v => v is null) || PortalJson.Encode(variables).Length > 6000)
+                return Results.BadRequest(new { error = "Use up to 24 short environment variables." });
+            settings = new(input.Restart, input.User, ContainerSettings.Names(variables, false), ContainerSettings.Names(variables, true), null,
+                input.ServiceName, input.Dependency);
+            if (input.ServiceName is not null && !ContainerSettings.ValidService(input.ServiceName))
+                return Results.BadRequest(new { error = "Use a service name of up to 48 lowercase letters, digits or hyphens, starting with a letter and ending with a letter or digit. Localhost is reserved." });
+            if (!settings.IsValid() || !settings.Matches(variables))
+                return Results.BadRequest(new { error = "Check the restart policy and user. Use unique variable names, single-line values and nonempty secrets." });
+            if (input.ServiceName is not null || input.Volume is not null)
+            {
+                var services = await runner.ReadAsync<ContainerService[]>(org, Slot, "services", ct);
+                if (services is null) return Results.Conflict(new { error = "Cannot check the workspace containers. Try again." });
+                if (services.Any(s => s.Occupied && s.ServiceName == input.ServiceName))
+                    return Results.Conflict(new { error = "This service name is taken. Choose another or remove its current container first." });
+                if (input.Volume is not null && services.Any(s => s.Occupied && s.Volume == input.Volume))
+                    return Results.Conflict(new { error = "Another container is using this volume. Use a separate volume or remove its container first." });
+                if (input.Dependency is { } provider && provider != planned && services.Any(s => s.LaunchId == provider.LaunchId && s.ManagedResource))
+                    return Results.BadRequest(new { error = "Use Add resource in the application composer for a scoped database connection." });
+                if (input.Dependency is { } dep && dep != planned && (dep.Next is not null ||
+                    !services.Any(s => s.ServiceName == dep.Name && s.LaunchId == dep.LaunchId && s.Status == "Running")))
+                    return Results.Conflict(new { error = "The selected service changed or stopped. Choose a running service and review again." });
+            }
+            if (input.Volume is not null || input.MountPath is not null)
+            {
+                if (!ContainerSettings.ValidVolumeName(input.Volume) || !ContainerSettings.ValidMount(input.MountPath))
+                    return Results.BadRequest(new { error = "Use a lowercase volume name with letters, digits or hyphens and an absolute container path such as /data/db." });
+                var storage = await runner.ReadAsync<TemplateStorage>(org, Slot, "container-volumes/" + input.Volume, ct);
+                if (storage is not { State: "New" or "Retained" })
+                    return Results.Conflict(new { error = "This volume is missing or its ownership could not be verified. Check storage before continuing." });
+                settings = settings with { Volume = new(input.Volume!, input.MountPath!, storage.VolumeId ?? Guid.NewGuid(), storage.State) };
+            }
+        }
         var target = await runner.ReadAsync<BerthPlatform>(org, Slot, "platform", ct);
         if (target is null || !target.Sources.Any(s => s.Id == source.Id && s.Registry == source.Registry && s.Contains(draft.Repository)))
             return Results.Conflict(new { error = "The local runner does not trust this registry namespace." });
         var platform = target.Platform;
         if (platform is not ("linux/amd64" or "linux/arm64")) return Results.Conflict(new { error = "A supported local Linux Docker target is required." });
-        var artifact = await registries.ReviewAsync(org, source, draft.Repository, draft.Reference, platform, ct);
+        var artifact = await registries.ReviewAsync(org, source, draft.Repository, draft.Reference, platform, ct, inspect);
         if (artifact is null) return Results.NotFound(new { error = "The registry has no manifest at this reference." });
-        return ProtectReview(org, draft.Id, draft.Name, draft.ContainerPort, draft.AppPath, artifact, http, protection);
+        var launch = new BerthLaunch(draft.Id, null, draft.ContainerPort, draft.AppPath, artifact with { Container = settings }, draft.Name);
+        return launch.IsValid() ? resolved(launch) : Results.BadRequest(new { error = "Check the deployment name, port and application path." });
     }
 
     private static IResult ProtectReview(Guid org, Guid id, string name, int? port, string? path, OciArtifact artifact,
-        HttpContext http, IDataProtectionProvider protection)
+        HttpContext http, IDataProtectionProvider protection, ContainerVariable[]? variables = null)
     {
         var launch = new BerthLaunch(id, null, port, path, artifact, name);
         if (!launch.IsValid()) return Results.BadRequest(new { error = "Provide a display name and either no endpoint or a valid port with a root-relative app path." });
-        var ticket = Tickets(org, http, protection).Protect(PortalJson.Encode(launch), TimeSpan.FromMinutes(30));
+        var ticket = Tickets(org, http, protection).Protect(PortalJson.Encode(new ReviewedLaunch(launch, variables)), TimeSpan.FromMinutes(30));
         return Results.Ok(artifact with { Ticket = ticket });
     }
 
@@ -146,12 +213,14 @@ internal static partial class OciRuntimeEndpoints
     {
         if (!BerthEndpoints.CanManage(http)) return Results.StatusCode(403);
         if (!runner.Enabled) return Results.NotFound();
-        if (input.Review?.Ticket is not { Length: > 0 and <= 16000 } ticket) return Results.BadRequest(new { error = "Review the image before launching." });
+        if (input.Review?.Ticket is not { Length: > 0 and <= 24000 } ticket) return Results.BadRequest(new { error = "Review the image before launching." });
         var artifact = input.Review with { Ticket = null };
         var launch = new BerthLaunch(input.Id, null, input.ContainerPort, input.AppPath, artifact, input.Name);
+        ReviewedLaunch approved;
         try
         {
-            if (PortalJson.Decode<BerthLaunch>(Tickets(org, http, protection).Unprotect(ticket)) != launch)
+            approved = PortalJson.Decode<ReviewedLaunch>(Tickets(org, http, protection).Unprotect(ticket));
+            if (approved.Launch != launch)
                 return Results.BadRequest(new { error = "The deployment inputs changed. Review them again." });
         }
         catch (CryptographicException) { return Results.BadRequest(new { error = "The review expired or belongs to a different session. Review the image again." }); }
@@ -170,13 +239,14 @@ internal static partial class OciRuntimeEndpoints
             : Results.BadRequest(new { error = "Use the reviewed deployment template settings." });
         if (!launch.IsValid()) return Results.BadRequest(new { error = "Provide a display name and either no endpoint or a valid port with a root-relative app path." });
         var image = artifact.Image + "@" + artifact.Digest;
+        var prefix = artifact.Container?.ServiceName is { } name ? $"services/{name}/" : "";
         async Task<IResult?> FindExistingAsync() =>
-            await runner.ReadAsync<BerthLaunchRecord>(org, slot, $"launches/{input.Id:D}", ct) is not { } saved ? null
+            await runner.ReadAsync<BerthLaunchRecord>(org, slot, prefix + $"launches/{input.Id:D}", ct) is not { } saved ? null
                 : saved.IsLatest && saved.Run.Launch == launch && saved.Run.Image == image ? Results.Accepted(value: saved.Run) : Results.Conflict();
         if (await FindExistingAsync() is { } existing) return existing;
         if (reviewed is not null && !MatchesPlacement(scope, reviewed)) return PlacementChanged();
         var access = await registries.OpenAsync(org, source, artifact.Repository, artifact.Digest, ct);
-        Task<IResult> ForwardAsync() => runner.ForwardAsync<BerthRun>(org, slot, HttpMethod.Post, "", new BerthRequest(launch, image, access.PullToken),
+        Task<IResult> ForwardAsync() => runner.ForwardAsync<BerthRun>(org, slot, HttpMethod.Post, "", new BerthRequest(launch, image, access.PullToken, approved.Variables),
             run => Results.Accepted(value: run), ct);
         if (reviewed is null) return await ForwardAsync();
         return await LocalPlacementRuntime.SerializeAsync(db, org, http, async () =>
@@ -200,11 +270,11 @@ internal static partial class OciRuntimeEndpoints
 
     private static IResult PlacementChanged() => Results.Conflict(new { error = "The reviewed placement or environment changed. Review the deployment again." });
 
-    private static ITimeLimitedDataProtector Tickets(Guid org, HttpContext http, IDataProtectionProvider provider) =>
-        provider.CreateProtector("packboat.external-oci.review.v2", org.ToString("N"), http.User.FindFirstValue(PortalFeature.IssuerClaim)!,
+    internal static ITimeLimitedDataProtector Tickets(Guid org, HttpContext http, IDataProtectionProvider provider) =>
+        provider.CreateProtector("packboat.external-oci.review.v3", org.ToString("N"), http.User.FindFirstValue(PortalFeature.IssuerClaim)!,
             http.User.FindFirstValue("sub")!).ToTimeLimitedDataProtector();
 
-    private static async Task<OciSource[]> SourcesAsync(Guid org, LocalBerthClient runner, PortalDb db, IConfiguration config, CancellationToken ct)
+    internal static async Task<OciSource[]> SourcesAsync(Guid org, LocalBerthClient runner, PortalDb db, IConfiguration config, CancellationToken ct)
     {
         if (!runner.Enabled) return [];
         var grants = OciSources.For(org, config["Workspace:DevelopmentRegistry"], config).ToArray();

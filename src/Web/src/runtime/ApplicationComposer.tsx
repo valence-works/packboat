@@ -1,0 +1,232 @@
+import { useEffect, useState } from 'react'
+import { request } from '../api'
+import { EntityIcon, Panel } from '../design/Primitives'
+import type { ContainerService, RuntimeSources } from './registryImage'
+import { address, blank, connections, imageInput, message, post, type Application, type Client, type Draft,
+  type Edge, type Observation, type Member, type Receipt, type Review } from './application'
+import { ResourcePicker } from './ResourcePicker'
+import { ServiceEditor } from './ServiceEditor'
+import { ServiceGraph } from './ServiceGraph'
+
+export function MemberFacts({member}: {member:Member}) {
+  const {source,containerPort,appPath} = member.launch
+  const settings = source.container, volume = settings?.volume
+  return <div className="pa-facts">
+    <strong>{member.service} · {member.owned ? 'Owned' : 'Shared'}</strong>
+    <code>{source.image}{source.reference.startsWith('sha256:') ? '@' : ':'}{source.reference}</code>
+    <span>{source.platform} · {containerPort ? (appPath ? 'Local HTTP' : 'Local TCP') + ' → ' + containerPort + (appPath ?? '') : 'Private network'}</span>
+    {member.readinessPath && <span>Readiness · GET {member.readinessPath}</span>}
+    {volume && <span>Volume {volume.name} at <code>{volume.mountPath}</code>{member.create && ' · ' + volume.state + ' at review'}</span>}
+    {settings?.variables && <span>Variables · {settings.variables}</span>}
+    {settings?.secrets && <span>Secrets · {settings.secrets} (hidden)</span>}
+    <details><summary>Image digest and runtime</summary><code>{source.digest}</code>
+      <p>Restart · {settings?.restart} · User · {settings?.user || 'Image default'}</p></details>
+  </div>
+}
+
+export function ReviewPlan({app, target}: {app: Application; target:string}) {
+  return <div className="pc-fields">
+    <h2>Review {app.name}</h2>
+    <p>{target} · {app.members.length} service{app.members.length !== 1 && 's'} in startup order. Existing containers stay running.</p>
+    {app.members.map((member,i) => <section key={member.service} className="pa-review">
+      <h3>{i+1}. {member.create ? 'Create' : 'Keep'} {member.service}</h3>
+      <MemberFacts member={member}/>
+      {connections(app).filter(e => e.consumer === member.service).map(e => <code className="pc-binding" key={e.variable}>
+        {e.variable ? e.variable+'='+address(e) : 'Depends on '+e.provider}
+        {e.binding && <><br/>Database · {e.binding.database}<br/>Scoped user · {e.binding.username}</>}</code>)}
+    </section>)}
+    <small>Only owned services are removed with this application. Named volumes are retained. Docker operators can inspect the environment. This review expires in 15 minutes.</small>
+  </div>
+}
+
+type Props = { items:Observation[]; client:Client; sources:RuntimeSources; base?:Application; quick:boolean; select:(id?:string) => void }
+export function ApplicationComposer({client, items, sources, base, quick, select}: Props) {
+  const [canvas,setCanvas] = useState(!quick)
+  const fresh = () => blank(sources.sources[0]?.id ?? '')
+  const [name,setName] = useState(base?.name ?? '')
+  const [services,setServices] = useState<Draft[]>(() => base ? base.members.map(m => ({
+    ...fresh(),key:m.launch.id,resourceKind:m.resourceKind ?? undefined, service:m.service,launchId:m.launch.id,image:m.launch.source.image
+  })) : [fresh()])
+  const [existing,setExisting] = useState<ContainerService[]>()
+  const [selected,setSelected] = useState(services[0].key)
+  const [edges,setEdges] = useState<Edge[]>([])
+  const [resourceConsumer,setResourceConsumer] = useState('')
+  const [editing,setEditing] = useState<Edge>()
+  const [review,setReview] = useState<Review>()
+  const [busy,setBusy] = useState(false)
+  const [error,setError] = useState('')
+  const [confirmRemoval,askRemoval] = useState(false)
+  const ids = new Map(services.map(s => [s.key,s]))
+  const current = ids.get(selected)
+  const fixed = base?.members.find(m => m.launch.id === current?.launchId)
+  const old = base ? connections(base) : []
+  const label = (id:string) => ids.get(id)?.service || 'New service'
+  const resolve = (e:Edge) => ({...e,consumer:label(e.consumer),provider:label(e.provider)})
+  const graph = [...old,...edges.map(resolve)]
+  const index = selected.startsWith('link-') ? Number(selected.slice(5)) : -1
+  const ordinary = services.filter(s => !s.resourceKind)
+  const candidates = ordinary.filter(s => !s.launchId)
+  const unbound = candidates.filter(s => !edges.some(e => e.binding && e.consumer === s.key))
+  const available = existing?.filter(s => s.status === 'Running' && !s.managedResource && !services.some(d => d.service === s.serviceName))
+  const nodes = services.map(s => ({
+    id:s.key,name:s.service,image:s.image,storage:!!s.resourceKind || !!s.volume || !!base?.members.find(m => m.launch.id === s.launchId)?.launch.source.container?.volume,
+    meta:base?.members.some(m => m.launch.id === s.launchId) ? 'Running' : s.launchId ? 'Shared' : s.endpoint === 'none' ? 'Private' : 'Local '+s.endpoint.toUpperCase()
+  }))
+  useEffect(() => {
+    const controller = new AbortController()
+    request<ContainerService[]>(client.root+'/services',{signal:controller.signal}).then(setExisting)
+      .catch(reason => { if (!controller.signal.aborted) setError(message(reason)) })
+    return () => controller.abort()
+  },[client.root])
+  function choose(key:string) {
+    setSelected(key); askRemoval(false); setError(''); setEditing(undefined)
+  }
+  function change(patch:Partial<Draft>) {
+    setServices(all => all.map(d => d.key === selected ? {...d,...patch} : d))
+    setError('')
+  }
+  function add(row:Draft) {
+    setServices([...services,row]); choose(row.key); setCanvas(true)
+  }
+  function connect() {
+    const consumer = current && candidates.includes(current) ? current : candidates[0]
+    const provider = ordinary.find(s => s !== consumer)
+    if (!consumer || !provider) return
+    choose('new-link')
+    setEditing({consumer:consumer.key,provider:provider.key,variable:'',port:Number(provider.port) || null,format:'host'})
+  }
+  function link(i:number) {
+    choose('link-'+i)
+    if (i>=old.length && !graph[i].binding) setEditing(edges[i-old.length])
+  }
+  function saveEdge(e:Edge) {
+    if (e.consumer === e.provider || (e.format !== 'host' && !e.port) || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(e.variable))
+      return setError('Choose two different services, a valid variable name and a port for this format.')
+    if (edges.some((edge,i) => i !== index-old.length && edge.consumer === e.consumer && edge.variable === e.variable) ||
+      ids.get(e.consumer)?.variables.some(v => v.name === e.variable)) return setError('This variable already has a value. Choose a different name.')
+    const next = index < 0 ? [...edges,e] : edges.map((edge,i) => i === index-old.length ? e : edge)
+    const reaches = (from:string, seen = new Set<string>()):boolean => {
+      if (from === e.consumer) return true
+      if (seen.has(from)) return false
+      seen.add(from)
+      return next.some(item => item.consumer === from && reaches(item.provider,seen))
+    }
+    if (reaches(e.provider)) return setError('This connection creates a cycle. Choose another service.')
+    setEdges(next); choose(e.consumer)
+  }
+  async function submit() {
+    setBusy(true); setError('')
+    try {
+      if (review) {
+        const receipt = await post<Receipt>(client,'',{ticket:review.ticket})
+        select(receipt.application.id)
+        return
+      }
+      const names = new Set<string>()
+      for (const row of services) {
+        if (!row.service || names.has(row.service) || !row.image.trim() || row.endpoint !== 'none' && !Number(row.port)) {
+          choose(row.key); throw new Error('Each service needs a unique name, an image and a port if published.')
+        }
+        names.add(row.service)
+      }
+      const body = services.map(d => d.resource ? {service:d.service,resource:d.resource} : d.launchId ? {service:d.service,launchId:d.launchId} : {
+        service:d.service, inspectedDigest:d.info?.source.digest, readinessPath:d.endpoint === 'http' && d.check.trim() || null,
+        image:{...imageInput(d,sources.sources), containerPort:d.endpoint === 'none' ? null : Number(d.port),
+          appPath:d.endpoint === 'http' ? d.path.trim() : null, container:{restart:d.restart,user:d.user.trim() || null,
+            volume:d.volume.trim() || null, mountPath:d.mount.trim() || null, variables:d.variables}}
+      })
+      setReview(await post<Review>(client,'/review',{name:name.trim() || services[0].service, applicationId:base?.id,
+        revision:base?.revision, services:body, connections:edges.map(resolve)}))
+    } catch (reason) { setError(message(reason)) }
+    finally { setBusy(false) }
+  }
+  const cancel = () => select(base?.id)
+  const actions = <div className="pa-actions">
+    <button className="primary" type="button" disabled={busy || selected === 'resource' || !!editing || !!base && services.length === base.members.length}
+      onClick={submit}>{busy ? review ? 'Deploying…' : 'Reviewing…' : review ? 'Deploy application' : 'Review deployment'}</button>
+    {review && <button className="secondary" type="button" disabled={busy} onClick={() => {setReview(undefined);setError('')}}>Back to editing</button>}
+    <button className="secondary" type="button" disabled={busy} onClick={cancel}>Cancel</button>
+  </div>
+  if (review) return <Panel className="pc-review"><ReviewPlan app={review.application} target={sources.target}/>
+    {error && <p role="alert" className="notice">{error}</p>}{actions}</Panel>
+  if (!sources.sources.length) return <Panel title="No authorized image sources"><p>Connect an image registry for this workspace.</p><button className="secondary" onClick={cancel}>Back</button></Panel>
+  const editor = current && <ServiceEditor key={current.key} sources={sources.sources} draft={current} client={client} change={change}
+    locked={!!fixed} remove={!fixed && services.length>1 ? () => askRemoval(true) : undefined}
+    connect={ordinary.length>1 && !current.launchId ? connect : undefined}/>
+  return <fieldset className="pc-compose" disabled={busy}>
+    <div className="pa-row pc-top">
+      <label>Application name<input className="field" placeholder={services[0]?.service || 'Defaults to service name'} disabled={!!base} value={name} onChange={e => setName(e.target.value)}/></label>
+      <span className="pc-target"><EntityIcon kind="target" size={24}/>{sources.target}</span>
+      {canvas && actions}
+    </div>
+    {error && <p role="alert" className="notice">{error}</p>}
+    {canvas ? <div className="pc-flex">
+      <div className="pc-board"><div className="pa-actions pc-tools">
+        <button type="button" className="secondary" onClick={() => add(fresh())}>+ Add image</button>
+        {!!sources.databaseProviders?.length && <button type="button" className="secondary" disabled={!unbound.length}
+          onClick={() => {setResourceConsumer(current && unbound.includes(current) ? current.key : unbound[0].key);choose('resource')}}>Add resource</button>}
+        <button type="button" className="secondary" onClick={() => choose('existing')}>Use existing</button>
+        <button type="button" className="secondary" onClick={connect} disabled={ordinary.length<2 || !candidates.length}>Connect</button>
+        <small>{services.length} service{services.length !== 1 && 's'} · {graph.length} connection{graph.length !== 1 && 's'}</small>
+      </div>
+      <ServiceGraph nodes={nodes} edges={graph} select={choose} selection={selected} chooseEdge={link}/>
+      <small className="pc-help">Select a service to configure it. Connect sends an address to a consumer through an environment variable.</small>
+      </div>
+      <div className="pc-inspector">
+        {confirmRemoval && current ? <div className="pc-fields">
+          <h3>Remove {current.service || 'this service'} from the draft?</h3>
+          <p>Its connections will be cleared. Running containers stay unchanged.</p>
+          <button type="button" className="primary" onClick={() => {
+            const links = edges.filter(e => e.consumer !== selected && e.provider !== selected)
+            const remaining = services.filter(s => s !== current && (!s.resourceKind ||
+              base?.members.some(m => m.launch.id === s.launchId) || links.some(e => e.provider === s.key)))
+            if (!remaining.length) remaining.push(fresh())
+            setServices(remaining); setEdges(links); choose(remaining[0].key)
+          }}>Remove from draft</button><button type="button" className="secondary" onClick={() => askRemoval(false)}>Keep service</button>
+        </div> : selected === 'resource' ? <ResourcePicker consumers={unbound} initial={resourceConsumer} services={services} items={items}
+          providers={sources.databaseProviders} cancel={() => choose(resourceConsumer)} accept={(row,edge) => {
+            if (!ids.has(row.key)) setServices([...services,row])
+            setEdges([...edges,edge]);choose('link-'+graph.length)
+          }}/> : current?.resourceKind ? <div className="pc-fields">
+            <h3>{current.service}</h3><span>{current.image} · {current.launchId && !fixed?.owned ? 'Workspace resource' : 'Dedicated resource'}</span>
+            <small>Private network · Persistent storage</small>
+            {!fixed && <button type="button" className="secondary" onClick={() => askRemoval(true)}>Remove from draft</button>}
+          </div> : selected === 'existing' ? <div className="pc-fields">
+          <h3>Use an existing service</h3><small>Shared services keep their current settings and stay running on removal.</small>
+          {!available ? <p>Loading services…</p> : !available.length ? <p>No other services are running.</p> :
+            available.map(s => <button type="button" className="pa-choice" key={s.launchId} onClick={() =>
+              add({...fresh(),service:s.serviceName,launchId:s.launchId,image:s.image})}><EntityIcon kind="deployment"/><span><strong>{s.serviceName}</strong><small>{s.image}</small></span></button>)}
+        </div> : editing ? <div className="pc-fields">
+          <h3>Connection</h3>
+          <label>Consumer<select className="field" value={editing.consumer} onChange={e => setEditing({...editing,consumer:e.target.value})}>
+            {candidates.map(d => <option value={d.key} key={d.key}>{label(d.key)}</option>)}</select></label>
+          <label>Connect to<select className="field" value={editing.provider} onChange={e => setEditing({...editing,provider:e.target.value,port:Number(ids.get(e.target.value)?.port) || null})}>
+            {ordinary.map(d => <option disabled={d.key === editing.consumer} key={d.key} value={d.key}>{label(d.key)}</option>)}</select></label>
+          <label>Consumer variable<input className="field" placeholder="SERVICE_HOST" value={editing.variable} onChange={e => setEditing({...editing,variable:e.target.value})}/></label>
+          <div className="pc-two"><label>Value<select className="field" value={editing.format} onChange={e => setEditing({...editing,format:e.target.value as Edge['format']})}>
+            <option value="host">Host</option><option value="port">Port</option><option value="host-port">Host and port</option>
+            <option value="http">HTTP URL</option><option value="https">HTTPS URL</option><option value="tcp">TCP URL</option></select></label>
+            <label>Internal port<input className="field" type="number" min="1" max="65535" placeholder={editing.format === 'host' ? 'Optional' : 'Required'}
+              value={editing.port ?? ''} onChange={e => setEditing({...editing,port:Number(e.target.value) || null})}/></label></div>
+          <div className="pc-info">Inside {label(editing.consumer)}<code>{editing.variable || 'VARIABLE'}={address(resolve(editing))}</code></div>
+          <small>The provider starts first. This connection stays on the workspace network.</small>
+          <div className="pa-actions"><button type="button" className="primary" onClick={() => saveEdge(editing)}>Apply connection</button>
+            {index>=0 && <button type="button" className="pc-text" onClick={() => {setEdges(edges.filter((_,i) => i !== index-old.length));choose(editing.consumer)}}>Disconnect</button>}
+            <button type="button" className="pc-text" onClick={() => choose(editing.consumer)}>Discard</button></div>
+        </div> : index>=0 && graph[index]?.binding ? <div className="pc-fields">
+          <h3>{graph[index].consumer} → {graph[index].provider}</h3>
+          <span>Database · {graph[index].binding?.scope}</span><small>Scoped account · Credentials generated on deployment</small>
+          <code>Variable prefix · {graph[index].binding?.prefix}</code>
+          {index>=old.length && <button className="secondary" type="button" onClick={() => {
+            const edge = edges[index-old.length], remaining = edges.filter(e => e !== edge)
+            if (!remaining.some(e => e.provider === edge.provider) && !base?.members.some(m => m.launch.id === edge.provider))
+              setServices(services.filter(s => s.key !== edge.provider))
+            setEdges(remaining);choose(edge.consumer)
+          }}>Disconnect resource</button>}
+        </div> : index>=0 ? <p>Existing connection · {graph[index]?.consumer} → {graph[index]?.provider}</p> : editor}
+      </div>
+    </div> : <div className="pc-quick">{editor}
+      <button className="pc-text" type="button" onClick={() => setCanvas(true)}>Open on canvas to add services →</button>
+      {actions}</div>}
+  </fieldset>
+}

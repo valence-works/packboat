@@ -1,5 +1,29 @@
 # Implementation checkpoint
 
+## Workspace resources and scoped bindings · local Docker
+
+**Workbench → Resources** lists workspace and dedicated database servers, their consumers and removal impact. **Applications → Compose application → Add resource** creates a scoped connection for a new service. Existing standalone deployments keep their original ownership. [Local walkthrough and evidence](../reviews/workspace-resources/README.md) cover two independent applications on one server, database isolation, outage recovery, reviewed reconfiguration using the same image, failed readiness, runner interruption and independent removal. See the [interaction sketch](workspace-resources.md) and [browser test](../../tests/workspace-resources.mjs). This is a local pilot, independent of hosted delivery and Elsa GA.
+
+## Application composer · local Docker
+
+**Workbench → Applications** opens a single-image deployment or a multi-service canvas. Both save the same application model. Add new services without replacing existing launches, connect providers by workspace DNS, and inspect ownership, shared use, status and HTTP checks. [Review the local tests and limits](../reviews/application-composer/README.md). [The separate Score experiment](../../samples/score/README.md) connects two unchanged images using an independently supplied MongoDB provisioner. Packboat does not execute uploaded provisioners. This work runs on an existing local Docker target and is independent of Elsa GA.
+
+## Applications on local Docker
+
+On Packboat base `5791b32`, **Workbench → Applications** groups an existing connected pair or deploys Harbor Notes with a new or shared MongoDB service. Select either container or the connection to inspect it. Application ownership determines what removal can change. Ungroup preserves all services. See the [local review and browser evidence](../reviews/container-applications/README.md). This owner-requested pilot is separate from project releases and Elsa GA.
+
+## Concurrent local container services
+
+Packboat now runs multiple named registry images in a workspace with separate receipts, controls and histories. **Connect to** supplies the selected service name through an environment variable. The [signed-in MongoDB and Harbor Notes pilot](../reviews/container-services/README.md) verified a saved note, independent restarts, outage recovery, stale review rejection and selective removal. The original standalone slot remains available. This is a local Docker pilot independent of hosted delivery and Elsa GA.
+
+## Public Docker Hub and generic containers · local pilot
+
+On base `370eeb0`, owners and authorized builders can review a public Docker Hub image and deploy it locally with an optional loopback HTTP or TCP endpoint, named volume, variables, secrets, user and restart policy. The [signed-in proof](../reviews/docker-hub/README.md) covers the existing HTTP path, MongoDB authentication and recovery of stored data after container replacement on ARM64. The preview keeps the existing single organization slot. [Decision 0008](decisions/0008-image-build-providers.md) keeps this path independent of image assembly. No hosted deployment, publication or Elsa GA dependency.
+
+## Cel-shaded harbor · local review
+
+On Packboat base `65fb1c1`, the owner selected a cel-shaded update to the [original art direction](https://github.com/valence-works/packboat/issues/17). The shared library now draws scalable icons, scenery and incident signals. The [local review](../reviews/cel-shaded-harbor/README.md) includes actual-size artwork, desktop and narrow screenshots and the signed-in SQLite replay. Recorded severity still follows [decision 0006](decisions/0006-observed-severity-and-impact.md). No deployment, permission or routing changes.
+
 ## Phase 6.9 · Change and recover a Packboat-authored release
 
 On Packboat base `5de1a25`, the change review identifies the deployed build, affected consumers and unchanged environments. The [signed-in proof](../reviews/authored-recovery/README.md) switched an earlier release's Staging database, interrupted a restore, verified automatic recovery and restored the original binding. Development stayed running. Both Staging histories were preserved without rebuilding. The local pilot retains one previous deployment per environment.

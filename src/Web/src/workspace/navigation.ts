@@ -1,6 +1,8 @@
 import type { OperationKind } from '../api'
 
 export const sections = [
+  { view: 'applications', label: 'Applications' },
+  { view: 'resources', label: 'Resources' },
   { view: 'projects', label: 'Projects' },
   { view: 'base-images', label: 'Base images' },
   { view: 'packages', label: 'Packages' },
@@ -50,6 +52,8 @@ export type WorkspaceLocation = {
   registryResource?: string
   publicationReview?: boolean
   runtimePlacement?: string
+  runtimeApplication?: string
+  runtimeService?: string
   registryImage?: boolean
   mapLayer?: MapLayer
   environmentList?: EnvironmentListLocation
@@ -67,7 +71,7 @@ export function viewForOperation(kind: OperationKind): ProjectView {
 export function readWorkspaceLocation(): WorkspaceLocation {
   const query = new URLSearchParams(location.search)
   const view = query.get('view')
-  const defaultView = !view && !query.has('project') && !query.has('operation') ? 'projects' : 'project'
+  const defaultView = !view && !query.has('project') && !query.has('operation') ? 'applications' : 'project'
   const template = query.get('template')
   return conventionalLocation({
     view: isConnectedView(view) || isPreviewView(view) || view === 'profile' || view === 'business-map' || view === 'system-configuration' || view === 'blueprint' || view === 'world' || view === 'marketplace' || view === 'access' || view === 'harbor-review' || view === 'hosted-deployment' || view === 'project-runtime' || view === 'project-images' || view === 'workshop' || view === 'releases' ? view
@@ -82,6 +86,9 @@ export function readWorkspaceLocation(): WorkspaceLocation {
     registryResource: view === 'registries' ? query.get('registry') ?? undefined : undefined,
     publicationReview: (view === 'builds' || view === 'workshop') && query.get('review') === 'publication',
     runtimePlacement: view === 'deployments' ? query.get('placement') ?? undefined : undefined,
+    runtimeApplication: view === 'applications' ? query.get('application') ?? undefined : undefined,
+    runtimeService: view === 'deployments' && !query.has('placement') && !template && !query.has('source') &&
+      /^[a-z](?:[a-z0-9-]{0,46}[a-z0-9])?$/.test(query.get('container') ?? '') ? query.get('container')! : undefined,
     registryImage: view === 'deployments' && query.get('source') === 'registry' && !query.has('placement'),
     organization: query.get('organization') ?? undefined,
     project: query.get('project') ?? undefined,
@@ -165,7 +172,10 @@ export function workspaceHref(route: WorkspaceLocation) {
   if (route.view === 'registries' && route.registryResource) query.set('registry', route.registryResource)
   if ((route.view === 'builds' || route.view === 'workshop') && route.publicationReview) query.set('review', 'publication')
   if (route.view === 'marketplace' && route.catalog) query.set('catalog', route.catalog)
+  if (route.view === 'applications' && route.runtimeApplication) query.set('application', route.runtimeApplication)
   if (route.view === 'deployments' && route.template) query.set('template', route.template)
+  if (route.view === 'deployments' && route.runtimeService && !route.runtimePlacement && !route.registryImage && !route.template)
+    query.set('container', route.runtimeService)
   if (route.view === 'deployments' && route.runtimePlacement) query.set('placement', route.runtimePlacement)
   if (route.view === 'deployments' && !route.runtimePlacement && route.registryImage) query.set('source', 'registry')
   if (route.organization) query.set('organization', route.organization)

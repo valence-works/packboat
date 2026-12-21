@@ -29,11 +29,12 @@ export async function proveExternalImage({ owner, other, portalUrl, repositoryHo
     await publishRegistryFixture(docker, registry, tag, directory)
     await page.goto(portalUrl + '/?' + new URLSearchParams({ view: 'deployments', organization: org }))
     const harbor = page.getByRole('region', { name: 'Organization deployments' })
-    await harbor.getByRole('link', { name: 'Deploy a registry image' }).click()
+    await harbor.getByRole('link', { name: 'Advanced standalone deployment' }).click()
     await page.getByLabel('Registry source', { exact: true }).selectOption(source.id)
     await page.getByLabel('Repository', { exact: true }).fill(repository)
     await page.getByLabel('Tag or digest').fill('fixture')
     await page.getByLabel('Deployment name').fill('Test registry')
+    await page.getByLabel('Service name', {exact:true}).fill('') // Exercise the standalone path.
     await page.getByLabel('Publish a loopback HTTP endpoint').check()
     await page.getByLabel('Container port').fill('5000')
     await page.getByLabel('Application path').fill('/v2/')

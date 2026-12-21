@@ -1,0 +1,64 @@
+using Nuplane.Portal.Persistence;
+using static Nuplane.Portal.OciRuntimeEndpoints;
+
+namespace Nuplane.Portal;
+
+internal sealed record NewResource(string Kind, string Password);
+internal sealed record ServiceDraft(string Service, SelectImage? Image, Guid? LaunchId = null, bool Owned = false,
+    string? ReadinessPath = null, string? InspectedDigest = null, NewResource? Resource = null);
+internal sealed record ApplicationDraft(string Name, ServiceDraft[] Services, ApplicationConnection[] Connections,
+    Guid? ApplicationId = null, Guid? Revision = null, bool ResourceOnly = false);
+internal sealed record ReviewBinding(Guid Revision, string Consumer, string Scope);
+internal sealed record ApplyApplication(string Ticket);
+internal sealed record TargetInfo(string Id, string Name, bool Enabled);
+
+// The catalog of available targets is operator-owned. No request supplies a daemon endpoint.
+internal interface IApplicationTarget
+{
+    TargetInfo Info { get; }
+    Task<IResult> ListAsync(Guid org, CancellationToken ct);
+    Task<IResult> InspectAsync(Guid org, SelectImage image, HttpContext http, CancellationToken ct);
+    Task<IResult> ReviewAsync(Guid org, ApplicationDraft draft, HttpContext http, CancellationToken ct);
+    Task<IResult> ApplyAsync(Guid org, ApplyApplication input, HttpContext http, CancellationToken ct);
+    Task<IResult> ReviewBindingAsync(Guid org, Guid id, ReviewBinding input, HttpContext http, CancellationToken ct);
+    Task<IResult> ApplyBindingAsync(Guid org, Guid id, ApplyApplication input, HttpContext http, CancellationToken ct);
+    Task<IResult> RecoverBindingAsync(Guid org, Guid id, CancellationToken ct);
+    Task<IResult> RemoveAsync(Guid org, Guid id, bool keepServices, CancellationToken ct);
+}
+
+internal static partial class OciRuntimeEndpoints
+{
+    private static void MapApplications(RouteGroupBuilder runtime)
+    {
+        var group = runtime.MapGroup("/applications");
+        group.MapGet("/targets", (IEnumerable<IApplicationTarget> targets) => targets.Select(t => t.Info));
+        var operations = group.MapGroup("").AddEndpointFilter(async (context, next) =>
+        {
+            var http = context.HttpContext;
+            if (!HttpMethods.IsGet(http.Request.Method) && !BerthEndpoints.CanManage(http))
+                return Results.StatusCode(403);
+            var id = http.Request.Query["target"].FirstOrDefault() ?? "local-docker";
+            var target = http.RequestServices.GetServices<IApplicationTarget>().SingleOrDefault(t => t.Info.Id == id && t.Info.Enabled);
+            if (target is null) return Results.NotFound();
+            http.Items[typeof(IApplicationTarget)] = target;
+            return await next(context);
+        });
+        static IApplicationTarget Target(HttpContext http) => (IApplicationTarget)http.Items[typeof(IApplicationTarget)]!;
+        operations.MapGet("/", (Guid org, HttpContext http, CancellationToken ct) => Target(http).ListAsync(org, ct));
+        operations.MapPost("/inspect", (Guid org, SelectImage image, HttpContext http, CancellationToken ct) =>
+            Target(http).InspectAsync(org, image, http, ct));
+        operations.MapPost("/review", (Guid org, ApplicationDraft draft, HttpContext http, CancellationToken ct) =>
+            Target(http).ReviewAsync(org, draft, http, ct));
+        operations.MapPost("/", (Guid org, ApplyApplication input, HttpContext http, CancellationToken ct) =>
+            Target(http).ApplyAsync(org, input, http, ct));
+        operations.MapPost("/{id:guid}/binding/review", (Guid org, Guid id, ReviewBinding input, HttpContext http, CancellationToken ct) =>
+            Target(http).ReviewBindingAsync(org, id, input, http, ct));
+        operations.MapPost("/{id:guid}/binding", (Guid org, Guid id, ApplyApplication input, HttpContext http, CancellationToken ct) =>
+            Target(http).ApplyBindingAsync(org, id, input, http, ct));
+        operations.MapPost("/{id:guid}/recover", (Guid org, Guid id, HttpContext http, CancellationToken ct) =>
+            Target(http).RecoverBindingAsync(org, id, ct));
+        foreach (var action in new[] { "remove", "ungroup" })
+            operations.MapPost("/{id:guid}/" + action, (Guid org, Guid id, HttpContext http, CancellationToken ct) =>
+                Target(http).RemoveAsync(org, id, action == "ungroup", ct));
+    }
+}

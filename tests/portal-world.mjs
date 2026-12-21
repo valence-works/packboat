@@ -111,7 +111,7 @@ export async function provePortalWorld(context, project, portalUrl, directory, f
         await capture('stock-review-'+width)
         await press(stock.getByRole('button',{name:'Back to deployments',exact:true}))
         await page.getByRole('region',{name:'Organization deployment receipt'}).waitFor()
-        await press(page.getByRole('link',{name:'Deploy a registry image',exact:true}))
+        await press(page.getByRole('link',{name:'Advanced standalone deployment',exact:true}))
         const registry = page.getByRole('region',{name:'Registry image deployment'})
         await registry.getByRole('heading',{name:'Deploy a registry image',exact:true}).waitFor()
         assert.equal(params().get('source'),'registry')

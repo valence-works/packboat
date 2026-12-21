@@ -1,0 +1,4 @@
+*
+!package*.json
+!index.html
+!server.mjs

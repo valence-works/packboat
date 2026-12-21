@@ -6,9 +6,17 @@ Packboat helps teams compose, build, deploy and operate software across environm
 
 ![Packboat Projects after sign-in, with labeled workspace navigation and a project list](docs/reviews/task-first-workspace/projects-desktop.png)
 
+## Start with an application
+
+Open **Workbench → Applications → Deploy an image**. Choose an authorized registry, type an image such as `nginx:alpine`, then **Inspect**. For this example choose **Local HTTP**, container port **80** and readiness path **/**. Review the resolved digest and select **Deploy application**. Open the running app or use **Add services** to grow it on the canvas.
+
+Start with **Compose application** for a connected deployment. Choose **+ Add image** or **Use existing** for a running service. Select the consumer, choose **Connect**, and specify the provider, environment variable and address format. Review the resulting addresses, startup order, storage and ownership. See [the local walkthrough](docs/reviews/application-composer/README.md) and [the separate Score experiment](samples/score/README.md).
+
+Use **Workbench → Resources** to create a workspace database server. In **Compose application → Add resource**, connect to that server or create a dedicated one. Packboat gives each connection a separate database and scoped account. [Try the two-application walkthrough](docs/reviews/workspace-resources/README.md) to review impact, change a binding and recover the original data.
+
 ## Work from projects and environments
 
-After signing in, choose a project or start a new one. The project keeps its build plan, builds, published candidates and releases together. **Build and publish** groups the package, image, publication and local runtime tasks. **Marketplace** opens application templates and links to the project’s Package library. Operators without an organization open organization setup.
+Open **Projects** to choose a project or start a new one. The project keeps its build plan, builds, published candidates and releases together. **Build and publish** groups the package, image, publication and local runtime tasks. **Marketplace** opens application templates and links to the project’s Package library. Operators without an organization open organization setup.
 
 Open **Environments** to find configured environments, compare service placements in cards or a table, and carry the selected resource into **Business map**. Use the map to follow a project's configured feed and registry or compare a logical service across environments. The inspector distinguishes the recorded deployment from the provider's current observation. Owners can open **Configure environments and services** from the directory, the map or the Workbench project list. Creating a placement writes the association. Deploying software remains a separate reviewed action. [Map and API contracts](docs/api/connected-system.md) · [Implementation checkpoint](docs/product/checkpoint.md)
 
@@ -81,11 +89,23 @@ For the API, read `GET /api/orgs/{organizationId}/projects/{projectId}/berth/lau
 
 ### Deploy an existing registry image
 
-Open **Deployments** in the navigation rail and choose **Deploy a registry image**. Select an authorized source, enter the repository and a tag or digest, and name the workload. For a web application, enable its loopback HTTP endpoint and enter the port the process listens on. Review the resolved platform digest, target and inputs, then choose **Confirm deployment**. The image can come from any compatible build system. Packboat records external verification as **Unknown**.
+Open **Container registries → Deploy from Docker Hub** to create a one-service application. To follow the standalone example below, open **Deployments → Advanced standalone deployment**. Select a source, enter the repository and a tag or digest, and name the workload. Public Docker Hub accepts both `mongo` and `library/mongo`. Select no endpoint, loopback HTTP with an application path, or loopback TCP. You can also supply one named volume, environment variables, secrets, a container user and a restart policy. Review the resolved platform digest, target and inputs, then choose **Confirm deployment**. Packboat records external verification as **Unknown**.
 
-This local target has one organization Berth in addition to the project Berths. Its inspector shows the endpoint when requested, logs, lifecycle controls and launch history. A project, package or Packboat build is optional. [Running external registry application](docs/reviews/handcrafted-portal/external-image.jpg)
+For a first run, choose **Use MongoDB example**, set the root password under **Environment variables** and keep the other defaults. After deployment, connect to the displayed TCP address with username `admin`, your password and authentication database `admin`. Docker assigns the host port. Use the same volume name to retain data across replacements. An initialized database keeps its original credentials. See the [local pilot and limits](docs/reviews/docker-hub/README.md).
+
+Public pulls are enabled by default on a local development registry setup without explicit source grants. To override this, set `Oci:PublicDockerHub` on both Portal and Runner. Existing operator allowlists continue to apply by default. This source is independent of publishing destinations.
+
+Each **Service name** creates an independent deployment on the workspace Docker network. Named services share network access. Select **Connect to** to pass a running service’s DNS name in a host environment variable. Use the container’s internal port. No host port is needed for a database used only by other containers. Leave the service name blank for the original standalone deployment. Project deployments and templates keep their existing controls.
+
+Try [Harbor Notes with MongoDB](samples/harbor-notes/README.md) to save a note, restart either service and check the result. Select either card in **Deployments** to inspect its endpoint, configuration, launch history or controls. Stopping one service leaves its consumers running, though their connections may fail.
 
 For local development, push an image to the development registry under `packboat/external/<organization-id-without-hyphens>/`. The source selector displays the exact allowed namespace. Operators can authorize additional sources by configuring the same `Oci:Sources:<key>` entry on the Portal and Runner with `OrganizationId`, `Registry` and `Namespace`. An optional `RegistryId` references the organization's configured Azure Container Registry credentials. The review resolves a Linux amd64 or arm64 image compatible with the local daemon before accepting the launch.
+
+### Group or deploy connected services
+
+Open **Workbench → Applications → Group services or use an example**. Choose **Group existing services** for two running containers connected through **Connect to**. Both stay shared unless you explicitly take ownership. In a [prepared local workspace](samples/harbor-notes/README.md), **Deploy Harbor Notes** creates the web app with a new MongoDB database or uses a running one. Review both images and storage before confirming once.
+
+Select a node to inspect its deployment, or the arrow to inspect the connection. **Ready** means all members are running and the configured HTTP checks passed. The Harbor Notes check reads from MongoDB. **Ungroup** preserves all containers. **Remove application** removes owned containers in reverse dependency order and retains named volumes. Packboat blocks removal if another application or service still depends on an owned container.
 
 ### Run Orchard Core CMS
 

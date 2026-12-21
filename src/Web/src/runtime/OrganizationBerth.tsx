@@ -9,7 +9,7 @@ import { ConnectionReview } from './ConnectionReview'
 import { ApplicationTemplate } from './OrchardTemplate'
 import { PlacementDeploymentHeader } from './PlacementDeploymentHeader'
 import { RegistryImageReview } from './RegistryImageReview'
-import type { RuntimeSources } from './registryImage'
+import type { ContainerService, RuntimeSources } from './registryImage'
 import '../harbor/district/district.css'
 import { workspaceHref, type WorkspaceLocation } from '../workspace/navigation'
 import './runtime.css'
@@ -27,7 +27,11 @@ export default function OrganizationBerth({ organization, subject, token, route,
   const root = '/api/orgs/' + organization.id
   const runtimeRoot = root + '/runtime'
   const scope = route.runtimePlacement
-  const base = scope ? runtimeRoot + '/placements/' + encodeURIComponent(scope) : runtimeRoot
+  const selected = route.runtimeService
+  const base = scope ? runtimeRoot + '/placements/' + encodeURIComponent(scope)
+    : selected ? runtimeRoot + '/services/' + encodeURIComponent(selected) : runtimeRoot
+  const [services, setServices] = useState<ContainerService[]>([])
+  const [servicesError, setServicesError] = useState(false)
   const runtime = useLocalBerth(base, token)
   const [sources, setSources] = useState<RuntimeSources>()
   const [error, setError] = useState('')
@@ -95,14 +99,39 @@ export default function OrganizationBerth({ organization, subject, token, route,
     }
     finally { setLinking(false) }
   }
+  const listServices = !scope && !route.template && sources?.enabled
+  useEffect(() => {
+    if (!listServices) return
+    const controller = new AbortController()
+    let timer: ReturnType<typeof setTimeout>
+    async function read() {
+      try {
+        const items = await request<ContainerService[]>(runtimeRoot + '/services', { signal: controller.signal })
+        if (controller.signal.aborted) return
+        setServices(items)
+        setServicesError(false)
+      } catch {
+        if (controller.signal.aborted) return
+        setServices([])
+        setServicesError(true)
+      }
+      timer = setTimeout(read, 4000)
+    }
+    void read()
+    return () => { controller.abort(); clearTimeout(timer) }
+  }, [runtimeRoot, listServices, run?.status])
+  const active = services.map(item => item.serviceName === selected && item.launchId === run?.launch.id
+    ? { ...item, status:run.status, occupied:berthReserved(run) } : item).filter(item => item.status !== 'Removed')
+  const dependents = selected ? active.filter(item => item.occupied && (item.dependencies?.includes(selected) ?? item.dependency === selected)) : []
+  const managedResource = !!run && active.some(s => s.launchId === run.launch.id && s.managedResource)
   const observation = observeBerth(runtime.state, Boolean(runtime.error))
-  function openDeployments() {
-    navigate({ view:'deployments', organization:organization.id, runtimePlacement:scope })
+  function openDeployments(runtimeService?: string) {
+    navigate({ view:'deployments', organization:organization.id, runtimePlacement:scope, runtimeService })
   }
   const enabled = sources?.enabled && runtime.state?.enabled
   const canLaunch = Boolean(enabled && sources.canManage && runtime.state?.canLaunchHere && !runtime.error && !berthReserved(runtime.state?.run))
   function historyRoute(launch?: string, open = true): WorkspaceLocation {
-    return { view: 'deployments', organization: organization.id, runtimePlacement: scope, harbor: open ? { launch, berthTab: 'history' } : undefined }
+    return { view: 'deployments', organization: organization.id, runtimePlacement: scope, runtimeService: selected, harbor: open ? { launch, berthTab: 'history' } : undefined }
   }
   const placementActions = scope && <>
     <div className="harbor-actions">
@@ -126,7 +155,9 @@ export default function OrganizationBerth({ organization, subject, token, route,
   return <section className="placement-deployment grid gap-3" aria-label="Organization deployments">
     {!scope && !route.template && !route.registryImage && <nav aria-label="Deployment tasks" className="flex flex-wrap gap-2">
       {sources?.enabled && sources.canManage &&
-        <WorkspaceLink route={{view:'deployments', organization:organization.id, registryImage:true}} navigate={navigate} className="primary">Deploy a registry image</WorkspaceLink>}
+        <><WorkspaceLink route={{view:'applications', organization:organization.id, runtimeApplication:'image'}} navigate={navigate} className="primary">Deploy an image</WorkspaceLink>
+          <WorkspaceLink route={{view:'deployments', organization:organization.id, registryImage:true}} navigate={navigate} className="secondary">Advanced standalone deployment</WorkspaceLink></>}
+      {sources?.enabled && <WorkspaceLink route={{view:'applications', organization:organization.id}} navigate={navigate} className="secondary">View applications</WorkspaceLink>}
       <WorkspaceLink route={{view:'marketplace', organization:organization.id, catalog:'applications'}} navigate={navigate} className="secondary">Application templates</WorkspaceLink>
       <WorkspaceLink route={{view:'deployment-preview',organization:organization.id}} navigate={navigate} className="secondary">Preview monitoring</WorkspaceLink>
       {sources?.connections?.map(item => <WorkspaceLink key={item.id} className="secondary" navigate={navigate}
@@ -134,19 +165,44 @@ export default function OrganizationBerth({ organization, subject, token, route,
         {item.application} · {item.environment} connections
       </WorkspaceLink>)}
     </nav>}
+    {listServices && servicesError && <p className="notice" role="alert">Cannot refresh workspace services. Retrying…</p>}
+    {listServices && !route.registryImage && (services.length > 0 || selected) && <>
+      <nav className="service-list" aria-label="Workspace services">
+        {active.map(item => <WorkspaceLink key={item.serviceName} current={item.serviceName === selected} navigate={navigate}
+          route={{view:'deployments', organization:organization.id, runtimeService:item.serviceName}}>
+          <span><strong>{item.name}</strong><small>{item.serviceName}{item.dependency && ' → ' + (item.dependencies?.join(', ') || item.dependency)}</small></span>
+          <span className="pb-status" data-tone={item.status === 'Running' ? 'success' : 'neutral'}>{item.status}</span>
+        </WorkspaceLink>)}
+        {selected && <WorkspaceLink navigate={navigate} route={{view:'deployments',organization:organization.id}}>All deployments</WorkspaceLink>}
+      </nav>
+      {services.length > active.length && <details><summary>Removed services</summary><div className="harbor-actions">
+        {services.filter(item => item.status === 'Removed').map(item =>
+          <WorkspaceLink key={item.serviceName} navigate={navigate}
+            route={{view:'deployments', organization:organization.id, runtimeService:item.serviceName, harbor:{berthTab:'history'}}}>
+            {item.name} · {item.serviceName}
+          </WorkspaceLink>)}
+      </div></details>}
+      {managedResource && <p>Manage bindings and removal in <WorkspaceLink className="pc-text" navigate={navigate}
+        route={{view:'resources',organization:organization.id}}>Resources</WorkspaceLink>.</p>}
+      {dependents.length > 0 && <p className="notice">Stopping or removing <strong>{selected}</strong> interrupts connections from {dependents.map(item => item.name).join(', ')}. Those containers stay in place.</p>}
+    </>}
     {connection ? <ConnectionReview key={base} base={base} token={token} owner={organization.role === 'Owner'}
         application={connection.application} environment={connection.environment}/>
       : route.template ? <ApplicationTemplate key={route.template} template={route.template} base={base} token={token} workbench={Boolean(scope)}
           canLaunch={Boolean(runtime.state?.enabled && runtime.state.canManage && !runtime.error && !berthReserved(runtime.state.run))}
-          launching={runtime.busy} launchError={runtime.actionError} onLaunch={runtime.launch} onInspect={openDeployments}/>
+          launching={runtime.busy} launchError={runtime.actionError} onLaunch={runtime.launch} onInspect={() => openDeployments()}/>
       : unavailable ? <section className="pb-panel placement-deployment-panel" aria-label="Deployment target">
           <PlacementDeploymentHeader title={scope ? 'Placement deployment' : 'Deployments'} step="receipt"/>
           {sourceNotice}
           {route.registryImage && <WorkspaceLink route={historyRoute(undefined, false)} navigate={navigate}>Back to deployments</WorkspaceLink>}
         </section>
       : route.registryImage && !scope && sources ? <RegistryImageReview base={base} token={token} sources={sources} launching={runtime.busy}
-          canLaunch={canLaunch} launchError={runtime.actionError} onLaunch={runtime.launch} onInspect={openDeployments}/>
-      : <HarborRuntimeInspector historyScope={subject ? JSON.stringify([subject, organization.id, scope ?? 'organization-berth']) : undefined}
+          services={services} standaloneAvailable={!berthReserved(runtime.state?.run)}
+          canLaunch={Boolean(enabled && sources.canManage && runtime.state?.canLaunchHere && !runtime.error)} launchError={runtime.actionError} onLaunch={runtime.launch} onInspect={openDeployments}/>
+      : !scope && !selected && !route.harbor?.berthTab && !route.harbor?.launch && active.length && !run && !runtime.error
+        ? <p>Select a service to inspect its deployment, history and controls.</p>
+      : <HarborRuntimeInspector managedResource={managedResource}
+          affectedServices={managedResource ? dependents.map(s => s.serviceName) : []} historyScope={subject ? JSON.stringify([subject, organization.id, scope ?? (selected ? 'service/' + selected : 'organization-berth')]) : undefined}
           launchId={route.harbor?.launch} historyOpen={route.harbor?.berthTab === 'history' || Boolean(route.harbor?.launch)}
           onHistory={(id, open = true) => navigate(historyRoute(id, open))} historyHref={id => workspaceHref(historyRoute(id))} organizationRuntime
           placement={scope ? { environment: binding?.environment, application: binding?.serviceName, actions: placementActions } : undefined}

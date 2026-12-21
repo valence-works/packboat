@@ -121,7 +121,7 @@
   width: 26%;
   height: auto;
   aspect-ratio: 380 / 270;
-  background: url('./art/berth-container.webp') center / contain no-repeat;
+  background: url('../design/art/world/container.svg') center / contain no-repeat;
   border-radius: 0;
   filter: drop-shadow(2px 3px 1px #58452255);
   transform: scaleX(-1);

@@ -13,7 +13,7 @@ type Settings = {
   id: string; name: string; baseImageId: string | null; feedId: string | null; registryId: string | null;
   repository: string | null; shellSettings: string; revision: number; usesLegacyBaseImage?: boolean
 }
-type Workspace = { resources: Resource[]; projects: Settings[]; suggestedBaseImage: string; starterSettings: string; developmentRegistry: string | null }
+type Workspace = { publicDockerHub?: boolean; resources: Resource[]; projects: Settings[]; suggestedBaseImage: string; starterSettings: string; developmentRegistry: string | null }
 type Section = 'Projects' | Kind
 const labels: Record<Section, string> = { Projects: 'Projects', BaseImage: 'Base images', Feed: 'Package feeds', Registry: 'Container registries' }
 const resourceIcons: Record<Kind, EntityArtKey> = { BaseImage: 'baseImage', Feed: 'feed', Registry: 'registry' }
@@ -115,7 +115,17 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
               ...project, latestBuild: projects.find(item => item.id === project.id)?.latestBuild ?? null,
             }))} />
         </> : <div className="workspace-columns">
-          <ResourceList resources={workspace.resources} kind={section} />
+          <div className="grid min-w-0 content-start gap-4">
+            {section === 'Registry' && workspace.publicDockerHub && <section className="panel grid justify-items-start gap-2">
+              <h2 className="flex items-center gap-2"><EntityIcon kind="registry" size={36}/> Docker Hub</h2>
+              <p>Deploy a public image directly. No registry account or setup required.</p>
+              <WorkspaceLink route={{view:'applications', organization:organization.id, runtimeApplication:'image'}} navigate={navigate} className="primary">Deploy from Docker Hub</WorkspaceLink>
+            </section>}
+            {section === 'Registry' && workspace.publicDockerHub && <h2>Publishing destinations</h2>}
+            {section === 'Registry' && workspace.publicDockerHub && !workspace.resources.some(r => r.kind === 'Registry')
+              ? <p>No publishing destinations connected.</p>
+              : <ResourceList resources={workspace.resources} kind={section} />}
+          </div>
           <div className="grid min-w-0 gap-4">
             <ResourceForm key={section} kind={section} workspace={workspace} token={token} url={`${url}/resources`}
               onSave={addResource} />
@@ -193,6 +203,7 @@ function ResourceForm({ kind, workspace, token, url, onSave, onCancel }: {
 
   return <form className="panel grid min-w-0 gap-3" onSubmit={event => void submit(event)}>
     <h2>{{ BaseImage: 'Register a base image', Feed: 'Connect a package feed', Registry: 'Connect a container registry' }[kind]}</h2>
+    {registry && workspace.publicDockerHub && <p className="text-sm">This form connects a publishing destination for custom builds.</p>}
     <label className="grid gap-1">Resource name<input name="name" className="field" required maxLength={100} /></label>
     <label className="grid gap-1">{addressLabel}<input name="address" className="field" required maxLength={512}
       defaultValue={baseImage ? workspace.suggestedBaseImage : localRegistry || undefined}

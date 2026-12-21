@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 224 140" fill="none" stroke="#183b48" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+  <path fill="#376277" d="m3 97 108-36 110 33v10l-111 33L3 109Z"/>
+  <path fill="#f3d7a1" d="m3 97 108-36 110 33-111 34Z"/>
+  <path fill="#e89943" d="M26 92 34 22l8-5h10l10 59-10 5-9-39-5 55Z"/>
+  <path fill="#ffca61" d="M7 25 168 3l23 8v10L26 45 7 37Z"/>
+  <path d="M8 25 27 32 191 11M27 32v13m5 17 22-6M29 79l25-6"/>
+  <path d="M68 28 81 36 98 24l16 8 15-13 16 7 19-11" stroke="#b86939" stroke-width="2"/>
+  <path d="M168 25v19q-7 6 0 9 5 0 6-5" stroke-width="3"/>
+  <defs>
+  <g id="container">
+  <path fill="currentColor" d="m0 14 48-14 40 11v28L40 53 0 42Z"/>
+  <path fill="#163742" opacity=".27" stroke="none" d="M40 25 88 11v28L40 53Z"/>
+  <path d="M1 14 40 25l48-14M40 25v28M9 22v17m10-14v17m10-15v18m22-18v17m12-21v17m12-20v17"/>
+  </g>
+  </defs>
+  <use href="#container" x="80" y="33" color="#69cdb9"/>
+  <use href="#container" x="44" y="70" color="#ef8451"/>
+  <use href="#container" x="124" y="58" color="#ffc056"/>
+  <use href="#container" x="44" y="42" color="#ffd780"/>
+</svg>

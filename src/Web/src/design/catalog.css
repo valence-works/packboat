@@ -31,7 +31,7 @@
   height: clamp(6.6rem, 12cqw, 9.5rem); overflow: hidden;
   background: #fcf6e8; border: 1px solid #e6d9bb; border-radius: .3rem;
 }
-.ingredient-illustration img { max-width: 90%; max-height: 88%; object-fit: contain; image-rendering: pixelated; }
+.ingredient-illustration img { max-width: 90%; max-height: 88%; object-fit: contain; }
 .ingredient-card h2 { margin: .55rem .2rem 0; font-size: 1.16rem; line-height: 1.25; }
 .ingredient-category { margin: .12rem .2rem; font-size: .78rem; font-weight: 650; color: var(--pb-accent-text); }
 .ingredient-description { margin: .15rem .2rem .65rem; font-size: .85rem; line-height: 1.45; }
@@ -58,7 +58,7 @@
 .entity-list > li + li { border-top: 1px solid var(--pb-line); }
 .entity-list .entity-list-row { display: flex; align-items: center; min-width: 0; gap: .85rem; padding: .8rem 1rem; }
 .entity-list-art { display: grid; flex-shrink: 0; place-items: center; width: 3rem; height: 3rem; }
-.entity-list-art img { max-width: 100%; max-height: 100%; object-fit: contain; image-rendering: pixelated; }
+.entity-list-art img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .entity-list-row > div { display: grid; min-width: 0; gap: .13rem; }
 @container ingredient-catalog (min-width: 49rem) {
   .ingredient-layout { grid-template-columns: minmax(0, 1fr) var(--pb-inspector-width); min-height: calc(100dvh - 135px); }

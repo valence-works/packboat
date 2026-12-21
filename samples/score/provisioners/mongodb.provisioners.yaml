@@ -1,0 +1,59 @@
+- uri: template://independent/mongodb/v1
+  type: mongodb
+  description: Dedicated MongoDB with a read-write user for one database.
+  supported_params: [database]
+  expected_outputs: [host, port, username, password]
+  init: |
+    {{ $db := .Params.database | default "" }}
+    {{ if or (not (regexMatch "^[a-z][a-z0-9_]{0,62}$" $db)) (has $db (list "admin" "local" "config")) }}
+      {{ fail "supply a non-system database name (lowercase letters, digits and underscores)" }}
+    {{ end }}
+    service: mongo-{{ .Uid | sha256sum | trunc 10 }}
+  outputs: |
+    host: {{ .Init.service }}
+    port: 27017
+    username: application
+    password: ${MONGO_APP_PASSWORD:?set MONGO_APP_PASSWORD}
+  files: |
+    {{ .Init.service }}/create-user.js: |
+      db.getSiblingDB("admin").createUser({
+        user: "application",
+        pwd: process.env.MONGO_APP_PASSWORD,
+        roles: [{role: "readWrite", db: process.env.APP_DATABASE}]
+      })
+  volumes: |
+    {{ .Init.service }}-data: {}
+    {{ .Init.service }}-config: {}
+  services: |
+    {{ .Init.service }}:
+      image: mongo:8.0.40@sha256:409c6c0c62512e19f2b24460e17d5114ed147d555ef4b782d72c902cb816c81c
+      labels:
+        dev.score.compose.res.uid: {{ .Uid | quote }}
+      environment:
+        MONGO_INITDB_ROOT_USERNAME: administrator
+        MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ADMIN_PASSWORD:?set MONGO_ADMIN_PASSWORD}
+        MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?set MONGO_APP_PASSWORD}
+        APP_DATABASE: {{ .Params.database | quote }}
+      volumes:
+        - type: volume
+          source: {{ .Init.service }}-data
+          target: /data/db
+        - type: volume
+          source: {{ .Init.service }}-config
+          target: /data/configdb
+        - type: bind
+          source: {{ .MountsDirectory }}/{{ .Init.service }}/create-user.js
+          target: /docker-entrypoint-initdb.d/create-user.js
+          read_only: true
+      healthcheck:
+        test:
+          - CMD
+          - mongosh
+          - --quiet
+          - --host
+          - {{ .Init.service }}
+          - --eval
+          - db.getSiblingDB("admin").auth("application", process.env.MONGO_APP_PASSWORD)
+        interval: 3s
+        timeout: 5s
+        retries: 15

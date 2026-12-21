@@ -13,9 +13,15 @@ public static partial class OciSources
 {
     public static IEnumerable<OciSource> For(Guid organization, string? localRegistry, IConfiguration config)
     {
+        // The local Docker pilot can pull anonymously. An operator can disable
+        // this source and use only explicit organization/namespace grants.
+        var grants = config.GetSection("Oci:Sources").GetChildren().ToArray();
+        if ((config.GetValue<bool?>("Oci:PublicDockerHub") ?? (Local(localRegistry) && grants.Length == 0)) &&
+            !grants.Any(section => section.Key == "docker-hub"))
+            yield return new("docker-hub", "Docker Hub", "docker.io", "");
         if (Local(localRegistry))
             yield return new("local", "Local development registry", localRegistry!, $"packboat/external/{organization:N}");
-        foreach (var section in config.GetSection("Oci:Sources").GetChildren())
+        foreach (var section in grants)
         {
             var registry = section["Registry"];
             var prefix = section["Namespace"];
@@ -49,6 +55,8 @@ public sealed record OciArtifact(string SourceId, string Registry, string Reposi
     public string? Ticket { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public TemplateBinding? Template { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ContainerSettings? Container { get; init; }
     public string Image => Registry + "/" + Repository;
     public bool Matches(OciSource source) => Ticket is null && Template is null && SourceId == source.Id && Registry == source.Registry && Repository is not null &&
         source.Contains(Repository) && OciSources.Reference(Reference) && ContainerRegistryReleases.IsDigest(SourceDigest) &&

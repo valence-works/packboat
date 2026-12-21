@@ -194,7 +194,7 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
     </div>}
     {error && <p className="notice" role="alert">{error}</p>}
     <section className="panel min-w-0" aria-label="Package library">
-      <h2 className="pb-entity-heading"><EntityIcon kind="feed" size={36}/>Package library</h2>
+      <h2 className="pb-entity-heading"><EntityIcon kind="package" size={36}/>Package library</h2>
       {libraryError ? <p className="notice mt-3" role="alert">{libraryError}</p> : packages ?
         packages.length > 0 ? <ul className="mt-2 divide-y divide-line">
           {packages.map(pkg => <li key={pkg.id} className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 py-4 sm:grid-cols-[auto_minmax(0,1fr)_auto]">

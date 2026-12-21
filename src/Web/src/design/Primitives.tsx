@@ -2,8 +2,7 @@ import type { ReactNode } from 'react'
 import { entityArt, type EntityArtKey } from './art/art'
 
 export function EntityIcon({ kind, size = 28, className = '' }: { kind: EntityArtKey; size?: number; className?: string }) {
-  const sprite = entityArt[kind]
-  return <img className={'pb-entity-icon ' + className} src={sprite.src} width={size} height={size}
+  return <img className={'pb-entity-icon ' + className} src={entityArt[kind].atSize(size)} width={size} height={size}
     style={{ width: size, height: size }} alt="" draggable={false}/>
 }
 

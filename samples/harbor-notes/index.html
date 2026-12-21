@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harbor Notes</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#1c3c39;background:#f5f2e9;font:16px/1.5 system-ui,sans-serif}
+main{width:min(640px,92%);margin:7vh auto}header{display:flex;gap:14px;align-items:center}h1{font-size:clamp(26px,5vw,36px);margin:0;letter-spacing:-.04em}
+form,li{border:1px solid #d5cfbc;border-radius:12px;padding:20px;background:#fffdf6;margin-top:16px;overflow-wrap:anywhere}
+label{font-weight:650}textarea,button{font:inherit;border:1px solid #9a9174;border-radius:7px;padding:9px 14px}
+textarea{width:100%;margin:8px 0;resize:vertical;color:inherit}button{background:#f2c779;font-weight:650;cursor:pointer;color:#292d28}
+button:disabled{opacity:.55}ul{padding:0;list-style:none}time{display:block;color:#546a68;font-size:13px;margin-top:8px}
+#status{color:#2e6c5e;font-weight:500}#status.error{color:#923d23}li{white-space:pre-wrap}
+</style>
+<main><header><svg width="54" height="54" viewBox="0 0 56 56" aria-hidden="true"><rect width="56" height="56" rx="14" fill="#215650"/><path fill="#f3c674" d="M25 7v29H7zm4 0v29h20z"/><path fill="#f6eee0" d="M8 39h40l-8 9H16z"/></svg><h1>Harbor Notes</h1></header>
+<p id="status" role="status">Connecting to MongoDB…</p>
+<form><label for="note">New note</label><textarea id="note" rows="3" maxlength="240" required placeholder="What should the next watch know?"></textarea>
+<button disabled>Save note</button></form>
+<ul aria-label="Recent notes"></ul><p id="empty" hidden>No notes yet. Save your first one above.</p></main>
+<script>
+const statusLine = document.querySelector('#status'), list = document.querySelector('ul'), note = document.querySelector('#note')
+const save = document.querySelector('button')
+async function load(text) {
+  save.disabled = true
+  try {
+    const res = await fetch('/notes', text ? { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text}) } : {})
+    if (!res.ok) throw new Error()
+    const {host, rows} = await res.json()
+    list.replaceChildren(...rows.map(item => {
+      const row=document.createElement('li'), date=document.createElement('time')
+      row.textContent=item.text
+      date.textContent=new Date(item.created).toLocaleString()
+      row.append(date)
+      return row
+    }))
+    document.querySelector('#empty').hidden=rows.length>0
+    statusLine.className=''
+    statusLine.textContent='Connected to MongoDB · '+host
+    if (text) note.value=''
+  } catch {
+    statusLine.className='error'
+    statusLine.textContent='MongoDB unavailable. Check the database and credentials, then refresh.'
+  } finally { save.disabled=false }
+}
+document.querySelector('form').onsubmit = event => {event.preventDefault(); if(note.value.trim()) load(note.value.trim())}
+load()
+</script></html>

@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import fire from './art/signals/fire.svg'
+import smoke from './art/signals/smoke.svg'
 import './health-signals.css'
 
 export function useSignalMotion() {
@@ -35,5 +37,6 @@ export function SignalMotionControl({ motion, label }: { motion: Motion; label: 
 }
 
 export function HealthSignal({ kind }: { kind: 'smoke' | 'fire' }) {
-  return <span className="pb-health-signal" data-signal={kind} aria-hidden="true"/>
+  return <img className="pb-health-signal" data-signal={kind} src={kind === 'fire' ? fire : smoke}
+    alt="" aria-hidden="true" draggable={false}/>
 }

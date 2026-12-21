@@ -1,0 +1,64 @@
+import { request } from '../api'
+import type { ExternalImage, RegistrySource } from './registryImage'
+
+export type Member = {
+  resourceKind?: string | null; service: string; owned: boolean; create: boolean; readinessPath?: string | null
+  launch: { id: string; name: string; source: ExternalImage; containerPort: number | null; appPath: string | null }
+}
+export type Binding = { scope:string; prefix:string; database?:string; username?:string; previousScope?:string | null }
+export type Edge = { binding?:Binding | null; consumer: string; provider: string; variable: string; format: 'host'|'host-port'|'port'|'http'|'https'|'tcp'; port: number | null }
+export type Application = { resourceOnly?:boolean; id: string; revision: string; name: string; members: Member[]; connections?: Edge[] | null }
+export type Receipt = { application: Application; phase: string; error?: string }
+export type Observation = { receipt: Receipt; status: string; states: string[]; ports: (number|null)[]; checks: (string|null)[] }
+export type Review = { application: Application; ticket: string }
+export type Client = { root: string; token: string }
+export type ImageInfo = { source: ExternalImage; ports: number[]; volumes: string[]; variables: string[] }
+export type Variable = { name: string; value: string; secret: boolean }
+export type Draft = {
+  resource?: { kind:string; password:string }; resourceKind?:string
+  key: string; service: string; image: string; sourceId: string; info?: ImageInfo; launchId?: string
+  endpoint: 'none'|'http'|'tcp'; port: string; path: string; check: string; user: string
+  volume: string; mount: string; restart: string; variables: Variable[]
+}
+export function blank(sourceId: string): Draft {
+  return {key:crypto.randomUUID(), service:'', image:'', sourceId, endpoint:'none', port:'', path:'/', check:'',
+    user:'', volume:'', mount:'', restart:'no', variables:[]}
+}
+export function post<T>({root, token}: Client, path: string, data: unknown) {
+  return request<T>(root + '/applications' + path, { method: 'POST',
+    headers: { 'X-CSRF': token, 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
+}
+export function message(error: unknown) {
+  return error instanceof Error ? error.message : 'Unable to reach the local runner.'
+}
+export function address(edge: Edge) {
+  if (edge.format === 'host') return edge.provider
+  if (edge.format === 'port') return String(edge.port ?? '')
+  return (edge.format === 'host-port' ? '' : edge.format + '://') + edge.provider + ':' + (edge.port ?? '')
+}
+export function connections(app: Application): Edge[] {
+  const edges = [...(app.connections ?? [])]
+  for (const member of app.members) {
+    for (let target = member.launch.source.container?.dependency; target; target = target.next) {
+      const {name, launchId} = target
+      if (app.members.some(m => m.launch.id === launchId) && !edges.some(e => e.consumer === member.service && e.provider === name))
+        edges.push({consumer:member.service,provider:name,format:'host',port:null,variable:''})
+    }
+  }
+  return edges
+}
+export function imageInput(draft: Draft, sources: RegistrySource[]) {
+  const source = sources.find(s => s.id === draft.sourceId)
+  if (!source) throw new Error('Choose an authorized registry.')
+  let text = draft.image.trim()
+  if (text.startsWith(source.registry + '/')) text = text.slice(source.registry.length + 1)
+  if (!text || text.includes('://') || /\s/.test(text)) throw new Error('Enter a repository with an optional tag or digest.')
+  const sep = text.includes('@') ? text.indexOf('@') : text.lastIndexOf(':')
+  let repository = sep < 0 ? text : text.slice(0, sep)
+  if (source.namespace && !repository.startsWith(source.namespace + '/') && repository !== source.namespace)
+    repository = source.namespace + '/' + repository
+  return { sourceId: source.id, repository, reference: sep < 0 ? 'latest' : text.slice(sep + 1), id: draft.key, name: draft.service || 'Image' }
+}
+export function suggestedName(image: string) {
+  return (image.split('/').pop() ?? '').split(/[:@]/)[0].toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+/, '').slice(0, 48).replace(/-+$/, '')
+}

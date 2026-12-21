@@ -1,0 +1,208 @@
+import { useEffect, useState } from 'react'
+import { request, type Organization } from '../api'
+import { EmptyState, Panel, StatusBadge } from '../design/Primitives'
+import { useSignalMotion } from '../design/HealthSignals'
+import { WorkspaceLink } from '../workspace/WorkspaceShell'
+import type { WorkspaceLocation } from '../workspace/navigation'
+import type { RuntimeSources } from './registryImage'
+import './applications.css'
+
+import { ApplicationComposer, MemberFacts } from './ApplicationComposer'
+import { Resources, BindingInspector } from './Resources'
+import { ServiceGraph } from './ServiceGraph'
+import { CreateApplication } from './examples/Starters'
+import { address, connections, post, message, type Observation, type Client, type Receipt } from './application'
+
+type Navigation = { navigate: (next: WorkspaceLocation) => void; organization: Organization }
+type Action = 'remove' | 'ungroup' | 'recover'
+
+function badge(status: string) {
+  const tone = ['Ready', 'Running'].includes(status) ? 'success' : status === 'Failed' ? 'error'
+    : ['Degraded', 'Stopped', 'Missing', 'Replaced', 'Exited'].includes(status) ? 'warning' : 'neutral'
+  return <StatusBadge tone={tone}>{status}</StatusBadge>
+}
+
+export default function Applications({ organization, route, token, navigate }: Navigation & { route: WorkspaceLocation; token: string }) {
+  const root = '/api/orgs/' + organization.id + '/runtime'
+  const [sources, setSources] = useState<RuntimeSources>()
+  const [all, setItems] = useState<Observation[]>()
+  const items = all?.filter(o => !o.receipt.application.resourceOnly)
+  const [error, setError] = useState('')
+  const [refresh, setRefresh] = useState(0)
+  const [removing, setRemoving] = useState<string>()
+  const id = route.runtimeApplication
+  const editing = id?.startsWith('extend-') ? id.slice(7) : undefined
+  const creating = id === 'new' || id === 'image' || id === 'compose' || !!editing
+  const location = (runtimeApplication?: string): WorkspaceLocation => ({ view:'applications', organization:organization.id, runtimeApplication })
+  const select = (value?: string) => { setItems(undefined); navigate(location(value)); setRefresh(x => x + 1) }
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const {signal} = controller
+    let timer: ReturnType<typeof setTimeout>
+    async function read() {
+      try {
+        const access = await request<RuntimeSources>(root + '/sources', { signal })
+        const groups = access.enabled ? await request<Observation[]>(root + '/applications', { signal }) : []
+        if (signal.aborted) return
+        setSources(access)
+        setItems(groups)
+        setError('')
+        if (access.enabled && !creating)
+          timer = setTimeout(read, groups.some(g => ['Deploying', 'Removing', 'Changing'].includes(g.status)) ? 1200 : 5000)
+      } catch (reason) {
+        if (!signal.aborted) setError(message(reason))
+      }
+    }
+    void read()
+    return () => { controller.abort(); clearTimeout(timer) }
+  }, [root, refresh, creating])
+
+  useEffect(() => {
+    if (removing && items && !items.some(o => o.receipt.application.id === removing)) {
+      setRemoving(undefined)
+      if (id === removing) navigate({view:'applications', organization:organization.id})
+    }
+  }, [removing, items, id, navigate, organization.id])
+
+  const selected = id ? items?.find(item => item.receipt.application.id === (editing ?? id)) : items?.[0]
+  if (route.view === 'resources') return <Resources organization={organization.id} navigate={navigate} client={{root,token}}
+    sources={sources} items={all} error={error} refresh={() => setRefresh(x => x+1)}/>
+  return <section className="pb-applications" aria-label="Applications">
+    <header className="pa-row pc-heading"><div>
+      {creating && <WorkspaceLink route={location(editing)} navigate={navigate} className="pc-text">← Applications</WorkspaceLink>}
+      <h1>{editing ? 'Extend '+(selected?.receipt.application.name ?? 'application') : id === 'image' ? 'Deploy an image' :
+        id === 'compose' ? 'Compose application' : creating ? 'Create application' : 'Applications'}</h1>
+      {!creating && <p>Run a single image or connect services on the same network.</p>}
+    </div>
+      {!creating && sources?.enabled && sources.canManage && <div className="pa-actions">
+        <WorkspaceLink className="primary" route={location('image')} navigate={navigate}>Deploy an image</WorkspaceLink>
+        <WorkspaceLink className="secondary" route={location('compose')} navigate={navigate}>Compose application</WorkspaceLink>
+      </div>}
+    </header>
+    {error ? <div role="alert" className="notice">{error} <button className="secondary" onClick={() => setRefresh(x => x+1)}>Retry</button></div>
+      : !sources || !items ? <p role="status">Loading applications…</p>
+      : !sources.enabled ? <EmptyState icon="target" title="Local Docker is unavailable">Connect a local runner to manage applications.</EmptyState>
+      : creating && !sources.canManage ? <EmptyState title="Deployment access required">Ask a workspace owner to deploy an application.</EmptyState>
+      : editing && !selected ? <EmptyState title="Application unavailable"/>
+      : id === 'new' ? <CreateApplication client={{root,token}} sources={sources} items={items} select={select}/>
+      : creating ? <ApplicationComposer key={id} items={all!} client={{root,token}} sources={sources} quick={id === 'image'} base={editing ? selected?.receipt.application : undefined} select={select}/>
+      : <>
+        <div className="pa-row pc-subhead"><strong>{items.length} {items.length === 1 ? 'application' : 'applications'} · {sources.target}</strong>
+          {sources.canManage && <WorkspaceLink className="pc-text" route={location('new')} navigate={navigate}>Group services or use an example</WorkspaceLink>}</div>
+        {items.length > 1 && <nav aria-label="Your applications" className="pa-actions">
+          {items.map(({receipt:{application:app},status}) =>
+            <WorkspaceLink key={app.id} route={location(app.id)} navigate={navigate} current={selected?.receipt.application.id === app.id} className="secondary">
+              {app.name} {badge(status)}
+            </WorkspaceLink>)}
+        </nav>}
+        {selected ? <ApplicationDetail key={selected.receipt.application.id + selected.receipt.application.revision} item={selected} items={items} client={{root,token}} organization={organization}
+          navigate={navigate} canManage={sources.canManage} onChange={phase => {
+            if (phase === 'Removed') select()
+            else { if (phase === 'Removing') setRemoving(selected.receipt.application.id); setRefresh(x => x+1) }
+          }}/>
+          : id ? <EmptyState title="Application unavailable" action={<WorkspaceLink route={location()} navigate={navigate} className="secondary">All applications</WorkspaceLink>}/>
+          : <EmptyState title="No applications yet" icon="blueprint">Start with an image from a registry. You can add services to it later.</EmptyState>}
+      </>}
+  </section>
+}
+
+function ApplicationDetail({item, items, client, organization, navigate, canManage, onChange}: Navigation & {
+  item: Observation; items: Observation[]; client: Client; canManage: boolean; onChange: (phase:string) => void
+}) {
+  const {receipt:{application:app, error:failure}, states, status, ports, checks} = item
+  const edges = connections(app)
+  const [tab, inspect] = useState(edges.length ? 'link-0' : app.members[0].service)
+  const [action, confirm] = useState<Action>()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const motion = useSignalMotion()
+  const owned = app.members.filter(m => m.owned).map(m => m.service)
+  const shared = app.members.filter(m => !m.owned).map(m => m.service)
+  const usage = app.members.flatMap(member => {
+    const others = items.map(i => i.receipt.application).filter(other =>
+      other.id !== app.id && other.members.some(m => m.launch.id === member.launch.id))
+    return others.length ? [{member,others}] : []
+  })
+  const blocked = usage.some(u => u.member.owned)
+  const transition = ['Deploying','Removing','Changing','Recovery'].includes(status)
+  const index = app.members.findIndex(m => m.service === tab)
+  const selected = app.members[index]
+  const edge = edges[Number(tab.slice(5))]
+  const inspectable = selected && !['Missing','Replaced','Removed'].includes(states[index])
+  const open = selected?.launch.appPath && ports[index] ? index : app.members.findIndex((m,i) => m.launch.appPath && ports[i])
+  const nodes = app.members.map((m,i) => {
+    const state = status === 'Deploying' && states[i] === 'Missing' ? 'Pending' : states[i]
+    const {image,reference} = m.launch.source
+    return {id:m.service, name:m.service, image:image+(reference.startsWith('sha256:') ? '@' : ':')+reference,
+      storage:!!m.launch.source.container?.volume, warning:checks[i] === 'Failed',
+      state, meta:(m.owned ? 'Owned' : 'Shared')+' · '+(checks[i] === 'Failed' ? 'Unready' : state)}
+  })
+  async function apply(choice: Action) {
+    setBusy(true)
+    setError('')
+    try {
+      const result = await post<Receipt>(client, '/' + app.id + '/' + choice, {})
+      confirm(undefined)
+      onChange(result.phase)
+    } catch (reason) { setError(message(reason)) }
+    finally { setBusy(false) }
+  }
+  return <div className="pa-detail" data-signal-motion={motion.animate ? 'on' : 'off'}>
+    <Panel>
+      <div className="pa-row">
+        <h2>{app.name} {badge(status)}</h2>
+        <div className="pa-actions">
+          {open >= 0 && <a className="secondary" href={'http://127.0.0.1:'+ports[open]+app.members[open].launch.appPath} target="_blank" rel="noreferrer">Open app ↗</a>}
+          {canManage && item.receipt.phase === 'Active' && states.every(s => s === 'Running') &&
+            <WorkspaceLink className="secondary" route={{view:'applications',organization:organization.id,runtimeApplication:'extend-'+app.id}} navigate={navigate}>Add services</WorkspaceLink>}
+        </div>
+      </div>
+      {status === 'Recovery' && canManage && <button className="secondary" disabled={busy} onClick={() => apply('recover')}>Recover binding</button>}
+      {failure && <p className="notice" role="alert">{failure}</p>}
+      {status === 'Degraded' && <p className="notice" role="status">{states.some(s => s !== 'Running') ? 'Connection unavailable' : 'HTTP readiness failed'}</p>}
+      {usage.map(({member,others}) => <div key={member.service} className="pc-usage">
+        <strong>{member.service}</strong> · Also used by {others.map((other,i) => <span key={other.id}>{i > 0 && ', '}
+          <WorkspaceLink route={{view:'applications',organization:organization.id,runtimeApplication:other.id}}
+            navigate={navigate} className="pc-text">{other.name}</WorkspaceLink></span>)}.
+        {member.owned ? ' Removal is blocked while this service is shared.' : ' This service stays running if you remove this application.'}
+      </div>)}
+      {app.members.length>1 && <ServiceGraph nodes={nodes} edges={edges} selection={tab} select={inspect} chooseEdge={i => inspect('link-'+i)}/>}
+      <div className="pa-inspector" aria-live="polite">
+        {selected ? <>
+          <MemberFacts member={selected}/>
+          <div className="pc-fields">
+            {badge(states[index])}
+            {checks[index] && <small>HTTP readiness · {checks[index]}</small>}
+            {ports[index] && <code>127.0.0.1:{ports[index]}</code>}
+            {inspectable && <WorkspaceLink className="secondary" route={{view:'deployments', organization:organization.id, runtimeService:selected.service}} navigate={navigate}>Inspect deployment</WorkspaceLink>}
+          </div>
+        </> : edge && <div className="pa-facts">
+          <h3>{edge.consumer} → {edge.provider}</h3>
+          {edge.variable && <code>{edge.variable}={address(edge)}</code>}
+          <span>{edge.port ? 'Internal port '+edge.port : 'Workspace network'} · <span>{checks[app.members.findIndex(m => m.service === edge.consumer)] === 'Passed' ?
+            'HTTP readiness passed' : 'Declared connection'}</span></span>
+          {edge.binding && <WorkspaceLink route={{view:'resources',organization:organization.id}} navigate={navigate} className="pc-text">View resources and consumers</WorkspaceLink>}
+          {edge.binding ? <BindingInspector key={tab} edge={edge} app={app} client={client} onChange={onChange}
+            enabled={canManage && item.receipt.phase === 'Active' && states.every(s => s === 'Running')}/>
+            : <small>A running provider alone does not verify connectivity.</small>}
+        </div>}
+      </div>
+    </Panel>
+    {error && !action && <p role="alert">{error}</p>}
+    {canManage && !transition && <div className="pa-actions">
+      {!action ? <>
+        {!app.members.some(m => m.resourceKind) && <button className="secondary" onClick={() => confirm('ungroup')}>Ungroup</button>}
+        {!!owned.length && <button className="secondary" disabled={blocked} onClick={() => confirm('remove')}>Remove application</button>}
+      </> : <Panel title={action === 'remove' ? 'Remove ' + app.name + '?' : 'Ungroup ' + app.name + '?'}>
+        <p>{action === 'ungroup' ? 'Remove the grouping and leave all containers and data unchanged.'
+          : 'Stop and remove ' + owned.join(', ') + '. ' + (shared.length ? 'Keep ' + shared.join(', ') + '. ' : '') + (edges.some(e => e.binding) ? 'Revoke scoped access. ' : '') + 'Named volumes are retained.'}</p>
+        <div className="pa-actions">
+          <button className="primary" disabled={busy || action === 'remove' && blocked} onClick={() => apply(action)}>{action === 'remove' ? 'Confirm removal' : 'Confirm ungroup'}</button>
+          <button className="secondary" disabled={busy} onClick={() => { confirm(undefined); setError('') }}>Cancel</button>
+        </div>
+        {error && <p role="alert">{error}</p>}
+      </Panel>}
+    </div>}
+  </div>
+}

@@ -1,0 +1,50 @@
+using Nuplane.Portal.Persistence;
+
+internal static class ResourceChecks
+{
+    public static void Run()
+    {
+        static void Require(bool ok)
+        {
+            if (!ok) throw new InvalidOperationException("Unexpected workspace binding contract.");
+        }
+        var p = DatabaseProviders.Mongo;
+        var storage = new ContainerVolume("db-data", p.Mount, Guid.NewGuid(), "New");
+        var db = new OciArtifact("docker-hub", "docker.io", p.Repository, p.Digest, p.Digest,
+            "sha256:" + new string('a',64), "linux/arm64", "Unknown")
+        {
+            Container = new("unless-stopped", p.RunAs, p.AdminKey, p.PasswordKey, storage, "db")
+        };
+        var resource = new ApplicationMember(new(Guid.NewGuid(), null, null, null, db, "db"), true, true, ResourceKind:p.Id);
+        var owner = new ContainerApplication(Guid.NewGuid(), "db", [resource], ResourceOnly:true);
+        Require(owner.IsOrdered());
+        Require(!(owner with { Members = [resource with { Owned = false }] }).IsOrdered());
+        Require(!p.Matches(resource.Launch with { Source = db with { Reference = "latest" } }));
+        Require(!p.Matches(resource.Launch with { ContainerPort = p.Port }));
+        var binding = new ResourceBinding("notes", p.Prefix, Guid.NewGuid(), Guid.NewGuid());
+        Require(binding.ValidInput());
+        Require(!(binding with { Scope = "other/db" }).ValidInput());
+        Require(!(binding with { Prefix = "BAD=" }).ValidInput());
+        Require((binding with { Credential = Guid.NewGuid() }).Database == binding.Database);
+        Require((binding with { Id = Guid.NewGuid() }).Database != binding.Database);
+        var values = binding.Variables("db", "transient-password");
+        var image = db with { Repository = "sample", Container = new("no", null, ContainerSettings.Names(values,false),
+            ContainerSettings.Names(values,true), null, "client", new("db",resource.Launch.Id)) };
+        var client = new ApplicationMember(new(Guid.NewGuid(), null, 8080, "/", image, "client"), true, true, "/health");
+        var edge = new ApplicationConnection("client", "db", p.Prefix + "HOST", "host", p.Port, binding);
+        var app = new ContainerApplication(Guid.NewGuid(), "reader", [resource with { Create=false, Owned=false },client],
+            Connections:[edge], Revision:Guid.NewGuid());
+        Require(app.IsOrdered());
+        Require(!(app with { Connections = [] }).IsOrdered());
+        Require(!(app with { Connections = [edge with { Port=1 }] }).IsOrdered());
+        Require(!(app with { Connections = [edge with { Binding=binding with { Credential=Guid.Empty } }] }).IsOrdered());
+        Require(!(app with { Connections = [edge with { Provider="missing" }] }).IsOrdered());
+        var json = PortalJson.Encode(app);
+        Require(!json.Contains("transient-password") && PortalJson.Decode<ContainerApplication>(json).IsOrdered());
+        string Impact(params ContainerApplication[] apps) => BindingChange.Fingerprint(apps,resource.Launch.Id);
+        Require(Impact(app,owner) == Impact(owner,app));
+        Require(Impact(app,owner) != Impact(owner));
+        Require(Impact(app,owner) != Impact(owner,app with { Revision=Guid.NewGuid() }));
+        Console.WriteLine("Workspace resources, binding identity, review impact, private endpoints and receipt redaction passed.");
+    }
+}

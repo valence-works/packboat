@@ -63,6 +63,7 @@ const services = []
 const containers = []
 const localImages = []
 const volumes = []
+const serviceNetworks = []
 
 function run(args, ensureSuccess = true) {
   const [program, ...rest] = args
@@ -326,6 +327,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     Identity__Authority: issuer, Identity__ClientSecret: 'nuplane-local-development', AutomaticBuilds__PollSeconds: '1',
     Feed__ServiceIndex: feedOrigin + '/v3/index.json', Feed__ReadToken: feedToken, Feed__AllowLoopback: 'true',
     Workspace__CredentialKey: workspaceKey, Workspace__DevelopmentRegistry: repositoryHost,
+    ...(process.argv.includes('--docker-hub') && { Oci__LocalExample: 'harbor-notes' }),
     Berth__Endpoint: observationGate.url, Berth__Token: token, Berth__RequirementsPilot:String(connectionChange),
     Portal__Seed: 'true', Identity__OperatorSubjects__0: '33333333-3333-4333-8333-333333333333', ASPNETCORE_WEBROOT: resolve(root, 'src/Web/dist'),
   }
@@ -406,6 +408,8 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   async function workspace(actor, expectedOrganization) {
     const { context, page } = actor
     try {
+      if (new URL(page.url()).searchParams.get('view') !== 'projects')
+        await page.getByRole('link', {name:'Projects',exact:true}).first().click()
       await page.getByRole('heading', { name: 'Projects', exact: true }).waitFor()
       await page.getByRole('list', { name: 'Image projects' }).getByRole('link', { name: 'hello-host', exact: true }).click()
       await page.getByRole('heading', { name: 'hello-host' }).waitFor({ timeout: 10_000 })
@@ -485,6 +489,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await ownerPage.getByRole('button', { name: 'Accept invitation' }).click()
   const ownerSession = await (await acme.context.request.get(portalUrl + '/api/session')).json()
   if (projectOnboarding) {
+    await ownerPage.getByRole('link',{name:'Projects',exact:true}).first().click()
     await ownerPage.getByRole('heading',{name:'Projects',exact:true}).waitFor()
     const {proveProjectOnboarding} = await import('./project-onboarding.mjs')
     try {
@@ -498,6 +503,51 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     break qualification
   }
   const owner = await workspace({ context: acme.context, page: ownerPage, csrfToken: ownerSession.csrfToken }, orgBody.name)
+  if (process.argv.includes('--workspace-resources')) {
+    const { proveResources } = await import('./workspace-resources.mjs')
+    const org = owner.project.organizationId
+    if (process.env.PACKBOAT_PILOT_SUBNET_SERVICES)
+      docker('network','create','--driver','bridge','--label','io.packboat.services=' + org,
+        '--subnet',process.env.PACKBOAT_PILOT_SUBNET_SERVICES,'packboat-services-' + org.replaceAll('-',''))
+    serviceNetworks.push(org)
+    await proveResources({ owner, other:contoso, org, portalUrl, directory, docker, containers, localImages, volumes,
+      restartRunner: async () => {
+        await stop(runner, 'SIGKILL')
+        runner = start('Runner', runnerPort, runnerEnv)
+        await checkHttp(runnerUrl + '/health')
+      } })
+    break qualification
+  }
+  if (process.argv.includes('--application-composer')) {
+    const { proveComposer } = await import('./application-composer.mjs')
+    const org = owner.project.organizationId
+    if (process.env.PACKBOAT_PILOT_SUBNET_SERVICES)
+      docker('network','create','--driver','bridge','--label','io.packboat.services=' + org,
+        '--subnet',process.env.PACKBOAT_PILOT_SUBNET_SERVICES,'packboat-services-' + org.replaceAll('-',''))
+    serviceNetworks.push(org)
+    await proveComposer({ owner, other:contoso, org, portalUrl, directory, docker, containers, localImages })
+    break qualification
+  }
+  if (process.argv.includes('--docker-hub')) {
+    const { proveDockerHub } = await import('./docker-hub.mjs')
+    await proveExternalImage({ owner, other:contoso, portalUrl, repositoryHost, registry, docker, until, localImages, containers, directory })
+    const { proveContainerServices } = await import('./container-services.mjs')
+    const org = owner.project.organizationId
+    const sources = await (await owner.context.request.get(portalUrl + '/api/orgs/' + org + '/runtime/sources')).json()
+    const source = sources.sources.find(item => item.id === 'local')
+    assert.equal(source.registry, repositoryHost)
+    const tag = repositoryHost + '/' + source.namespace + '/harbor-notes:1.0'
+    localImages.push(tag)
+    docker('build','--provenance=false','-t',tag,'samples/harbor-notes')
+    docker('push',tag)
+    if (process.env.PACKBOAT_PILOT_SUBNET_SERVICES)
+      docker('network','create','--driver','bridge','--label','io.packboat.services=' + org,
+        '--subnet',process.env.PACKBOAT_PILOT_SUBNET_SERVICES,'packboat-services-' + org.replaceAll('-',''))
+    serviceNetworks.push(org)
+    await proveDockerHub({ owner, portalUrl, directory, docker, containers, volumes,
+      withMongo: context => proveContainerServices({ ...context, owner, other:contoso, directory, docker, containers, volumes }) })
+    break qualification
+  }
   if (workbenchPostgres) {
     assert.equal(provider, 'Sqlite')
     const { proveWorkbenchPostgres } = await import('./workbench-postgresql.mjs')
@@ -1632,6 +1682,11 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await browser?.close()
   for (const child of services) await stop(child, 'SIGKILL')
   for (const containerId of containers) run(['docker', 'rm', '-f', containerId], false)
+  for (const org of serviceNetworks) {
+    const name = 'packboat-services-' + org.replaceAll('-','')
+    const label = run(['docker','network','inspect','--format','{{index .Labels "io.packboat.services"}}',name], false)
+    if (label === org) run(['docker','network','rm',name], false)
+  }
   for (const volume of volumes) {
     const labels = run(['docker', 'volume', 'inspect', '--format', '{{json .Labels}}', volume.name], false)
     if (!labels) continue

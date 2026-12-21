@@ -79,6 +79,12 @@ internal sealed class LocalBerthClient(HttpClient http, IWebHostEnvironment envi
             using var response = await http.SendAsync(request, ct);
             return response.StatusCode switch
             {
+                HttpStatusCode.Conflict when path.StartsWith("applications", StringComparison.Ordinal) =>
+                    Results.Conflict(new { error = path.EndsWith("/remove", StringComparison.Ordinal)
+                        ? "Check for active bindings, shared consumers or an operation in progress before removal."
+                        : "A service, name or volume changed, or another application operation is in progress. Refresh and review again." }),
+                HttpStatusCode.Conflict when path.StartsWith("services/", StringComparison.Ordinal) && path.EndsWith("/remove", StringComparison.Ordinal) =>
+                    Results.Conflict(new { error = "Check Applications and Resources for active connections and ownership before removal." }),
                 HttpStatusCode.Conflict => Results.Conflict(new { error = "This berth changed. Check its current container before trying again." }),
                 HttpStatusCode.NotFound => Results.NotFound(),
                 _ when response.IsSuccessStatusCode && await response.Content.ReadFromJsonAsync<T>(cancellationToken: ct) is { } value => success(value),

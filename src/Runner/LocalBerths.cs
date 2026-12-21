@@ -6,24 +6,27 @@ using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal.Runner;
 
-internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfiguration configuration, IHostApplicationLifetime lifetime, ILogger<LocalBerths> logger)
+internal sealed partial class LocalBerths(ArtifactPaths paths, string registry, IConfiguration configuration, IHostApplicationLifetime lifetime, ILogger<LocalBerths> logger, IEnumerable<IResourceProvider> providers)
 {
     private readonly WorkbenchProjectionAuthority workbench = new(configuration);
 
     public Task<ProjectionReview> ReviewWorkbenchAsync(Guid org, Guid slot, ProjectionReviewRequest request, CancellationToken ct) =>
         workbench.ReviewAsync(org, slot, request, ct);
 
-    private readonly ConcurrentDictionary<(Guid, Guid), Berth> berths = new();
+    private readonly ConcurrentDictionary<(Guid, Guid, string?), Berth> berths = new();
 
     public async Task<TemplateTarget> TargetAsync(Guid org, Guid slot, DeploymentTemplate template, CancellationToken ct)
     {
         var target = slot == Guid.Empty ? null : await LocalMonitoring.TargetAsync(org, ct);
-        return new(target?.Platform ?? await PlatformAsync(ct), await new TemplateVolumes(paths, template, slot).ObserveAsync(org, ct),
+        return new(target?.Platform ?? await PlatformAsync(ct), await new ClaimedVolume(paths, template, slot).ObserveAsync(org, ct),
             template.ContractDigest, target?.Id);
     }
 
     public bool Accepts(Guid organization, Guid project, BerthRequest request)
     {
+        if (request.Launch.Source?.Container is { } settings
+            ? !settings.IsValid() || !settings.Matches(request.Variables)
+            : request.Variables is not null) return false;
         if (request.Launch.Source is { } source)
             return project == (source.Template?.Placement?.SlotId ?? Guid.Empty) && request.Image == source.Image + "@" + source.Digest &&
                 (source.Template is null ? OciSources.For(organization, registry, configuration).Any(source.Matches) : DeploymentTemplates.ForLaunch(organization, request.Launch) is not null);
@@ -55,25 +58,25 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
         return host;
     }
 
-    public async Task<BerthRun?> ReadAsync(Guid org, Guid project, CancellationToken ct, bool probeReadiness = true)
+    public async Task<BerthRun?> ReadAsync(Guid org, Guid project, CancellationToken ct, bool probeReadiness = true, string? serviceName = null)
     {
-        var berth = Get(org, project);
+        var berth = Get(org, project, serviceName);
         await berth.Gate.WaitAsync(ct);
         try { return await ReadAsync(berth, ct, probeReadiness); }
         finally { berth.Gate.Release(); }
     }
 
-    public Task<BerthLaunchRecord?> FindLaunchAsync(Guid org, Guid project, Guid launch, CancellationToken ct) =>
-        ReadJournalAsync(org, project, berth => berth.FindLaunch(launch), ct);
+    public Task<BerthLaunchRecord?> FindLaunchAsync(Guid org, Guid project, Guid launch, CancellationToken ct, string? serviceName = null) =>
+        ReadJournalAsync(org, project, serviceName, berth => berth.FindLaunch(launch), ct);
 
-    public Task<List<BerthLaunchRecord>> RecentLaunchesAsync(Guid org, Guid project, CancellationToken ct) =>
-        ReadJournalAsync(org, project, berth => berth.RecentLaunches(), ct);
+    public Task<List<BerthLaunchRecord>> RecentLaunchesAsync(Guid org, Guid project, CancellationToken ct, string? serviceName = null) =>
+        ReadJournalAsync(org, project, serviceName, berth => berth.RecentLaunches(), ct);
 
     // Take the same placement lock as LaunchAsync so a reader sees the journal before or
     // after a handover. Background observations replace the current file atomically.
-    private async Task<T> ReadJournalAsync<T>(Guid org, Guid project, Func<Berth, T> read, CancellationToken ct)
+    private async Task<T> ReadJournalAsync<T>(Guid org, Guid project, string? serviceName, Func<Berth, T> read, CancellationToken ct)
     {
-        var berth = Get(org, project);
+        var berth = Get(org, project, serviceName);
         await berth.Gate.WaitAsync(ct);
         try { return read(berth); }
         finally { berth.Gate.Release(); }
@@ -81,7 +84,25 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
 
     public async Task<BerthRun?> LaunchAsync(Guid org, Guid project, BerthRequest request, CancellationToken ct)
     {
-        var berth = Get(org, project);
+        if (request.Launch.Source?.Container is not { } settings)
+            return await AdmitAsync(org, project, request, null, ct);
+        var gate = admissions.GetOrAdd(org, _ => new(1, 1));
+        await gate.WaitAsync(ct);
+        try
+        {
+            if (applicationJobs.TryGetValue(org, out var job) && job.Members.Any(m => m.Service == settings.ServiceName ||
+                settings.Dependency?.All().Any(d => d.Name == m.Service) == true || settings.Volume is { } requested && requested.Name == m.Launch.Source!.Container!.Volume?.Name)) return null;
+            if (settings.Dependency is { } dependency && Groups(org).SelectMany(g => g.Application.Members)
+                .Any(m => m.ResourceKind is not null && dependency.All().Any(d => m.Launch.Id == d.LaunchId))) return null;
+            if (InUse(org, settings.Volume?.Name, settings.ServiceName) || !await AvailableAsync(org, settings.Dependency, ct)) return null;
+            return await AdmitAsync(org, project, request, settings.ServiceName, ct);
+        }
+        finally { gate.Release(); }
+    }
+
+    private async Task<BerthRun?> AdmitAsync(Guid org, Guid project, BerthRequest request, string? serviceName, CancellationToken ct)
+    {
+        var berth = Get(org, project, serviceName);
         await berth.Gate.WaitAsync(ct);
         try
         {
@@ -90,9 +111,17 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
                 return previous.Launch == request.Launch && previous.Image == request.Image ? previous : null;
             if (berth.Active || previous?.ContainerId is not null || berth.WasSuperseded(request.Launch.Id)) return null;
 
+            var settings = request.Launch.Source?.Container;
+            var volume = settings?.Volume;
+            var data = volume is null ? null : ClaimedVolume.ForContainer(paths, volume.Name);
+            if (data is not null && volume is not null)
+            {
+                var storage = await data.ObserveAsync(org, ct);
+                if (storage.State != volume.State || storage.VolumeId is { } id && id != volume.Id) return null;
+            }
             var binding = request.Launch.Source?.Template;
             var template = DeploymentTemplates.ForLaunch(org, request.Launch);
-            var volumes = template is null ? null : new TemplateVolumes(paths, template, project);
+            var volumes = template is null ? null : new ClaimedVolume(paths, template, project);
             if (binding is not null)
             {
                 if (template is null) return null;
@@ -127,17 +156,37 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
                 {
                     if (binding.Placement is { } scope && (await LocalMonitoring.TargetAsync(org, deadline)).Id != scope.Engine)
                         throw new InvalidOperationException("The reviewed Docker target changed.");
-                    await volumes.EnsureAsync(org, binding, run.Image, deadline);
+                    await volumes.EnsureAsync(org, binding.VolumeId, binding.StorageState, binding.MountPath, run.Image, deadline);
                     create.AddRange(["--mount", $"type=volume,source={binding.VolumeName},target={binding.MountPath},volume-nocopy"]);
                     foreach (var (key, value) in template.Definition.Settings.Environment)
                         create.AddRange(["--env", $"{key}={value}"]);
                 }
-                var created = binding?.EnvironmentProjection is not null
+                if (settings is not null)
+                {
+                    if (settings.ServiceName is { } alias)
+                    {
+                        if (!await AvailableAsync(org, settings.Dependency, deadline))
+                            throw new InvalidOperationException("The selected service changed. Review the connection again.");
+                        var network = await ServiceNetworkAsync(org, deadline);
+                        create.AddRange(["--network", network, "--network-alias", alias]);
+                    }
+                    create.AddRange(["--restart", settings.Restart]);
+                    if (settings.User is not null) create.AddRange(["--user", settings.User]);
+                    if (volume is not null && data is not null)
+                    {
+                        await data.EnsureAsync(org, volume.Id, volume.State, volume.MountPath, run.Image, deadline);
+                        create.AddRange(["--mount", $"type=volume,source={ContainerVolume.DockerName(org, volume.Name)},target={volume.MountPath}"]);
+                    }
+                }
+                var created = request.Variables is { Length: > 0 } variables
+                    ? await CreateWithEnvironmentAsync(create, run.Image, null, variables.Select(v => $"{v.Name}={v.Value}"), deadline)
+                    : binding?.EnvironmentProjection is not null
                     ? await CreateWorkbenchAsync(org, project, run, template!, binding, create, deadline)
                     : await RequireAsync([..create, run.Image], "Could not create the container.", deadline);
                 var starting = run with { Status = "Starting", ContainerId = created.Out.Trim() };
                 berth.Save(starting);
-                if (binding is not null && volumes is not null) await volumes.RequireRetainedAsync(org, binding, deadline);
+                if (data is not null && volume is not null) await data.RequireRetainedAsync(org, volume.Id, deadline);
+                if (binding is not null && volumes is not null) await volumes.RequireRetainedAsync(org, binding.VolumeId, deadline);
                 if (binding?.EnvironmentProjection is not null)
                 {
                     var materialized = await workbench.MaterializeAsync(org, project, binding, deadline);
@@ -161,9 +210,22 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
         finally { berth.Gate.Release(); }
     }
 
-    public async Task<BerthRun?> ChangeAsync(Guid org, Guid project, Guid launch, string command, CancellationToken ct)
+    public async Task<BerthRun?> ChangeAsync(Guid org, Guid project, Guid launch, string command, CancellationToken ct, string? serviceName = null, bool fromGroup = false)
     {
-        var berth = Get(org, project);
+        if (!fromGroup && serviceName is not null)
+        {
+            var gate = admissions.GetOrAdd(org, _ => new(1, 1));
+            await gate.WaitAsync(ct);
+            try
+            {
+                if (applicationJobs.TryGetValue(org, out var job) && job.Members.Any(m => m.Service == serviceName) ||
+                    command == "remove" && Groups(org).Any(g => g.Application.Members.Any(m => m.Service == serviceName && m.Launch.Id == launch)))
+                    return null;
+                return await ChangeAsync(org, project, launch, command, ct, serviceName, true);
+            }
+            finally { gate.Release(); }
+        }
+        var berth = Get(org, project, serviceName);
         await berth.Gate.WaitAsync(ct);
         try
         {
@@ -176,9 +238,10 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
 
             var args = (command, run.Status) switch
             {
-                ("stop", "Running") => new[] { "container", "stop", id },
+                ("stop", "Running" or "Restarting") => new[] { "container", "stop", id },
                 ("restart", "Stopped" or "Exited" or "Created") => ["container", "start", id],
-                ("remove", "Stopped" or "Exited" or "Created" or "Dead") => ["container", "rm", id],
+                ("remove", "Stopped" or "Exited" or "Created" or "Dead") => run.Launch.Source?.Container is null
+                    ? ["container", "rm", id] : ["container", "rm", "--volumes", id],
                 _ => null
             };
             if (args is null) return null;
@@ -193,12 +256,14 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
             var next = run with { Status = phase, Error = null, Readiness = null };
             StartOperation(berth, next, async deadline =>
             {
+                if (command == "restart" && run.Launch.Source?.Container?.Volume is { } volume)
+                    await ClaimedVolume.ForContainer(paths, volume.Name).RequireRetainedAsync(org, volume.Id, deadline);
                 if (command == "restart" && run.Launch.Source?.Template is { } binding)
                 {
                     var template = DeploymentTemplates.ForLaunch(org, run.Launch) ?? throw new InvalidOperationException("The recorded deployment template is unavailable.");
                     if (binding.Placement is { } scope && (await LocalMonitoring.TargetAsync(org, deadline)).Id != scope.Engine)
                         throw new InvalidOperationException("The reviewed Docker target changed.");
-                    await new TemplateVolumes(paths, template, project).RequireRetainedAsync(org, binding, deadline);
+                    await new ClaimedVolume(paths, template, project).RequireRetainedAsync(org, binding.VolumeId, deadline);
                     if (binding.EnvironmentProjection is { } projection)
                     {
                         await workbench.MaterializeAsync(org, project, binding, deadline);
@@ -234,10 +299,10 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
         return await CreateWithEnvironmentAsync(create, run.Image, inputs.NetworkId, inputs.Environment, ct);
     }
 
-    internal static async Task<DockerOutput> CreateWithEnvironmentAsync(List<string> create, string image, string networkId,
+    internal static async Task<DockerOutput> CreateWithEnvironmentAsync(List<string> create, string image, string? networkId,
         IEnumerable<string> environment, CancellationToken ct)
     {
-        var temporary = Directory.CreateTempSubdirectory("packboat-postgres-");
+        var temporary = Directory.CreateTempSubdirectory("packboat-env-");
         try
         {
             var environmentPath = Path.Combine(temporary.FullName, "container.env");
@@ -248,7 +313,8 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
                 foreach (var entry in environment)
                     await writer.WriteLineAsync(entry.AsMemory(), ct);
 
-            create.AddRange(["--network", networkId, "--env-file", environmentPath, image]);
+            if (networkId is not null) create.AddRange(["--network", networkId]);
+            create.AddRange(["--env-file", environmentPath, image]);
             var created = await DockerAsync(create.ToArray(), ct);
             if (!created.Success) throw new InvalidOperationException("Could not create the reviewed container.");
             return created;
@@ -266,9 +332,9 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
         _ = ExecuteAsync(berth, run, action);
     }
 
-    public async Task<BerthLog?> LogsAsync(Guid org, Guid project, Guid launch, CancellationToken ct)
+    public async Task<BerthLog?> LogsAsync(Guid org, Guid project, Guid launch, CancellationToken ct, string? serviceName = null)
     {
-        var berth = Get(org, project);
+        var berth = Get(org, project, serviceName);
         await berth.Gate.WaitAsync(ct);
         try
         {
@@ -276,6 +342,8 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
             if (run?.Launch.Id != launch || run.Status == "Removed") return null;
             var observed = await InspectAsync(berth, run, ct);
             if (observed?.ContainerId is not { } id) return null;
+            if (run.Launch.Source?.Container?.Secrets.Length > 0)
+                return new("Container output is hidden because this deployment uses secrets.");
             if (run.Launch.Source?.Template?.EnvironmentProjection is not null)
                 return new("Use the reviewed deployment receipt and application readiness for this managed placement.");
             var output = await RequireAsync(["container", "logs", "--tail", "100", id], "Could not read the container logs.", ct);
@@ -284,8 +352,13 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
         finally { berth.Gate.Release(); }
     }
 
-    private Berth Get(Guid org, Guid project) =>
-        berths.GetOrAdd((org, project), key => new Berth(paths.Project(key.Item1, key.Item2), key.Item1, key.Item2));
+    private Berth Get(Guid org, Guid project, string? serviceName = null)
+    {
+        if (serviceName is not null && (project != Guid.Empty || !ContainerSettings.ValidService(serviceName)))
+            throw new InvalidOperationException("Invalid service scope.");
+        return berths.GetOrAdd((org, project, serviceName), key => new Berth(
+            key.Item3 is null ? paths.Project(org, project) : Path.Combine(ServicesDirectory(org), key.Item3), org, project));
+    }
 
     private static async Task<BerthRun?> ReadAsync(Berth berth, CancellationToken ct, bool probeReadiness = true)
     {
@@ -353,7 +426,7 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
         berth.Save(latest with { Error = failure is OperationCanceledException ? "The Docker operation was interrupted." : failure.Message });
     }
 
-    private static async Task<BerthRun?> InspectAsync(Berth berth, BerthRun run, CancellationToken ct, bool probeReadiness = true)
+    private static async Task<BerthRun?> InspectAsync(Berth berth, BerthRun run, CancellationToken ct, bool probeReadiness = true, Action<JsonElement>? reuseSettings = null)
     {
         var result = await DockerAsync(["container", "inspect", run.ContainerId ?? berth.Name(run.Launch)], ct);
         if (!result.Success)
@@ -371,6 +444,7 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
             (!config.TryGetProperty("Labels", out var labels) || labels.ValueKind != JsonValueKind.Object ||
              !labels.TryGetProperty("io.packboat.launch", out var owner) || owner.GetString() != run.Launch.Id.ToString("D")))
             return null;
+        reuseSettings?.Invoke(config);
         run = run with { ContainerId = container.GetProperty("Id").GetString(), ContainerName = container.GetProperty("Name").GetString()?.TrimStart('/') };
         var state = container.GetProperty("State");
         var status = state.GetProperty("Status").GetString();
@@ -490,7 +564,8 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
         private readonly string historyDirectory = Path.Combine(directory, "berth-history");
         public readonly SemaphoreSlim Gate = new(1, 1);
         public bool Active { get; set; }
-        public string Name(BerthLaunch launch) => $"packboat-{org:N}-{project:N}-{launch.Id:N}";
+        public string Name(BerthLaunch launch) => launch.Source?.Container?.ServiceName is { } name
+            ? $"packboat-{org:N}-svc-{name}-{launch.Id:N}" : $"packboat-{org:N}-{project:N}-{launch.Id:N}";
         private string HistoryFile(Guid id) => Path.Combine(historyDirectory, $"{id:N}.json");
         public BerthRun? Read() => File.Exists(file) ? ReadFile(file) : null;
 
