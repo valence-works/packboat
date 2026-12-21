@@ -108,7 +108,8 @@ export function Resources({organization,navigate,client,sources,items,error,refr
           <div className="pa-review pc-fields pr-bindings"><h3>{consumers.length} {consumers.length === 1 ? 'binding' : 'bindings'}</h3>
             {consumers.map(({app:owner,edge,status}) => <div className="pa-row" key={owner.id+edge.consumer}>
               <span>{application(owner)}{owner.name !== edge.consumer && ' · '+edge.consumer}</span>
-              <details><summary>Database · {edge.binding?.scope} · {edge.binding?.database?.slice(-6)}</summary><code>{edge.binding?.database}</code></details>
+              <details><summary>Database · {edge.binding?.scope} · {edge.binding?.database?.slice(-6)}</summary><code>{edge.binding?.database}</code>
+                {edge.binding?.allocation && <p>Allocation ID · <code>{edge.binding.allocation.id}</code></p>}</details>
               <StatusBadge tone={['Ready','Running'].includes(status) ? 'success' : 'warning'}>{status}</StatusBadge>
             </div>)}
             {consumers.length ? <small>Stopping this server interrupts every consumer above. {app.resourceOnly && 'Removal is blocked while connected.'}</small>
@@ -154,7 +155,8 @@ export function BindingInspector({edge,app,enabled,client,onChange}: {
   }
   return <div className="pc-fields">
     <details><summary>Database · {binding.scope} · Scoped access</summary>
-      <code>{binding.database}</code><br/>Scoped user · <code>{binding.username}</code></details>
+      <code>{binding.database}</code><br/>Scoped user · <code>{binding.username}</code>
+      {binding.allocation && <p>Allocation ID · <code>{binding.allocation.id}</code></p>}</details>
     {enabled && !canChange && <small>Changing a binding requires a stateless HTTP service with a readiness path and no dependents.</small>}
     {enabled && canChange && (!open ? <div className="pa-actions">
       <button className="secondary" onClick={() => {setScope(binding.scope);setOpen(true)}}>Change binding</button>
@@ -162,7 +164,7 @@ export function BindingInspector({edge,app,enabled,client,onChange}: {
     </div> : <div className="pa-review pc-fields pr-bindings">
       {review ? <>
         <h3>Review binding change</h3>
-        <p>Restart only <strong>{review.consumer}</strong> with a new scoped account. Its local port may change.</p>
+        <p>Replace only <strong>{review.consumer}</strong> using its current image and a new scoped account. Its local port may change.</p>
         {review.before === review.after ? <p>Rotate credentials for <strong>{scope}</strong>. Keep the same database.</p>
           : <p>Database · <strong>{binding.scope} → {scope}</strong></p>}
         <p>Keep running · {[review.resource,...review.unaffected].join(', ')}</p>

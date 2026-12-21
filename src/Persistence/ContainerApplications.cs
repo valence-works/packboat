@@ -35,6 +35,22 @@ public sealed record ContainerApplication(Guid Id, string Name, ApplicationMembe
     public DefinitionReference? Definition { get; init; }
     public const int MaxMembers = 32;
 
+    // Resolve only exact recorded ownership. Leave the historical file unchanged on read.
+    public ContainerApplication? ResolveAllocations()
+    {
+        if (Connections?.Any(e => e.Binding is not null) != true) return this;
+        var edges = Connections.ToArray();
+        for (var i = 0; i < edges.Length; i++)
+        {
+            var edge = edges[i];
+            if (edge.Binding is not { } binding) continue;
+            if (Members.Where(m => m.Service == edge.Provider).ToArray() is not [var server] ||
+                binding.Resolve(server) is not { } resolved) return null;
+            edges[i] = edge with { Binding = resolved };
+        }
+        return this with { Connections = edges };
+    }
+
     public bool IsOrdered()
     {
         if (Id == Guid.Empty || Members is not { Length: > 0 and <= MaxMembers } || Name is not { Length: > 0 and <= 80 } ||
@@ -67,7 +83,7 @@ public sealed record ContainerApplication(Guid Id, string Name, ApplicationMembe
             var b = edge.Binding!;
             var provider = Members.Single(m => m.Service == edge.Provider);
             var consumer = Members.SingleOrDefault(m => m.Service == edge.Consumer);
-            if (!b.ValidInput() || b.Id == Guid.Empty || b.Credential == Guid.Empty ||
+            if (b.Resolve(provider) is null ||
                 DatabaseProviders.Find(provider.ResourceKind) is not { } definition || definition.Port != edge.Port || edge.Format != "host" ||
                 edge.Variable != b.Prefix + "HOST" || consumer is not { Owned: true, ResourceKind: null } ||
                 !consumer.Launch.Source!.Container!.Secrets.Split(", ").Contains(b.Prefix + "PASSWORD")) return false;

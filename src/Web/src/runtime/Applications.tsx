@@ -145,7 +145,7 @@ function ApplicationDetail({item, items, client, organization, navigate, canMana
     return others.length ? [{member,others}] : []
   })
   const blocked = usage.some(u => u.member.owned)
-  const transition = ['Deploying','Removing','Changing','Recovery'].includes(status)
+  const transition = ['Deploying','Removing','Changing','Recovery','Needs review'].includes(status)
   const index = app.members.findIndex(m => m.service === tab)
   const selected = app.members[index]
   const edge = edges[Number(tab.slice(5))]

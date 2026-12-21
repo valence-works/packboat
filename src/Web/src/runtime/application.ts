@@ -7,7 +7,7 @@ export type Member = {
   resourceKind?: string | null; service: string; owned: boolean; create: boolean; readinessPath?: string | null
   launch: { id: string; name: string; source: ExternalImage; containerPort: number | null; appPath: string | null }
 }
-export type Binding = { scope:string; prefix:string; database?:string; username?:string; previousScope?:string | null }
+export type Binding = { scope:string; prefix:string; database?:string; username?:string; previousScope?:string | null; allocation?:{id:string} }
 export type Edge = { binding?:Binding | null; consumer: string; provider: string; variable: string; format: 'host'|'host-port'|'port'|'http'|'https'|'tcp'; port: number | null }
 export type Application = { definition?:VersionRef; resourceOnly?:boolean; id: string; revision: string; name: string; members: Member[]; connections?: Edge[] | null }
 export type Receipt = { application: Application; phase: string; error?: string }

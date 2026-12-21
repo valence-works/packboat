@@ -34,7 +34,8 @@ internal sealed partial class LocalDockerTarget
         var unaffected = apps.Where(a => a.Members.Any(m => m.Launch.Id == resource.Launch.Id))
             .SelectMany(a => (a.Connections ?? []).Where(e => e.Binding is not null && e.Provider == edge.Provider &&
                 (a.Id != id || e.Consumer != input.Consumer)).Select(e => $"{a.Name} / {e.Consumer}")).ToArray();
-        return Results.Ok(new { ticket, before = binding.Database, after = (binding with { Scope = input.Scope }).Database,
+        if (binding.Resolve(resource) is not { } currentBinding) return Changed();
+        return Results.Ok(new { ticket, before = binding.Database, after = currentBinding.Rebind(input.Scope, change.Credential).Database,
             consumer = input.Consumer, resource = resource.Service, digest = consumer.Launch.Source.Digest, unaffected });
     }
 

@@ -83,8 +83,7 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
             return Results.Conflict(new { error = "An application with this name already exists." });
 
         if (original?.Application.ResourceOnly == true) return Changed();
-        var connections = draft.Connections.Select(e => e.Binding is { } b
-            ? e with { Binding = new(b.Scope, b.Prefix, Guid.NewGuid(), Guid.NewGuid()) } : e).ToArray();
+        var connections = draft.Connections.ToArray();
         var members = new List<ApplicationMember>();
         var starts = new List<BerthRequest>();
         foreach (var member in original?.Application.Members ?? [])
@@ -123,14 +122,22 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
             }
             if (image.Container is not { } settings || settings.Dependency is not null)
                 return Invalid("Supply service settings and declare dependencies through connections.");
-            var edges = connections.Where(e => e.Consumer == next.Service).ToArray();
-            foreach (var edge in edges)
+            for (var i = 0; i < connections.Length; i++)
             {
+                var edge = connections[i];
+                if (edge.Consumer != next.Service) continue;
                 var provider = members.Single(m => m.Service == edge.Provider);
                 if (edge.Binding is not null && (edge.Port is null || DatabaseProviders.Find(provider.ResourceKind)?.Port != edge.Port) ||
                     edge.Binding is null && provider.ResourceKind is not null)
                     return Invalid("Use a scoped binding with a managed database.");
+                if (edge.Binding is { } binding)
+                {
+                    if (binding.Allocation is not null || binding.Id != Guid.Empty || binding.Credential != Guid.Empty)
+                        return Invalid("Choose a private allocation for this connection.");
+                    connections[i] = edge with { Binding = ResourceBinding.CreatePrivate(binding.Scope, binding.Prefix, provider) };
+                }
             }
+            var edges = connections.Where(e => e.Consumer == next.Service).ToArray();
             ContainerDependency? dependencies = null;
             foreach (var provider in edges.Select(e => e.Provider).Distinct().Reverse())
                 dependencies = new(provider, members.Single(m => m.Service == provider).Launch.Id, dependencies);

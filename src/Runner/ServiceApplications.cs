@@ -13,17 +13,29 @@ internal sealed partial class LocalBerths
     private static ApplicationReceipt Receipt(string file)
     {
         using var reader = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete));
-        return PortalJson.Decode<ApplicationReceipt>(reader.ReadToEnd());
+        var receipt = PortalJson.Decode<ApplicationReceipt>(reader.ReadToEnd());
+        if (receipt.Phase == "Removed") return receipt;
+        return receipt.Application.ResolveAllocations() is { } app ? receipt with { Application = app } :
+            receipt with { Phase = "Needs review", Error = "Database ownership is unclear. Check the original launch and volume before making changes." };
     }
 
     private IEnumerable<ApplicationReceipt> Groups(Guid org)
     {
         var dir = ApplicationDir(org);
         if (!Directory.Exists(dir)) yield break;
-        foreach (var file in Directory.EnumerateFiles(dir, "*.json"))
+        var receipts = Directory.EnumerateFiles(dir, "*.json").Select(Receipt).Where(r => r.Phase != "Removed").ToArray();
+        var owners = receipts.SelectMany(r => r.Application.Members.Where(m => m.Owned && m.ResourceKind is not null)
+            .Select(m => (Server: m, Owner: r.Application))).ToLookup(entry => entry.Server.Launch.Id);
+        foreach (var receipt in receipts)
         {
-            var receipt = Receipt(file);
-            if (receipt.Phase != "Removed") yield return receipt;
+            var app = receipt.Application;
+            var ambiguous = (app.Connections ?? []).Where(e => e.Binding is not null).Any(edge =>
+                app.Members.Where(m => m.Service == edge.Provider).ToArray() is not [var server] ||
+                owners[server.Launch.Id].ToArray() is not [var entry] ||
+                entry.Server.Launch != server.Launch || entry.Server.ResourceKind != server.ResourceKind ||
+                (server.Owned ? entry.Owner.Id != app.Id : !entry.Owner.ResourceOnly));
+            yield return ambiguous ? receipt with { Phase = "Needs review",
+                Error = "Check which application owns this database server before making changes." } : receipt;
         }
     }
 
@@ -92,8 +104,10 @@ internal sealed partial class LocalBerths
         await gate.WaitAsync(ct);
         try
         {
-            var previous = File.Exists(ReceiptFile(org, id)) ? Receipt(ReceiptFile(org, id)) : null;
-            if (previous?.Phase == "Removed") return null;
+            var active = Groups(org).ToArray();
+            var previous = active.SingleOrDefault(g => g.Application.Id == id);
+            if (previous is null && File.Exists(ReceiptFile(org, id))) return null;
+            if (previous?.Phase == "Needs review") return null;
             if (previous is not null && previous.Application.Revision == app.Revision) return previous;
             if (previous?.Application.Revision != request.PreviousRevision) return null;
             if (previous is not null)
@@ -104,7 +118,7 @@ internal sealed partial class LocalBerths
                     !(original.Connections ?? []).SequenceEqual((app.Connections ?? []).Where(e => original.Members.Any(m => m.Service == e.Consumer))))
                     return null;
             }
-            var groups = Groups(org).Where(g => g.Application.Id != id).ToArray();
+            var groups = active.Where(g => g.Application.Id != id).ToArray();
             if (applicationJobs.ContainsKey(org) || groups.Any(g => g.Application.Name.Equals(app.Name, StringComparison.OrdinalIgnoreCase))) return null;
             foreach (var member in app.Members)
             {
@@ -162,7 +176,8 @@ internal sealed partial class LocalBerths
             var saved = Receipt(ReceiptFile(org, id));
             var app = saved.Application;
             if (saved.Phase == "Removed") return saved;
-            if (saved.Phase is "Changing" or "Recovery" || keep && app.Members.Any(m => m.ResourceKind is not null)) return null;
+            if (Groups(org).Any(r => r.Application.Id == id && r.Phase == "Needs review")) return null;
+            if (saved.Phase is "Changing" or "Recovery" or "Needs review" || keep && app.Members.Any(m => m.ResourceKind is not null)) return null;
             if (keep || app.Members.All(m => !m.Owned)) return SaveGroup(org, app, "Removed");
             var owned = app.Members.Where(m => m.Owned).Reverse().ToArray();
             var others = Groups(org).Where(g => g.Application.Id != id).SelectMany(g => g.Application.Members);

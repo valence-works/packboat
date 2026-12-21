@@ -46,8 +46,8 @@ internal sealed partial class LocalBerths
                 run.Launch != member.Launch || berth.FindLaunch(change.NextLaunch) is not null) return null;
             var next = member.Launch with { Id = change.NextLaunch };
             var candidate = new BerthRun(next, run.Image, "Creating", ContainerName: berth.Name(next));
-            var after = edge with { Binding = binding with { Scope = change.Scope, Credential = change.Credential,
-                PreviousScope = binding.Scope == change.Scope ? binding.PreviousScope : binding.Scope } };
+            if (binding.Resolve(resource) is not { } current) return null;
+            var after = edge with { Binding = current.Rebind(change.Scope, change.Credential) };
             var pending = new PendingBinding(run, candidate, edge, after, change.NextRevision);
             var file = PendingFile(org, app.Id);
             File.WriteAllText(file + ".tmp", PortalJson.Encode(pending));

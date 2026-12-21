@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import { randomBytes } from 'node:crypto'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { randomBytes, randomUUID } from 'node:crypto'
+import { mkdir, writeFile, readFile, rename, unlink } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
@@ -119,6 +119,11 @@ export async function proveResources({owner,other,org,portalUrl,directory,docker
     const second = await current('beta')
     const binding = app => app.connections[0].binding
     assert.notEqual(binding(alpha).database,binding(beta).database)
+    assert.notEqual(binding(alpha).allocation.id,binding(beta).allocation.id)
+    assert.notEqual(binding(alpha).allocation.id,binding(alpha).id)
+    assert.equal(binding(alpha).allocation.physicalName,binding(alpha).database)
+    assert.equal(binding(alpha).allocation.serverLaunch,shared.launch.id)
+    assert.equal(binding(alpha).allocation.volume,shared.launch.source.container.volume.id)
     assert.notEqual(binding(alpha).username,binding(beta).username)
     assert.equal(alpha.members[0].launch.id,beta.members[0].launch.id)
     assert.equal(first.image,second.image)
@@ -137,10 +142,47 @@ export async function proveResources({owner,other,org,portalUrl,directory,docker
       assert.deepEqual(JSON.parse(roles),[{role:'readWrite',db:binding(app).database}])
     }
     console.log('Both consumers have independent data and one scoped role each')
+    // Reproduce the old runner's receipt around a real populated database. Only the disposable
+    // application journal changes format. Its legacy binding ID was the physical database suffix.
+    const receiptPath = id => resolve(directory,'artifacts',org.replaceAll('-',''),'0'.repeat(32),'service-applications',id.replaceAll('-','')+'.json')
+    const journal = receiptPath(alpha.id)
+    const legacy = JSON.parse(await readFile(journal,'utf8'))
+    const old = binding(legacy.application)
+    old.id = old.database.slice(-32).replace(/^(........)(....)(....)(....)(............)$/,'$1-$2-$3-$4-$5')
+    delete old.allocation
+    const historical = JSON.stringify(legacy)
+    await writeFile(journal,historical)
+    await restartRunner()
+    const upgraded = (await observe(alpha.id,'Ready')).receipt.application
+    assert.equal(await readFile(journal,'utf8'),historical)
+    assert.deepEqual(binding(upgraded).allocation,binding(alpha).allocation)
+    assert.equal(binding(upgraded).username,binding(alpha).username)
+    assert.equal(binding(upgraded).database,old.database)
+    assert.equal((await current('alpha')).containerId,first.containerId)
+    assert.deepEqual(await notes(first),['alpha only'])
+    console.log('Populated legacy journal resolved without changing the user, database, volume, record or container.')
     const control = '/services/shared/berth/'+shared.launch.id+'/'
     assert.equal((await post(control+'remove')).status(),409)
     const bindingPath = '/applications/'+alpha.id+'/binding'
     const review = {revision:alpha.revision,consumer:'alpha',scope:'archive'}
+    const checkOwnership = async () => {
+      await observe(alpha.id,'Needs review')
+      assert.equal((await post(bindingPath+'/review',review)).status(),409)
+      assert.equal((await post('/applications/'+alpha.id+'/remove')).status(),409)
+      assert.equal(await readFile(journal,'utf8'),historical)
+      assert.deepEqual(await notes(first),['alpha only'])
+    }
+    // Hide the owner, then introduce a duplicate, in this test's private runner directory only.
+    const owningJournal = receiptPath(resource.id)
+    await rename(owningJournal,owningJournal+'.held')
+    try { await checkOwnership() } finally { await rename(owningJournal+'.held',owningJournal) }
+    const duplicate = JSON.parse(await readFile(owningJournal,'utf8'))
+    duplicate.application.id = randomUUID()
+    const duplicatePath = receiptPath(duplicate.application.id)
+    await writeFile(duplicatePath,JSON.stringify(duplicate),{flag:'wx'})
+    try { await checkOwnership() } finally { await unlink(duplicatePath) }
+    await observe(alpha.id,'Ready')
+    console.log('Missing and ambiguous owners blocked changes and removal without rewriting the legacy receipt')
     const outside = await other.context.request.post(root+bindingPath+'/review',{data:review,headers:{'X-CSRF':other.csrfToken}})
     assert.ok([403,404].includes(outside.status()))
     const expired = await (await post(bindingPath+'/review',review)).json()
@@ -175,6 +217,8 @@ export async function proveResources({owner,other,org,portalUrl,directory,docker
     await submit('Apply change','/'+alpha.id+'/binding')
     const changed = (await observe(alpha.id,'Ready',alpha.revision)).receipt.application
     assert.equal(binding(changed).scope,'archive')
+    assert.notEqual(binding(changed).allocation.id,binding(alpha).allocation.id)
+    assert.equal(binding(changed).database,change.after)
     assert.equal((await post(bindingPath,{ticket:expired.ticket})).status(),409)
     assert.notEqual(binding(changed).username,binding(alpha).username)
     const replacement = await current('alpha')
@@ -192,13 +236,36 @@ export async function proveResources({owner,other,org,portalUrl,directory,docker
     await submit('Apply change','/'+alpha.id+'/binding')
     const restored = (await observe(alpha.id,'Ready',changed.revision)).receipt.application
     assert.equal(binding(restored).database,binding(alpha).database)
+    assert.deepEqual(binding(restored).allocation,binding(alpha).allocation)
+    assert.notEqual(binding(restored).username,binding(alpha).username)
+    await open('applications',alpha.id)
+    await page.getByText('Database · notes · Scoped access',{exact:true}).waitFor()
+    await button('Change binding').click()
+    const rotation = await submit('Review change','/'+alpha.id+'/binding/review')
+    assert.equal(rotation.before,rotation.after)
+    await button('Apply change').waitFor()
+    await page.mouse.move(1100,280)
+    await screen('allocation-rotation')
+    await submit('Apply change','/'+alpha.id+'/binding')
+    const rotated = (await observe(alpha.id,'Ready',restored.revision)).receipt.application
+    assert.deepEqual(binding(rotated).allocation,binding(restored).allocation)
+    assert.equal(binding(rotated).id,binding(restored).id)
+    assert.notEqual(binding(rotated).credential,binding(restored).credential)
+    assert.notEqual(binding(rotated).username,binding(restored).username)
+    await writeFile(resolve(directory,'allocation-proof.json'),JSON.stringify({
+      resource:shared.launch.id,volume:shared.launch.source.container.volume.id,original:binding(alpha).allocation,
+      upgraded:binding(upgraded).allocation,isolated:binding(beta).allocation,changed:binding(changed).allocation,
+      restored:binding(restored).allocation,rotated:binding(rotated).allocation,existingJournalPreserved:true,credentialChanged:true,
+      missingAndDuplicateOwnersBlocked:true,unchangedImage:first.image
+    },null,2)+'\n')
     const original = await current('alpha')
     containers.push(original.containerId)
     assert.equal(original.image,first.image)
     assert.deepEqual(await notes(original),['alpha only'])
     assert.equal((await current('beta')).containerId,second.containerId)
-    console.log('Stale reviews refused, database changed and restored on the same image')
-    const stale = await (await post(bindingPath+'/review',{...review,revision:restored.revision})).json()
+    assert.deepEqual(await notes(second),['beta only'])
+    console.log('Stale reviews refused, database changed, restored and credentials rotated on the same image')
+    const stale = await (await post(bindingPath+'/review',{...review,revision:rotated.revision})).json()
     assert.ok(stale.ticket)
     await open('applications',beta.id)
     await button('Remove application').click()
@@ -209,7 +276,7 @@ export async function proveResources({owner,other,org,portalUrl,directory,docker
     assert.deepEqual(await notes(original),['alpha only'])
     const scopedUsers = () => JSON.parse(docker('exec',shared.containerId,'mongosh','--quiet','--norc','--eval',
       "const a=db.getSiblingDB('admin');a.auth(process.env.MONGO_INITDB_ROOT_USERNAME,process.env.MONGO_INITDB_ROOT_PASSWORD);print(JSON.stringify(a.getUsers().users.map(u=>u.user).filter(u=>u.startsWith('pb_'))))"))
-    assert.deepEqual(scopedUsers(),[binding(restored).username])
+    assert.deepEqual(scopedUsers(),[binding(rotated).username])
     assert.ok((await post('/applications/'+alpha.id+'/remove')).ok())
     await observe(alpha.id,'Removed')
     assert.deepEqual(scopedUsers(),[])

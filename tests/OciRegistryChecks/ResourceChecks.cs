@@ -26,7 +26,18 @@ internal static class ResourceChecks
         Require(!(binding with { Scope = "other/db" }).ValidInput());
         Require(!(binding with { Prefix = "BAD=" }).ValidInput());
         Require((binding with { Credential = Guid.NewGuid() }).Database == binding.Database);
-        Require((binding with { Id = Guid.NewGuid() }).Database != binding.Database);
+        Require((binding with { Id = Guid.NewGuid() }).Resolve(resource) is null);
+        var allocation = binding.Resolve(resource)!;
+        Require(allocation.Database == binding.Database && allocation.Username == binding.Username);
+        Require(allocation.Allocation!.Id != binding.Id && allocation.Allocation.Volume == storage.Id);
+        var rotated = allocation.Rebind("notes", Guid.NewGuid());
+        Require(rotated.Username != allocation.Username && rotated.Allocation == allocation.Allocation);
+        var other = rotated.Rebind("archive", Guid.NewGuid());
+        Require(other.Allocation != allocation.Allocation && other.Rebind("notes", Guid.NewGuid()).Allocation == allocation.Allocation);
+        Require((allocation with { Id=Guid.NewGuid() }).Allocation == allocation.Allocation);
+        Require((allocation with { Database = "notes_" + Guid.NewGuid().ToString("N") }).Resolve(resource) is null);
+        Require(allocation.Resolve(resource with { Launch=resource.Launch with { Id=Guid.NewGuid() } }) is null);
+        Require(ResourceBinding.CreatePrivate("notes", p.Prefix, resource).Allocation != ResourceBinding.CreatePrivate("notes", p.Prefix, resource).Allocation);
         var values = binding.Variables("db", "transient-password");
         var image = db with { Repository = "sample", Container = new("no", null, ContainerSettings.Names(values,false),
             ContainerSettings.Names(values,true), null, "client", new("db",resource.Launch.Id)) };
@@ -35,6 +46,9 @@ internal static class ResourceChecks
         var app = new ContainerApplication(Guid.NewGuid(), "reader", [resource with { Create=false, Owned=false },client],
             Connections:[edge], Revision:Guid.NewGuid());
         Require(app.IsOrdered());
+        Require(app.ResolveAllocations()!.Connections![0].Binding == allocation);
+        Require((app with { Members = [client] }).ResolveAllocations() is null);
+        Require((app with { Members = [resource, resource, client] }).ResolveAllocations() is null);
         Require(!(app with { Connections = [] }).IsOrdered());
         Require(!(app with { Connections = [edge with { Port=1 }] }).IsOrdered());
         Require(!(app with { Connections = [edge with { Binding=binding with { Credential=Guid.Empty } }] }).IsOrdered());
