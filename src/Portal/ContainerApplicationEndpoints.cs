@@ -5,7 +5,7 @@ namespace Nuplane.Portal;
 
 internal sealed record NewResource(string Kind, string Password);
 internal sealed record ServiceDraft(string Service, SelectImage? Image, Guid? LaunchId = null, bool Owned = false,
-    string? ReadinessPath = null, string? InspectedDigest = null, NewResource? Resource = null);
+    string? ReadinessPath = null, string? InspectedDigest = null, NewResource? Resource = null, string? RequiredKind = null);
 internal sealed record ApplicationDraft(string Name, ServiceDraft[] Services, ApplicationConnection[] Connections,
     Guid? ApplicationId = null, Guid? Revision = null, bool ResourceOnly = false);
 internal sealed record ReviewBinding(Guid Revision, string Consumer, string Scope);
@@ -19,6 +19,7 @@ internal interface IApplicationTarget
     Task<IResult> ListAsync(Guid org, CancellationToken ct);
     Task<IResult> InspectAsync(Guid org, SelectImage image, HttpContext http, CancellationToken ct);
     Task<IResult> ReviewAsync(Guid org, ApplicationDraft draft, HttpContext http, CancellationToken ct);
+    Task<IResult> ReviewDefinitionAsync(Guid org, SavedDefinition saved, DeploymentInputs input, HttpContext http, CancellationToken ct);
     Task<IResult> ApplyAsync(Guid org, ApplyApplication input, HttpContext http, CancellationToken ct);
     Task<IResult> ReviewBindingAsync(Guid org, Guid id, ReviewBinding input, HttpContext http, CancellationToken ct);
     Task<IResult> ApplyBindingAsync(Guid org, Guid id, ApplyApplication input, HttpContext http, CancellationToken ct);
@@ -46,6 +47,7 @@ internal static partial class OciRuntimeEndpoints
             http.Items[typeof(IApplicationTarget)] = target;
             return await next(context);
         });
+        MapDefinitions(group, operations);
         static IApplicationTarget Target(HttpContext http) => (IApplicationTarget)http.Items[typeof(IApplicationTarget)]!;
         operations.MapGet("/", (Guid org, HttpContext http, CancellationToken ct) => Target(http).ListAsync(org, ct));
         operations.MapPost("/inspect", (Guid org, SelectImage image, HttpContext http, CancellationToken ct) =>

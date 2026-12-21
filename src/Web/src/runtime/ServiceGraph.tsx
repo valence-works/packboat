@@ -3,7 +3,7 @@ import { EntityIcon } from '../design/Primitives'
 import { HealthSignal } from '../design/HealthSignals'
 import type { Edge } from './application'
 
-export type Node = { id:string; name:string; image:string; meta:string; state?:string; storage?:boolean; warning?:boolean }
+export type Node = { id:string; name:string; image:string; meta:string; state?:string; database?:boolean; warning?:boolean }
 export function ServiceGraph({nodes, edges, selection, select, chooseEdge}: {
   nodes: Node[]; edges: Edge[]; selection?: string; select: (id:string) => void; chooseEdge: (index:number) => void
 }) {
@@ -45,7 +45,7 @@ export function ServiceGraph({nodes, edges, selection, select, chooseEdge}: {
       </svg>
       {positions.map(({node:n,x,y}) => <button key={n.id} type="button" className="pc-node" style={{left:x,top:y}}
         aria-pressed={selection === n.id} onClick={() => select(n.id)}>
-        <span className="pa-art"><EntityIcon kind={n.storage ? 'database' : 'deployment'} size={46}/>
+        <span className="pa-art"><EntityIcon kind={n.database ? 'database' : 'deployment'} size={46}/>
           {n.warning && <HealthSignal kind="smoke"/>}
           {n.state && !['Running','Pending','Starting','Creating','Pulling'].includes(n.state) && <HealthSignal kind="fire"/>}</span>
         <span><strong>{n.name || 'New service'}</strong><small>{n.meta}</small></span>

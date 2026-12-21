@@ -10,6 +10,7 @@
 | [0006 · Explain severity at an observed instant](0006-observed-severity-and-impact.md) | Architecture reviewed for #52 | Server-owned event assessment, expected stops, corroboration and dependency impact |
 | [0007 · Reuse a capability across independently released portals](0007-two-business-portals.md) | Architecture reviewed for #54 | Shared packages, portal-owned configuration, independent release and storage evidence |
 | [0008 · Image build providers](0008-image-build-providers.md) | Owner-approved, first SDK provider implemented locally | Build provider boundary and independent image deployment |
+| [0009 · Reusable application definitions](0009-application-definitions.md) | Owner-approved direction | Editable compositions, immutable versions and deployment inputs |
 
 The [typed relationship API](../../api/connected-system.md) implements decision 0002. The [versioned deployment template contract](../../deployment-template-contract.md) and [protected distribution proof](../../protected-distribution.md) describe the two other executable foundations.
 

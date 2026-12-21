@@ -36,10 +36,12 @@ public sealed partial record ContainerSettings(string Restart, string? User, str
     public static bool ValidMount(string? path) => path is { Length: > 1 and <= 200 } && PathPattern().IsMatch(path) &&
         path.Split('/')[1] is not ("dev" or "proc" or "sys");
 
+    public static bool ValidUser(string? user) => user is null || UserPattern().IsMatch(user);
+
     public bool IsValid() => Restart is "no" or "unless-stopped" or "on-failure" &&
         (ServiceName is null || ValidService(ServiceName)) &&
         (Dependency is null || ServiceName is not null && Dependency.All().All(d => ValidService(d.Name) && d.Name != ServiceName && d.LaunchId != Guid.Empty)) &&
-        (User is null || UserPattern().IsMatch(User)) &&
+        ValidUser(User) &&
         (Volume is null || ValidVolumeName(Volume.Name) && ValidMount(Volume.MountPath) &&
             Volume.Id != Guid.Empty && Volume.State is "New" or "Retained");
 

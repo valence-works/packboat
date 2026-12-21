@@ -20,6 +20,7 @@ if (args is ["--protected-reader"])
 // Distribution responses. All HTTP traffic, including the private token service, stays in memory.
 TemplateChecks.Run();
 ResourceChecks.Run();
+DefinitionChecks.Run();
 await ApplicationReleaseChecks.RunAsync();
 var org = Guid.NewGuid();
 var other = Guid.NewGuid();

@@ -274,9 +274,11 @@ internal static partial class OciRuntimeEndpoints
         provider.CreateProtector("packboat.external-oci.review.v3", org.ToString("N"), http.User.FindFirstValue(PortalFeature.IssuerClaim)!,
             http.User.FindFirstValue("sub")!).ToTimeLimitedDataProtector();
 
-    internal static async Task<OciSource[]> SourcesAsync(Guid org, LocalBerthClient runner, PortalDb db, IConfiguration config, CancellationToken ct)
+    internal static Task<OciSource[]> SourcesAsync(Guid org, LocalBerthClient runner, PortalDb db, IConfiguration config, CancellationToken ct) =>
+        runner.Enabled ? GrantedSourcesAsync(org, db, config, ct) : Task.FromResult(Array.Empty<OciSource>());
+
+    private static async Task<OciSource[]> GrantedSourcesAsync(Guid org, PortalDb db, IConfiguration config, CancellationToken ct)
     {
-        if (!runner.Enabled) return [];
         var grants = OciSources.For(org, config["Workspace:DevelopmentRegistry"], config).ToArray();
         if (grants.All(s => s.RegistryId is null)) return grants;
         var resources = await db.Resources.AsNoTracking().Where(r => r.OrganizationId == org && r.Kind == ResourceKind.Registry)

@@ -1,10 +1,16 @@
 # Implementation checkpoint
 
+## Saved application versions · local Docker
+
+On the consolidated local baseline `0a40490`, **Applications → Save version** records an immutable application design. Open any version, supply secrets, select storage and assign a database server at deployment. Saving edits leaves existing deployments alone. [Decision 0009](decisions/0009-application-definitions.md) records the boundary between the editor, portable inputs and deployment. The [walkthrough and signed-in checks](../reviews/application-composer/versions.md) cover Docker deployments with both SQLite and SQL Server as Packboat stores, as well as the limits of the database authoring test.
+
+This work remains local and independent of Elsa GA. Local Docker is the only enabled composer target. Kubernetes execution and importing Score workloads or ACS bundles into the editor are future work.
+
 ## Multi-target preparation · local Docker baseline
 
 The local merge `d21c77e` joins the Docker composer and workspace resources (`388976d`) with the project setup handoff (`5284f23`). The [target selector](../../src/Portal/ContainerApplicationEndpoints.cs) now rejects repeated targets before dispatch. Existing requests without a target still select Local Docker. The [signed-in check](../../tests/application-composer.mjs) verifies that an ambiguous or unknown target cannot start a service with a valid approval.
 
-The [local verification record](../reviews/application-composer/README.md#multi-target-baseline) distinguishes the tests repeated on this branch from the earlier MongoDB pilot. The only registered composer target is Local Docker. The editable, target-independent application contract remains open.
+The [local verification record](../reviews/application-composer/README.md#multi-target-baseline) distinguishes the tests repeated on this branch from the earlier MongoDB pilot. The subsequent saved application work builds on this baseline.
 
 ## Workspace resources and scoped bindings · local Docker
 

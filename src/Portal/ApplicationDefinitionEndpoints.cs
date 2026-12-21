@@ -1,0 +1,75 @@
+using Microsoft.EntityFrameworkCore;
+using Nuplane.Portal.Persistence;
+
+namespace Nuplane.Portal;
+
+internal sealed record SaveDefinition(ApplicationDefinition Definition, DefinitionReference? Parent = null);
+internal sealed record SecretInput(string Service, string Name, string Value);
+internal sealed record StorageInput(string Service, string Name);
+internal sealed record ResourceAssignment(string Requirement, string Service, Guid? ExistingId, string? Password);
+internal sealed record DeploymentInputs(SecretInput[] Secrets, StorageInput[] Storage, ResourceAssignment[] Resources);
+
+internal static partial class OciRuntimeEndpoints
+{
+    private static void MapDefinitions(RouteGroupBuilder applications, RouteGroupBuilder operations)
+    {
+        // Definitions belong to the organization. Reading or saving one does not select a target.
+        var library = applications.MapGroup("/definitions").AddEndpointFilter((context, next) =>
+            BerthEndpoints.CanManage(context.HttpContext) ? next(context) :
+                ValueTask.FromResult<object?>(Results.StatusCode(403)));
+        library.MapGet("/", async (Guid org, PortalDb db, CancellationToken ct) =>
+            await db.ApplicationVersions.AsNoTracking().Where(v => v.OrganizationId == org)
+                .OrderByDescending(v => v.CreatedUtc).ThenByDescending(v => v.Version)
+                .Select(v => new { Id = v.DefinitionId, v.Version, v.Name, v.CreatedUtc }).ToListAsync(ct));
+        library.MapGet("/{id:guid}/{version:int}", async (Guid org, Guid id, int version, PortalDb db, CancellationToken ct) =>
+            await LoadDefinition(org, id, version, db, ct) is { } saved ? Results.Ok(saved) : Results.NotFound());
+        library.MapPost("/", SaveVersionAsync);
+        operations.MapPost("/definitions/{id:guid}/{version:int}/review", async (Guid org, Guid id, int version,
+            DeploymentInputs input, PortalDb db, HttpContext http, CancellationToken ct) =>
+        {
+            if (await LoadDefinition(org, id, version, db, ct) is not { } saved) return Results.NotFound();
+            var target = (IApplicationTarget)http.Items[typeof(IApplicationTarget)]!;
+            return await target.ReviewDefinitionAsync(org, saved, input, http, ct);
+        });
+    }
+
+    private static async Task<SavedDefinition?> LoadDefinition(Guid org, Guid id, int version, PortalDb db, CancellationToken ct)
+    {
+        var document = await db.ApplicationVersions.AsNoTracking()
+            .Where(x => x.OrganizationId == org && x.DefinitionId == id && x.Version == version)
+            .Select(x => x.Document).SingleOrDefaultAsync(ct);
+        return document is null ? null : new(new(id, version), PortalJson.Decode<ApplicationDefinition>(document));
+    }
+
+    private static async Task<IResult> SaveVersionAsync(Guid org, SaveDefinition input, PortalDb db,
+        IConfiguration config, CancellationToken ct)
+    {
+        if (input.Definition is not { } definition) return Results.BadRequest();
+        if (definition.Validate() is { } error) return Results.BadRequest(new { error });
+        var document = PortalJson.Encode(definition);
+        if (document.Length > 256000) return Results.BadRequest(new { error = "This application exceeds the definition size limit." });
+        var sources = await GrantedSourcesAsync(org, db, config, ct);
+        if (definition.Services.Any(s => !sources.Any(r => r.Registry == s.Image.Registry && r.Contains(s.Image.Repository))))
+            return Results.Conflict(new { error = "Choose an authorized registry for each image." });
+
+        var id = input.Parent?.Id ?? Guid.NewGuid();
+        var versions = db.ApplicationVersions.Where(x => x.OrganizationId == org && x.DefinitionId == id);
+        static IResult Changed() => Results.Conflict(new { error = "A newer version was saved. Your edits are still here. Open the latest version before saving again." });
+        if (input.Parent is { } parent)
+        {
+            var latest = await versions.MaxAsync(x => (int?)x.Version, ct);
+            if (latest is null) return Results.NotFound();
+            if (parent.Version != latest) return Changed();
+        }
+        var version = (input.Parent?.Version ?? 0) + 1;
+        db.ApplicationVersions.Add(new() { OrganizationId = org, DefinitionId = id, Version = version,
+            Name = definition.Name, Document = document, CreatedUtc = DateTime.UtcNow });
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException)
+        {
+            if (await versions.AnyAsync(v => v.Version == version, ct)) return Changed();
+            throw;
+        }
+        return Results.Ok(new SavedDefinition(new(id, version), definition));
+    }
+}

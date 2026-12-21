@@ -518,7 +518,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
       } })
     break qualification
   }
-  if (process.argv.includes('--application-composer')) {
+  if (process.argv.includes('--application-composer') || process.argv.includes('--application-definitions')) {
     const { proveComposer } = await import('./application-composer.mjs')
     const org = owner.project.organizationId
     if (process.env.PACKBOAT_PILOT_SUBNET_SERVICES)

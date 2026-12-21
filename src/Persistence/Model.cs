@@ -152,6 +152,7 @@ public sealed class Operation
 
 public abstract class PortalDb(DbContextOptions options) : DbContext(options)
 {
+    public DbSet<ApplicationVersion> ApplicationVersions => Set<ApplicationVersion>();
     public DbSet<Organization> Organizations => Set<Organization>();
     public DbSet<Membership> Memberships => Set<Membership>();
     public DbSet<OrganizationInvitation> Invitations => Set<OrganizationInvitation>();
@@ -172,6 +173,12 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
 
     protected override void OnModelCreating(ModelBuilder model)
     {
+        model.Entity<ApplicationVersion>(entity =>
+        {
+            entity.HasKey(x => new { x.OrganizationId, x.DefinitionId, x.Version });
+            entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId);
+            entity.Property(x => x.Name).HasMaxLength(80);
+        });
         MonitoringModel.Configure(model);
         ConnectedSystemModel.Configure(model, Database.IsSqlServer());
         model.Entity<Organization>(entity =>

@@ -13,6 +13,8 @@ An operator can now run one image without designing a diagram, then add a second
 
 [Single image](quick-deploy.png) · [Compose](composer.png) · [Mobile](composer-mobile.png) · [Dark](composer-dark.png) · [Review](composer-review.png)
 
+[Save and reopen a version](versions.md) to reuse a graph with fresh deployment inputs.
+
 ## Ownership and limits
 
 The following applies to ordinary service connections. For scoped database access and lifecycle protection, see [workspace resources](../workspace-resources/README.md).
@@ -35,7 +37,7 @@ On 21 December 2026 the local merge `d21c77e` preserved both the Docker checkpoi
 | .NET and web builds, [artwork checks](../../../tests/harbor-art.mjs) and [OCI checks](../../../tests/OciRegistryChecks/Program.cs) | Passed. The .NET build reported ASPIRE010. Restore used the local cache with NuGet auditing off. The earlier dependency advisory below remains unassessed. |
 | [Shared MongoDB runtime](../workspace-resources/README.md#local-evidence--21-december-2026) and public Docker Hub | Earlier pilot evidence. The merge left the runner, persistence, runtime UI and these two tests unchanged. The live database and public registry suites were not repeated during consolidation. |
 
-The [composer draft](../../../src/Web/src/runtime/application.ts) can hold transient secret values. The [deployment receipt](../../../src/Persistence/ContainerApplications.cs) identifies concrete launches. Neither is safe to reuse as a portable definition. The [Score example](../../../samples/score/README.md) already expresses a workload's database requirement. The [identity decision](../../product/decisions/0002-system-identities.md) already separates logical services from environmental placements. How the composer should persist editable intent across those boundaries is still open.
+The [composer draft](../../../src/Web/src/runtime/application.ts) can hold transient secret values. The [deployment receipt](../../../src/Persistence/ContainerApplications.cs) identifies concrete launches. Neither is safe to reuse as a portable definition. The [Score example](../../../samples/score/README.md) already expresses a workload's database requirement. The [identity decision](../../product/decisions/0002-system-identities.md) already separates logical services from environmental placements. The subsequent [application definition decision](../../product/decisions/0009-application-definitions.md) records how the composer now saves editable intent.
 
 ## Local verification · 21 December 2026
 

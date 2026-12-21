@@ -1,3 +1,4 @@
+import type { ImagePin, VersionRef } from './definitions'
 import { request } from '../api'
 import type { ExternalImage, RegistrySource } from './registryImage'
 
@@ -7,7 +8,7 @@ export type Member = {
 }
 export type Binding = { scope:string; prefix:string; database?:string; username?:string; previousScope?:string | null }
 export type Edge = { binding?:Binding | null; consumer: string; provider: string; variable: string; format: 'host'|'host-port'|'port'|'http'|'https'|'tcp'; port: number | null }
-export type Application = { resourceOnly?:boolean; id: string; revision: string; name: string; members: Member[]; connections?: Edge[] | null }
+export type Application = { definition?:VersionRef; resourceOnly?:boolean; id: string; revision: string; name: string; members: Member[]; connections?: Edge[] | null }
 export type Receipt = { application: Application; phase: string; error?: string }
 export type Observation = { receipt: Receipt; status: string; states: string[]; ports: (number|null)[]; checks: (string|null)[] }
 export type Review = { application: Application; ticket: string }
@@ -15,6 +16,7 @@ export type Client = { root: string; token: string }
 export type ImageInfo = { source: ExternalImage; ports: number[]; volumes: string[]; variables: string[] }
 export type Variable = { name: string; value: string; secret: boolean }
 export type Draft = {
+  pin?: ImagePin; requirement?:string
   resource?: { kind:string; password:string }; resourceKind?:string
   key: string; service: string; image: string; sourceId: string; info?: ImageInfo; launchId?: string
   endpoint: 'none'|'http'|'tcp'; port: string; path: string; check: string; user: string

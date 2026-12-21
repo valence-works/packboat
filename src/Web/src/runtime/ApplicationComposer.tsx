@@ -4,7 +4,8 @@ import { EntityIcon, Panel } from '../design/Primitives'
 import type { ContainerService, RuntimeSources } from './registryImage'
 import { address, blank, connections, imageInput, message, post, type Application, type Client, type Draft,
   type Edge, type Observation, type Member, type Receipt, type Review } from './application'
-import { ResourcePicker } from './ResourcePicker'
+import { assignments, describe, restore, versionPath, type SavedDefinition } from './definitions'
+import { AssignResource, ResourcePicker } from './ResourcePicker'
 import { ServiceEditor } from './ServiceEditor'
 import { ServiceGraph } from './ServiceGraph'
 
@@ -27,7 +28,7 @@ export function MemberFacts({member}: {member:Member}) {
 export function ReviewPlan({app, target}: {app: Application; target:string}) {
   return <div className="pc-fields">
     <h2>Review {app.name}</h2>
-    <p>{target} · {app.members.length} service{app.members.length !== 1 && 's'} in startup order. Existing containers stay running.</p>
+    <p>{target} · {app.definition && <>Version {app.definition.version} · </>}{app.members.length} service{app.members.length !== 1 && 's'} in startup order. Existing containers stay running.</p>
     {app.members.map((member,i) => <section key={member.service} className="pa-review">
       <h3>{i+1}. {member.create ? 'Create' : 'Keep'} {member.service}</h3>
       <MemberFacts member={member}/>
@@ -39,38 +40,53 @@ export function ReviewPlan({app, target}: {app: Application; target:string}) {
   </div>
 }
 
-type Props = { items:Observation[]; client:Client; sources:RuntimeSources; base?:Application; quick:boolean; select:(id?:string) => void }
-export function ApplicationComposer({client, items, sources, base, quick, select}: Props) {
+type Props = { saved?:SavedDefinition; onSaved?:(saved:SavedDefinition)=>void; items:Observation[]; client:Client; sources:RuntimeSources; base?:Application; quick:boolean; select:(id?:string) => void }
+export function ApplicationComposer({client, items, sources, base, quick, select, saved, onSaved}: Props) {
+  const [initial] = useState(() => saved && restore(saved.definition,sources))
   const [canvas,setCanvas] = useState(!quick)
   const fresh = () => blank(sources.sources[0]?.id ?? '')
-  const [name,setName] = useState(base?.name ?? '')
-  const [services,setServices] = useState<Draft[]>(() => base ? base.members.map(m => ({
+  const [name,setName] = useState(saved?.definition.name ?? base?.name ?? '')
+  const [services,setServices] = useState<Draft[]>(() => initial?.rows ?? (base ? base.members.map(m => ({
     ...fresh(),key:m.launch.id,resourceKind:m.resourceKind ?? undefined, service:m.service,launchId:m.launch.id,image:m.launch.source.image
-  })) : [fresh()])
+  })) : [fresh()]))
   const [existing,setExisting] = useState<ContainerService[]>()
   const [selected,setSelected] = useState(services[0].key)
-  const [edges,setEdges] = useState<Edge[]>([])
+  const [edges,setEdges] = useState<Edge[]>(initial?.edges ?? [])
   const [resourceConsumer,setResourceConsumer] = useState('')
   const [editing,setEditing] = useState<Edge>()
   const [review,setReview] = useState<Review>()
   const [busy,setBusy] = useState(false)
+  const [saving,setSaving] = useState(false)
+  const [pinned,setPinned] = useState(() => saved && JSON.stringify(describe(saved.definition.name,services,edges)))
+  let changed = false
+  if (saved) {
+    try { changed = JSON.stringify(describe(name,services,edges)) !== pinned }
+    catch { changed = true }
+  }
+  const missing = services.flatMap(d => [
+    ...d.variables.filter(v => v.secret && !v.value).map(v => ({key:d.key,label:d.service+' · '+v.name})),
+    ...(d.mount && !d.volume ? [{key:d.key,label:d.service+' · volume'}] : []),
+    ...(d.resourceKind && !d.launchId && (!d.resource || !d.service || !d.resource.password) ?
+      [{key:d.key,label:(d.requirement ?? d.service)+' · server'}] : [])
+  ])
   const [error,setError] = useState('')
   const [confirmRemoval,askRemoval] = useState(false)
   const ids = new Map(services.map(s => [s.key,s]))
   const current = ids.get(selected)
   const fixed = base?.members.find(m => m.launch.id === current?.launchId)
   const old = base ? connections(base) : []
-  const label = (id:string) => ids.get(id)?.service || 'New service'
+  const label = (id:string) => ids.get(id)?.requirement || ids.get(id)?.service || 'New service'
   const resolve = (e:Edge) => ({...e,consumer:label(e.consumer),provider:label(e.provider)})
   const graph = [...old,...edges.map(resolve)]
   const index = selected.startsWith('link-') ? Number(selected.slice(5)) : -1
   const ordinary = services.filter(s => !s.resourceKind)
   const candidates = ordinary.filter(s => !s.launchId)
+  const reusable = !base && ordinary.length === candidates.length
   const unbound = candidates.filter(s => !edges.some(e => e.binding && e.consumer === s.key))
   const available = existing?.filter(s => s.status === 'Running' && !s.managedResource && !services.some(d => d.service === s.serviceName))
   const nodes = services.map(s => ({
-    id:s.key,name:s.service,image:s.image,storage:!!s.resourceKind || !!s.volume || !!base?.members.find(m => m.launch.id === s.launchId)?.launch.source.container?.volume,
-    meta:base?.members.some(m => m.launch.id === s.launchId) ? 'Running' : s.launchId ? 'Shared' : s.endpoint === 'none' ? 'Private' : 'Local '+s.endpoint.toUpperCase()
+    id:s.key,name:s.requirement || s.service,image:s.image,database:!!s.resourceKind,
+    meta:base?.members.some(m => m.launch.id === s.launchId) ? 'Running' : s.launchId ? 'Shared' : s.requirement && !s.resource ? 'Choose server' : s.endpoint === 'none' ? 'Private' : 'Local '+s.endpoint.toUpperCase()
   }))
   useEffect(() => {
     const controller = new AbortController()
@@ -114,12 +130,39 @@ export function ApplicationComposer({client, items, sources, base, quick, select
     if (reaches(e.provider)) return setError('This connection creates a cycle. Choose another service.')
     setEdges(next); choose(e.consumer)
   }
+  async function save() {
+    setSaving(true); setError('')
+    try {
+      const definition = describe(name,services,edges)
+      const next = await post<SavedDefinition>(client,'/definitions',{definition,parent:saved?.reference})
+      setPinned(JSON.stringify(definition))
+      setName(definition.name)
+      onSaved?.(next)
+    } catch (reason) {setError(message(reason))}
+    finally {setSaving(false)}
+  }
   async function submit() {
     setBusy(true); setError('')
     try {
       if (review) {
         const receipt = await post<Receipt>(client,'',{ticket:review.ticket})
         select(receipt.application.id)
+        return
+      }
+      if (!saved && !base) {
+        const unassigned = services.find(d => d.requirement && !d.resource && !d.launchId)
+        if (unassigned) {
+          choose(unassigned.key)
+          throw Error('Choose a server before reviewing, or save this version to deploy later.')
+        }
+      }
+      if (saved) {
+        if (changed) throw Error('Save your edits as a new version before reviewing.')
+        if (missing.length) {
+          choose(missing[0].key)
+          throw Error('Complete the deployment inputs before review.')
+        }
+        setReview(await post<Review>(client,versionPath(saved.reference)+'/review',assignments(services,saved.definition)))
         return
       }
       const names = new Set<string>()
@@ -136,7 +179,8 @@ export function ApplicationComposer({client, items, sources, base, quick, select
             volume:d.volume.trim() || null, mountPath:d.mount.trim() || null, variables:d.variables}}
       })
       setReview(await post<Review>(client,'/review',{name:name.trim() || services[0].service, applicationId:base?.id,
-        revision:base?.revision, services:body, connections:edges.map(resolve)}))
+        revision:base?.revision, services:body, connections:edges.map(e=>({...e,
+          consumer:ids.get(e.consumer)!.service,provider:ids.get(e.provider)!.service}))}))
     } catch (reason) { setError(message(reason)) }
     finally { setBusy(false) }
   }
@@ -144,6 +188,8 @@ export function ApplicationComposer({client, items, sources, base, quick, select
   const actions = <div className="pa-actions">
     <button className="primary" type="button" disabled={busy || selected === 'resource' || !!editing || !!base && services.length === base.members.length}
       onClick={submit}>{busy ? review ? 'Deploying…' : 'Reviewing…' : review ? 'Deploy application' : 'Review deployment'}</button>
+    {reusable && !review && <button className="secondary" type="button" disabled={saving || busy || selected === 'resource' || !!editing || !!saved && !changed}
+      onClick={save}>{saving ? 'Saving…' : saved ? 'Save new version' : 'Save version'}</button>}
     {review && <button className="secondary" type="button" disabled={busy} onClick={() => {setReview(undefined);setError('')}}>Back to editing</button>}
     <button className="secondary" type="button" disabled={busy} onClick={cancel}>Cancel</button>
   </div>
@@ -153,19 +199,27 @@ export function ApplicationComposer({client, items, sources, base, quick, select
   const editor = current && <ServiceEditor key={current.key} sources={sources.sources} draft={current} client={client} change={change}
     locked={!!fixed} remove={!fixed && services.length>1 ? () => askRemoval(true) : undefined}
     connect={ordinary.length>1 && !current.launchId ? connect : undefined}/>
-  return <fieldset className="pc-compose" disabled={busy}>
+  return <fieldset className="pc-compose" disabled={busy || saving}>
     <div className="pa-row pc-top">
       <label>Application name<input className="field" placeholder={services[0]?.service || 'Defaults to service name'} disabled={!!base} value={name} onChange={e => setName(e.target.value)}/></label>
       <span className="pc-target"><EntityIcon kind="target" size={24}/>{sources.target}</span>
       {canvas && actions}
     </div>
+    {reusable && <div className="pc-version">
+      {saved && <strong role="status">{changed ? 'Editing version ' : 'Saved version '}{saved.reference.version}</strong>}
+      <small>{changed ? 'Save a new version to review your changes. Running deployments stay unchanged.' :
+        'Versions include ordinary settings. Secret values, servers and volume names stay with this deployment.'}</small>
+      {saved && !!missing.length && <div className="pa-actions"><small>Still needed</small>
+        {missing.map(item => <button type="button" key={item.label} className="pc-text" onClick={()=>choose(item.key)}>{item.label}</button>)}
+      </div>}
+    </div>}
     {error && <p role="alert" className="notice">{error}</p>}
     {canvas ? <div className="pc-flex">
       <div className="pc-board"><div className="pa-actions pc-tools">
         <button type="button" className="secondary" onClick={() => add(fresh())}>+ Add image</button>
         {!!sources.databaseProviders?.length && <button type="button" className="secondary" disabled={!unbound.length}
           onClick={() => {setResourceConsumer(current && unbound.includes(current) ? current.key : unbound[0].key);choose('resource')}}>Add resource</button>}
-        <button type="button" className="secondary" onClick={() => choose('existing')}>Use existing</button>
+        {!saved && <button type="button" className="secondary" onClick={() => choose('existing')}>Use existing</button>}
         <button type="button" className="secondary" onClick={connect} disabled={ordinary.length<2 || !candidates.length}>Connect</button>
         <small>{services.length} service{services.length !== 1 && 's'} · {graph.length} connection{graph.length !== 1 && 's'}</small>
       </div>
@@ -183,13 +237,14 @@ export function ApplicationComposer({client, items, sources, base, quick, select
             if (!remaining.length) remaining.push(fresh())
             setServices(remaining); setEdges(links); choose(remaining[0].key)
           }}>Remove from draft</button><button type="button" className="secondary" onClick={() => askRemoval(false)}>Keep service</button>
-        </div> : selected === 'resource' ? <ResourcePicker consumers={unbound} initial={resourceConsumer} services={services} items={items}
+        </div> : selected === 'resource' ? <ResourcePicker allowDeferred={!base} consumers={unbound} initial={resourceConsumer} services={services} items={items}
           providers={sources.databaseProviders} cancel={() => choose(resourceConsumer)} accept={(row,edge) => {
             if (!ids.has(row.key)) setServices([...services,row])
             setEdges([...edges,edge]);choose('link-'+graph.length)
           }}/> : current?.resourceKind ? <div className="pc-fields">
+            {current.requirement ? <AssignResource row={current} items={items} change={change}/> : <>
             <h3>{current.service}</h3><span>{current.image} · {current.launchId && !fixed?.owned ? 'Workspace resource' : 'Dedicated resource'}</span>
-            <small>Private network · Persistent storage</small>
+            <small>Private network · Persistent storage</small></>}
             {!fixed && <button type="button" className="secondary" onClick={() => askRemoval(true)}>Remove from draft</button>}
           </div> : selected === 'existing' ? <div className="pc-fields">
           <h3>Use an existing service</h3><small>Shared services keep their current settings and stay running on removal.</small>

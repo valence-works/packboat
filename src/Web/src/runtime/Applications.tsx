@@ -7,7 +7,9 @@ import type { WorkspaceLocation } from '../workspace/navigation'
 import type { RuntimeSources } from './registryImage'
 import './applications.css'
 
-import { ApplicationComposer, MemberFacts } from './ApplicationComposer'
+import { SavedApplications, VersionEditor } from './SavedApplications'
+import { versionRoute } from './definitions'
+import { MemberFacts } from './ApplicationComposer'
 import { Resources, BindingInspector } from './Resources'
 import { ServiceGraph } from './ServiceGraph'
 import { CreateApplication } from './examples/Starters'
@@ -32,7 +34,8 @@ export default function Applications({ organization, route, token, navigate }: N
   const [removing, setRemoving] = useState<string>()
   const id = route.runtimeApplication
   const editing = id?.startsWith('extend-') ? id.slice(7) : undefined
-  const creating = id === 'new' || id === 'image' || id === 'compose' || !!editing
+  const version = id?.startsWith('version-')
+  const creating = version || id === 'new' || id === 'image' || id === 'compose' || !!editing
   const location = (runtimeApplication?: string): WorkspaceLocation => ({ view:'applications', organization:organization.id, runtimeApplication })
   const select = (value?: string) => { setItems(undefined); navigate(location(value)); setRefresh(x => x + 1) }
 
@@ -72,7 +75,7 @@ export default function Applications({ organization, route, token, navigate }: N
     <header className="pa-row pc-heading"><div>
       {creating && <WorkspaceLink route={location(editing)} navigate={navigate} className="pc-text">← Applications</WorkspaceLink>}
       <h1>{editing ? 'Extend '+(selected?.receipt.application.name ?? 'application') : id === 'image' ? 'Deploy an image' :
-        id === 'compose' ? 'Compose application' : creating ? 'Create application' : 'Applications'}</h1>
+        version ? 'Saved application' : id === 'compose' ? 'Compose application' : creating ? 'Create application' : 'Applications'}</h1>
       {!creating && <p>Run a single image or connect services on the same network.</p>}
     </div>
       {!creating && sources?.enabled && sources.canManage && <div className="pa-actions">
@@ -86,9 +89,10 @@ export default function Applications({ organization, route, token, navigate }: N
       : creating && !sources.canManage ? <EmptyState title="Deployment access required">Ask a workspace owner to deploy an application.</EmptyState>
       : editing && !selected ? <EmptyState title="Application unavailable"/>
       : id === 'new' ? <CreateApplication client={{root,token}} sources={sources} items={items} select={select}/>
-      : creating ? <ApplicationComposer key={id} items={all!} client={{root,token}} sources={sources} quick={id === 'image'} base={editing ? selected?.receipt.application : undefined} select={select}/>
+      : creating ? <VersionEditor route={id!} location={location} navigate={navigate} items={all!} client={{root,token}} sources={sources} quick={id === 'image'} base={editing ? selected?.receipt.application : undefined} select={select}/>
       : <>
-        <div className="pa-row pc-subhead"><strong>{items.length} {items.length === 1 ? 'application' : 'applications'} · {sources.target}</strong>
+        {sources.canManage && !id && <SavedApplications root={root} location={location} navigate={navigate}/>}
+        <div className="pa-row pc-subhead"><strong>{items.length} {items.length === 1 ? 'deployment' : 'deployments'} · {sources.target}</strong>
           {sources.canManage && <WorkspaceLink className="pc-text" route={location('new')} navigate={navigate}>Group services or use an example</WorkspaceLink>}</div>
         {items.length > 1 && <nav aria-label="Your applications" className="pa-actions">
           {items.map(({receipt:{application:app},status}) =>
@@ -102,7 +106,7 @@ export default function Applications({ organization, route, token, navigate }: N
             else { if (phase === 'Removing') setRemoving(selected.receipt.application.id); setRefresh(x => x+1) }
           }}/>
           : id ? <EmptyState title="Application unavailable" action={<WorkspaceLink route={location()} navigate={navigate} className="secondary">All applications</WorkspaceLink>}/>
-          : <EmptyState title="No applications yet" icon="blueprint">Start with an image from a registry. You can add services to it later.</EmptyState>}
+          : <EmptyState title="No deployments yet" icon="blueprint">Start with an image from a registry. You can add services to it later.</EmptyState>}
       </>}
   </section>
 }
@@ -135,7 +139,7 @@ function ApplicationDetail({item, items, client, organization, navigate, canMana
     const state = status === 'Deploying' && states[i] === 'Missing' ? 'Pending' : states[i]
     const {image,reference} = m.launch.source
     return {id:m.service, name:m.service, image:image+(reference.startsWith('sha256:') ? '@' : ':')+reference,
-      storage:!!m.launch.source.container?.volume, warning:checks[i] === 'Failed',
+      database:!!m.resourceKind, warning:checks[i] === 'Failed',
       state, meta:(m.owned ? 'Owned' : 'Shared')+' · '+(checks[i] === 'Failed' ? 'Unready' : state)}
   })
   async function apply(choice: Action) {
@@ -153,6 +157,8 @@ function ApplicationDetail({item, items, client, organization, navigate, canMana
       <div className="pa-row">
         <h2>{app.name} {badge(status)}</h2>
         <div className="pa-actions">
+          {app.definition && canManage && <WorkspaceLink className="pc-text" route={{view:'applications',organization:organization.id,
+            runtimeApplication:versionRoute(app.definition)}} navigate={navigate}>From version {app.definition.version}</WorkspaceLink>}
           {open >= 0 && <a className="secondary" href={'http://127.0.0.1:'+ports[open]+app.members[open].launch.appPath} target="_blank" rel="noreferrer">Open app ↗</a>}
           {canManage && item.receipt.phase === 'Active' && states.every(s => s === 'Running') &&
             <WorkspaceLink className="secondary" route={{view:'applications',organization:organization.id,runtimeApplication:'extend-'+app.id}} navigate={navigate}>Add services</WorkspaceLink>}

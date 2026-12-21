@@ -29,6 +29,8 @@ public sealed record ApplicationConnection(string Consumer, string Provider, str
 public sealed record ContainerApplication(Guid Id, string Name, ApplicationMember[] Members, string? Profile = null,
     ApplicationConnection[]? Connections = null, Guid Revision = default, bool ResourceOnly = false)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DefinitionReference? Definition { get; init; }
     public const int MaxMembers = 32;
 
     public bool IsOrdered()

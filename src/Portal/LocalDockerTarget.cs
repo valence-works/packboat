@@ -47,7 +47,10 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
     private static IResult Changed() => Results.Conflict(new { error = "An image, service or review changed. Refresh and review the application again." });
     private static IResult Invalid(string error) => Results.BadRequest(new { error });
 
-    public async Task<IResult> ReviewAsync(Guid org, ApplicationDraft draft, HttpContext http, CancellationToken ct)
+    public Task<IResult> ReviewAsync(Guid org, ApplicationDraft draft, HttpContext http, CancellationToken ct) =>
+        ReviewCoreAsync(org, draft, http, ct, null);
+
+    private async Task<IResult> ReviewCoreAsync(Guid org, ApplicationDraft draft, HttpContext http, CancellationToken ct, DefinitionReference? definition)
     {
         if (draft.Name is not { Length: > 0 and <= 80 } || draft.Name.Trim() != draft.Name || draft.Name.Any(char.IsControl))
             return Invalid("Enter an application name of up to 80 characters.");
@@ -98,6 +101,8 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
                 return Invalid("Another application owns this service. Select shared access instead.");
             var resource = existing.SingleOrDefault(x => x.Receipt.Application.Members.Any(m =>
                 m.Owned && m.Launch.Id == run.Launch.Id && m.ResourceKind is not null))?.Receipt;
+            if (current.RequiredKind is not null && resource?.Application.Members[0].ResourceKind != current.RequiredKind)
+                return Invalid("The selected resource does not meet the saved requirement.");
             if (resource is not null && (!resource.Application.ResourceOnly || resource.Phase != "Active"))
                 return Invalid("Use an active workspace resource. A dedicated resource belongs to its application.");
             members.Add(new(run.Launch, current.Owned, false, current.ReadinessPath, resource?.Application.Members[0].ResourceKind));
@@ -148,7 +153,7 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
         }
 
         var app = new ContainerApplication(draft.ApplicationId ?? Guid.NewGuid(), draft.Name, members.ToArray(),
-            Connections: [.. original?.Application.Connections ?? [], .. connections], Revision: Guid.NewGuid(), ResourceOnly: draft.ResourceOnly);
+            Connections: [.. original?.Application.Connections ?? [], .. connections], Revision: Guid.NewGuid(), ResourceOnly: draft.ResourceOnly) { Definition = definition ?? original?.Application.Definition };
         if (!app.ResourceOnly && app.Members.Any(m => m.ResourceKind is not null &&
             !app.Connections!.Any(e => e.Provider == m.Service && e.Binding is not null)))
             return Invalid("Connect each resource to a consumer or remove it from this application.");
