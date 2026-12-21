@@ -24,7 +24,7 @@ In **Business map**, choose **Layered map** to move from environments through co
 
 From an application placement in **Environments** or **Business map**, open its template deployment review in Workbench. Inspect the destination, exact image digest, storage and probe before confirming. Open the recorded launch from the deployment receipt. [Signed-in desktop and mobile walkthrough](docs/reviews/workbench-placement-deployment/README.md)
 
-In **Projects → New project**, choose a stock application, an existing image, or a custom build. A custom project can be saved before choosing its base image, package feed or registry. After verifying a build, connect an organization registry and review the exact destination before publishing. [First project walkthrough](docs/reviews/project-onboarding/README.md)
+In **Projects → New project**, start a custom build or use an existing image from a registry or stock template. You can save a custom project with just a name. Choose **Open build plan**, then select a base image when prompted. Saving project settings returns you to the plan to add packages. After verifying a build, connect an organization registry and review the exact destination before publishing. [First project walkthrough](docs/reviews/project-onboarding/README.md)
 
 Choose **Preview monitoring** in Deployments or in **Workbench → Releases** to review adding an HTTP monitor to a saved application. Choose the environment and application, then **Preview changes**. Workbench lists the proposed actions in dependency order. The review shows the expected data impact and what still needs verification before deployment. [Change-preview decision](docs/product/decisions/0003-deployment-change-preview.md)
 
@@ -71,7 +71,7 @@ dotnet run --project src/AppHost
 
 Open `http://localhost:5315` and sign in as `acme-dev` or `contoso-dev` with password `nuplane-local-only`. These are local development fixtures. Each account sees its own organization's `hello-host` project. Use **Appearance** to choose Light, Dark, or follow your system setting. The realm disables public registration.
 
-Choose **Workbench**, open **Build a new version** in the project, upload `.artifacts/packages/Acme.Hello.0.1.0.nupkg`, and review the plan. Choose **Build image**, then choose **Publish candidate**. Copy the Docker run command from the published candidate, then open `http://127.0.0.1:8080/demo/hello`.
+From **Projects**, open **hello-host → Build and publish** and choose `.artifacts/packages/Acme.Hello.0.1.0.nupkg` using **Choose NuGet package**. Review the build plan, choose **Build image**, then choose **Publish candidate**. Copy the Docker run command from the published candidate, then open `http://127.0.0.1:8080/demo/hello`.
 
 ### Launch a published image from the Harbor
 

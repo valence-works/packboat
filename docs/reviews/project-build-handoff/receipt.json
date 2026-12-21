@@ -1,0 +1,53 @@
+[
+  {
+    "viewport": [
+      1440,
+      940
+    ],
+    "touch": false,
+    "verified": [
+      "fresh sign-in",
+      "starting point choices",
+      "save focus",
+      "next action",
+      "cancel",
+      "Back and Forward",
+      "reload",
+      "optional package discovery",
+      "zero navigation writes",
+      "no horizontal overflow",
+      "simulated 409 retains settings",
+      "real save and resume",
+      "package discovery after save"
+    ]
+  },
+  {
+    "viewport": [
+      320,
+      840
+    ],
+    "touch": true,
+    "verified": [
+      "fresh sign-in",
+      "starting point choices",
+      "save focus",
+      "next action",
+      "cancel",
+      "Back and Forward",
+      "reload",
+      "optional package discovery",
+      "zero navigation writes",
+      "no horizontal overflow",
+      "real save and resume",
+      "package discovery after save"
+    ]
+  },
+  {
+    "role": "Developer",
+    "verified": [
+      "base prerequisite visible",
+      "no organization settings action",
+      "package discovery remains available"
+    ]
+  }
+]

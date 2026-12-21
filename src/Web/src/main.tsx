@@ -231,8 +231,9 @@ function App() {
       projectPicker={<ProjectPicker projects={organizationProjects} project={project}
         choose={id => navigate({ ...route, project: id, operation: undefined, publicationReview:false })} />}
       configureProject={owner ? build => <WorkspaceLink route={{view:'projects',organization:organization.id,
-        project:project.id,configureProject:project.id,operation:build}} navigate={navigate} className="secondary">
-        {build ? 'Configure publication destination' : 'Configure project'}
+        project:project.id,configureProject:project.id,operation:build}} navigate={navigate}
+        className={!build && view === 'project' ? 'primary' : 'secondary'}>
+        {build ? 'Configure publication destination' : 'Choose a base image'}
       </WorkspaceLink> : undefined} />
     : view === 'registries' && route.registryResource ? <Suspense fallback={<p role="status">Opening registry…</p>}>
       <RegistryRecord key={organization.id} organization={organization} token={session.csrfToken} route={route} navigate={navigate}/>
@@ -240,6 +241,7 @@ function App() {
     : owner && (view === 'projects' || resourceView) ? <OrganizationWorkspace key={organization.id} organization={organization}
       section={resourceView ? resourceSections[resourceView] : 'Projects'} token={session.csrfToken}
       projects={organizationProjects} navigate={navigate} configureProject={route.configureProject} returnBuild={route.operation}
+      returnToPlan={Boolean(route.configureProject && locationState.project === route.configureProject)}
       onProjectsChanged={() => setMembershipRevision(value => value + 1)} />
     : resourceView && resourceLabel ? <MemberResources key={organization.id} organization={organization}
       kind={resourceSections[resourceView]} label={resourceLabel} />
