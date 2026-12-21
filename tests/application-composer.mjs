@@ -4,7 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
-export async function proveComposer({ owner, other, org, portalUrl, directory, docker, containers, localImages }) {
+export async function proveComposer({ owner, other, org, portalUrl, directory, docker, containers, localImages, kubernetes }) {
   const page = await owner.context.newPage()
   const root = portalUrl+'/api/orgs/'+org+'/runtime'
   const read = async path => (await page.request.get(root+path)).json()
@@ -18,7 +18,7 @@ export async function proveComposer({ owner, other, org, portalUrl, directory, d
   await writeFile(resolve(fixture,'Dockerfile'),`FROM node:24-alpine
 ENV MESSAGE=default-message
 EXPOSE 8080
-COPY relay.mjs /
+COPY --chmod=0644 relay.mjs /
 USER node
 CMD ["node","/relay.mjs"]
 `)
@@ -157,6 +157,11 @@ CMD ["node","/relay.mjs"]
       containers.push(consumer.containerId,provider.containerId)
       assert.deepEqual((await (await fetch('http://127.0.0.1:'+consumer.hostPort)).json()).peers,['origin'])
       await link('From version 1').waitFor()
+      if (kubernetes) {
+        const { proveKubernetes } = await import('./local-kubernetes.mjs')
+        await proveKubernetes({kubernetes,page,plan,first,path,post,read,screen,submit,field,link,button,key,
+          current,consumer,provider,portalUrl,org,deployed,directory})
+      }
       const newVersion = await post(library,{parent:second.reference,definition:{...second.definition,name:'Another version'}})
       assert.equal(newVersion.status(),200)
       assert.equal((await current('origin')).containerId,provider.containerId)

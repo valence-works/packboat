@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Kubernetes in the local runner
+
+With the optional [namespace-scoped runner module](decisions/0010-kubernetes-runner.md), open a saved stateless version, select the target and review both deployments under **Applications**. The [signed-in local proof](../reviews/application-composer/kubernetes.md) ran the same version and digest on Docker and a disposable kind cluster, verified a peer read and scoped secret, rejected stale and replayed reviews, cleaned up a partial failure after a runner restart, and preserved the original Docker deployment. Database grants, storage and configuration rollouts on Kubernetes remain open.
+
 ## Saved Harbor Notes with MongoDB · Docker
 
 The [signed-in test](../../tests/saved-resource.mjs) on local product revision `e9b48f5` closed the gap between the saved-version check and the original MongoDB pilot. [Review](../reviews/workspace-resources/saved-resource-review.png) · [Redacted runtime evidence](../reviews/workspace-resources/saved-resource.json). The next resource checks cover allocation identities, explicit read-only grants and revocation. Configuration work follows with versioned settings, protected secrets, named connections, selective rollout and interruption recovery. These checks stay distinct from Kubernetes qualification and the independent PostgreSQL work.
@@ -8,7 +12,7 @@ The [signed-in test](../../tests/saved-resource.mjs) on local product revision `
 
 On the consolidated local baseline `0a40490`, **Applications → Save version** records an immutable application design. Open any version, supply secrets, select storage and assign a database server at deployment. Saving edits leaves existing deployments alone. [Decision 0009](decisions/0009-application-definitions.md) records the boundary between the editor, portable inputs and deployment. The [walkthrough and signed-in checks](../reviews/application-composer/versions.md) cover Docker deployments with both SQLite and SQL Server as Packboat stores, as well as the limits of the database authoring test.
 
-This work remains local and independent of Elsa GA. Local Docker is the only enabled composer target. Kubernetes execution and importing Score workloads or ACS bundles into the editor are future work.
+This work remains local and independent of Elsa GA. Local Docker is the default target. Importing Score workloads or ACS bundles into the editor remains future work.
 
 ## Multi-target preparation · local Docker baseline
 

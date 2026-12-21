@@ -13,7 +13,7 @@ import { MemberFacts } from './ApplicationComposer'
 import { Resources, BindingInspector } from './Resources'
 import { ServiceGraph } from './ServiceGraph'
 import { CreateApplication } from './examples/Starters'
-import { address, connections, post, message, type Observation, type Client, type Receipt } from './application'
+import { address, connections, post, message, type Observation, type Client, type Receipt, type Target } from './application'
 
 type Navigation = { navigate: (next: WorkspaceLocation) => void; organization: Organization }
 type Action = 'remove' | 'ungroup' | 'recover'
@@ -28,6 +28,8 @@ export default function Applications({ organization, route, token, navigate }: N
   const root = '/api/orgs/' + organization.id + '/runtime'
   const [sources, setSources] = useState<RuntimeSources>()
   const [all, setItems] = useState<Observation[]>()
+  const [targets,setTargets] = useState<Target[]>([])
+  const [targetError,setTargetError] = useState('')
   const items = all?.filter(o => !o.receipt.application.resourceOnly)
   const [error, setError] = useState('')
   const [refresh, setRefresh] = useState(0)
@@ -47,7 +49,20 @@ export default function Applications({ organization, route, token, navigate }: N
       try {
         const access = await request<RuntimeSources>(root + '/sources', { signal })
         const groups = access.enabled ? await request<Observation[]>(root + '/applications', { signal }) : []
+        let available:Target[] = []
+        let warning = ''
+        if (access.enabled && route.view === 'applications') {
+          try {
+            available = (await request<Target[]>(root+'/applications/targets',{signal})).filter(t=>t.enabled)
+            if (!creating) for (const target of available.filter(t=>t.id !== 'local-docker')) {
+              const rows = await request<Observation[]>(root+'/applications?target='+encodeURIComponent(target.id),{signal})
+              groups.push(...rows.map(row=>({...row,target})))
+            }
+          } catch { warning = 'Some deployment targets could not be checked. Their status is unknown.' }
+        }
         if (signal.aborted) return
+        setTargets(available)
+        setTargetError(warning)
         setSources(access)
         setItems(groups)
         setError('')
@@ -59,7 +74,7 @@ export default function Applications({ organization, route, token, navigate }: N
     }
     void read()
     return () => { controller.abort(); clearTimeout(timer) }
-  }, [root, refresh, creating])
+  }, [root, refresh, creating, route.view])
 
   useEffect(() => {
     if (removing && items && !items.some(o => o.receipt.application.id === removing)) {
@@ -83,24 +98,25 @@ export default function Applications({ organization, route, token, navigate }: N
         <WorkspaceLink className="secondary" route={location('compose')} navigate={navigate}>Compose application</WorkspaceLink>
       </div>}
     </header>
+    {targetError && <p className="notice" role="status">{targetError}</p>}
     {error ? <div role="alert" className="notice">{error} <button className="secondary" onClick={() => setRefresh(x => x+1)}>Retry</button></div>
       : !sources || !items ? <p role="status">Loading applications…</p>
       : !sources.enabled ? <EmptyState icon="target" title="Local Docker is unavailable">Connect a local runner to manage applications.</EmptyState>
       : creating && !sources.canManage ? <EmptyState title="Deployment access required">Ask a workspace owner to deploy an application.</EmptyState>
       : editing && !selected ? <EmptyState title="Application unavailable"/>
       : id === 'new' ? <CreateApplication client={{root,token}} sources={sources} items={items} select={select}/>
-      : creating ? <VersionEditor route={id!} location={location} navigate={navigate} items={all!} client={{root,token}} sources={sources} quick={id === 'image'} base={editing ? selected?.receipt.application : undefined} select={select}/>
+      : creating ? <VersionEditor route={id!} location={location} navigate={navigate} targets={targets} items={all!} client={{root,token}} sources={sources} quick={id === 'image'} base={editing ? selected?.receipt.application : undefined} select={select}/>
       : <>
         {sources.canManage && !id && <SavedApplications root={root} location={location} navigate={navigate}/>}
-        <div className="pa-row pc-subhead"><strong>{items.length} {items.length === 1 ? 'deployment' : 'deployments'} · {sources.target}</strong>
+        <div className="pa-row pc-subhead"><strong>{items.length} {items.length === 1 ? 'deployment' : 'deployments'} · {selected?.target?.name ?? sources.target}</strong>
           {sources.canManage && <WorkspaceLink className="pc-text" route={location('new')} navigate={navigate}>Group services or use an example</WorkspaceLink>}</div>
         {items.length > 1 && <nav aria-label="Your applications" className="pa-actions">
-          {items.map(({receipt:{application:app},status}) =>
+          {items.map(({receipt:{application:app},status,target}) =>
             <WorkspaceLink key={app.id} route={location(app.id)} navigate={navigate} current={selected?.receipt.application.id === app.id} className="secondary">
-              {app.name} {badge(status)}
+              {app.name} {targets.length>1 && ' · '+(target?.name ?? sources.target)} {badge(status)}
             </WorkspaceLink>)}
         </nav>}
-        {selected ? <ApplicationDetail key={selected.receipt.application.id + selected.receipt.application.revision} item={selected} items={items} client={{root,token}} organization={organization}
+        {selected ? <ApplicationDetail key={selected.receipt.application.id + selected.receipt.application.revision} item={selected} items={items} client={{root,token,target:selected.target?.id}} organization={organization}
           navigate={navigate} canManage={sources.canManage} onChange={phase => {
             if (phase === 'Removed') select()
             else { if (phase === 'Removing') setRemoving(selected.receipt.application.id); setRefresh(x => x+1) }
@@ -160,7 +176,7 @@ function ApplicationDetail({item, items, client, organization, navigate, canMana
           {app.definition && canManage && <WorkspaceLink className="pc-text" route={{view:'applications',organization:organization.id,
             runtimeApplication:versionRoute(app.definition)}} navigate={navigate}>From version {app.definition.version}</WorkspaceLink>}
           {open >= 0 && <a className="secondary" href={'http://127.0.0.1:'+ports[open]+app.members[open].launch.appPath} target="_blank" rel="noreferrer">Open app ↗</a>}
-          {canManage && item.receipt.phase === 'Active' && states.every(s => s === 'Running') &&
+          {canManage && !item.target && item.receipt.phase === 'Active' && states.every(s => s === 'Running') &&
             <WorkspaceLink className="secondary" route={{view:'applications',organization:organization.id,runtimeApplication:'extend-'+app.id}} navigate={navigate}>Add services</WorkspaceLink>}
         </div>
       </div>
@@ -181,11 +197,11 @@ function ApplicationDetail({item, items, client, organization, navigate, canMana
             {badge(states[index])}
             {checks[index] && <small>HTTP readiness · {checks[index]}</small>}
             {ports[index] && <code>127.0.0.1:{ports[index]}</code>}
-            {inspectable && <WorkspaceLink className="secondary" route={{view:'deployments', organization:organization.id, runtimeService:selected.service}} navigate={navigate}>Inspect deployment</WorkspaceLink>}
+            {inspectable && !item.target && <WorkspaceLink className="secondary" route={{view:'deployments', organization:organization.id, runtimeService:selected.service}} navigate={navigate}>Inspect deployment</WorkspaceLink>}
           </div>
         </> : edge && <div className="pa-facts">
           <h3>{edge.consumer} → {edge.provider}</h3>
-          {edge.variable && <code>{edge.variable}={address(edge)}</code>}
+          {edge.variable && <code>{edge.variable}={address(edge,app)}</code>}
           <span>{edge.port ? 'Internal port '+edge.port : 'Workspace network'} · <span>{checks[app.members.findIndex(m => m.service === edge.consumer)] === 'Passed' ?
             'HTTP readiness passed' : 'Declared connection'}</span></span>
           {edge.binding && <WorkspaceLink route={{view:'resources',organization:organization.id}} navigate={navigate} className="pc-text">View resources and consumers</WorkspaceLink>}
@@ -196,12 +212,13 @@ function ApplicationDetail({item, items, client, organization, navigate, canMana
       </div>
     </Panel>
     {error && !action && <p role="alert">{error}</p>}
-    {canManage && !transition && <div className="pa-actions">
+    {canManage && (!transition || item.target && status === 'Deploying') && <div className="pa-actions">
       {!action ? <>
-        {!app.members.some(m => m.resourceKind) && <button className="secondary" onClick={() => confirm('ungroup')}>Ungroup</button>}
+        {!item.target && !app.members.some(m => m.resourceKind) && <button className="secondary" onClick={() => confirm('ungroup')}>Ungroup</button>}
         {!!owned.length && <button className="secondary" disabled={blocked} onClick={() => confirm('remove')}>Remove application</button>}
       </> : <Panel title={action === 'remove' ? 'Remove ' + app.name + '?' : 'Ungroup ' + app.name + '?'}>
-        <p>{action === 'ungroup' ? 'Remove the grouping and leave all containers and data unchanged.'
+        <p>{item.target ? 'Remove the Pods, Services and Secrets for '+owned.join(', ')+' from '+item.target.name+'. Other deployments stay running.'
+          : action === 'ungroup' ? 'Remove the grouping and leave all containers and data unchanged.'
           : 'Stop and remove ' + owned.join(', ') + '. ' + (shared.length ? 'Keep ' + shared.join(', ') + '. ' : '') + (edges.some(e => e.binding) ? 'Revoke scoped access. ' : '') + 'Named volumes are retained.'}</p>
         <div className="pa-actions">
           <button className="primary" disabled={busy || action === 'remove' && blocked} onClick={() => apply(action)}>{action === 'remove' ? 'Confirm removal' : 'Confirm ungroup'}</button>

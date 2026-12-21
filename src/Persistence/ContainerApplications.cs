@@ -3,6 +3,8 @@ namespace Nuplane.Portal.Persistence;
 // A member pins one launch. Neither values nor registry credentials belong in the receipt.
 public sealed record ApplicationMember(BerthLaunch Launch, bool Owned, bool Create, string? ReadinessPath = null, string? ResourceKind = null)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? NetworkName { get; init; }
     public string Service => Launch.Source!.Container!.ServiceName!;
 
     public bool ValidReadiness() => ReadinessPath is null || Launch is { ContainerPort: not null, AppPath: not null } &&

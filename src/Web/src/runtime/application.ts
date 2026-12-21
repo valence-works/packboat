@@ -3,6 +3,7 @@ import { request } from '../api'
 import type { ExternalImage, RegistrySource } from './registryImage'
 
 export type Member = {
+  networkName?: string
   resourceKind?: string | null; service: string; owned: boolean; create: boolean; readinessPath?: string | null
   launch: { id: string; name: string; source: ExternalImage; containerPort: number | null; appPath: string | null }
 }
@@ -10,9 +11,10 @@ export type Binding = { scope:string; prefix:string; database?:string; username?
 export type Edge = { binding?:Binding | null; consumer: string; provider: string; variable: string; format: 'host'|'host-port'|'port'|'http'|'https'|'tcp'; port: number | null }
 export type Application = { definition?:VersionRef; resourceOnly?:boolean; id: string; revision: string; name: string; members: Member[]; connections?: Edge[] | null }
 export type Receipt = { application: Application; phase: string; error?: string }
-export type Observation = { receipt: Receipt; status: string; states: string[]; ports: (number|null)[]; checks: (string|null)[] }
-export type Review = { application: Application; ticket: string }
-export type Client = { root: string; token: string }
+export type Target = {id:string; name:string; enabled:boolean}
+export type Observation = { target?:Target; receipt: Receipt; status: string; states: string[]; ports: (number|null)[]; checks: (string|null)[] }
+export type Review = { application: Application; ticket: string; target?:string }
+export type Client = { root: string; token: string; target?:string }
 export type ImageInfo = { source: ExternalImage; ports: number[]; volumes: string[]; variables: string[] }
 export type Variable = { name: string; value: string; secret: boolean }
 export type Draft = {
@@ -26,17 +28,18 @@ export function blank(sourceId: string): Draft {
   return {key:crypto.randomUUID(), service:'', image:'', sourceId, endpoint:'none', port:'', path:'/', check:'',
     user:'', volume:'', mount:'', restart:'no', variables:[]}
 }
-export function post<T>({root, token}: Client, path: string, data: unknown) {
-  return request<T>(root + '/applications' + path, { method: 'POST',
+export function post<T>({root, token, target}: Client, path: string, data: unknown) {
+  return request<T>(root + '/applications' + path + (target ? '?target='+encodeURIComponent(target) : ''), { method: 'POST',
     headers: { 'X-CSRF': token, 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
 }
 export function message(error: unknown) {
   return error instanceof Error ? error.message : 'Unable to reach the local runner.'
 }
-export function address(edge: Edge) {
-  if (edge.format === 'host') return edge.provider
+export function address(edge: Edge, app?: Application) {
+  const provider = app?.members.find(m=>m.service === edge.provider)?.networkName ?? edge.provider
+  if (edge.format === 'host') return provider
   if (edge.format === 'port') return String(edge.port ?? '')
-  return (edge.format === 'host-port' ? '' : edge.format + '://') + edge.provider + ':' + (edge.port ?? '')
+  return (edge.format === 'host-port' ? '' : edge.format + '://') + provider + ':' + (edge.port ?? '')
 }
 export function connections(app: Application): Edge[] {
   const edges = [...(app.connections ?? [])]

@@ -4,7 +4,8 @@ import type { RegistrySource } from './registryImage'
 
 const sensitive = (name:string) => /password|secret|token|key|credential/i.test(name)
 
-export function ServiceEditor({client, sources, draft, change, remove, locked, connect}: {
+export function ServiceEditor({client, sources, draft, change, remove, locked, connect, cluster}: {
+  cluster?: boolean
   client: Client; sources: RegistrySource[]; draft: Draft; change: (patch:Partial<Draft>) => void
   remove?: () => void; locked?: boolean; connect?: () => void
 }) {
@@ -58,7 +59,7 @@ export function ServiceEditor({client, sources, draft, change, remove, locked, c
           <code>{info.source.digest.slice(0,19)}…</code></div>}
         <label>Service name<input className="field" value={draft.service} maxLength={48} placeholder="web" onChange={e => change({service:e.target.value})}/></label>
         <div className="pc-two"><label>Access<select value={draft.endpoint} className="field" onChange={e => change({endpoint:e.target.value as Draft['endpoint']})}>
-          <option value="none">Private</option><option value="http">Local HTTP</option><option value="tcp">Local TCP</option>
+          <option value="none">Private</option><option value="http">{cluster ? 'Internal' : 'Local'} HTTP</option><option value="tcp">{cluster ? 'Internal' : 'Local'} TCP</option>
         </select></label>
         {draft.endpoint !== 'none' && <label>Container port<input className="field" type="number" min="1" max="65535" value={draft.port} onChange={e => change({port:e.target.value})}/></label>}</div>
         {!!info?.ports.length && <div className="pc-tags"><small>Exposed TCP</small>{info.ports.map(port =>

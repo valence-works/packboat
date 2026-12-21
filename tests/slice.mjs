@@ -146,6 +146,7 @@ let browser
 let dispatchGate, observationGate
 let feed
 let workbenchAuthority
+let kubernetes
 qualification: try {
   const keycloakSource = JSON.parse(await readFile(resolve(root, 'src/AppHost/Realms/nuplane-realm.json'), 'utf8'))
   keycloakSource.clients[0].redirectUris = [portalUrl + '/signin-oidc']
@@ -522,11 +523,22 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   if (process.argv.includes('--application-composer') || process.argv.includes('--application-definitions')) {
     const { proveComposer } = await import('./application-composer.mjs')
     const org = owner.project.organizationId
+    if (process.argv.includes('--local-kubernetes')) {
+      assert.ok(!cloud && process.argv.includes('--application-definitions'))
+      const { prepareNamespace } = await import('./local-kubernetes.mjs')
+      kubernetes = await prepareNamespace({root,registry,org,docker,directory})
+      kubernetes.restart = async () => {
+        await stop(runner,'SIGKILL')
+        runner = start('Runner',runnerPort,{...runnerEnv,...kubernetes.env})
+        await checkHttp(runnerUrl+'/health')
+      }
+      await kubernetes.restart()
+    }
     if (process.env.PACKBOAT_PILOT_SUBNET_SERVICES)
       docker('network','create','--driver','bridge','--label','io.packboat.services=' + org,
         '--subnet',process.env.PACKBOAT_PILOT_SUBNET_SERVICES,'packboat-services-' + org.replaceAll('-',''))
     serviceNetworks.push(org)
-    await proveComposer({ owner, other:contoso, org, portalUrl, directory, docker, containers, localImages })
+    await proveComposer({ owner, other:contoso, org, portalUrl, directory, docker, containers, localImages, kubernetes })
     break qualification
   }
   if (process.argv.includes('--docker-hub')) {
@@ -1682,6 +1694,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   feed?.close()
   await browser?.close()
   for (const child of services) await stop(child, 'SIGKILL')
+  if (kubernetes) await kubernetes.cleanup()
   for (const containerId of containers) run(['docker', 'rm', '-f', containerId], false)
   for (const org of serviceNetworks) {
     const name = 'packboat-services-' + org.replaceAll('-','')

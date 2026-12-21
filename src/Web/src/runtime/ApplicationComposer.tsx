@@ -3,7 +3,7 @@ import { request } from '../api'
 import { EntityIcon, Panel } from '../design/Primitives'
 import type { ContainerService, RuntimeSources } from './registryImage'
 import { address, blank, connections, imageInput, message, post, type Application, type Client, type Draft,
-  type Edge, type Observation, type Member, type Receipt, type Review } from './application'
+  type Edge, type Observation, type Member, type Receipt, type Review, type Target } from './application'
 import { assignments, describe, restore, versionPath, type SavedDefinition } from './definitions'
 import { AssignResource, ResourcePicker } from './ResourcePicker'
 import { ServiceEditor } from './ServiceEditor'
@@ -15,7 +15,8 @@ export function MemberFacts({member}: {member:Member}) {
   return <div className="pa-facts">
     <strong>{member.service} · {member.owned ? 'Owned' : 'Shared'}</strong>
     <code>{source.image}{source.reference.startsWith('sha256:') ? '@' : ':'}{source.reference}</code>
-    <span>{source.platform} · {containerPort ? (appPath ? 'Local HTTP' : 'Local TCP') + ' → ' + containerPort + (appPath ?? '') : 'Private network'}</span>
+    <span>{source.platform} · {member.networkName ? 'Pod '+member.networkName+(containerPort ? ' · Internal port '+containerPort : '') :
+      containerPort ? (appPath ? 'Local HTTP' : 'Local TCP') + ' → ' + containerPort + (appPath ?? '') : 'Private network'}</span>
     {member.readinessPath && <span>Readiness · GET {member.readinessPath}</span>}
     {volume && <span>Volume {volume.name} at <code>{volume.mountPath}</code>{member.create && ' · ' + volume.state + ' at review'}</span>}
     {settings?.variables && <span>Variables · {settings.variables}</span>}
@@ -33,15 +34,20 @@ export function ReviewPlan({app, target}: {app: Application; target:string}) {
       <h3>{i+1}. {member.create ? 'Create' : 'Keep'} {member.service}</h3>
       <MemberFacts member={member}/>
       {connections(app).filter(e => e.consumer === member.service).map(e => <code className="pc-binding" key={e.variable}>
-        {e.variable ? e.variable+'='+address(e) : 'Depends on '+e.provider}
+        {e.variable ? e.variable+'='+address(e,app) : 'Depends on '+e.provider}
         {e.binding && <><br/>Database · {e.binding.database}<br/>Scoped user · {e.binding.username}</>}</code>)}
     </section>)}
-    <small>Only owned services are removed with this application. Named volumes are retained. Docker operators can inspect the environment. This review expires in 15 minutes.</small>
+    {app.members[0]?.networkName
+      ? <small>Cluster-internal access only. Each service runs in its own Pod with a private Secret for its settings. Deleted Pods are not automatically replaced. Review expires in 15 minutes.</small>
+      : <small>Only owned services are removed with this application. Named volumes are retained. Docker operators can inspect the environment. This review expires in 15 minutes.</small>}
   </div>
 }
 
 type Props = { saved?:SavedDefinition; onSaved?:(saved:SavedDefinition)=>void; items:Observation[]; client:Client; sources:RuntimeSources; base?:Application; quick:boolean; select:(id?:string) => void }
-export function ApplicationComposer({client, items, sources, base, quick, select, saved, onSaved}: Props) {
+export function ApplicationComposer({client, items, sources, base, quick, select, saved, onSaved, targets=[]}: Props & {targets?:Target[]}) {
+  const [target,setTarget] = useState('local-docker')
+  const cluster = target === 'kubernetes'
+  const destination = {...client,target:target === 'local-docker' ? undefined : target}
   const [initial] = useState(() => saved && restore(saved.definition,sources))
   const [canvas,setCanvas] = useState(!quick)
   const fresh = () => blank(sources.sources[0]?.id ?? '')
@@ -86,7 +92,7 @@ export function ApplicationComposer({client, items, sources, base, quick, select
   const available = existing?.filter(s => s.status === 'Running' && !s.managedResource && !services.some(d => d.service === s.serviceName))
   const nodes = services.map(s => ({
     id:s.key,name:s.requirement || s.service,image:s.image,database:!!s.resourceKind,
-    meta:base?.members.some(m => m.launch.id === s.launchId) ? 'Running' : s.launchId ? 'Shared' : s.requirement && !s.resource ? 'Choose server' : s.endpoint === 'none' ? 'Private' : 'Local '+s.endpoint.toUpperCase()
+    meta:base?.members.some(m => m.launch.id === s.launchId) ? 'Running' : s.launchId ? 'Shared' : s.requirement && !s.resource ? 'Choose server' : s.endpoint === 'none' ? 'Private' : (cluster ? 'Internal ' : 'Local ')+s.endpoint.toUpperCase()
   }))
   useEffect(() => {
     const controller = new AbortController()
@@ -145,7 +151,7 @@ export function ApplicationComposer({client, items, sources, base, quick, select
     setBusy(true); setError('')
     try {
       if (review) {
-        const receipt = await post<Receipt>(client,'',{ticket:review.ticket})
+        const receipt = await post<Receipt>(destination,'',{ticket:review.ticket})
         select(receipt.application.id)
         return
       }
@@ -162,7 +168,7 @@ export function ApplicationComposer({client, items, sources, base, quick, select
           choose(missing[0].key)
           throw Error('Complete the deployment inputs before review.')
         }
-        setReview(await post<Review>(client,versionPath(saved.reference)+'/review',assignments(services,saved.definition)))
+        setReview(await post<Review>(destination,versionPath(saved.reference)+'/review',assignments(services,saved.definition)))
         return
       }
       const names = new Set<string>()
@@ -193,19 +199,28 @@ export function ApplicationComposer({client, items, sources, base, quick, select
     {review && <button className="secondary" type="button" disabled={busy} onClick={() => {setReview(undefined);setError('')}}>Back to editing</button>}
     <button className="secondary" type="button" disabled={busy} onClick={cancel}>Cancel</button>
   </div>
-  if (review) return <Panel className="pc-review"><ReviewPlan app={review.application} target={sources.target}/>
+  if (review) return <Panel className="pc-review"><ReviewPlan app={review.application} target={review.target ?? sources.target}/>
     {error && <p role="alert" className="notice">{error}</p>}{actions}</Panel>
   if (!sources.sources.length) return <Panel title="No authorized image sources"><p>Connect an image registry for this workspace.</p><button className="secondary" onClick={cancel}>Back</button></Panel>
-  const editor = current && <ServiceEditor key={current.key} sources={sources.sources} draft={current} client={client} change={change}
+  const editor = current && <ServiceEditor key={current.key} cluster={cluster} sources={sources.sources} draft={current} client={client} change={change}
     locked={!!fixed} remove={!fixed && services.length>1 ? () => askRemoval(true) : undefined}
     connect={ordinary.length>1 && !current.launchId ? connect : undefined}/>
   return <fieldset className="pc-compose" disabled={busy || saving}>
     <div className="pa-row pc-top">
       <label>Application name<input className="field" placeholder={services[0]?.service || 'Defaults to service name'} disabled={!!base} value={name} onChange={e => setName(e.target.value)}/></label>
-      <span className="pc-target"><EntityIcon kind="target" size={24}/>{sources.target}</span>
+      {saved && targets.length > 1 ? <label>Deployment target<select className="field" value={target} onChange={e=>{
+        setTarget(e.target.value); setError('')
+        setServices(rows=>rows.map(d=>({...d,volume:'',launchId:undefined,resource:undefined,
+          variables:d.variables.map(v=>v.secret ? {...v,value:''} : v)})))
+      }}>{targets.map(t=><option key={t.id} value={t.id}
+        disabled={t.id==='kubernetes' && services.some(d=>d.resourceKind || d.mount)}>{t.name}</option>)}</select></label>
+        : <span className="pc-target"><EntityIcon kind="target" size={24}/>{sources.target}</span>}
       {canvas && actions}
     </div>
     {reusable && <div className="pc-version">
+      {saved && targets.length>1 && <small>Changing target clears deployment secrets, storage and server choices.</small>}
+      {saved && targets.length>1 && services.some(d=>d.resourceKind || d.mount) && <small>Kubernetes is unavailable for versions with storage or database requirements.</small>}
+      {cluster && <small>Internal access only. This pilot supports stateless services on Kubernetes.</small>}
       {saved && <strong role="status">{changed ? 'Editing version ' : 'Saved version '}{saved.reference.version}</strong>}
       <small>{changed ? 'Save a new version to review your changes. Running deployments stay unchanged.' :
         'Versions include ordinary settings. Secret values, servers and volume names stay with this deployment.'}</small>
@@ -217,7 +232,7 @@ export function ApplicationComposer({client, items, sources, base, quick, select
     {canvas ? <div className="pc-flex">
       <div className="pc-board"><div className="pa-actions pc-tools">
         <button type="button" className="secondary" onClick={() => add(fresh())}>+ Add image</button>
-        {!!sources.databaseProviders?.length && <button type="button" className="secondary" disabled={!unbound.length}
+        {!cluster && !!sources.databaseProviders?.length && <button type="button" className="secondary" disabled={!unbound.length}
           onClick={() => {setResourceConsumer(current && unbound.includes(current) ? current.key : unbound[0].key);choose('resource')}}>Add resource</button>}
         {!saved && <button type="button" className="secondary" onClick={() => choose('existing')}>Use existing</button>}
         <button type="button" className="secondary" onClick={connect} disabled={ordinary.length<2 || !candidates.length}>Connect</button>

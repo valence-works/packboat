@@ -25,6 +25,7 @@ builder.Services.AddSingleton<LocalBerths>(services => new(storage, registry, bu
     services.GetRequiredService<IHostApplicationLifetime>(), services.GetRequiredService<ILogger<LocalBerths>>(), services.GetServices<IResourceProvider>()));
 builder.Services.AddSingleton<LocalMonitoring>();
 builder.Services.AddSingleton<JobJournal>();
+KubernetesTarget.Register(builder.Services, builder.Configuration);
 builder.Services.AddSingleton<PresetJobs>();
 if (builder.Configuration["Testing:ReleaseVerificationFile"] is { Length: > 0 } verificationFile)
     builder.Services.AddSingleton(new VerificationGate(verificationFile));
@@ -64,6 +65,7 @@ var berths = app.MapGroup("/berths/{org:guid}/{project:guid}").AddEndpointFilter
         }
     });
 PresetJobs.Map(berths);
+KubernetesTarget.Map(berths, app.Services);
 LocalApplications.Map(berths, builder.Configuration, registry);
 LocalMonitoring.Map(berths);
 ConnectionChanges.Map(berths, builder.Configuration);

@@ -79,6 +79,8 @@ internal sealed class LocalBerthClient(HttpClient http, IWebHostEnvironment envi
             using var response = await http.SendAsync(request, ct);
             return response.StatusCode switch
             {
+                HttpStatusCode.Conflict when path.StartsWith("kubernetes/", StringComparison.Ordinal) =>
+                    Results.Conflict(new { error = "The Kubernetes destination or workload changed. Check its current state and review again." }),
                 HttpStatusCode.Conflict when path.StartsWith("applications", StringComparison.Ordinal) =>
                     Results.Conflict(new { error = path.EndsWith("/remove", StringComparison.Ordinal)
                         ? "Check for active bindings, shared consumers or an operation in progress before removal."

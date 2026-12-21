@@ -45,7 +45,7 @@ These runs used disposable local instances. The original preview and its deploym
 
 ## Current limits
 
-- The composer currently uses Local Docker. Registry reachability and platform compatibility must be established separately on another target. A loopback registry address has no implied meaning inside another cluster.
+- The [Kubernetes pilot](kubernetes.md) can also deploy stateless versions. Registry reachability and platform compatibility must be established separately on each target. A loopback registry address has no implied meaning inside another cluster.
 - Existing running services selected through **Use existing** are deployment-specific. This first versioning flow starts from image declarations. It cannot infer a reusable definition from a historical deployment receipt.
 - The initial resource adapter supports one managed database per consumer. The new browser test checks database authoring and assignment, while [the previous MongoDB pilot](../workspace-resources/README.md) covers scoped runtime access and recovery.
 - Score and ACS imports into the version editor remain future adapter work. The existing [Score experiment](../../../samples/score/README.md) and application requirements import are separate. No new public file format is required to save a version.

@@ -16,6 +16,7 @@ internal sealed record TargetInfo(string Id, string Name, bool Enabled);
 internal interface IApplicationTarget
 {
     TargetInfo Info { get; }
+    Task<TargetInfo?> DiscoverAsync(Guid org, CancellationToken ct) => Task.FromResult<TargetInfo?>(Info);
     Task<IResult> ListAsync(Guid org, CancellationToken ct);
     Task<IResult> InspectAsync(Guid org, SelectImage image, HttpContext http, CancellationToken ct);
     Task<IResult> ReviewAsync(Guid org, ApplicationDraft draft, HttpContext http, CancellationToken ct);
@@ -32,7 +33,8 @@ internal static partial class OciRuntimeEndpoints
     private static void MapApplications(RouteGroupBuilder runtime)
     {
         var group = runtime.MapGroup("/applications");
-        group.MapGet("/targets", (IEnumerable<IApplicationTarget> targets) => targets.Select(t => t.Info));
+        group.MapGet("/targets", async (Guid org, IEnumerable<IApplicationTarget> targets, CancellationToken ct) =>
+            (await Task.WhenAll(targets.Select(t => t.DiscoverAsync(org, ct)))).OfType<TargetInfo>());
         var operations = group.MapGroup("").AddEndpointFilter(async (context, next) =>
         {
             var http = context.HttpContext;

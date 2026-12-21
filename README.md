@@ -16,6 +16,8 @@ Use **Workbench → Resources** to create a workspace database server. In **Comp
 
 To reuse a design, inspect each image and choose **Save version**. Reopen it under **Saved applications** and supply the deployment's secrets, volumes and database servers. **Save new version** leaves running containers unchanged. [See the version walkthrough](docs/reviews/application-composer/versions.md).
 
+With the [optional local Kubernetes runner](docs/reviews/application-composer/kubernetes.md), open a saved stateless version and choose **Deployment target** to run the same design in a dedicated namespace. Local Docker stays available.
+
 ## Work from projects and environments
 
 Open **Projects** to choose a project or start a new one. The project keeps its build plan, builds, published candidates and releases together. **Build and publish** groups the package, image, publication and local runtime tasks. **Marketplace** opens application templates and links to the project’s Package library. Operators without an organization open organization setup.

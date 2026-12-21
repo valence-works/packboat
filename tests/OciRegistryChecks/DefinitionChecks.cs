@@ -28,7 +28,7 @@ internal static class DefinitionChecks
             [new("store","shared",Guid.NewGuid(),null)]);
         var second = new DeploymentInputs([new("notes","API_KEY","other-value")], [new("notes","test-data")],
             [new("store","dedicated",null,"other-admin-value")]);
-        ApplicationDraft? Bind(DeploymentInputs input) => LocalDockerTarget.Bind(definition, input, [source], out _);
+        ApplicationDraft? Bind(DeploymentInputs input) => DefinitionInputs.Bind(definition, input, [source], out _);
         var a = Bind(first)!;
         var b = Bind(second)!;
         Check(a.Services[0].Image!.Reference == image.Digest && b.Services[0].Image!.Reference == image.Digest);
@@ -43,7 +43,7 @@ internal static class DefinitionChecks
         Check(Bind(first with { Resources=[] }) is null);
         Check(Bind(first with { Resources=[first.Resources[0] with { Password="must-not-override" }] }) is null);
         Check(Bind(first with { Storage=[] }) is null);
-        Check(LocalDockerTarget.Bind(definition,first,[source with { Namespace="someone-else" }],out _) is null);
+        Check(DefinitionInputs.Bind(definition,first,[source with { Namespace="someone-else" }],out _) is null);
         Console.WriteLine("Application definitions, pinned images, named secrets, storage, shared and dedicated bindings passed.");
     }
 }
