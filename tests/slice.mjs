@@ -503,7 +503,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     break qualification
   }
   const owner = await workspace({ context: acme.context, page: ownerPage, csrfToken: ownerSession.csrfToken }, orgBody.name)
-  if (process.argv.includes('--workspace-resources')) {
+  if (process.argv.includes('--workspace-resources') || process.argv.includes('--saved-resource')) {
     const { proveResources } = await import('./workspace-resources.mjs')
     const org = owner.project.organizationId
     if (process.env.PACKBOAT_PILOT_SUBNET_SERVICES)
@@ -511,6 +511,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
         '--subnet',process.env.PACKBOAT_PILOT_SUBNET_SERVICES,'packboat-services-' + org.replaceAll('-',''))
     serviceNetworks.push(org)
     await proveResources({ owner, other:contoso, org, portalUrl, directory, docker, containers, localImages, volumes,
+      newOwner: () => login('pilot-owner@example.invalid'),
       restartRunner: async () => {
         await stop(runner, 'SIGKILL')
         runner = start('Runner', runnerPort, runnerEnv)

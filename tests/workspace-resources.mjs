@@ -4,7 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
-export async function proveResources({owner,other,org,portalUrl,directory,docker,containers,localImages,volumes,restartRunner}) {
+export async function proveResources({owner,other,org,portalUrl,directory,docker,containers,localImages,volumes,restartRunner,newOwner}) {
   const page = await owner.context.newPage()
   const root = portalUrl+'/api/orgs/'+org+'/runtime'
   const read = async path => (await page.request.get(root+path)).json()
@@ -94,6 +94,13 @@ export async function proveResources({owner,other,org,portalUrl,directory,docker
     assert.equal((await post('/applications/review', {name:'unknown',resourceOnly:true,services:[
       {service:'unknown',resource:{kind:'unregistered',password}}],connections:[]})).status(),400)
     console.log('Private resource initialized')
+    if (process.argv.includes('--saved-resource')) {
+      const { proveSavedResource } = await import('./saved-resource.mjs')
+      await proveSavedResource({page,org,root,portalUrl,resource,directory,read,post,current,submit,observe,remember,newOwner,password})
+      assert.ok((await post('/applications/'+resource.id+'/remove')).ok())
+      await observe(resource.id,'Removed')
+      return
+    }
     const alpha = await compose('alpha')
     const beta = await compose('beta')
     await open('resources')

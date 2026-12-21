@@ -1,5 +1,11 @@
 # Sharing a database in Packboat
 
+## Saved version with a workspace server
+
+On 22 December 2026, `npm --prefix src/Web run test:e2e -- Sqlite --saved-resource` passed against local Docker on product revision `e9b48f5`. The [test](../../../tests/saved-resource.mjs) reopens Harbor Notes v1 with an unassigned MongoDB requirement. Both the UI and API refuse review until the operator supplies the server. It verifies the [review](saved-resource-review.png), writes a unique note, signs in again and reads it before and after saving v2. The [redacted result](saved-resource.json) records the unchanged running version, image and container. The saved definition contains no server selection, generated account, physical database name or administrator password. The test removes its own application and server. This run covers Docker and the SQLite Packboat store.
+
+## Independent databases
+
 Two independently deployed applications can share the cost and maintenance of one database server while keeping separate databases and accounts. A server outage affects both applications. Use a dedicated resource when independent availability or capacity matters.
 
 ![Two applications using separate databases on one workspace resource](resources.png)
