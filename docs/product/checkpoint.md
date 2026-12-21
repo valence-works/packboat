@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Phase 6.5 · Change and restore a release binding
+
+On Packboat base `c649bff`, builders can review a shared PostgreSQL change in one environment, switch to an empty approved database and restore the retained container with its original database. The [signed-in Staging proof](../reviews/release-recovery/README.md) covers a failed replacement with verified automatic recovery, switching both consumers, independent data and explicit restore on the same port. Development remained online. The local pilot retains one previous container, does not migrate data and remains independent of Elsa 4 GA.
+
 ## Phase 6.4 · One immutable release in Development and Staging
 
 On Packboat base `2b80c3d`, builders can deploy a published release to a second prepared environment from Build plan. The [local two-environment proof](../reviews/release-environments/README.md) records independent PostgreSQL bindings, purchase approvals, isolation and application restart readback for Essentials + Decisions. The original release, build evidence and Development container were retained. This is a local pilot with disposable stores and no Elsa 4 GA dependency.

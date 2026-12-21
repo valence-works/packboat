@@ -47,7 +47,7 @@ internal sealed record ReleaseDatabase(Guid Organization, string Folder, string 
     }
 
     internal async Task<Resolution?> ResolveAsync(LocalApplicationRequest input, string settings, string[] secrets, string connectionVariable,
-        bool materialize, CancellationToken ct)
+        bool materialize, CancellationToken ct, string? member = null, bool existing = false)
     {
         if (input.Command.Database is not { } id || input.Requirements is not { } requirements) return null;
         var path = StudioImport.Grant(Folder, id);
@@ -59,7 +59,7 @@ internal sealed record ReleaseDatabase(Guid Organization, string Folder, string 
             ["Runner:Token"] = Token, ["Runner:WorkbenchPostgres:AuthorityFile"] = path
         });
         var profile = new WorkbenchProjectionAuthority.SharedProfile(requirements.Digest, settings,
-            input.Images.Single().Platform, secrets, ConnectionVariable: connectionVariable);
+            input.Images.Single().Platform, secrets, ConnectionVariable: connectionVariable, ReleaseMember: member, InspectExisting: existing);
         var inputs = await authority.ResolveSharedAsync(Organization, placement, profile, materialize, ct);
         if (inputs.Review is not { State: "resolved", Projection: { } projection } ||
             projection.Assignments.Single().Connection.Id != id || inputs.Databases is not [var database]) return null;

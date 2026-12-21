@@ -26,8 +26,8 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
     private const string QualificationLabel = "io.packboat.workbench-qualification";
     private const string EmptyStoreSql = """
         BEGIN READ ONLY;
-        SELECT CASE WHEN NOT pg_is_in_recovery()
-          AND NOT EXISTS (SELECT FROM pg_namespace WHERE nspname NOT IN ('pg_catalog', 'information_schema', 'public') AND left(nspname::text, 3) <> 'pg_')
+        SELECT CASE WHEN pg_is_in_recovery() THEN 'unavailable'
+          WHEN NOT EXISTS (SELECT FROM pg_namespace WHERE nspname NOT IN ('pg_catalog', 'information_schema', 'public') AND left(nspname::text, 3) <> 'pg_')
           AND NOT EXISTS (SELECT FROM pg_class WHERE relnamespace = 'public'::regnamespace)
           AND NOT EXISTS (SELECT FROM pg_proc WHERE pronamespace = 'public'::regnamespace)
           AND NOT EXISTS (SELECT FROM pg_type WHERE typnamespace = 'public'::regnamespace)
@@ -70,7 +70,8 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
 
     // Headless qualification shares the scoped authority and empty-store guards. It has no Workbench overlay.
     internal sealed record SharedProfile(string ManifestSha256, string SettingsSha256, string Platform, string[] RequiredSettings,
-        bool Split = false, string? ActiveContainer = null, string? ConnectionVariable = null);
+        bool Split = false, string? ActiveContainer = null, string? ConnectionVariable = null,
+        string? ReleaseMember = null, bool InspectExisting = false);
     private const string SecondarySlot = "secondary-persistence";
 
     internal Task<Inputs> ResolveSharedAsync(Guid org, TemplatePlacement placement, SharedProfile profile, bool materialize, CancellationToken ct) =>
@@ -174,7 +175,15 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
                 });
                 continuity = Convert.ToHexStringLower(HMACSHA256.HashData(authorityKey, stable));
             }
-            if (replacing)
+            // Only a runner-identified member of this release may share the bootstrap network.
+            if (shared?.ReleaseMember is { } member)
+            {
+                if (split || replacing || shared.ConnectionVariable is null || !DockerId(member) ||
+                    members.Length != 4 || !members.Skip(2).Any(x => x.StartsWith(member + "/", StringComparison.Ordinal)) ||
+                    stores[0].ContainerId == member || !await IsDisposableTargetAsync(target, stores[0], ct))
+                    return Missing("active-target-required");
+            }
+            else if (replacing)
             {
                 if (members.Length != 4 || !members.Skip(2).Any(x => x.StartsWith(shared!.ActiveContainer + "/", StringComparison.Ordinal)) ||
                     stores[0].ContainerId == shared!.ActiveContainer || !await IsDisposableTargetAsync(target, stores[0], ct))
@@ -204,11 +213,14 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
             var storeBytes = stores.Select((store, index) => ReadAccess(storePaths[index], store.AccessSha256)).ToArray();
             var review = new ProjectionReview("resolved", projection, reviewedTarget);
             var databases = shared is not null ? stores.Select(store => store.Database).ToArray() : null;
+            // A retained container already has its settings. Never grant a fresh launch on an occupied store.
+            var existing = shared?.InspectExisting == true;
+            if (existing && (materialize || shared!.ReleaseMember is null)) return Missing("refused");
             if (!materialize && !target.BootstrapEmptyStores) return new(review, target.NetworkId, [], Continuity: continuity, Databases: databases);
             var logins = storeBytes.Select(Decode<PgLogin>).ToArray();
             if (logins.Any(login => !SafeValue(login.Username) || !SafeValue(login.Password)))
                 return Missing("refused");
-            if (target.BootstrapEmptyStores && !await IndependentlyEmptyAsync(target, stores, logins, ct))
+            if (target.BootstrapEmptyStores && !await MatchesStoreStateAsync(target, stores, logins, existing, ct))
                 return Missing("bootstrap-refused");
             if (!materialize) return new(review, target.NetworkId, [], Continuity: continuity, Databases: databases);
 
@@ -256,7 +268,7 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
         return postgres.Success && postgres.Out.Trim() == marker + " 0 1";
     }
 
-    private static async Task<bool> IndependentlyEmptyAsync(EngineGrant target, List<Store> stores, PgLogin[] logins, CancellationToken ct)
+    private static async Task<bool> MatchesStoreStateAsync(EngineGrant target, List<Store> stores, PgLogin[] logins, bool existing, CancellationToken ct)
     {
         if (!await IsDisposableTargetAsync(target, stores[0], ct)) return false;
         for (var index = 0; index < stores.Count; index++)
@@ -267,7 +279,7 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
                 "--host=/var/run/postgresql", "--port=" + stores[index].Port.ToString(CultureInfo.InvariantCulture),
                 "--username=" + logins[index].Username, "--dbname=" + stores[index].Database, "--no-password", "--no-psqlrc", "--quiet", "--no-align", "--tuples-only", "--set=ON_ERROR_STOP=1",
                 "--command=" + EmptyStoreSql], ct);
-            if (!result.Success || result.Out.Trim() != "empty") return false;
+            if (!result.Success || result.Out.Trim() != (existing ? "populated" : "empty")) return false;
         }
         return true;
     }

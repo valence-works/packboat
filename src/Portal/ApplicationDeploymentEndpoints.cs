@@ -11,7 +11,7 @@ internal static partial class ApplicationReleases
 
     internal static Task<IResult> DeployAsync(Guid id, DeploymentCommand command, HttpContext http, IConfiguration config,
         ContainerRegistryReleases registries, LocalBerthClient client, CancellationToken ct) =>
-        command.Action is "review" or "deploy" or "remove"
+        command.Action is "review" or "deploy" or "remove" or "review-change" or "apply-change" or "recover"
             ? DeploymentAsync(id, command, BuildEndpoints.Project(http), config, registries, client, ct)
             : Task.FromResult<IResult>(Results.BadRequest());
 
@@ -33,7 +33,7 @@ internal static partial class ApplicationReleases
         const string filename = "application-requirements.json";
         var bound = release.Evidence.TryGetValue(filename, out var requirements);
         if (bound) binding = new(requirements!, "", []);
-        if (command.Action is "review" or "deploy")
+        if (command.Action is "review" or "deploy" or "review-change" or "apply-change")
         {
             var target = await registries.ResolveAsync(project, ct);
             if (target is null || !client.Accepts(target) || target.Image + "/applications" != release.Repository)

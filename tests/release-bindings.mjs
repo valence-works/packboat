@@ -17,7 +17,7 @@ const signIn = async user => {
   return { page, endpoint: url(project), headers: { 'X-CSRF': session.csrfToken } }
 }
 
-// Run against an operator-installed Contoso fixture. Writes require --publish and/or --deploy.
+// Run against an operator-installed Contoso fixture. Writes require --publish, --deploy, --apply-change or --restore.
 try {
   const { page, endpoint, headers } = await signIn('contoso-dev')
   const other = await signIn('acme-dev')
@@ -72,6 +72,61 @@ try {
     const foreign = prior.instances[0]?.binding.id ?? prior.databases[0].id
     assert.equal((await post({ action: 'review', database: foreign })).status(), 409)
     assert.equal((await post({ action: 'remove', approval: prior.change })).status(), 409)
+  }
+  const targetName = process.env.PACKBOAT_CHANGE_DATABASE
+  const restore = process.argv.includes('--restore')
+  if (targetName || restore) {
+    assert.equal(place, 'Staging')
+    const [current] = state.instances
+    const target = restore ? state.previous : state.databases.find(d => d.name === targetName)
+    assert.ok(target)
+    assert.equal((await post({ action: 'review-change', database: current.binding.id })).status(), 409)
+    assert.equal((await post({ action: 'review-change', database: prior.instances[0].binding.id })).status(), 409)
+    const review = async () => {
+      if (restore) return click('Review restore to ' + target.name, '/deployment')
+      await button('Change database').click()
+      await region.getByRole('combobox').selectOption(target.id)
+      await button('Review change').focus()
+      const response = page.waitForResponse(r => r.url() === root + '/deployment' && r.request().method() === 'POST')
+      await page.keyboard.press('Enter')
+      const result = await response
+      assert.equal(result.status(), 200, await result.text())
+      return result.json()
+    }
+    const plan = await review()
+    assert.equal(plan.binding.id, target.id)
+    assert.equal(plan.restoring, restore)
+    assert.deepEqual(plan.binding.consumers, current.binding.consumers)
+    const apply = restore ? 'Restore database' : 'Apply change'
+    await button(apply).waitFor()
+    await page.setViewportSize({ width: 375, height: 812 })
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await capture(restore ? 'review-restore' : 'review-change')
+    const data = { action: 'apply-change', database: target.id, approval: plan.approval }
+    assert.equal((await post({ ...data, approval: 'stale' })).status(), 409)
+    assert.equal((await post({ ...data, placement: sibling.id })).status(), 409)
+    if (!restore) {
+      await region.getByRole('combobox').selectOption('')
+      assert.equal(await button(apply).count(), 0)
+    }
+    await button('Cancel').click()
+    await region.getByText('Local Docker · Ready').waitFor()
+    assert.deepEqual(await get(path), state)
+    if (restore || process.argv.includes('--apply-change')) {
+      await review()
+      console.log('Applying', current.binding.name, 'to', target.name)
+      const result = await click(apply, '/deployment')
+      console.log(result.message)
+      const recovered = process.argv.includes('--expect-recovery')
+      assert.equal(!!result.recovered, recovered)
+      const actual = await get(path)
+      assert.equal(actual.instances[0].state, 'Ready')
+      assert.equal(actual.instances[0].url, current.url)
+      assert.equal(actual.instances[0].binding.id, recovered ? current.binding.id : target.id)
+      if (recovered) assert.equal(actual.instances[0].container, current.container)
+      else assert.equal(actual.previous.id, current.binding.id)
+      assert.equal((await post(data)).status(), 409)
+    }
   }
   if (state.instances.length === 0) {
     const [primary, alternate] = state.databases

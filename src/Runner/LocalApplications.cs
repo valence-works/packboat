@@ -9,12 +9,12 @@ using static Nuplane.Portal.Runner.LocalBerths;
 namespace Nuplane.Portal.Runner;
 
 // Local, disposable deployments. No build workspace, package source or Docker tag is an input.
-internal static class LocalApplications
+internal static partial class LocalApplications
 {
     private sealed record Profile(string Preset, string Revision, Target[] Targets, string? Requirements = null,
         string? Image = null, string[]? RequiredSettings = null, string? ConnectionVariable = null);
     private sealed record Target(string Id, int Port, string Readiness, Dictionary<string, string> Environment);
-    private sealed record Instance(string Id, string Container, string Url, string State, ReleaseDatabase.Selection? Binding);
+    private sealed record Instance(string Id, string Container, string Url, string State, ReleaseDatabase.Selection? Binding, string Started);
     private const string Owner = "packboat.application";
     private static readonly SemaphoreSlim Changes = new(1, 1);
     private static readonly HttpClient Probe = new(new SocketsHttpHandler
@@ -23,7 +23,7 @@ internal static class LocalApplications
     internal static void Map(RouteGroupBuilder group, IConfiguration config, string registry) =>
         group.MapPost("/application", async (Guid org, Guid project, LocalApplicationRequest input, ArtifactPaths paths, CancellationToken ct) =>
         {
-            var mutation = input.Command.Action is "deploy" or "remove";
+            var mutation = input.Command.Action is "deploy" or "remove" or "apply-change" or "recover";
             if (mutation && !await Changes.WaitAsync(0, ct)) return Results.Ok(new { error = "A deployment is in progress. Refresh status shortly." });
             try
             {
@@ -59,19 +59,45 @@ internal static class LocalApplications
     {
         var command = input.Command;
         var platform = await PlatformAsync(ct);
-        var instances = await InspectAsync(scope, input, ct);
-        string Change() => Hash(PortalJson.Encode(new { scope, command.Reference, placement = database?.Placement, ids = instances.Select(i => i.Container) }));
+        var owned = await InspectAsync(scope, input, ct);
+        var saved = database is null ? null : ReadSwitch(database);
+        var instances = saved is null ? owned : [owned.Single(i => i.Container == saved.Active.Container)];
+        var previous = saved?.Previous is null ? null : owned.Single(i => i.Container == saved.Previous.Container);
+        string Change() => Hash(PortalJson.Encode(new { scope, command.Reference, placement = database?.Placement,
+            saved, ids = owned.OrderBy(i => i.Container).Select(i => new { i.Container, i.Started }) }));
+        if (saved?.Attempt is not null)
+        {
+            if (command.Action == "status") return Results.Ok(new { instances, change = Change(), recovery = true });
+            if (command.Action != "recover" || command.Approval != Change())
+                return Results.Ok(new { error = "An interrupted change needs recovery. Refresh status." });
+            return await RecoverAsync(scope, input, database!, saved);
+        }
+        if (database is not null && (owned.Length > (previous is null ? 1 : 2) || previous is { State: not "Stopped" }))
+            return Results.Ok(new { error = "Unexpected deployment containers. Check local Docker before continuing." });
         if (command.Action == "status") return Results.Ok(new { instances, change = Change(),
-            databases = instances.Length == 0 ? database?.Options() : null });
+            databases = database?.Options().Where(d => d.Id != instances.FirstOrDefault()?.Binding?.Id &&
+                (previous is null || previous.Binding?.Id == d.Id)).ToArray(),
+            previous = previous?.Binding, message = saved?.Message });
         if (command.Action == "remove")
         {
             if (command.Approval != Change()) return Results.Ok(new { error = "The running deployment changed. Refresh status." });
+            if (previous is not null)
+                await RequireAsync(["container", "rm", "-v", previous.Container], "Could not remove retained container.", ct);
+            if (database is not null) File.Delete(SwitchFile(database));
             foreach (var item in instances.Reverse())
                 await RequireAsync(["container", "rm", "-f", "-v", item.Container], "Could not remove container.", ct);
             return Results.Ok(new { instances = Array.Empty<Instance>() });
         }
-        if (command.Action is not ("review" or "deploy")) return Results.BadRequest();
-        if (instances.Length > 0)
+        var switching = command.Action is "review-change" or "apply-change";
+        if (switching)
+        {
+            if (database is null || command.Placement != database.Placement.Id ||
+                instances is not [{ State: "Ready", Binding: { } active }] || command.Database is null ||
+                command.Database == active.Id || previous is not null && previous.Binding?.Id != command.Database)
+                return Results.Ok(new { error = "Choose a different approved database for a ready deployment." });
+        }
+        else if (command.Action is not ("review" or "deploy")) return Results.BadRequest();
+        else if (instances.Length > 0)
         {
             if (database is not null && instances.Any(i => i.Binding?.Id != command.Database))
                 return Results.Ok(new { error = "This environment already has a deployment. Refresh status." });
@@ -96,6 +122,9 @@ internal static class LocalApplications
                 profile.Targets.Single().Environment.ContainsKey(profile.ConnectionVariable) || profile.RequiredSettings.Contains(profile.ConnectionVariable) ||
                 input.Images.Single().Reference.Split('@')[1] != profile.Image)
                 return Results.Ok(new { error = "This release does not match the approved database profile." });
+            if (switching)
+                return await SwitchAsync(scope, input, database, profile, path, settings, images, instances.Single(),
+                    previous, saved, Change(), ct);
             binding = await database.ResolveAsync(input, "sha256:" + Hash(settings), profile.RequiredSettings, profile.ConnectionVariable, false, ct);
             if (binding is null) return Results.Ok(new { error = "Choose an approved, empty PostgreSQL database for this deployment." });
         }
@@ -123,7 +152,7 @@ internal static class LocalApplications
             await StartAsync(scope, attempt, profile.Targets, images, binding, deadline.Token);
             do
             {
-                instances = await InspectAsync(scope, input, deadline.Token);
+                owned = instances = await InspectAsync(scope, input, deadline.Token);
                 if (instances.Length == images.Count && instances.All(i => i.State == "Ready"))
                     return Results.Ok(new { instances, change = Change() });
                 if (instances.Any(i => i.State == "Stopped")) break;
@@ -147,7 +176,7 @@ internal static class LocalApplications
     private static string Hash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
     private static async Task StartAsync(string scope, string attempt, Target[] targets,
-        Dictionary<string, LocalApplicationImage> images, ReleaseDatabase.Resolution? binding, CancellationToken ct)
+        Dictionary<string, LocalApplicationImage> images, ReleaseDatabase.Resolution? binding, CancellationToken ct, int? reusePort = null)
     {
         // Reserve browser origins together so even the first target can allow a later target's origin.
         var ports = new Dictionary<string, TcpListener>();
@@ -156,14 +185,18 @@ internal static class LocalApplications
         {
             foreach (var target in targets)
             {
+                if (reusePort is { } reserved)
+                {
+                    urls["{url:" + target.Id + "}"] = $"http://127.0.0.1:{reserved}";
+                    continue;
+                }
                 var socket = ports[target.Id] = new TcpListener(IPAddress.Loopback, 0);
                 socket.Start();
                 urls["{url:" + target.Id + "}"] = "http://" + socket.LocalEndpoint;
             }
             foreach (var target in targets)
             {
-                var socket = ports[target.Id];
-                var port = ((IPEndPoint)socket.LocalEndpoint).Port;
+                var port = new Uri(urls["{url:" + target.Id + "}"]).Port;
                 List<string> args = ["container", "create", "--pull", "never",
                     "--label", $"{Owner}={scope}", "--label", $"packboat.attempt={attempt}",
                     "--label", $"packboat.target={target.Id}", "--label", $"packboat.probe={target.Readiness}",
@@ -180,7 +213,7 @@ internal static class LocalApplications
                     args.AddRange(["--label", "packboat.binding=" + PortalJson.Encode(binding.Selection)]);
                     environment = environment.Concat(binding.Inputs.Environment);
                 }
-                socket.Stop();
+                ports.GetValueOrDefault(target.Id)?.Stop();
                 var created = await CreateWithEnvironmentAsync(args, images[target.Id].Reference, "bridge", environment, ct);
                 var id = created.Out.Trim();
                 // Docker only publishes the loopback port on a non-internal network.
@@ -238,7 +271,7 @@ internal static class LocalApplications
             }
             var selection = labels.TryGetProperty("packboat.binding", out var value)
                 ? PortalJson.Decode<ReleaseDatabase.Selection>(value.GetString()!) : null;
-            result.Add(new(name, id, url + path, state, selection));
+            result.Add(new(name, id, url + path, state, selection, container.GetProperty("State").GetProperty("StartedAt").GetString()!));
         }
         return result.OrderBy(i => i.Id, StringComparer.Ordinal).ToArray();
     }
