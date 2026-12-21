@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Package selection to build review · implementation candidate
+
+With packages selected, **Review build plan** opens the existing Manifest section directly from discovery, Packages, Features or Configuration. Review shows the exact selected versions, known draft blockers and the server's diagnostic for a missing confirmed input. Optional settings remain available in Configuration, and resolving a manifest remains an explicit action before building. The signed-in SQLite proof used published Jint without tuning and verified the resulting image. It also checked a missing declared build value, draft recovery and separate publication review. [Architecture review and screenshots](../reviews/build-plan-review/README.md) · [Open #76](https://github.com/valence-works/packboat/issues/76) · [Required-input semantics in #77](https://github.com/valence-works/packboat/issues/77)
+
 ## Custom project setup · implementation candidate
 
 After saving a custom project, the confirmation focuses the next step, **Open build plan**. The plan prioritizes **Choose a base image** when an owner can resolve that prerequisite and keeps **Add packages** available. Saving or cancelling opens the same plan. The signed-in SQLite proof exercised desktop and 320 px sessions, developer access, cancelled settings, reload, and the return to package discovery. The local onboarding scenario built a verified image and published the same candidate after a separate destination review. [Journey review, screenshots and verification](../reviews/project-build-handoff/README.md) · [Open #104](https://github.com/valence-works/packboat/issues/104) · [Open #64](https://github.com/valence-works/packboat/issues/64)

@@ -75,7 +75,7 @@ with ZipFile(argv[2], 'w') as package:
   assert.equal(duplicated.status(), 400, await duplicated.text())
   assert.match((await duplicated.json()).error, /Token is supplied at runtime/)
   assert.deepEqual(await getProfile(), previous)
-  if (process.argv.includes('--profile-settings')) await checkDraftProtection(actor, id, shadow, profile)
+  if (process.argv.includes('--profile-settings')) await checkDraftProtection(actor, id, shadow, profile, directory)
   const sparse = {
     CShells: { Shells: {
       north: { Configuration: { Required: { Count: 'not effective' } }, Features: [
@@ -100,7 +100,7 @@ with ZipFile(argv[2], 'w') as package:
   if (original) assert.deepEqual(await (await context.request.get(api + '/operations/' + previous.planId + '/inputs')).body(), original)
 }
 
-async function checkDraftProtection({ api, context, project }, protectedId, shadowId, profile) {
+async function checkDraftProtection({ api, context, project }, protectedId, shadowId, profile, directory) {
   const page = await context.newPage()
   try {
     await page.goto(new URL('/?view=profile&project=' + project.id, api).href)
@@ -126,6 +126,18 @@ async function checkDraftProtection({ api, context, project }, protectedId, shad
     assert.ok(saved.draft.packageIds.includes(protectedId))
     assert.doesNotMatch(saved.draft.shellSettings, /private-fixture/)
     await clean.click()
+    await openRaw()
+    assert.deepEqual(JSON.parse(await raw.inputValue()), profile({ Required: { Unrelated: 'keep' } }))
+    await sections.getByRole('button', { name: 'Packages' }).click()
+    await page.getByRole('button', { name: /^Remove acme\.configurationshadow$/i }).click()
+    await page.getByRole('button', { name: 'Add packages', exact: true }).click()
+    await page.getByRole('button', { name: 'Review build plan', exact: true }).press('Enter')
+    const rejected = page.waitForResponse(response => response.url() === api + '/profile/plans' && response.request().method() === 'POST')
+    await page.getByRole('button', { name: 'Resolve build manifest', exact: true }).press('Enter')
+    assert.equal((await rejected).status(), 400)
+    await page.getByRole('alert').filter({hasText:'Count requires an authored value'}).waitFor()
+    await page.screenshot({path:resolve(directory,'build-review-required.png'),fullPage:true})
+    await page.getByRole('button', {name:'Edit configuration',exact:true}).press('Enter')
     await openRaw()
     assert.deepEqual(JSON.parse(await raw.inputValue()), profile({ Required: { Unrelated: 'keep' } }))
     const editKey = JSON.stringify(['north', 'Required', 'Items'])
@@ -185,7 +197,15 @@ export async function proveJint({ actor, portalUrl, directory, source, until, ru
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.screenshot({ path: resolve(directory, 'jint-after.png'), fullPage: true })
   async function resolvePlan(previousPlan) {
-    await sections.getByRole('button', { name: 'Manifest' }).click()
+    await page.getByRole('button', { name: 'Review build plan', exact: true }).click()
+    await page.getByRole('heading', { name: 'Review build plan', exact: true }).waitFor()
+    if (!previousPlan) {
+      await page.screenshot({ path: resolve(directory, 'jint-build-review.png'), fullPage: true })
+      await page.setViewportSize({ width: 320, height: 900 })
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+      await page.screenshot({ path: resolve(directory, 'jint-build-review-mobile.png'), fullPage: true })
+      await page.setViewportSize({ width: 1440, height: 900 })
+    }
     const posted = page.waitForResponse(response => response.url() === api + '/profile/plans' && response.request().method() === 'POST')
     await page.getByRole('button', { name: 'Resolve build manifest' }).click()
     const submitted = await posted
@@ -269,10 +289,10 @@ export async function proveJint({ actor, portalUrl, directory, source, until, ru
   assert.deepEqual(await jintInput(), {})
   const corrected = await raw.inputValue()
   await raw.fill('{')
-  await sections.getByRole('button', { name: 'Manifest' }).click()
-  await page.getByRole('button', { name: 'Resolve build manifest' }).click()
+  await page.getByRole('button', { name: 'Review build plan', exact: true }).click()
   await page.getByRole('alert').getByText('Check the shell settings JSON in Configuration before reviewing.').waitFor()
-  await sections.getByRole('button', { name: 'Configuration' }).click()
+  assert.ok(await page.getByRole('button', { name: 'Resolve build manifest', exact: true }).isDisabled())
+  await page.getByRole('button', { name: 'Edit configuration', exact: true }).click()
   assert.equal(await raw.inputValue(), '{')
   await raw.fill(corrected.replace(/"Configuration": \{/, '"Configuration":{"UnknownLargeInteger":9007199254740993,'))
   await page.reload()

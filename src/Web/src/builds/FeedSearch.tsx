@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { request, type StoredPackage } from '../api'
 
 export interface Feed { id: string; name: string }
@@ -34,10 +34,11 @@ export function PackageAvailability({ base, pkg, prerelease }: { base: string; p
     : <><span className="text-sm text-muted">{hit ? 'Unknown' : state}</span>{state !== 'Checking…' && <button className="plan-text" onClick={() => retry(v => v + 1)}>Check again</button>}</>
 }
 
-export function FeedSearch({ base, feeds, token, initialQuery, discovery, change, selected = [], importPackage, done, disabled, onImporting }: {
+export function FeedSearch({ base, feeds, token, initialQuery, discovery, change, selected = [], importPackage, done, disabled, onImporting, action }: {
   base: string; feeds: Feed[]; token: string; initialQuery?: string; disabled: boolean
   discovery?: Discovery; change?: (value: Discovery) => void; selected?: StoredPackage[]
   importPackage?: (pkg: { id: string }, feedId: string) => Promise<void>; done?: () => void; onImporting?: (busy: boolean) => void
+  action?: ReactNode
 }) {
   const [local, setLocal] = useState({ ...newSearch, q: initialQuery ?? '' })
   const filters = discovery ?? local
@@ -135,7 +136,8 @@ export function FeedSearch({ base, feeds, token, initialQuery, discovery, change
         <button className="plan-text" onClick={() => { update({ ...filters, picked: undefined }); trigger.current?.focus({ preventScroll: true }) }}>Close version history</button>
       </aside>
   return <section className="plan-discovery grid min-w-0 gap-4" aria-label="Find packages">
-    <div className="plan-heading"><h2>Find packages</h2>{done && <button className="secondary" disabled={adding} onClick={done}>Done · {selected.length} in plan</button>}</div>
+    <div className="plan-heading"><h2>Find packages</h2>{(action || done) && <div className="plan-actions">{action}
+      {done && <button className="secondary" disabled={adding} onClick={done}>Done · {selected.length} in plan</button>}</div>}</div>
     {!feeds.length ? <p>No package feeds are available to this project.</p> : <fieldset disabled={disabled || adding} className="grid min-w-0 gap-4">
       <div className="plan-filters">
         <label>Search packages<input type="search" className="field" placeholder="Package name or ID" maxLength={100}

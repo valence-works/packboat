@@ -207,6 +207,8 @@ function App() {
     : project && view === 'profile' && organization.canBuild ? <section className="plan-editor">
       <header className="plan-title"><h1>Build plan</h1><span>Draft in this tab</span></header><ProfileEditor key={[project.id, route.operation].join('/')} project={project} subject={session.subject}
         token={session.csrfToken} planId={route.operation} initialQuery={route.packageQuery} section={route.planSection ?? 'packages'}
+        baseImageAction={owner && <WorkspaceLink route={{view:'projects',organization:organization.id,project:project.id,configureProject:project.id}}
+          navigate={navigate} className="secondary">Choose a base image</WorkspaceLink>}
         navigate={planSection => navigate({ ...route, planSection, packageQuery: undefined })} reviewed={operation => navigate({ ...route, view: 'project', operation })}/>
     </section>
     : project && (isProjectView(view) || view === 'workshop' || view === 'packages') ? <BuildProject key={project.id} subject={session.subject} project={project} token={session.csrfToken}

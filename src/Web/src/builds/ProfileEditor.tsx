@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { HttpError, request, type Project, type StoredPackage } from '../api'
 import { FeedSearch, newSearch, PackageAvailability, type Discovery, type Feed } from './FeedSearch'
 import { FeatureSettings, protectFieldEdits, protectRemembered, removeFeatures, runtimeInputs, settingsIssue, type FieldEdit, type FeatureMemory, type Feature, type PackageFeatures } from './FeatureSettings'
@@ -11,9 +11,9 @@ interface EditorContext { discovery: Discovery; shell: string; feature: string }
 interface Saved { profilePlanId?: string | null; edited?: boolean; submitted?: boolean; planId: string | null; revision: number; draft: Draft; context?: EditorContext }
 const sections = { packages: 'Packages', features: 'Features', configuration: 'Configuration', manifest: 'Manifest' } as const
 
-export function ProfileEditor({ project, subject, token, planId, initialQuery, reviewed, section, navigate }: {
+export function ProfileEditor({ project, subject, token, planId, initialQuery, reviewed, section, navigate, baseImageAction }: {
   project: Project; subject?: string | null; token: string; planId?: string; initialQuery?: string; reviewed: (id: string) => void
-  section: PlanSection; navigate: (section: PlanSection) => void
+  section: PlanSection; navigate: (section: PlanSection) => void; baseImageAction?: ReactNode
 }) {
   const base = `/api/orgs/${project.organizationId}/projects/${project.id}`
   const key = JSON.stringify(['packboat.profile', subject, base])
@@ -36,6 +36,8 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
   const libraryPicker = useRef<HTMLSelectElement>(null)
   const archiveInput = useRef<HTMLInputElement>(null)
   const findButton = useRef<HTMLButtonElement>(null)
+  const reviewHeading = useRef<HTMLHeadingElement>(null)
+  const configurationNav = useRef<HTMLButtonElement>(null)
   const enteringQuery = useRef(initialQuery)
   const draftRevision = useRef(0)
   const deferredSave = useRef<Saved | undefined>(undefined)
@@ -157,14 +159,11 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
     finally { setBusy(false) }
   }
   async function review() {
-    if (!profile || !draft) return
+    if (!profile || !draft || !canResolve) return
     const from = location.href
     const submittedRevision = draftRevision.current
     setBusy(true); setError('')
     try {
-      if (Object.keys(draft.fieldEdits ?? {}).length) throw Error('Finish or discard incomplete configuration fields in Configuration before reviewing.')
-      const issue = settingsIssue(draft.shellSettings) ?? runtimeInputs(draft.shellSettings, groups ?? [])?.issue
-      if (issue) throw Error(issue)
       const envelope = JSON.stringify({ packageIds: draft.packageIds, projectRevision: profile.projectRevision, profilePlanId: profile.profilePlanId })
       // The settings document was checked above. Keep its exact JSON number text for review.
       const plan = await request<{ id: string }>(base + '/profile/plans', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF': token },
@@ -187,6 +186,14 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
     : <p role="status">Loading build plan…</p>
   const runtime = runtimeInputs(draft.shellSettings, groups ?? [])
   const selected = draft.packageIds.map(id => library.find(p => p.id === id)!)
+  const settingsProblem = Object.keys(draft.fieldEdits ?? {}).length
+    ? 'Finish or discard incomplete configuration fields in Configuration before reviewing.'
+    : settingsIssue(draft.shellSettings) ?? runtime?.issue
+  const canResolve = Boolean(selected.length && groups && !project.needsBaseImage && !settingsProblem && !busy)
+  const reviewAction = selected.length > 0 && <button className="primary" type="button" disabled={busy} onClick={() => {
+    navigate('manifest')
+    requestAnimationFrame(() => reviewHeading.current?.focus())
+  }}>Review build plan</button>
   const sourceName = (pkg: StoredPackage) => profile.feeds.find(f => f.id === pkg.feedId)?.name ?? (pkg.sourceFeed ? 'Previously imported feed' : 'Uploaded archive')
   function openVersions(pkg: StoredPackage) {
     if (!pkg.feedId) {
@@ -205,18 +212,22 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
     <div className="plan-actions"><button className="primary" disabled={!recovery.draft.packageIds.every(id => library.some(p => p.id === id))}
       onClick={() => { update(recovery.draft); setRecovery(undefined) }}>Apply saved draft</button>
       <button className="secondary" onClick={() => { update(draft); setRecovery(undefined) }}>Discard saved draft and use current plan</button></div></div>
+  const errorNotice = error && <div className="notice" role="alert">{error} {conflict && <button className="secondary" onClick={() => { setUseCurrent(true); retry(v => v + 1) }}>Reopen current settings</button>}</div>
   return <div className="grid min-w-0 gap-4">
     <nav aria-label="Build plan sections" className="plan-nav">{Object.entries(sections).map(([id, label]) =>
-      <button key={id} disabled={busy} aria-current={(section === 'discover' ? 'packages' : section) === id ? 'page' : undefined}
+      <button key={id} ref={id === 'configuration' ? configurationNav : undefined} disabled={busy} aria-current={(section === 'discover' ? 'packages' : section) === id ? 'page' : undefined}
         onClick={() => navigate(id as PlanSection)}>{label}</button>)}</nav>
     <div className="panel grid min-w-0 gap-4">
       {section === 'discover' && <FeedSearch base={base} feeds={profile.feeds} token={token} disabled={busy} selected={selected}
+        action={!originChoice && reviewAction}
         discovery={context.discovery} change={discovery => { setOriginChoice(undefined); changeContext({ ...context, discovery }) }}
         importPackage={imported} onImporting={setBusy} done={() => { navigate('packages'); requestAnimationFrame(() => findButton.current?.focus()) }}/>}
       {originChoice && section === 'discover' && <div role="alert" className="notice grid gap-2"><p>This exact archive is already stored from {sourceName(originChoice)}. Use that stored copy in this plan?</p>
         <div className="plan-actions"><button className="secondary" onClick={() => select(originChoice)}>Use stored copy</button><button className="secondary" onClick={() => setOriginChoice(undefined)}>Cancel</button></div></div>}
       {section === 'packages' && <section aria-label="Selected packages"><div className="plan-heading"><h2>Selected packages</h2>
-        <button ref={findButton} className="primary" onClick={() => navigate('discover')}>Add packages</button></div>
+        <div className="plan-actions">{reviewAction}
+          <button ref={findButton} className={selected.length ? 'secondary' : 'primary'} onClick={() => navigate('discover')}>Add packages</button>
+        </div></div>
         {!selected.length && <p>Choose your first package to start this plan.</p>}
         {selected.map(pkg => <article className="plan-package" key={pkg.id}><div><h3>{pkg.title || pkg.packageId}</h3>
           {pkg.description && <p>{pkg.description}</p>}<small>{pkg.packageId} · {sourceName(pkg)}</small></div>
@@ -238,17 +249,29 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
       </section>}
       {(section === 'features' || section === 'configuration') && (runtime ? <div className="notice" role="alert">{runtime.issue}
         <button className="secondary" onClick={() => changeSettings(runtime.cleaned, undefined, protectRemembered(draft.remembered, groups ?? []))}>Remove runtime inputs from draft</button></div>
-        : groups ? <FeatureSettings groups={groups} settings={draft.shellSettings}
+        : groups ? <FeatureSettings groups={groups} settings={draft.shellSettings} action={reviewAction}
         configuration={section === 'configuration'} pickedShell={context.shell} pickShell={shell => changeContext({ ...context, shell })}
         pickedFeature={context.feature} pickFeature={feature => changeContext({ ...context, feature })}
         configure={feature => { changeContext({ ...context, feature }); navigate('configuration') }}
         onChange={changeSettings} remembered={draft.remembered ?? {}} edits={draft.fieldEdits ?? {}} pending={edit => changeSettings(draft.shellSettings, edit)}/> : <p role="status">Reading package features…</p>)}
-      {section === 'manifest' && <section><div className="plan-heading"><h2>Build Manifest</h2>
-        <button className="primary" disabled={busy || !selected.length || !groups} onClick={() => void review()}>Resolve build manifest</button></div>
-        <p>Resolve packages and freeze the draft settings for review. This queues a planning job; you can build the image after inspecting the resolved manifest.</p>
+      {section === 'manifest' && <section className="plan-review grid gap-3"><div className="plan-heading"><h2 ref={reviewHeading} tabIndex={-1}>Review build plan</h2>
+        <button className="primary" disabled={!canResolve} onClick={() => void review()}>Resolve build manifest</button></div>
+        <p>Resolve the selected packages and freeze the draft settings. You can inspect the resolved manifest before building the image.</p>
+        {!selected.length && <div className="notice plan-actions"><span>Choose at least one package before resolving the manifest.</span>
+          <button className="secondary" type="button" onClick={() => navigate('packages')}>Open selected packages</button></div>}
+        {project.needsBaseImage && <div className="notice plan-actions"><span>Choose a base image before reviewing a build plan.</span>
+          {baseImageAction ?? <span>Ask an organization owner to configure this project.</span>}</div>}
+        {settingsProblem && <div className="notice" role="alert">{settingsProblem}</div>}
+        {errorNotice}
+        {selected.length > 0 && !groups && <p role="status">Reading package features…</p>}
+        {groups?.some(group => group.error) && <p className="text-sm text-muted">Some feature metadata could not be read. You can use documented settings and resolve the manifest.</p>}
+        {(selected.length > 0 || settingsProblem) && <button className="plan-text justify-self-start" type="button" disabled={busy} onClick={() => {
+          navigate('configuration')
+          configurationNav.current?.focus()
+        }}>Edit configuration</button>}
         {selected.map(p => <div key={p.id} className="plan-result"><div><strong>{p.title}</strong><small>{p.packageId} · {sourceName(p)}</small></div><div><small>Selected</small><strong>{p.version}</strong></div></div>)}
         {profile.planId && <button className="plan-text" onClick={() => reviewed(profile.planId!)}>Open previous plan record</button>}</section>}
-      {error && <div className="notice" role="alert">{error} {conflict && <button className="secondary" onClick={() => { setUseCurrent(true); retry(v => v + 1) }}>Reopen current settings</button>}</div>}
+      {section !== 'manifest' && errorNotice}
       {message && <p role="status" className="text-sm">{message}</p>}
     </div>
   </div>
