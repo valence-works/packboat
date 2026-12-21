@@ -13,7 +13,9 @@ scope = ".".join(uuid.UUID(value).hex for value in (organization, project, build
 root = Path(artifacts) / uuid.UUID(organization).hex / uuid.UUID(project).hex
 folder = root / "application-bindings" / uuid.UUID(build).hex
 receipt = json.loads((root / "preset-builds" / folder.name / "release.json").read_bytes())
-image, = receipt["release"]["images"]
+release = receipt["release"]
+check(release["buildId"] == str(uuid.UUID(build)), "Release build mismatch")
+image, = release["images"]
 pin = json.loads(Path(__file__).with_name("approved-rivetline.json").read_bytes())
 check(image["reference"].endswith("@" + pin["imageDigest"]), "Unexpected pilot image")
 
@@ -31,7 +33,8 @@ def target(directory):
     host, = docker("ps", "--no-trunc", "--filter", "label=packboat.application=" + owner, "-q").splitlines()
     info = inspect(host)
     binding = json.loads(info["Config"]["Labels"]["packboat.binding"])
-    check(binding["environment"] == placement["environmentName"], "Wrong environment")
+    check(binding["environment"] == placement["environmentName"] and binding["connection"] == "primary"
+          and sorted(binding["consumers"]) == sorted(pin["consumers"]), "Unexpected environment or consumers")
     grant = json.loads((directory / ("grant-" + uuid.UUID(binding["id"]).hex + ".json")).read_bytes())
     store, = grant["stores"]
     engine, = grant["targets"]
@@ -86,7 +89,8 @@ try:
         check(inspect(other["host"])["State"]["StartedAt"] == started, "Other server restarted")
         inspect(env["host"])
         print(env["name"], "restart and isolated readback passed", file=sys.stderr, flush=True)
-    print(json.dumps(dict(release=receipt["reference"], image=image["reference"], evidence=receipt["release"]["evidence"],
+    print(json.dumps(dict(buildId=release["buildId"], preset=release["preset"], capabilities=release["capabilities"],
+                          release=receipt["reference"], image=image["reference"], evidence=release["evidence"],
                           isolatedAfterRestarts=True, environments={e["name"]: dict(database=e["db"], **e["result"])
                                                                    for e in (dev, stage)}), indent=2))
 finally:

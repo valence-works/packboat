@@ -49,13 +49,13 @@ def invoke(action, *args, refused=False, recovered=False):
     return result.stdout.strip()
 
 
-def provision(name, engine, ids=None):
+def provision(name, engine, ids=None, *, database=None):
     placement, environment = ids or (uid(), uid())
     scope = dict(organization=org, environment=environment)
     prefix = "acs54-" + placement.replace("-", "")
     label = "io.packboat.workbench-qualification=" + org + "/" + placement
     pg = prefix + "-db"
-    db = name.lower() + "_approval"
+    db = database or name.lower() + "_approval"
     subnet = os.environ.get("PACKBOAT_PILOT_SUBNET_" + name.upper())
     network = docker("network", "create", "--internal", "--label", label,
                      *(["--subnet", subnet] if subnet else []), prefix)

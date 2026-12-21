@@ -1,4 +1,5 @@
 // Requires a completed Contoso preset build. Pass --publish to publish to the local registry.
+import { selectPresetBuild } from './select-preset-build.mjs'
 import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -27,7 +28,7 @@ const capture = async (panel, name) => {
 try {
   const { page, endpoint, headers } = await signIn('contoso-dev')
   const other = await signIn('acme-dev')
-  const profile = await (await page.request.get(endpoint)).json()
+  const { profile, panel } = await selectPresetBuild(page, endpoint, process.env.PACKBOAT_PRESET_BUILD)
   const { reviewId, state, images } = profile.latest
   assert.equal(state, 'Succeeded')
   const url = endpoint + '/' + reviewId + '/release'
@@ -35,6 +36,9 @@ try {
   assert.equal(response.status(), 200, await response.text())
   const { reference, revision, release, published } = await response.json()
   assert.match(reference, /^localhost:5318\/nuplane\/[^@]+\/applications@sha256:[0-9a-f]{64}$/)
+  assert.equal(release.buildId, reviewId)
+  assert.equal(release.preset, profile.preset.id)
+  assert.equal(release.evidence['application-requirements.json'], images[0].requirementsSha256 ?? undefined)
   assert.equal(release.images.length, images.length)
   assert.deepEqual(release.capabilities, profile.latest.capabilities)
   const data = { reference, revision }
@@ -44,7 +48,6 @@ try {
   const post = data => page.request.post(url, { headers, data })
   assert.equal((await post({ ...data, revision: revision + 1 })).status(), 409)
   assert.equal((await post({ ...data, reference: reference + '0' })).status(), 409)
-  const panel = page.getByRole('region', { name: 'Application preset' })
   const button = name => panel.getByRole('button', { name, exact: true })
   const publish = process.argv.includes('--publish')
   console.log(page.url(), release.preset, release.capabilities, reference)
@@ -58,6 +61,7 @@ try {
     await page.setViewportSize({ width: 375, height: 812 })
     await button('Review release').click()
     await button('Publish release').waitFor()
+    await panel.getByText(reference, { exact: true }).waitFor()
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     await capture(panel, 'review-mobile')
     if (publish) {
@@ -104,8 +108,7 @@ try {
       const name = layer.annotations['org.opencontainers.image.title']
       assert.equal(layer.digest, release.evidence[name])
       await read('blobs', layer.digest)
-      if (name !== 'application-requirements.json')
-        assert.equal(hash(await (await page.request.get(endpoint + '/' + reviewId + '/' + name)).body()), layer.digest)
+      assert.equal(hash(await (await page.request.get(endpoint + '/' + reviewId + '/' + name)).body()), layer.digest)
     }
     for (const image of images) {
       const pin = release.images.find(i => i.id === image.id)

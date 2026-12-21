@@ -1,4 +1,4 @@
-"""Install one approved Studio build and two local database grants. No build or publication."""
+"""Prepare local database grants for an approved Studio import or published preset build."""
 import copy
 import hashlib
 import json
@@ -32,7 +32,8 @@ def digest(path):
 
 
 def prepare(name):
-    pilot.provision(name, pilot.invoke("engine"))
+    database = f"{name.lower()}_{build.hex[:8]}" if (folder / "accepted.json").exists() else None
+    pilot.provision(name, pilot.invoke("engine"), database=database)
     env = pilot.environments[0]
     env["placement"].rename(pilot.work / "placement.json")
     for alternate in (False, True):
@@ -52,6 +53,43 @@ def cleanup():
     for env in pilot.environments:
         docker("rm", "-fv", env["pg"], required=False)
         docker("network", "rm", env["network"], required=False)
+
+
+if options == ["--from-release"]:
+    check(not bindings.exists(), "Environment grants already installed")
+    release = json.loads((folder / "release.json").read_bytes())["release"]
+    accepted = json.loads((folder / "accepted.json").read_bytes())
+    selection = accepted["selection"]
+    evidence = release["evidence"]
+    manifest = folder / "output/application-requirements.json"
+    image, = release["images"]
+    profile = json.loads(pilot.invoke("local-profile", manifest))
+    check(accepted["org"] == pilot.org and accepted["project"] == str(uuid.UUID(project))
+          and selection["reviewId"] == release["buildId"] == str(build)
+          and selection["preset"] == release["preset"] and selection["capabilities"] == release["capabilities"]
+          and release["application"] == profile["preset"]
+          and image["reference"] == release["repository"] + "@" + profile["image"]
+          and profile["image"] == pin["imageDigest"]
+          and profile["requirements"] == evidence["application-requirements.json"] == digest(manifest)
+          and digest(folder / "plan.json") == evidence["plan.json"]
+          and digest(folder / "distribution.lock.json") == evidence["distribution.lock.json"]
+          and digest(folder / "output/build-receipt.json") == evidence["build-receipt.json"],
+          "Expected an approved published build in this project")
+    # Keep the application and mapping checks above separate from the release's preset identity.
+    profile.update(preset=release["preset"], revision=release["revision"])
+    bindings.parent.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=base) as temp:
+        pilot.work = Path(temp) / "bindings"
+        pilot.work.mkdir()
+        write(pilot.work / "local-deployment.json", profile)
+        try:
+            prepare("Development")
+            pilot.work.rename(bindings)
+        except BaseException:
+            cleanup()
+            raise
+    print("Prepared Development for published build", build)
+    sys.exit(0)
 
 
 if options:

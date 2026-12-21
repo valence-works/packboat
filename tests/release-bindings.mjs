@@ -1,3 +1,4 @@
+import { selectPresetBuild } from './select-preset-build.mjs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 const { chromium } = createRequire(new URL('../src/Web/package.json', import.meta.url))('playwright')
@@ -21,9 +22,12 @@ const signIn = async user => {
 try {
   const { page, endpoint, headers } = await signIn('contoso-dev')
   const other = await signIn('acme-dev')
-  const [build] = await (await page.request.get(endpoint + '/imports')).json()
+  const authored = process.env.PACKBOAT_PRESET_BUILD
+  if (authored !== undefined) assert.ok(authored, 'Specify a preset build ID')
+  const build = authored ? { buildId: authored } : (await (await page.request.get(endpoint + '/imports')).json())[0]
   const root = endpoint + '/' + build.buildId
-  const panel = page.getByRole('region', { name: build.title, exact: true })
+  const panel = authored ? (await selectPresetBuild(page, endpoint, authored)).panel :
+    page.getByRole('region', { name: build.title, exact: true })
   const place = process.argv.includes('--staging') ? 'Staging' : 'Development'
   const region = panel.getByRole('region', { name: place + ' deployment', exact: true })
   const button = name => region.getByRole('button', { name, exact: true })
@@ -44,7 +48,12 @@ try {
     assert.equal(r.status(), 200, await r.text())
     return r.json()
   }
-  const before = (await (await page.request.get(endpoint)).json()).latest
+  const latest = async () => {
+    const catalog = await (await page.request.get(endpoint)).json()
+    return authored ? [catalog, ...catalog.alternatives].find(p => p.latest?.reviewId === authored)?.latest : catalog.latest
+  }
+  const before = await latest()
+  assert.ok(before)
   let release = await get('/release')
   if (!release.published && process.argv.includes('--publish')) {
     await click('Review release', '/release', 'GET')
@@ -52,6 +61,11 @@ try {
     release = await click('Publish release', '/release')
   }
   assert.ok(release.published)
+  assert.equal(release.release.buildId, build.buildId)
+  if (authored) {
+    assert.ok(release.release.evidence['plan.json'])
+    assert.equal(release.release.evidence['application-requirements.json'], before.images[0].requirementsSha256)
+  }
   const { reference } = release
   console.log('Published', reference)
   const { placements } = await get('/deployment?placements=true')
@@ -170,7 +184,7 @@ try {
     assert.equal((await page.request.get(target.url)).status(), 200)
     assert.equal(actual.instances.length, 1)
     assert.equal((await get('/release')).reference, reference)
-    assert.deepEqual((await (await page.request.get(endpoint)).json()).latest, before)
+    assert.deepEqual(await latest(), before)
     await button('Remove deployment').click()
     await region.getByText('Remove the deployment in ' + place, { exact: false }).waitFor()
     if (sibling) {
@@ -182,6 +196,9 @@ try {
     assert.deepEqual((await get(path)).instances, actual.instances)
     await page.setViewportSize({ width: 375, height: 812 })
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    // Fit the whole panel in one capture after checking the phone viewport.
+    if (process.env.RELEASE_SCREENSHOTS)
+      await page.setViewportSize({ width: 375, height: Math.max(812, Math.ceil((await panel.boundingBox()).height) + 60) })
     await capture('ready-mobile')
     await page.setViewportSize({ width: 1440, height: 960 })
     await capture('ready')

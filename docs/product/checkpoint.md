@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Phase 6.7 · Publish and deploy a Packboat-authored release
+
+On Packboat base `38f519c`, the [signed-in deployment proof](../reviews/authored-release/README.md) published the existing Essentials + Decisions preset build to the local registry. Development and Staging ran the same pinned release with independent PostgreSQL grants. Both completed the workflow and decision checks, retained isolated data across independent application restarts and left the imported release running. The pilot uses disposable local databases.
+
 ## Phase 6.6 · Author from installed presets
 
 On Packboat base `5791b32`, project builders can select an installed preset in Build plan, add a capability, review the feature change and shared logical connections, and build through the Rivetline SDK. The [local authoring proof](../reviews/unified-presets/README.md) covers Core with Scheduling and Essentials with Decisions. Keelchart generated the same requirements bytes as the qualified Studio build. The new builds reached release review. Publication and environment grants remain separate.
