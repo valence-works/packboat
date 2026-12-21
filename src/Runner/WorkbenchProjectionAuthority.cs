@@ -70,7 +70,7 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
 
     // Headless qualification shares the scoped authority and empty-store guards. It has no Workbench overlay.
     internal sealed record SharedProfile(string ManifestSha256, string SettingsSha256, string Platform, string[] RequiredSettings,
-        bool Split = false, string? ActiveContainer = null);
+        bool Split = false, string? ActiveContainer = null, string? ConnectionVariable = null);
     private const string SecondarySlot = "secondary-persistence";
 
     internal Task<Inputs> ResolveSharedAsync(Guid org, TemplatePlacement placement, SharedProfile profile, bool materialize, CancellationToken ct) =>
@@ -218,7 +218,9 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
                 return Missing("refused");
             var policy = target.BootstrapEmptyStores ? "AutoMigrate" : "Validate";
             var environment = settings.Select(x => x.Key + "=" + x.Value).ToList();
-            environment.Add("Elsa__Persistence__EntityFramework__Migrate__Policy=" + policy);
+            // Release adapters own the host's variable names and migration settings.
+            if (shared?.ConnectionVariable is null)
+                environment.Add("Elsa__Persistence__EntityFramework__Migrate__Policy=" + policy);
             for (var index = 0; index < stores.Count; index++)
             {
                 var store = stores[index];
@@ -228,7 +230,9 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
                     ["Host"] = store.Host, ["Port"] = store.Port, ["Database"] = store.Database,
                     ["Username"] = login.Username, ["Password"] = login.Password
                 };
-                environment.Add((index == 0 ? "ConnectionStrings__Shared=" : split ? "ConnectionStrings__Separate=" : "ConnectionStrings__Diagnostics=") + connection.ConnectionString);
+                var variable = index == 0 ? shared?.ConnectionVariable ?? "ConnectionStrings__Shared"
+                    : split ? "ConnectionStrings__Separate" : "ConnectionStrings__Diagnostics";
+                environment.Add(variable + "=" + connection.ConnectionString);
             }
 
             return new(review, target.NetworkId, environment.ToArray(), auxiliary, continuity, databases);

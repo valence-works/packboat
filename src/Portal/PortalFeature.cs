@@ -50,6 +50,7 @@ public sealed class PortalFeature : IWebShellFeature
         build.MapPresets(environment);
         if (environment?.IsDevelopment() == true)
         {
+            build.MapGet("/preset/imports", ApplicationReleases.Imports);
             build.MapGet("/preset/releases", ApplicationReleases.History);
             build.MapGet("/preset/{id:guid}/deployment", ApplicationReleases.StatusAsync);
             build.MapPost("/preset/{id:guid}/deployment", ApplicationReleases.DeployAsync);

@@ -2,6 +2,7 @@ using System.Formats.Tar;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Nuplane.Portal;
 using Nuplane.Portal.Persistence;
 
@@ -30,6 +31,7 @@ internal static class ApplicationReleaseChecks
                 return new(name, "linux/amd64", repo + "@" + digest, Hash(File.ReadAllBytes(path)));
             }
             var release = new ApplicationRelease(Guid.NewGuid(), "sample", "1", [], repo, [Archive("web"), Archive("worker")], []);
+            CheckRequirements(release with { Images = [release.Images[0]] });
             var descriptor = "application"u8.ToArray();
             content[Hash(descriptor)] = descriptor;
             var prepared = new ApplicationRelease.Prepared(release, new(Hash(descriptor), type, descriptor), []);
@@ -65,5 +67,33 @@ internal static class ApplicationReleaseChecks
             catch (InvalidDataException) { }
         }
         finally { scratch.Delete(true); }
+    }
+
+    private static void CheckRequirements(ApplicationRelease release)
+    {
+        var image = release.Images.Single();
+        var digest = image.Reference.Split('@')[1];
+        var target = new { image.Id, image.Platform, imageDigest = digest };
+        var connection = new { id = "orders", type = "relational", provider = "postgresql", roles = new[] { "read-write" } };
+        var one = new { target = image.Id, connection = connection.id, stage = "deployment", role = "read-write",
+            connection.provider, connection.type, category = "persistence", consumer = "sample/orders" };
+        var manifest = new { schema = "acs/application-requirements/pilot-1", application = release.Preset,
+            targets = new[] { target }, connections = new[] { connection },
+            requirements = new[] { one, one with { consumer = "sample/audit" } } };
+        ReleaseRequirements Read(object value)
+        {
+            var json = JsonSerializer.SerializeToElement(value, PortalJson.Options);
+            return ApplicationReleases.ReadBinding(json, "requirements-digest", release);
+        }
+        if (Read(manifest) is not { Connection: "orders", Consumers: ["sample/orders", "sample/audit"] })
+            throw new Exception("Lost the shared connection.");
+        void Reject(object invalid)
+        {
+            try { Read(invalid); throw new Exception("Accepted mismatched requirements."); }
+            catch (InvalidDataException) { }
+        }
+        Reject(manifest with { targets = [target with { imageDigest = "other" }] });
+        Reject(manifest with { connections = [connection with { provider = "other" }] });
+        Reject(manifest with { requirements = [one, one with { connection = "elsewhere" }] });
     }
 }

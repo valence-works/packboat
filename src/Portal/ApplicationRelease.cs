@@ -26,6 +26,38 @@ internal sealed record ApplicationRelease(Guid BuildId, string Preset, string Re
         public string Reference => Release.Repository + "@" + Manifest.Digest;
     }
 
+    internal sealed record Imported(Guid BuildId, Guid Org, Guid Project, string Title, string Requirements, string Receipt);
+
+    // Studio imports have a verified receipt, lock and requirements without a separate Keelchart plan.
+    internal static Prepared PrepareImport(string directory, Guid org, Guid project, Guid id, string repository)
+    {
+        var source = PortalJson.Decode<Imported>(File.ReadAllText(Path.Combine(directory, "import.json")));
+        var output = Path.Combine(directory, "output");
+        var files = new Dictionary<string, byte[]>
+        {
+            ["distribution.lock.json"] = File.ReadAllBytes(Path.Combine(directory, "distribution.lock.json")),
+            ["build-receipt.json"] = File.ReadAllBytes(Path.Combine(output, "build-receipt.json")),
+            ["application-requirements.json"] = File.ReadAllBytes(Path.Combine(output, "application-requirements.json"))
+        };
+        var receipt = JsonSerializer.Deserialize<JsonElement>(files["build-receipt.json"]);
+        var requirements = JsonSerializer.Deserialize<JsonElement>(files["application-requirements.json"]);
+        var locked = JsonSerializer.Deserialize<JsonElement>(files["distribution.lock.json"]);
+        var image = receipt.GetProperty("targets").EnumerateArray().Single();
+        var target = requirements.GetProperty("targets").EnumerateArray().Single();
+        var pin = locked.GetProperty("targets").EnumerateArray().Single();
+        var name = Field(image, "name");
+        var digest = Field(image, "imageManifestDigest");
+        if (source.Org != org || source.Project != project || source.BuildId != id ||
+            source.Requirements != Digest(files["application-requirements.json"]) || source.Receipt != Digest(files["build-receipt.json"]) ||
+            Field(receipt, "lockSha256") != Digest(files["distribution.lock.json"]) || Field(receipt, "recipeSha256") != Field(locked, "recipeSha256") ||
+            !WorkspaceAddresses.IsRepository(name) || name.Contains('/') || Field(image, "archive") != name + ".oci.tar" ||
+            Field(target, "id") != name || Field(pin, "name") != name || Field(pin, "platform") != Field(image, "platform") ||
+            !IsDigest(digest) || digest != Field(target, "imageDigest") || Field(image, "platform") != Field(target, "platform"))
+            throw new InvalidDataException();
+        return Pack(id, Field(requirements, "application"), Field(requirements.GetProperty("mapping"), "revision"), [],
+            repository, [new(name, Field(image, "platform"), repository + "@" + digest, Field(image, "archiveSha256"))], files);
+    }
+
     internal static Prepared Prepare(string directory, Guid org, Guid project, Guid id, string repository)
     {
         var job = PortalJson.Decode<RunnerReply>(File.ReadAllText(Path.Combine(directory, "result.json")));
@@ -78,9 +110,14 @@ internal sealed record ApplicationRelease(Guid BuildId, string Preset, string Re
             pins.Add(new(name, Field(image, "platform"), repository + "@" + digest, archive));
         }
 
+        return Pack(id, selection.Preset, Field(preset, "revision"), selection.Capabilities, repository, pins.ToArray(), files);
+    }
+
+    private static Prepared Pack(Guid id, string preset, string revision, string[] capabilities, string repository,
+        Image[] images, Dictionary<string, byte[]> files)
+    {
         var evidence = files.ToDictionary(f => f.Key, f => Digest(f.Value));
-        var release = new ApplicationRelease(id, selection.Preset, Field(preset, "revision"), selection.Capabilities,
-            repository, pins.ToArray(), evidence);
+        var release = new ApplicationRelease(id, preset, revision, capabilities, repository, images, evidence);
         var config = Json(release);
         var blobs = files.ToDictionary(f => evidence[f.Key], f => f.Value);
         blobs.Add(Digest(config), config);

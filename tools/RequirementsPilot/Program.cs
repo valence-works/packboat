@@ -29,7 +29,7 @@ try
         return 0;
     }
     var change = args is ["review-change" or "apply-change", _, _, _, _, _, _];
-    if (!change && args is not ["review" or "apply", _, _, _, _, _]) throw new InvalidDataException();
+    if (!change && args is not ["review" or "apply", _, _, _, _, _] and not ["local-profile", _, _]) throw new InvalidDataException();
     if (new FileInfo(args[2]).Length is <= 0 or > 16384) throw new InvalidDataException();
     var bytes = File.ReadAllBytes(args[2]);
     var manifest = JsonSerializer.Deserialize<Requirements>(bytes, json)!;
@@ -41,6 +41,19 @@ try
         return JsonSerializer.Deserialize<ApprovedImage>(pinned, json)!;
     }).Single(pin => pin.ImageDigest == target.ImageDigest);
     var settings = manifest.Settings(approved);
+    if (args[0] == "local-profile")
+    {
+        if (manifest.Split) throw new InvalidDataException();
+        Console.WriteLine(JsonSerializer.Serialize(new
+        {
+            preset = manifest.Application, revision = manifest.Mapping.Revision, requirements = Sha256(bytes),
+            image = target.ImageDigest, requiredSettings = Requirements.HostSecrets, connectionVariable = "ConnectionStrings__Shared",
+            targets = new[] { new { id = target.Id, port = 8080, readiness = "/health/ready",
+                environment = settings.Append("Elsa__Persistence__EntityFramework__Migrate__Policy=AutoMigrate")
+                    .ToDictionary(s => s.Split('=', 2)[0], s => s.Split('=', 2)[1]) } }
+        }, json));
+        return 0;
+    }
     var placementBytes = File.ReadAllBytes(args[3]);
     var placement = JsonSerializer.Deserialize<TemplatePlacement>(placementBytes, json)!;
     var profile = new WorkbenchProjectionAuthority.SharedProfile(Sha256(bytes),

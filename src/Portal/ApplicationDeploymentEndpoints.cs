@@ -28,13 +28,15 @@ internal static partial class ApplicationReleases
         if (release.BuildId != id || command.Reference != published.Reference)
             return Results.Conflict(new { error = "Refresh the published release before continuing." });
 
+        ReleaseRequirements? binding = null;
+        const string filename = "application-requirements.json";
+        var bound = release.Evidence.TryGetValue(filename, out var requirements);
+        if (bound && command.Action == "status") binding = new(requirements!, "", []);
         if (command.Action is "review" or "deploy")
         {
             var target = await registries.ResolveAsync(project, ct);
             if (target is null || !client.Accepts(target) || target.Image + "/applications" != release.Repository)
                 return Results.Conflict(new { error = "The release must belong to this project's local registry." });
-            if (release.Evidence.ContainsKey("application-requirements.json"))
-                return Results.Conflict(new { error = "This release needs deployment bindings. This local pilot only runs releases without external requirements." });
             try
             {
                 var registry = await registries.ConnectAsync(project.OrganizationId,
@@ -47,6 +49,15 @@ internal static partial class ApplicationReleases
                     descriptor.GetProperty("digest").GetString() != ApplicationRelease.ConfigDigest(release))
                     throw new InvalidDataException();
                 using var verified = await registry.ReadConfigAsync(ApplicationRelease.ConfigDigest(release), null, ct);
+                if (bound)
+                {
+                    var layer = JsonSerializer.Deserialize<JsonElement>(manifest.Content).GetProperty("layers").EnumerateArray()
+                        .Single(l => l.GetProperty("annotations").GetProperty("org.opencontainers.image.title").GetString() == filename);
+                    if (layer.GetProperty("digest").GetString() != requirements || !ContainerRegistryReleases.IsDigest(requirements))
+                        throw new InvalidDataException();
+                    using var document = await registry.ReadConfigAsync(requirements!, null, ct);
+                    binding = ReadBinding(document.RootElement, requirements!, release);
+                }
                 foreach (var image in release.Images)
                 {
                     var pin = image.Reference.Split('@').Last();
@@ -61,6 +72,26 @@ internal static partial class ApplicationReleases
             }
         }
         return await client.ApplicationAsync(project, new(command, id, release.Preset, release.Revision, project.Revision,
-            release.Images.Select(i => new LocalApplicationImage(i.Id, i.Reference, i.Platform)).ToArray()), ct);
+            release.Images.Select(i => new LocalApplicationImage(i.Id, i.Reference, i.Platform)).ToArray(), binding), ct);
+    }
+
+    internal static ReleaseRequirements ReadBinding(JsonElement manifest, string digest, ApplicationRelease release)
+    {
+        static string Value(JsonElement element, string key) => element.GetProperty(key).GetString() ?? throw new InvalidDataException();
+        var target = manifest.GetProperty("targets").EnumerateArray().Single();
+        var image = release.Images.Single();
+        var connection = manifest.GetProperty("connections").EnumerateArray().Single();
+        var name = Value(connection, "id");
+        var requirements = manifest.GetProperty("requirements").EnumerateArray().ToArray();
+        if (Value(manifest, "schema") != "acs/application-requirements/pilot-1" || Value(manifest, "application") != release.Preset ||
+            Value(target, "id") != image.Id || Value(target, "platform") != image.Platform ||
+            image.Reference != release.Repository + "@" + Value(target, "imageDigest") ||
+            Value(connection, "type") != "relational" || Value(connection, "provider") != "postgresql" ||
+            connection.GetProperty("roles").EnumerateArray().Single().GetString() != "read-write" || requirements.Length == 0 ||
+            requirements.Any(r => Value(r, "target") != image.Id || Value(r, "connection") != name ||
+                Value(r, "stage") != "deployment" || Value(r, "role") != "read-write" || Value(r, "provider") != "postgresql" ||
+                Value(r, "type") != "relational" || Value(r, "category") != "persistence"))
+            throw new InvalidDataException();
+        return new(digest, name, requirements.Select(r => Value(r, "consumer")).ToArray());
     }
 }

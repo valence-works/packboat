@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+const { chromium } = createRequire(new URL('../src/Web/package.json', import.meta.url))('playwright')
+const browser = await chromium.launch({ executablePath: process.env.PORTAL_BROWSER_EXECUTABLE })
+const origin = 'http://localhost:5315'
+const url = org => origin + '/api/orgs/' + org.organizationId + '/projects/' + org.id + '/preset'
+const signIn = async user => {
+  const page = await browser.newPage()
+  await page.goto(origin)
+  await page.getByRole('link', { name: 'Sign in', exact: true }).click()
+  await page.locator('#username').fill(user)
+  await page.locator('#password').fill('nuplane-local-only')
+  await page.locator('#kc-login').click()
+  await page.getByRole('link', { name: 'hello-host', exact: true }).click()
+  const project = (await (await page.request.get(origin + '/api/projects')).json()).find(p => p.name === 'hello-host')
+  const session = await (await page.request.get(origin + '/api/session')).json()
+  return { page, endpoint: url(project), headers: { 'X-CSRF': session.csrfToken } }
+}
+
+// Run against an operator-installed Contoso fixture. Writes require --publish and/or --deploy.
+try {
+  const { page, endpoint, headers } = await signIn('contoso-dev')
+  const other = await signIn('acme-dev')
+  const [build] = await (await page.request.get(endpoint + '/imports')).json()
+  const root = endpoint + '/' + build.buildId
+  const region = page.getByRole('region', { name: build.title, exact: true })
+  const button = name => region.getByRole('button', { name, exact: true })
+  const capture = async name => {
+    if (process.env.RELEASE_SCREENSHOTS)
+      await region.screenshot({ path: process.env.RELEASE_SCREENSHOTS + '/' + name + '.png' })
+  }
+  async function click(name, path, method = 'POST') {
+    const done = page.waitForResponse(r => r.url() === root + path && r.request().method() === method, { timeout: 180000 })
+    await button(name).click()
+    const result = await done
+    assert.equal(result.status(), 200, await result.text())
+    return result.json()
+  }
+  const get = async path => {
+    const r = await page.request.get(root + path)
+    assert.equal(r.status(), 200, await r.text())
+    return r.json()
+  }
+  const before = (await (await page.request.get(endpoint)).json()).latest
+  let release = await get('/release')
+  if (!release.published && process.argv.includes('--publish')) {
+    await click('Review release', '/release', 'GET')
+    await capture('publish')
+    release = await click('Publish release', '/release')
+  }
+  assert.ok(release.published)
+  const { reference } = release
+  console.log('Published', reference)
+  const state = await get('/deployment')
+  const post = data => page.request.post(root + '/deployment', { headers, data: { reference, ...data } })
+  assert.equal((await other.page.request.get(root + '/deployment')).status(), 404)
+  assert.equal((await page.request.post(root + '/deployment', { data: { action: 'review', reference } })).status(), 400)
+  if (state.instances.length === 0) {
+    const [primary, alternate] = state.databases
+    assert.equal((await post({ action: 'review', database: '00000000-0000-0000-0000-000000000001' })).status(), 409)
+    const chooser = region.getByRole('combobox', { name: 'PostgreSQL database' })
+    await chooser.selectOption(primary.id)
+    await button('Review deployment').focus()
+    const preview = page.waitForResponse(r => r.url() === root + '/deployment' && r.request().method() === 'POST')
+    await page.keyboard.press('Enter')
+    const review = await (await preview).json()
+    assert.deepEqual(review.binding.consumers.sort(), ['example/decisions', 'example/workflows'])
+    assert.equal(review.binding.name, primary.name)
+    await capture('binding')
+    await chooser.selectOption(alternate.id)
+    assert.equal(await button('Deploy release').count(), 0)
+    assert.equal((await post({ action: 'deploy', approval: review.approval, database: alternate.id })).status(), 409)
+    await click('Review deployment', '/deployment')
+    await button('Cancel').click()
+    await chooser.waitFor()
+    assert.equal(await chooser.inputValue(), alternate.id)
+    await chooser.selectOption(primary.id)
+    await page.setViewportSize({ width: 375, height: 812 })
+    await click('Review deployment', '/deployment')
+    await button('Deploy release').waitFor()
+    await capture('binding-mobile')
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    if (process.argv.includes('--deploy')) {
+      console.log('Deploying to', primary.name)
+      const launched = await click('Deploy release', '/deployment')
+      assert.equal(launched.instances[0].binding.id, primary.id)
+      assert.equal(launched.instances[0].state, 'Ready')
+    }
+  }
+  if (state.instances.length || process.argv.includes('--deploy')) {
+    await page.reload()
+    await region.getByText('Local Docker · Ready').waitFor()
+    const actual = await get('/deployment')
+    const [target] = actual.instances
+    await region.getByText('primary → ' + target.binding.name).waitFor()
+    assert.equal((await page.request.get(target.url)).status(), 200)
+    assert.equal(actual.instances.length, 1)
+    assert.equal((await get('/release')).reference, reference)
+    assert.deepEqual((await (await page.request.get(endpoint)).json()).latest, before)
+    await capture('ready')
+    console.log('Ready', target.container, target.url, target.binding.name)
+  }
+} finally { await browser.close() }

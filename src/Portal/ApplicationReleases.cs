@@ -11,6 +11,17 @@ internal static partial class ApplicationReleases
     private static string Root(IConfiguration config, ImageProject project) =>
         Path.Combine(new ArtifactPaths(config["Portal:Artifacts"]!).Project(project.OrganizationId, project.Id), "preset-builds");
 
+    internal static IResult Imports(HttpContext http, IConfiguration config)
+    {
+        var project = BuildEndpoints.Project(http);
+        if (config["Portal:Artifacts"] is null) return Results.NotFound();
+        var root = Root(config, project);
+        if (!Directory.Exists(root)) return Results.Ok(Array.Empty<object>());
+        return Results.Ok(Directory.EnumerateDirectories(root).Select(dir => Path.Combine(dir, "import.json"))
+            .Where(File.Exists).Select(path => PortalJson.Decode<ApplicationRelease.Imported>(File.ReadAllText(path)))
+            .Where(i => i.Org == project.OrganizationId && i.Project == project.Id).Select(i => new { i.BuildId, i.Title }));
+    }
+
     internal static IResult History(HttpContext http, IConfiguration config)
     {
         if (config["Portal:Artifacts"] is null) return Results.NotFound();
@@ -40,7 +51,8 @@ internal static partial class ApplicationReleases
     {
         if (config["Portal:Artifacts"] is null) return Results.NotFound();
         var directory = Path.Combine(Root(config, project), id.ToString("N"));
-        if (!File.Exists(Path.Combine(directory, "result.json"))) return Results.NotFound();
+        var imported = File.Exists(Path.Combine(directory, "import.json"));
+        if (!imported && !File.Exists(Path.Combine(directory, "result.json"))) return Results.NotFound();
         var destination = await registries.ResolveAsync(project, ct);
         if (destination is null || !WorkspaceNetwork.DevelopmentRegistry(destination.Host, env, config) ||
             !WorkspaceAddresses.IsRepository(destination.Repository))
@@ -48,7 +60,8 @@ internal static partial class ApplicationReleases
         destination = destination with { Repository = destination.Repository + "/applications" };
         try
         {
-            var prepared = ApplicationRelease.Prepare(directory, project.OrganizationId, project.Id, id, destination.Image);
+            var prepared = imported ? ApplicationRelease.PrepareImport(directory, project.OrganizationId, project.Id, id, destination.Image)
+                : ApplicationRelease.Prepare(directory, project.OrganizationId, project.Id, id, destination.Image);
             var path = Path.Combine(directory, "release.json");
             var published = File.Exists(path) ? PortalJson.Decode<Published>(await File.ReadAllTextAsync(path, ct)) : null;
             if (published is not null && published.Reference != prepared.Reference ||

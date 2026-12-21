@@ -43,8 +43,27 @@ function Details({ item, titles, preview }: { item: Publication; preview?: boole
   </div>
 }
 
-export function ApplicationReleases({ url, token, build, titles, canPublish }: {
-  url: string; token: string; build?: string; titles: Record<string, string>; canPublish: boolean
+export function ImportedBuilds({ base, token, canPublish }: { base: string; token: string; canPublish: boolean }) {
+  const [builds, setBuilds] = useState<{ buildId: string; title: string }[]>([])
+  const [failed, setFailed] = useState(false)
+  const url = base + '/preset'
+  useEffect(() => {
+    let active = true
+    request<typeof builds>(url + '/imports').then(items => { if (active) setBuilds(items) })
+      .catch(e => { if (active && e.status !== 404) setFailed(true) })
+    return () => { active = false }
+  }, [url])
+  if (failed) return <p role="alert">Could not load imported builds. Reload this project to retry.</p>
+  return builds.map(item => <section key={item.buildId} aria-label={item.title}
+    className="panel grid min-w-0 gap-3 wrap-anywhere">
+    <div><p className="pb-kicker">Imported build</p><h2>{item.title}</h2></div>
+    <p className="text-sm text-muted">Rivetline · {item.buildId.slice(0, 8)} · Use the verified image without rebuilding.</p>
+    <ApplicationReleases url={url} token={token} build={item.buildId} titles={{}} canPublish={canPublish} imported/>
+  </section>)
+}
+
+export function ApplicationReleases({ url, token, build, titles, canPublish, imported }: {
+  url: string; token: string; imported?: boolean; build?: string; titles: Record<string, string>; canPublish: boolean
 }) {
   const [history, setHistory] = useState<Publication[]>()
   const [review, setReview] = useState<Review>()
@@ -80,7 +99,7 @@ export function ApplicationReleases({ url, token, build, titles, canPublish }: {
   const deployment = (item: Publication) => <ApplicationDeployment url={url + '/' + item.release.buildId + '/deployment'}
     token={token} reference={item.reference} titles={titles} images={item.release.images}/>
   const current = history?.find(item => item.release.buildId === build)
-  const previous = history?.filter(item => item !== current)
+  const previous = imported ? [] : history?.filter(item => item !== current && item.release.evidence['plan.json'])
   return <div className="grid min-w-0 gap-3 text-sm" aria-live="polite">
     {history && build && !current && (canPublish ? <>
       {review && <div className="grid min-w-0 gap-2 border-t border-line pt-3">

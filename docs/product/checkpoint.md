@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Phase 6.3 · Deploy a release with shared PostgreSQL
+
+On Packboat base `e5e911e`, a builder can publish a verified Rivetline import, select a prepared PostgreSQL database and review the consumers sharing it before deploying by digest. The [local proof and setup](../reviews/release-bindings/README.md) cover Essentials + Decisions, persisted purchase approval after an application restart, stale review rejection and redeployment to a fresh database. Scope is one server, one logical connection and disposable local storage. This pilot is independent of Elsa 4 GA.
+
 ## Phase 6.2 · Deploy a published release locally
 
 On Packboat base `fb5c54c`, builders can review a published application release, deploy every named image by digest to local Docker, inspect readiness and remove only that deployment. [Local deployment evidence](../reviews/application-deployment/README.md) covers a browser launch, scheduling executions, removal and a fresh deployment of the same two immutable images with the build untouched. This pilot uses operator-installed settings and temporary storage. Releases with additional requirements still need a binding workflow.

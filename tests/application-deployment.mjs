@@ -31,7 +31,8 @@ try {
     assert.equal(response.status(), 200, await response.text())
     return response.json()
   }
-  const deployment = page.getByRole('region', { name: 'Published application release' })
+  const deployment = page.getByRole('region', { name: 'Application preset' })
+    .getByRole('region', { name: 'Published application release' })
     .getByRole('region', { name: 'Local deployment' })
   const button = name => deployment.getByRole('button', { name, exact: true })
   const capture = async name => {
