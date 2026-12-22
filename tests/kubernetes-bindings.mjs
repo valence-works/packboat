@@ -186,6 +186,18 @@ export async function proveKubernetesBindings({kubernetes:k,page,open,screen,sub
   assert.equal(k.run('get','pods','-o','name'),'pod/store')
   assert.equal(k.run('get','services','-o','name').split('\n').length,2)
   assert.equal(k.run('get','secrets','-o','name').split('\n').filter(n=>n.startsWith('secret/pb-binding-')).length,4)
+  // Saving a new version cannot carry an operator grant across the version boundary.
+  await open('applications','version-'+customer.reference.id+'-1')
+  await combo('Deployment target').selectOption('kubernetes')
+  await button('documents · server').press('Enter')
+  await combo('Database access').selectOption(isolated.id)
+  await page.getByLabel('Application name',{exact:true}).fill('Customer Portal next')
+  const newer=await submit('Save new version','/definitions')
+  assert.equal(newer.reference.version,2)
+  assert.ok(!JSON.stringify(newer).includes(isolated.id))
+  await button('documents · server').waitFor()
+  await page.getByText(/No compatible grant/).waitFor()
+  assert.equal(await combo('Database access').inputValue(),'')
   assert.deepEqual(await state(),original)
   const folder=resolve(directory,'artifacts',org.replaceAll('-',''),'0'.repeat(32),'kubernetes')
   for(const file of await readdir(folder,{recursive:true}))
@@ -194,7 +206,8 @@ export async function proveKubernetesBindings({kubernetes:k,page,open,screen,sub
   const evidence={namespace:k.ns,services:[first,second,third,replacement].map(a=>({reference:a.definition,
     digest:a.members[0].launch.source.digest,host:a.members[0].databaseGrant.host,access:a.members[0].databaseGrant.access,
     allocation:a.members[0].databaseGrant.allocation})),staleRefused:true,writerReadBack:true,readerWriteDenied:true,
-    isolated:true,missingCredentialRecovered:true,operatorObjectsRetained:true,dockerUnchanged:true}
+    isolated:true,missingCredentialRecovered:true,operatorObjectsRetained:true,dockerUnchanged:true,
+    newVersionRequiresGrant:true,keyboardLinkInspected:true,redactionChecked:true}
   await writeFile(resolve(directory,'kubernetes-database.json'),JSON.stringify(evidence,null,2)+'\n')
   console.log('Missing Secret recovery, changed endpoint, stale grant refusal, redaction and safe removal passed.')
 }

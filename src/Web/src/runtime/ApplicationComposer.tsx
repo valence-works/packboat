@@ -63,7 +63,7 @@ export function ReviewPlan({app, target}: {app: Application; target:string}) {
           <br/>Database · {e.binding.database}<br/>Scoped user · {e.binding.username}</>}</code>)}
     </section>)}
     {app.members[0]?.networkName
-      ? <small>Cluster-internal access only. Each service runs in its own Pod with a private Secret for its settings. Deleted Pods are not automatically replaced. Review expires in 15 minutes.</small>
+      ? <small>Cluster-internal access only. Each service runs in its own Pod. Database credentials stay in the namespace. Deleted Pods are not automatically replaced. Review expires in 15 minutes.</small>
       : <small>Only owned services are removed with this application. Named volumes are retained. Docker operators can inspect the environment. This review expires in 15 minutes.</small>}
   </div>
 }
@@ -145,10 +145,18 @@ export function ApplicationComposer({client, items, owner, sources, base, quick,
   const reusable = !base && ordinary.length === candidates.length
   const unbound = candidates.filter(s => !edges.some(e => e.binding && e.consumer === s.key))
   const available = existing?.filter(s => s.status === 'Running' && !s.managedResource && !services.some(d => d.service === s.serviceName))
-  const nodes = services.map(s => ({
-    id:s.key,name:s.requirement || s.service,image:s.image,database:!!s.resourceKind,
-    meta:base?.members.some(m => m.launch.id === s.launchId) ? 'Running' : s.launchId ? 'Shared' : s.requirement && !s.resource ? 'Choose server' : s.endpoint === 'none' ? 'Private' : (cluster ? 'Internal ' : 'Local ')+s.endpoint.toUpperCase()
-  }))
+  const resources = services.length - ordinary.length
+  const nodes = services.map(s => {
+    const node = {id:s.key,name:s.requirement || s.service,image:s.image,database:!!s.resourceKind}
+    if (cluster && s.resourceKind) {
+      const grant = databases?.find(g=>g.id === s.launchId && g.requirement === s.requirement)
+      return {...node,image:grant?.host ?? s.resourceKind,meta:grant ? accessLabel(grant) : 'Choose access'}
+    }
+    const meta = base?.members.some(m => m.launch.id === s.launchId) ? 'Running' :
+      s.launchId ? 'Shared' : s.requirement && !s.resource ? 'Choose server' :
+      s.endpoint === 'none' ? 'Private' : (cluster ? 'Internal ' : 'Local ')+s.endpoint.toUpperCase()
+    return {...node,meta}
+  })
   useEffect(() => {
     const controller = new AbortController()
     request<ContainerService[]>(client.root+'/services',{signal:controller.signal}).then(setExisting)
@@ -204,7 +212,7 @@ export function ApplicationComposer({client, items, owner, sources, base, quick,
       const next = await post<SavedDefinition>(client,'/definitions',{definition,parent:saved?.reference})
       setPinned(JSON.stringify(definition))
       // Reassign the server deliberately when a version changes. Never turn a grant into private access silently.
-      setServices(rows=>rows.map(d=>({...d,...(d.readOnly?.length ? {readOnly:undefined,launchId:undefined,service:d.requirement!} : {}),
+      setServices(rows=>rows.map(d=>({...d,...(d.readOnly?.length || (cluster && d.requirement) ? {readOnly:undefined,launchId:undefined,service:d.requirement!} : {}),
         variables:d.variables.map(v=>v.grant?{...v,grant:undefined,pin:undefined}:v)})))
       setName(definition.name)
       onSaved?.(next)
@@ -304,7 +312,7 @@ export function ApplicationComposer({client, items, owner, sources, base, quick,
           onClick={() => {setResourceConsumer(current && unbound.includes(current) ? current.key : unbound[0].key);choose('resource')}}>Add resource</button>}
         {!saved && <button type="button" className="secondary" onClick={() => choose('existing')}>Use existing</button>}
         <button type="button" className="secondary" onClick={connect} disabled={ordinary.length<2 || !candidates.length}>Connect</button>
-        <small>{services.length} service{services.length !== 1 && 's'} · {graph.length} connection{graph.length !== 1 && 's'}</small>
+        <small>{ordinary.length} service{ordinary.length !== 1 && 's'}{resources > 0 && <> · {resources} resource{resources !== 1 && 's'}</>} · {graph.length} connection{graph.length !== 1 && 's'}</small>
       </div>
       <ServiceGraph nodes={nodes} edges={graph} select={choose} selection={selected} chooseEdge={link}/>
       <small className="pc-help">Select a service to configure it. Connect sends an address to a consumer through an environment variable.</small>
