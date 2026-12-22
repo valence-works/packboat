@@ -64,7 +64,7 @@ export function assignments(rows:Draft[], definition:Definition) {
     storage:rows.filter(d => d.mount.trim()).map(d => ({service:d.service,name:d.volume.trim()})),
     resources:rows.filter(d => d.resourceKind).map((d,i) => {
       if (!d.launchId && !d.resource) throw Error('Choose a server for '+definition.resources[i].name+'.')
-      return {requirement:definition.resources[i].name,service:d.service,existingId:d.launchId,password:d.resource?.password}
+      return {requirement:definition.resources[i].name,service:d.service,existingId:d.launchId,password:d.resource?.password,readOnly:d.readOnly}
     })
   }
 }

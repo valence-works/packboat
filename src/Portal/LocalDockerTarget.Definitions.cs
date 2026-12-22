@@ -9,6 +9,23 @@ internal sealed partial class LocalDockerTarget
     {
         var sources = await SourcesAsync(org, runner, db, config, ct);
         var draft = DefinitionInputs.Bind(saved.Definition, input, sources, out var error);
-        return draft is null ? Invalid(error!) : await ReviewCoreAsync(org, draft, http, ct, saved.Reference);
+        if (draft is null) return Invalid(error!);
+        var choices = new Dictionary<string, DatabaseGrant>();
+        if (input.Resources.Any(r => r.ReadOnly?.Length > 0))
+        {
+            var grants = await runner.ReadAsync<DatabaseGrant[]>(org, Slot, "applications/grants", ct) ?? [];
+            var recipients = GrantRecipient.From(saved).ToArray();
+            foreach (var slot in input.Resources)
+            foreach (var choice in slot.ReadOnly ?? [])
+            {
+                if (choice is null || string.IsNullOrEmpty(choice.Consumer) ||
+                    grants.SingleOrDefault(g => g.Id == choice.GrantId) is not { State:"Active" } grant ||
+                    slot.ExistingId != grant.Allocation.ServerLaunch || grant.Recipient.Requirement != slot.Requirement ||
+                    grant.Recipient.Consumer != choice.Consumer || !recipients.Contains(grant.Recipient) ||
+                    !choices.TryAdd(choice.Consumer, grant))
+                    return Invalid("Select an active read-only grant for this exact version, service, requirement and server.");
+            }
+        }
+        return await ReviewCoreAsync(org, draft, http, ct, saved.Reference, choices);
     }
 }

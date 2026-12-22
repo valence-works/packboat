@@ -22,11 +22,12 @@ internal sealed class MongoDatabase : IResourceProvider
         if (!admin.runCommand({connectionStatus:1}).authInfo.authenticatedUsers.length) quit(2)
         if (input.user) {
           const user = admin.getUser(input.user)
-          if (user && (user.roles.length !== 1 || user.roles[0].role !== "readWrite" ||
+          const role = input.readOnly ? "read" : "readWrite"
+          if (user && (user.roles.length !== 1 || user.roles[0].role !== role ||
                        user.roles[0].db !== input.database)) quit(3)
           if (input.password) {
             if (user) quit(4)
-            admin.createUser({user:input.user, pwd:input.password, roles:[{role:"readWrite",db:input.database}]})
+            admin.createUser({user:input.user, pwd:input.password, roles:[{role,db:input.database}]})
           } else if (user) {
             admin.dropUser(input.user)
           }
@@ -37,7 +38,8 @@ internal sealed class MongoDatabase : IResourceProvider
     {
         if (resource is not { Status: "Running", ContainerId: { } container } ||
             !DatabaseProviders.Mongo.Matches(resource.Launch)) throw new InvalidOperationException("The database launch changed.");
-        var payload = JsonSerializer.SerializeToUtf8Bytes(new { user = binding?.Username, database = binding?.Database, password });
+        var payload = JsonSerializer.SerializeToUtf8Bytes(new { user = binding?.Username, database = binding?.Database,
+            readOnly = binding?.GrantId is not null, password });
         try
         {
             // The official image uses a temporary loopback-only process during initialization.

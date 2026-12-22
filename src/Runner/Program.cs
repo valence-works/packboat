@@ -90,6 +90,12 @@ berths.MapGet("/services", async (Guid org, Guid project, LocalBerths service, C
     project == Guid.Empty ? Results.Ok(await service.ServicesAsync(org, ct)) : Results.NotFound());
 berths.MapGet("/applications", async (Guid org, Guid project, LocalBerths service, CancellationToken ct) =>
     project == Guid.Empty ? Results.Ok(await service.ObserveGroupsAsync(org, ct)) : Results.NotFound());
+berths.MapGet("/applications/grants", (Guid org, Guid project, LocalBerths service) =>
+    project == Guid.Empty ? Results.Ok(service.Grants(org)) : Results.NotFound());
+berths.MapPost("/applications/grants", async (Guid org, Guid project, IssueDatabaseGrant input, LocalBerths service, CancellationToken ct) =>
+    project == Guid.Empty && await service.IssueGrantAsync(org, input, ct) is { } grant ? Results.Ok(grant) : Results.Conflict());
+berths.MapPost("/applications/grants/revoke", async (Guid org, Guid project, RevokeDatabaseGrant input, LocalBerths service, CancellationToken ct) =>
+    project == Guid.Empty && await service.RevokeGrantAsync(org, input, ct) is { } grant ? Results.Ok(grant) : Results.Conflict());
 berths.MapPost("/applications", async (Guid org, Guid project, ApplicationRequest request, LocalBerths service, CancellationToken ct) =>
     project == Guid.Empty && await service.StartGroupAsync(org, request, ct) is { } saved ? Results.Ok(saved) : Results.Conflict());
 berths.MapPost("/applications/{id:guid}/binding", async (Guid org, Guid project, Guid id, BindingChange change, LocalBerths service, CancellationToken ct) =>

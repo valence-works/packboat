@@ -7,7 +7,7 @@ export type Member = {
   resourceKind?: string | null; service: string; owned: boolean; create: boolean; readinessPath?: string | null
   launch: { id: string; name: string; source: ExternalImage; containerPort: number | null; appPath: string | null }
 }
-export type Binding = { scope:string; prefix:string; database?:string; username?:string; previousScope?:string | null; allocation?:{id:string} }
+export type Binding = { id?:string; grantId?:string|null; requirement?:string; scope:string; prefix:string; database?:string; username?:string; previousScope?:string | null; allocation?:{id:string} }
 export type Edge = { binding?:Binding | null; consumer: string; provider: string; variable: string; format: 'host'|'host-port'|'port'|'http'|'https'|'tcp'; port: number | null }
 export type Application = { definition?:VersionRef; resourceOnly?:boolean; id: string; revision: string; name: string; members: Member[]; connections?: Edge[] | null }
 export type Receipt = { application: Application; phase: string; error?: string }
@@ -18,6 +18,7 @@ export type Client = { root: string; token: string; target?:string }
 export type ImageInfo = { source: ExternalImage; ports: number[]; volumes: string[]; variables: string[] }
 export type Variable = { name: string; value: string; secret: boolean }
 export type Draft = {
+  readOnly?: {consumer:string;grantId:string}[]
   pin?: ImagePin; requirement?:string
   resource?: { kind:string; password:string }; resourceKind?:string
   key: string; service: string; image: string; sourceId: string; info?: ImageInfo; launchId?: string

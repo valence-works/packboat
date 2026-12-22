@@ -35,7 +35,8 @@ export function ReviewPlan({app, target}: {app: Application; target:string}) {
       <MemberFacts member={member}/>
       {connections(app).filter(e => e.consumer === member.service).map(e => <code className="pc-binding" key={e.variable}>
         {e.variable ? e.variable+'='+address(e,app) : 'Depends on '+e.provider}
-        {e.binding && <><br/>Database · {e.binding.database}<br/>Scoped user · {e.binding.username}</>}</code>)}
+        {e.binding && <><br/>{e.binding.grantId ? 'Existing database · read only · '+e.binding.requirement : 'Private database · read and write'}
+          <br/>Database · {e.binding.database}<br/>Scoped user · {e.binding.username}</>}</code>)}
     </section>)}
     {app.members[0]?.networkName
       ? <small>Cluster-internal access only. Each service runs in its own Pod with a private Secret for its settings. Deleted Pods are not automatically replaced. Review expires in 15 minutes.</small>
@@ -142,6 +143,8 @@ export function ApplicationComposer({client, items, sources, base, quick, select
       const definition = describe(name,services,edges)
       const next = await post<SavedDefinition>(client,'/definitions',{definition,parent:saved?.reference})
       setPinned(JSON.stringify(definition))
+      // Reassign the server deliberately when a version changes. Never turn a grant into private access silently.
+      setServices(rows=>rows.map(d=>d.readOnly?.length ? {...d,readOnly:undefined,launchId:undefined,service:d.requirement!} : d))
       setName(definition.name)
       onSaved?.(next)
     } catch (reason) {setError(message(reason))}
@@ -210,7 +213,7 @@ export function ApplicationComposer({client, items, sources, base, quick, select
       <label>Application name<input className="field" placeholder={services[0]?.service || 'Defaults to service name'} disabled={!!base} value={name} onChange={e => setName(e.target.value)}/></label>
       {saved && targets.length > 1 ? <label>Deployment target<select className="field" value={target} onChange={e=>{
         setTarget(e.target.value); setError('')
-        setServices(rows=>rows.map(d=>({...d,volume:'',launchId:undefined,resource:undefined,
+        setServices(rows=>rows.map(d=>({...d,volume:'',launchId:undefined,resource:undefined,readOnly:undefined,
           variables:d.variables.map(v=>v.secret ? {...v,value:''} : v)})))
       }}>{targets.map(t=><option key={t.id} value={t.id}
         disabled={t.id==='kubernetes' && services.some(d=>d.resourceKind || d.mount)}>{t.name}</option>)}</select></label>
@@ -257,7 +260,7 @@ export function ApplicationComposer({client, items, sources, base, quick, select
             if (!ids.has(row.key)) setServices([...services,row])
             setEdges([...edges,edge]);choose('link-'+graph.length)
           }}/> : current?.resourceKind ? <div className="pc-fields">
-            {current.requirement ? <AssignResource row={current} items={items} change={change}/> : <>
+            {current.requirement ? <AssignResource row={current} root={client.root} saved={changed ? undefined : saved} items={items} change={change}/> : <>
             <h3>{current.service}</h3><span>{current.image} · {current.launchId && !fixed?.owned ? 'Workspace resource' : 'Dedicated resource'}</span>
             <small>Private network · Persistent storage</small></>}
             {!fixed && <button type="button" className="secondary" onClick={() => askRemoval(true)}>Remove from draft</button>}

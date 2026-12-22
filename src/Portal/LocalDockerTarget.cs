@@ -50,7 +50,8 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
     public Task<IResult> ReviewAsync(Guid org, ApplicationDraft draft, HttpContext http, CancellationToken ct) =>
         ReviewCoreAsync(org, draft, http, ct, null);
 
-    private async Task<IResult> ReviewCoreAsync(Guid org, ApplicationDraft draft, HttpContext http, CancellationToken ct, DefinitionReference? definition)
+    private async Task<IResult> ReviewCoreAsync(Guid org, ApplicationDraft draft, HttpContext http, CancellationToken ct,
+        DefinitionReference? definition, Dictionary<string, DatabaseGrant>? grants = null)
     {
         if (draft.Name is not { Length: > 0 and <= 80 } || draft.Name.Trim() != draft.Name || draft.Name.Any(char.IsControl))
             return Invalid("Enter an application name of up to 80 characters.");
@@ -132,9 +133,13 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
                     return Invalid("Use a scoped binding with a managed database.");
                 if (edge.Binding is { } binding)
                 {
-                    if (binding.Allocation is not null || binding.Id != Guid.Empty || binding.Credential != Guid.Empty)
+                    if (binding.Allocation is not null || binding.Id != Guid.Empty || binding.Credential != Guid.Empty ||
+                        binding.GrantId is not null || binding.Requirement is not null)
                         return Invalid("Choose a private allocation for this connection.");
-                    connections[i] = edge with { Binding = ResourceBinding.CreatePrivate(binding.Scope, binding.Prefix, provider) };
+                    var grant = grants?.GetValueOrDefault(edge.Consumer);
+                    if (grant is not null && !grant.Permits(org, definition, edge.Consumer, grant.Recipient.Requirement, provider))
+                        return Changed();
+                    connections[i] = edge with { Binding = grant?.Bind() ?? ResourceBinding.CreatePrivate(binding.Scope, binding.Prefix, provider) };
                 }
             }
             var edges = connections.Where(e => e.Consumer == next.Service).ToArray();
@@ -176,6 +181,13 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
         ApplicationRequest request;
         try { request = PortalJson.Decode<ApplicationRequest>(Reviews(org, http).Unprotect(input.Ticket)); }
         catch (CryptographicException) { return Changed(); }
+        if (request.Application.Connections?.Any(c => c.Binding?.GrantId is not null) == true)
+        {
+            var grants = await runner.ReadAsync<DatabaseGrant[]>(org, Slot, "applications/grants", ct) ?? [];
+            if (request.Application.Connections.Where(c => c.Binding?.GrantId is not null)
+                .Any(edge => !grants.Any(grant => grant.Matches(org, request.Application, edge))))
+                return Results.Conflict(new { error = "Read-only access has changed. Check Resources and review the deployment again." });
+        }
         var sources = await SourcesAsync(org, runner, db, config, ct);
         for (var i = 0; i < request.Starts.Length; i++)
         {

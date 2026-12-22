@@ -81,6 +81,8 @@ internal sealed class LocalBerthClient(HttpClient http, IWebHostEnvironment envi
             {
                 HttpStatusCode.Conflict when path.StartsWith("kubernetes/", StringComparison.Ordinal) =>
                     Results.Conflict(new { error = "The Kubernetes destination or workload changed. Check its current state and review again." }),
+                HttpStatusCode.Conflict when path.StartsWith("applications/grants", StringComparison.Ordinal) =>
+                    Results.Conflict(new { error = "Check the server and current bindings. Refresh access and retry any pending revocation." }),
                 HttpStatusCode.Conflict when path.StartsWith("applications", StringComparison.Ordinal) =>
                     Results.Conflict(new { error = path.EndsWith("/remove", StringComparison.Ordinal)
                         ? "Check for active bindings, shared consumers or an operation in progress before removal."

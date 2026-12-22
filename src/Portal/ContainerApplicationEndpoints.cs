@@ -41,6 +41,8 @@ internal static partial class OciRuntimeEndpoints
             if (!HttpMethods.IsGet(http.Request.Method) && !BerthEndpoints.CanManage(http))
                 return Results.StatusCode(403);
             var requested = http.Request.Query["target"];
+            if (http.Request.Query.ContainsKey("environment") || http.Request.Query.ContainsKey("environmentId"))
+                return Results.BadRequest(new { error = "This pilot supports only the local workspace environment." });
             if (requested.Count > 1)
                 return Results.BadRequest(new { error = "Choose one deployment target." });
             var id = requested.Count == 0 ? "local-docker" : requested[0];
@@ -50,6 +52,7 @@ internal static partial class OciRuntimeEndpoints
             return await next(context);
         });
         MapDefinitions(group, operations);
+        MapDatabaseGrants(operations);
         static IApplicationTarget Target(HttpContext http) => (IApplicationTarget)http.Items[typeof(IApplicationTarget)]!;
         operations.MapGet("/", (Guid org, HttpContext http, CancellationToken ct) => Target(http).ListAsync(org, ct));
         operations.MapPost("/inspect", (Guid org, SelectImage image, HttpContext http, CancellationToken ct) =>

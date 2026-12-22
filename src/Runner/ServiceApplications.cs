@@ -52,6 +52,7 @@ internal sealed partial class LocalBerths
     public async Task<List<ApplicationObservation>> ObserveGroupsAsync(Guid org, CancellationToken ct)
     {
         var result = new List<ApplicationObservation>();
+        var grants = Grants(org);
         foreach (var saved in Groups(org).OrderBy(item => item.Application.Name))
         {
             var app = saved.Application;
@@ -87,6 +88,11 @@ internal sealed partial class LocalBerths
             if (status == "Active")
                 status = !states.All(s => s == "Running") || checks.Contains("Failed") ? "Degraded" :
                     checks.Contains("Passed") ? "Ready" : "Running";
+            if (receipt.Phase == "Active" && !AllowsGrants(org, app, grants))
+            {
+                status = "Degraded";
+                receipt = receipt with { Error = "Read-only access has ended or is being revoked. Check Resources before redeploying." };
+            }
             result.Add(new(receipt, status, states.ToArray(), ports.LastOrDefault(), ports.ToArray(), checks));
         }
         return result;
@@ -105,6 +111,7 @@ internal sealed partial class LocalBerths
         try
         {
             var active = Groups(org).ToArray();
+            if (!AllowsGrants(org, app, Grants(org))) return null;
             var previous = active.SingleOrDefault(g => g.Application.Id == id);
             if (previous is null && File.Exists(ReceiptFile(org, id))) return null;
             if (previous?.Phase == "Needs review") return null;
@@ -176,6 +183,7 @@ internal sealed partial class LocalBerths
             var saved = Receipt(ReceiptFile(org, id));
             var app = saved.Application;
             if (saved.Phase == "Removed") return saved;
+            if (app.ResourceOnly && Grants(org).Any(g => g.Allocation.ServerLaunch == app.Members[0].Launch.Id)) return null;
             if (Groups(org).Any(r => r.Application.Id == id && r.Phase == "Needs review")) return null;
             if (saved.Phase is "Changing" or "Recovery" or "Needs review" || keep && app.Members.Any(m => m.ResourceKind is not null)) return null;
             if (keep || app.Members.All(m => !m.Owned)) return SaveGroup(org, app, "Removed");

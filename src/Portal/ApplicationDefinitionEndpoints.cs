@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using System.Text.Json.Serialization;
 using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal;
@@ -6,7 +7,11 @@ namespace Nuplane.Portal;
 internal sealed record SaveDefinition(ApplicationDefinition Definition, DefinitionReference? Parent = null);
 internal sealed record SecretInput(string Service, string Name, string Value);
 internal sealed record StorageInput(string Service, string Name);
-internal sealed record ResourceAssignment(string Requirement, string Service, Guid? ExistingId, string? Password);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record ReadAssignment(string Consumer, Guid GrantId);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record ResourceAssignment(string Requirement, string Service, Guid? ExistingId, string? Password, ReadAssignment[]? ReadOnly = null);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record DeploymentInputs(SecretInput[] Secrets, StorageInput[] Storage, ResourceAssignment[] Resources);
 
 internal static partial class OciRuntimeEndpoints

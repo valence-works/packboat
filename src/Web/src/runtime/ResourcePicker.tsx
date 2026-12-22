@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { BootstrapFields } from './Resources'
+import { AllocationPicker } from './DatabaseAccess'
+import type { SavedDefinition } from './definitions'
 import { blank, type Observation, type Draft, type Edge } from './application'
 import type { DatabaseProvider } from './registryImage'
 
@@ -61,7 +63,8 @@ export function ResourcePicker({consumers, initial, providers, items, services, 
   </div>
 }
 
-export function AssignResource({row,items,change}:{
+export function AssignResource({row,items,change,root,saved}:{
+  root:string; saved?:SavedDefinition
   row:Draft; items:Observation[]; change:(patch:Partial<Draft>)=>void
 }) {
   const available = items.filter(o => o.receipt.application.resourceOnly && o.status === 'Running')
@@ -70,7 +73,7 @@ export function AssignResource({row,items,change}:{
     <h3>{row.requirement} · {row.image}</h3>
     <label>Database server<select className="field" value={row.launchId ?? (row.resource ? 'dedicated' : '')} onChange={e=>{
       const existing = available.find(m => m.launch.id === e.target.value)
-      change({service:existing?.service ?? '',launchId:existing?.launch.id,
+      change({service:existing?.service ?? '',launchId:existing?.launch.id,readOnly:undefined,
         resource:existing ? undefined : {kind:row.resourceKind!,password:''}})
     }}>
       <option value="" disabled>Choose for this deployment</option>
@@ -79,6 +82,7 @@ export function AssignResource({row,items,change}:{
     </select></label>
     {row.resource && <BootstrapFields name={row.service} setName={service=>change({service})}
       password={row.resource.password} setPassword={password=>change({resource:{kind:row.resourceKind!,password}})}/>}
-    <small>Each consumer gets a separate database and scoped account. This choice applies only to this deployment.</small>
+    {row.launchId && saved ? <AllocationPicker {...{row,change,root,saved}}/> :
+      <small>Each consumer gets a private database by default. Save a version to use a read-only grant.</small>}
   </>
 }

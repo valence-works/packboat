@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { GrantManager, useDatabaseAccess } from './DatabaseAccess'
 import { EmptyState, EntityIcon, Panel, StatusBadge } from '../design/Primitives'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
@@ -32,6 +33,7 @@ export function Resources({organization,navigate,client,sources,items,error,refr
   const [busy,setBusy] = useState(false)
   const [failure,setFailure] = useState('')
   const providers = sources?.databaseProviders ?? []
+  const access = useDatabaseAccess(client.root,!!sources?.canManage && !!sources.enabled && !!items?.some(o=>o.receipt.application.resourceOnly))
   const rows = (items ?? []).flatMap(item => item.receipt.application.members.flatMap((member,i) =>
     member.resourceKind && member.owned ? [{item,member,i}] : []))
   function clear() {
@@ -56,11 +58,12 @@ export function Resources({organization,navigate,client,sources,items,error,refr
   const launch = review?.application.members[0].launch
   return <section className="pb-applications" aria-label="Resources">
     <header className="pa-row pc-heading"><div><h1>Resources</h1>
-      <p>Share a database server across applications. Each connection gets a separate database and account.</p></div>
+      <p>Applications get private databases by default. Share data through a separate read-only account.</p></div>
       {sources?.canManage && sources.enabled && !!providers.length && !creating &&
         <button className="primary" onClick={() => {clear();create(true)}}>Create resource</button>}
     </header>
     {error && <p role="alert" className="notice">{error} <button className="secondary" onClick={refresh}>Retry</button></p>}
+      {access.error && <p role="alert" className="notice">{access.error} <button className="secondary" onClick={access.refresh}>Refresh access</button></p>}
     {failure && <p role="alert" className="notice">{failure}</p>}
     {!sources || !items ? <p role="status">Loading resources…</p> : !sources.enabled ? <EmptyState title="Local Docker is unavailable"/> : <>
       {!sources.canManage && <small>Ask a workspace owner to create or remove a resource.</small>}
@@ -95,6 +98,7 @@ export function Resources({organization,navigate,client,sources,items,error,refr
             .map(edge => ({app:consumerApp,edge,status:o.status}))
         })
         const state = app.resourceOnly && item.receipt.phase !== 'Active' ? item.status : item.states[i]
+        const granted = access.data?.grants.some(g=>g.allocation.serverLaunch===member.launch.id)
         return <Panel key={member.launch.id}><div className="pc-fields">
           <div className="pa-row"><div className="pa-actions"><EntityIcon kind="database" size={48}/>
             <div><h2>{member.service} <StatusBadge tone={state === 'Running' ? 'success' : 'warning'}>{state}</StatusBadge></h2>
@@ -107,7 +111,7 @@ export function Resources({organization,navigate,client,sources,items,error,refr
           {item.receipt.error && <p role="alert">{item.receipt.error}</p>}
           <div className="pa-review pc-fields pr-bindings"><h3>{consumers.length} {consumers.length === 1 ? 'binding' : 'bindings'}</h3>
             {consumers.map(({app:owner,edge,status}) => <div className="pa-row" key={owner.id+edge.consumer}>
-              <span>{application(owner)}{owner.name !== edge.consumer && ' · '+edge.consumer}</span>
+              <span>{application(owner)}{owner.name !== edge.consumer && ' · '+edge.consumer}{edge.binding?.grantId && ' · Read only'}</span>
               <details><summary>Database · {edge.binding?.scope} · {edge.binding?.database?.slice(-6)}</summary><code>{edge.binding?.database}</code>
                 {edge.binding?.allocation && <p>Allocation ID · <code>{edge.binding.allocation.id}</code></p>}</details>
               <StatusBadge tone={['Ready','Running'].includes(status) ? 'success' : 'warning'}>{status}</StatusBadge>
@@ -115,14 +119,17 @@ export function Resources({organization,navigate,client,sources,items,error,refr
             {consumers.length ? <small>Stopping this server interrupts every consumer above. {app.resourceOnly && 'Removal is blocked while connected.'}</small>
               : <small>No applications are using this resource.</small>}
           </div>
+          {app.resourceOnly && access.data && <GrantManager client={client} access={access.data} kind={member.resourceKind!}
+            launch={member.launch.id} uses={consumers} refresh={()=>{access.refresh();refresh()}}/>}
+          {app.resourceOnly && granted && <small>Revoke read-only access before removing this resource.</small>}
           {app.resourceOnly && <div className="pa-actions">
             {state === 'Running' && sources.canManage && <WorkspaceLink className="secondary" navigate={navigate}
               route={{view:'applications',organization,runtimeApplication:'compose'}}>Compose application</WorkspaceLink>}
             {sources.canManage && !['Deploying','Removing'].includes(state) && (removing === app.id ? <>
               <span>Remove {member.service} and keep its volume?</span>
-              <button className="secondary" disabled={busy || !!consumers.length} onClick={() => submit(app.id)}>Confirm removal</button>
+              <button className="secondary" disabled={busy || granted || !!consumers.length} onClick={() => submit(app.id)}>Confirm removal</button>
               <button className="secondary" onClick={clear}>Cancel</button>
-            </> : <button className="secondary" disabled={!!consumers.length || creating || busy} onClick={() => remove(app.id)}>Remove resource</button>)}
+            </> : <button className="secondary" disabled={!!consumers.length || granted || creating || busy} onClick={() => remove(app.id)}>Remove resource</button>)}
           </div>}
         </div></Panel>
       })}
@@ -141,6 +148,12 @@ export function BindingInspector({edge,app,enabled,client,onChange}: {
   const [error,setError] = useState('')
   const [busy,setBusy] = useState(false)
   const consumer = app.members.find(m => m.service === edge.consumer)!
+  if (binding.grantId) return <div className="pc-fields">
+    <strong>Read only · {binding.requirement} · v{app.definition?.version}</strong>
+    <details><summary>Database · {binding.scope} · Read only</summary><code>{binding.database}</code>
+      <p>Scoped user · <code>{binding.username}</code></p><p>Allocation ID · <code>{binding.allocation?.id}</code></p></details>
+    <small>Workspace owners manage this permission in Resources.</small>
+  </div>
   const canChange = consumer.readinessPath && !consumer.launch.source.container?.volume && !app.connections?.some(e => e.provider === edge.consumer)
   async function submit() {
     setBusy(true); setError('')

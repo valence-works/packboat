@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
-export async function proveSavedResource({page,org,root,portalUrl,resource,directory,read,post,current,submit,observe,remember,newOwner,password}) {
+export async function proveSavedResource({page,org,root,portalUrl,resource,directory,read,post,current,submit,observe,remember,newOwner,password,withWriter}) {
   const button = name => page.getByRole('button',{name,exact:true})
   const field = name => page.getByLabel(name,{exact:true})
   const combo = name => page.getByRole('combobox',{name,exact:true})
@@ -76,6 +76,7 @@ export async function proveSavedResource({page,org,root,portalUrl,resource,direc
     await writeFile(resolve(directory,'saved-resource.json'),JSON.stringify(evidence,null,2)+'\n')
     console.log('Saved resource: missing assignment refused, v1 wrote and read a unique note, fresh session read it before and after v2. Container and image unchanged.')
   } finally { await fresh.context.close() }
+  if (withWriter) return withWriter({writer:receipt.application, v1, note, before})
   assert.ok((await post('/applications/'+application.id+'/remove')).ok())
   await observe(application.id,'Removed')
 }

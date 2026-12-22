@@ -504,7 +504,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     break qualification
   }
   const owner = await workspace({ context: acme.context, page: ownerPage, csrfToken: ownerSession.csrfToken }, orgBody.name)
-  if (process.argv.includes('--workspace-resources') || process.argv.includes('--saved-resource')) {
+  if (process.argv.includes('--workspace-resources') || process.argv.includes('--saved-resource') || process.argv.includes('--database-grants')) {
     const { proveResources } = await import('./workspace-resources.mjs')
     const org = owner.project.organizationId
     if (process.env.PACKBOAT_PILOT_SUBNET_SERVICES)
@@ -512,6 +512,13 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
         '--subnet',process.env.PACKBOAT_PILOT_SUBNET_SERVICES,'packboat-services-' + org.replaceAll('-',''))
     serviceNetworks.push(org)
     await proveResources({ owner, other:contoso, org, portalUrl, directory, docker, containers, localImages, volumes,
+      newBuilder: async () => {
+        const invitation = await command(owner, `/api/orgs/${org}/invitations`, {email:'pilot-dev@example.invalid'})
+        assert.equal(invitation.status(),201)
+        const builder = await login('pilot-dev')
+        assert.equal((await command(builder,redeemPath,{token:(await invitation.json()).token})).status(),200)
+        return builder
+      },
       newOwner: () => login('pilot-owner@example.invalid'),
       restartRunner: async () => {
         await stop(runner, 'SIGKILL')

@@ -37,7 +37,7 @@ internal sealed partial class LocalBerths
             var member = app.Members.Single(m => m.Service == change.Consumer);
             var resource = app.Members.Single(m => m.Service == edge.Provider);
             var berth = Get(org, Guid.Empty, member.Service);
-            if (!member.Owned || member.ReadinessPath is null || member.Launch.Source!.Container!.Volume is not null ||
+            if (binding.GrantId is not null || !member.Owned || member.ReadinessPath is null || member.Launch.Source!.Container!.Volume is not null ||
                 BindingChange.Fingerprint(apps.Select(a => a.Application), resource.Launch.Id) != change.Impact ||
                 apps.Any(g => g.Application.Id != app.Id && g.Application.Members.Any(m => m.Launch == member.Launch)) ||
                 (await ServicesAsync(org, ct)).Any(s => s.Occupied && s.Dependencies?.Contains(member.Service) == true) ||

@@ -50,6 +50,8 @@ public sealed record ResourceBinding(string Scope, string Prefix, Guid Id = defa
     // Keep the historical name for a receipt written before explicit allocations.
     public string Database { get; init; } = Scope + "_" + Id.ToString("N");
     public DatabaseAllocation? Allocation { get; init; }
+    public Guid? GrantId { get; init; }
+    public string? Requirement { get; init; }
 
     public static ResourceBinding CreatePrivate(string scope, string prefix, ApplicationMember server)
     {
@@ -66,6 +68,8 @@ public sealed record ResourceBinding(string Scope, string Prefix, Guid Id = defa
             server.Launch.Source?.Container?.Volume is not { } volume ||
             Database is null || !Database.StartsWith(Scope + "_", StringComparison.Ordinal) ||
             !Guid.TryParseExact(Database[(Scope.Length + 1)..], "N", out var suffix) || suffix == Guid.Empty ||
+            GrantId == Guid.Empty || (GrantId is null) != (Requirement is null) ||
+            GrantId is not null && (Allocation is null || !ContainerSettings.ValidService(Requirement!)) ||
             Allocation is null && suffix != Id) return null;
         var known = Allocation ?? DatabaseAllocation.Identify(server.Launch.Id, volume.Id, Database);
         return known.PhysicalName == Database && known.Matches(server) ? this with { Allocation = known } : null;
@@ -73,7 +77,7 @@ public sealed record ResourceBinding(string Scope, string Prefix, Guid Id = defa
 
     public ResourceBinding Rebind(string scope, Guid credential)
     {
-        if (Allocation is null || !ValidScope(scope)) throw new InvalidOperationException("Check the original database allocation.");
+        if (Allocation is null || GrantId is not null || !ValidScope(scope)) throw new InvalidOperationException("Check the original database allocation.");
         if (scope == Scope) return this with { Credential = credential };
         var name = scope + Database[Scope.Length..];
         return this with { Scope = scope, PreviousScope = Scope, Credential = credential, Database = name,

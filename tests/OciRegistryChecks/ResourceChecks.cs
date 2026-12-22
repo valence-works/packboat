@@ -46,6 +46,25 @@ internal static class ResourceChecks
         var app = new ContainerApplication(Guid.NewGuid(), "reader", [resource with { Create=false, Owned=false },client],
             Connections:[edge], Revision:Guid.NewGuid());
         Require(app.IsOrdered());
+        var org = Guid.NewGuid();
+        var version = new DefinitionReference(Guid.NewGuid(), 1);
+        var recipient = new GrantRecipient(version, "Reporting", "client", "documents", p.Id, p.Prefix,
+            new(image.Registry, image.Repository, image.SourceDigest));
+        var grant = new DatabaseGrant(Guid.NewGuid(), org, DatabaseGrant.Local, DatabaseGrant.Docker,
+            allocation.Allocation, allocation.Scope, "Writer", recipient, "Active");
+        var read = edge with { Binding = grant.Bind() };
+        var reader = app with { Definition = version, Connections = [read] };
+        Require(reader.IsOrdered() && grant.Matches(org,reader,read));
+        Require(!grant.Matches(Guid.NewGuid(),reader,read));
+        Require(!(grant with { Environment = "other" }).Matches(org,reader,read));
+        Require(!(grant with { Target = "other" }).Matches(org,reader,read));
+        Require(!(grant with { State = "Revoking" }).Matches(org,reader,read));
+        Require(!grant.Matches(org,reader with { Definition = version with { Version = 2 } },read));
+        Require(!grant.Matches(org,reader,read with { Binding=read.Binding! with { Requirement = "other" } }));
+        Require(!(grant with { Recipient=recipient with { Consumer="another" } }).Matches(org,reader,read));
+        Require(!(grant with { Recipient=recipient with { Image=recipient.Image with { Repository="another" } } }).Matches(org,reader,read));
+        Require(!grant.Permits(org,version,"client","documents",resource));
+        Require(grant.Bind().Credential != read.Binding!.Credential);
         Require(app.ResolveAllocations()!.Connections![0].Binding == allocation);
         Require((app with { Members = [client] }).ResolveAllocations() is null);
         Require((app with { Members = [resource, resource, client] }).ResolveAllocations() is null);
