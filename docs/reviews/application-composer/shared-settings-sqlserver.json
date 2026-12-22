@@ -1,0 +1,167 @@
+{
+  "before": {
+    "relay": {
+      "container": "c506170dce36139e82230d329b5f90e559f62a9d78c3e8e22a9eb450143a6c60",
+      "message": "client",
+      "digest": "sha256:dde49c2484a0f5abccbd0f9eb6d5fc04ed6561fcc8c12678af626faa3b2511cb"
+    },
+    "report": {
+      "container": "73f8c58c89a5f7def646dc91d4ce82f41edb0b080415b2712a2c1c9841b16a5b",
+      "message": "client",
+      "digest": "sha256:dde49c2484a0f5abccbd0f9eb6d5fc04ed6561fcc8c12678af626faa3b2511cb"
+    },
+    "portal": {
+      "container": "15ce09b0849a31848b7fed237f83a1606c647a018efe1de9405724ca00e5fad8",
+      "message": "client",
+      "digest": "sha256:dde49c2484a0f5abccbd0f9eb6d5fc04ed6561fcc8c12678af626faa3b2511cb"
+    }
+  },
+  "v1": {
+    "relay": {
+      "container": "c506170dce36139e82230d329b5f90e559f62a9d78c3e8e22a9eb450143a6c60",
+      "message": "client",
+      "digest": "sha256:dde49c2484a0f5abccbd0f9eb6d5fc04ed6561fcc8c12678af626faa3b2511cb"
+    },
+    "report": {
+      "container": "73f8c58c89a5f7def646dc91d4ce82f41edb0b080415b2712a2c1c9841b16a5b",
+      "message": "client",
+      "digest": "sha256:dde49c2484a0f5abccbd0f9eb6d5fc04ed6561fcc8c12678af626faa3b2511cb"
+    },
+    "portal": {
+      "container": "138a808f8f0793f83651f57e591c112680adb508087b74756c141a64724d24f1",
+      "message": "private",
+      "digest": "sha256:dde49c2484a0f5abccbd0f9eb6d5fc04ed6561fcc8c12678af626faa3b2511cb"
+    }
+  },
+  "review": [
+    {
+      "slot": {
+        "application": "89593910-60fb-4947-8560-9bbd7715a33c",
+        "service": "portal-web",
+        "variable": "MESSAGE"
+      },
+      "applicationName": "Customer Portal",
+      "before": "private",
+      "after": "private",
+      "mode": "Override",
+      "version": null,
+      "digest": "sha256:dde49c2484a0f5abccbd0f9eb6d5fc04ed6561fcc8c12678af626faa3b2511cb"
+    },
+    {
+      "slot": {
+        "application": "22c55d84-2f26-4141-b2c2-5a34a897ed51",
+        "service": "client",
+        "variable": "MESSAGE"
+      },
+      "applicationName": "Portable relay",
+      "before": "client",
+      "after": "shared-v2",
+      "mode": "Follow",
+      "version": 2,
+      "digest": "sha256:dde49c2484a0f5abccbd0f9eb6d5fc04ed6561fcc8c12678af626faa3b2511cb"
+    },
+    {
+      "slot": {
+        "application": "8120843d-e463-40ad-a41d-089aeaaf0e8f",
+        "service": "report-web",
+        "variable": "MESSAGE"
+      },
+      "applicationName": "Reporting",
+      "before": "client",
+      "after": "shared-v2",
+      "mode": "Follow",
+      "version": 2,
+      "digest": "sha256:dde49c2484a0f5abccbd0f9eb6d5fc04ed6561fcc8c12678af626faa3b2511cb"
+    }
+  ],
+  "v2": {
+    "relay": {
+      "container": "1fae2dc89dd51ba4e06f0b35e8804c718f7f981f4c2b1b6d6628ba8639e3b6bd",
+      "message": "shared-v2",
+      "digest": "sha256:dde49c2484a0f5abccbd0f9eb6d5fc04ed6561fcc8c12678af626faa3b2511cb"
+    },
+    "report": {
+      "container": "2fa17fbd10c0a8d3459ffe099d4826732e89edcd96d510f68bbda7269c494de8",
+      "message": "shared-v2",
+      "digest": "sha256:dde49c2484a0f5abccbd0f9eb6d5fc04ed6561fcc8c12678af626faa3b2511cb"
+    },
+    "portal": {
+      "container": "138a808f8f0793f83651f57e591c112680adb508087b74756c141a64724d24f1",
+      "message": "private",
+      "digest": "sha256:dde49c2484a0f5abccbd0f9eb6d5fc04ed6561fcc8c12678af626faa3b2511cb"
+    }
+  },
+  "pinned": {
+    "relay": {
+      "container": "1fae2dc89dd51ba4e06f0b35e8804c718f7f981f4c2b1b6d6628ba8639e3b6bd",
+      "message": "shared-v2",
+      "digest": "sha256:dde49c2484a0f5abccbd0f9eb6d5fc04ed6561fcc8c12678af626faa3b2511cb"
+    },
+    "report": {
+      "container": "b8df95396f3b3f310335780e4e1ee13e6591e64d10f554a6864291052a4c5d4e",
+      "message": "client",
+      "digest": "sha256:dde49c2484a0f5abccbd0f9eb6d5fc04ed6561fcc8c12678af626faa3b2511cb"
+    },
+    "portal": {
+      "container": "138a808f8f0793f83651f57e591c112680adb508087b74756c141a64724d24f1",
+      "message": "private",
+      "digest": "sha256:dde49c2484a0f5abccbd0f9eb6d5fc04ed6561fcc8c12678af626faa3b2511cb"
+    }
+  },
+  "v3": {
+    "relay": {
+      "container": "9f89cfc482912ececf4678cf1aa8262c80797bb48bd3bed4805c708580ccfdc7",
+      "message": "shared-v3",
+      "digest": "sha256:dde49c2484a0f5abccbd0f9eb6d5fc04ed6561fcc8c12678af626faa3b2511cb"
+    },
+    "report": {
+      "container": "b8df95396f3b3f310335780e4e1ee13e6591e64d10f554a6864291052a4c5d4e",
+      "message": "client",
+      "digest": "sha256:dde49c2484a0f5abccbd0f9eb6d5fc04ed6561fcc8c12678af626faa3b2511cb"
+    },
+    "portal": {
+      "container": "138a808f8f0793f83651f57e591c112680adb508087b74756c141a64724d24f1",
+      "message": "private",
+      "digest": "sha256:dde49c2484a0f5abccbd0f9eb6d5fc04ed6561fcc8c12678af626faa3b2511cb"
+    }
+  },
+  "reset": {
+    "relay": {
+      "container": "9f89cfc482912ececf4678cf1aa8262c80797bb48bd3bed4805c708580ccfdc7",
+      "message": "shared-v3",
+      "digest": "sha256:dde49c2484a0f5abccbd0f9eb6d5fc04ed6561fcc8c12678af626faa3b2511cb"
+    },
+    "report": {
+      "container": "ba83dd6a212f5d6ee6781ad2c81df29f621093f3b47204a898057f9ce6aaead8",
+      "message": "shared-v3",
+      "digest": "sha256:dde49c2484a0f5abccbd0f9eb6d5fc04ed6561fcc8c12678af626faa3b2511cb"
+    },
+    "portal": {
+      "container": "138a808f8f0793f83651f57e591c112680adb508087b74756c141a64724d24f1",
+      "message": "private",
+      "digest": "sha256:dde49c2484a0f5abccbd0f9eb6d5fc04ed6561fcc8c12678af626faa3b2511cb"
+    }
+  },
+  "final": {
+    "relay": {
+      "container": "67da374aadd7c1ebb736cdbda8e1f3c8188eb0fff771ed8cbf1836a0b570f8c4",
+      "message": "after-recovery",
+      "digest": "sha256:dde49c2484a0f5abccbd0f9eb6d5fc04ed6561fcc8c12678af626faa3b2511cb"
+    },
+    "report": {
+      "container": "f232dd65089a3bdfeebb97b629c3f2da9592ba52edc6b4a297fd1657b638f339",
+      "message": "after-recovery",
+      "digest": "sha256:dde49c2484a0f5abccbd0f9eb6d5fc04ed6561fcc8c12678af626faa3b2511cb"
+    },
+    "portal": {
+      "container": "138a808f8f0793f83651f57e591c112680adb508087b74756c141a64724d24f1",
+      "message": "private",
+      "digest": "sha256:dde49c2484a0f5abccbd0f9eb6d5fc04ed6561fcc8c12678af626faa3b2511cb"
+    }
+  },
+  "staleRejected": true,
+  "firstFailure": "Restored",
+  "interruptedRecovery": "Restored",
+  "sameProduction": true,
+  "immutableDefinition": true
+}

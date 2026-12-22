@@ -1,12 +1,16 @@
 # Implementation checkpoint
 
+## Named Docker environments and reviewed settings
+
+On local product revision `ad7790a`, a workspace owner can deploy the same saved application to isolated named Docker environments, open **Applications → Shared settings**, and change an ordinary value across opted-in services. Follow, Pin, Override and Reset keep the saved application immutable. The [signed-in evidence](../reviews/application-composer/environments.md) covers SQLite and SQL Server, real Docker responses, separate networks and volumes, stale approval, failed readiness, recovery after interruption and a fresh isolated Kubernetes regression with SQLite. Kubernetes shared settings remain open.
+
+Next, a grant for one named secret covers reviewed rotations for a specific saved application version, service, input and environment. A new application version requires a new grant. Then qualify named connections and combined recovery. The existing preview and deployments remain untouched. Staging and publication stay on hold, issue #64 stays open and Elsa GA remains independent.
+
 ## Read-only access for a saved application · local Docker
 
 On local product revision `209be0d`, a workspace owner can open **Resources → Grant read-only access** and choose the exact saved version, service and database requirement. Open that version in **Applications** and choose **Use existing allocation** when assigning the server. [Decision 0011](decisions/0011-allocation-grants.md) allows redeploying that version with a new account. A newer version requires another grant. Private databases remain the default.
 
 The [signed-in MongoDB proof](../reviews/workspace-resources/README.md#results-on-local-docker) passed with both Packboat stores. Reporting read Harbor Notes data, MongoDB denied its write and Customer Portal used a private database. Revocation cut off the running reader's access. Removing either application first kept the other working. The final unbind retained two records and zero scoped users.
-
-The next decision concerns how Staging and Production share a Docker engine. Environment settings, protected secret references, named connections, selective rollout and interruption recovery follow that decision. These changes remain local. The existing preview and deployments are unchanged. Staging and publication stay on hold, issue #64 stays open and Elsa GA remains independent.
 
 ## Stable database allocations · local Docker
 
