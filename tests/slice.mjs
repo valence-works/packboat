@@ -545,7 +545,12 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
       docker('network','create','--driver','bridge','--label','io.packboat.services=' + org,
         '--subnet',process.env.PACKBOAT_PILOT_SUBNET_SERVICES,'packboat-services-' + org.replaceAll('-',''))
     serviceNetworks.push(org)
-    await proveComposer({ owner, other:contoso, org, portalUrl, directory, docker, containers, localImages, kubernetes })
+    const restartRunner = async () => {
+      await stop(runner,'SIGKILL')
+      runner = start('Runner',runnerPort,runnerEnv)
+      await checkHttp(runnerUrl+'/health')
+    }
+    await proveComposer({ owner, other:contoso, org, portalUrl, directory, docker, containers, localImages, kubernetes, restartRunner })
     break qualification
   }
   if (process.argv.includes('--docker-hub')) {

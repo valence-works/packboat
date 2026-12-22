@@ -68,6 +68,7 @@ PresetJobs.Map(berths);
 KubernetesTarget.Map(berths, app.Services);
 LocalApplications.Map(berths, builder.Configuration, registry);
 LocalMonitoring.Map(berths);
+LocalBerths.MapEnvironments(berths);
 ConnectionChanges.Map(berths, builder.Configuration);
 berths.MapGet("/templates/{templateId}", async (Guid org, Guid project, string templateId, LocalBerths service, CancellationToken ct) =>
     DeploymentTemplates.ById(templateId) is { } template

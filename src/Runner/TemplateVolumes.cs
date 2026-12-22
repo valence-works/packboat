@@ -12,11 +12,13 @@ internal sealed class ClaimedVolume(ArtifactPaths paths, Guid slot, string owner
             org => template.VolumeName(org, slot), template.Definition.Requirements.Volume.Driver,
             template.Definition.Requirements.Volume.InitializeFromImageUid) { }
 
-    public static ClaimedVolume ForContainer(ArtifactPaths paths, string name)
+    public static ClaimedVolume ForContainer(ArtifactPaths paths, string name, Guid? environment = null)
     {
         if (!ContainerSettings.ValidVolumeName(name)) throw new ArgumentException("Invalid volume name.");
-        return new(paths, Guid.Empty, "registry-image", $"container-volume-{name}.json",
-            org => ContainerVolume.DockerName(org, name), "local", null);
+        var claim = $"container-volume-{name}.json";
+        if (environment is { } id) claim = Path.Combine("environments", id.ToString("N"), claim);
+        return new(paths, Guid.Empty, "registry-image", claim,
+            org => ContainerVolume.DockerName(org, name, environment), "local", null);
     }
 
     private sealed record Claim([property: JsonRequired] Guid Id, [property: JsonRequired] bool Ready);

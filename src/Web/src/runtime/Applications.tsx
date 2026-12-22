@@ -54,6 +54,13 @@ export default function Applications({ organization, route, token, navigate }: N
         if (access.enabled && route.view === 'applications') {
           try {
             available = (await request<Target[]>(root+'/applications/targets',{signal})).filter(t=>t.enabled)
+            if (!creating) for (const env of available.find(t=>t.id==='local-docker')?.environments ?? []) {
+              if (!env.assigned || !env.compatible) continue
+              try {
+                const rows = await request<Observation[]>(root+'/applications?environmentId='+env.id,{signal})
+                groups.push(...rows.map(row=>({...row,target:{id:'local-docker',name:env.name+' · Local Docker',enabled:true}})))
+              } catch {warning='Some environment deployments could not be checked. Their status is unknown.'}
+            }
             if (!creating) for (const target of available.filter(t=>t.id !== 'local-docker')) {
               const rows = await request<Observation[]>(root+'/applications?target='+encodeURIComponent(target.id),{signal})
               groups.push(...rows.map(row=>({...row,target})))
@@ -105,7 +112,7 @@ export default function Applications({ organization, route, token, navigate }: N
       : creating && !sources.canManage ? <EmptyState title="Deployment access required">Ask a workspace owner to deploy an application.</EmptyState>
       : editing && !selected ? <EmptyState title="Application unavailable"/>
       : id === 'new' ? <CreateApplication client={{root,token}} sources={sources} items={items} select={select}/>
-      : creating ? <VersionEditor route={id!} location={location} navigate={navigate} targets={targets} items={all!} client={{root,token}} sources={sources} quick={id === 'image'} base={editing ? selected?.receipt.application : undefined} select={select}/>
+      : creating ? <VersionEditor owner={organization.role==='Owner'} route={id!} location={location} navigate={navigate} targets={targets} items={all!} client={{root,token}} sources={sources} quick={id === 'image'} base={editing ? selected?.receipt.application : undefined} select={select}/>
       : <>
         {sources.canManage && !id && <SavedApplications root={root} location={location} navigate={navigate}/>}
         <div className="pa-row pc-subhead"><strong>{items.length} {items.length === 1 ? 'deployment' : 'deployments'} · {selected?.target?.name ?? sources.target}</strong>
@@ -113,10 +120,11 @@ export default function Applications({ organization, route, token, navigate }: N
         {items.length > 1 && <nav aria-label="Your applications" className="pa-actions">
           {items.map(({receipt:{application:app},status,target}) =>
             <WorkspaceLink key={app.id} route={location(app.id)} navigate={navigate} current={selected?.receipt.application.id === app.id} className="secondary">
-              {app.name} {targets.length>1 && ' · '+(target?.name ?? sources.target)} {badge(status)}
+              {app.name} {(targets.length>1 || items.some(o=>o.target)) && ' · '+(target?.name ?? 'Local')}{' '}{badge(status)}
             </WorkspaceLink>)}
         </nav>}
-        {selected ? <ApplicationDetail key={selected.receipt.application.id + selected.receipt.application.revision} item={selected} items={items} client={{root,token,target:selected.target?.id}} organization={organization}
+        {selected ? <ApplicationDetail key={selected.receipt.application.id + selected.receipt.application.revision} item={selected} items={items} client={{root,token,target:selected.receipt.application.environment ? undefined : selected.target?.id,
+          environmentId:selected.receipt.application.environment?.id}} organization={organization}
           navigate={navigate} canManage={sources.canManage} onChange={phase => {
             if (phase === 'Removed') select()
             else { if (phase === 'Removing') setRemoving(selected.receipt.application.id); setRefresh(x => x+1) }
@@ -204,20 +212,21 @@ function ApplicationDetail({item, items, client, organization, navigate, canMana
           {edge.variable && <code>{edge.variable}={address(edge,app)}</code>}
           <span>{edge.port ? 'Internal port '+edge.port : 'Workspace network'} · <span>{checks[app.members.findIndex(m => m.service === edge.consumer)] === 'Passed' ?
             'HTTP readiness passed' : 'Declared connection'}</span></span>
-          {edge.binding && <WorkspaceLink route={{view:'resources',organization:organization.id}} navigate={navigate} className="pc-text">View resources and consumers</WorkspaceLink>}
+          {edge.binding && !app.environment && <WorkspaceLink route={{view:'resources',organization:organization.id}} navigate={navigate} className="pc-text">View resources and consumers</WorkspaceLink>}
           {edge.binding ? <BindingInspector key={tab} edge={edge} app={app} client={client} onChange={onChange}
-            enabled={canManage && item.receipt.phase === 'Active' && states.every(s => s === 'Running')}/>
+            enabled={canManage && !item.target && item.receipt.phase === 'Active' && states.every(s => s === 'Running')}/>
             : <small>A running provider alone does not verify connectivity.</small>}
         </div>}
       </div>
     </Panel>
     {error && !action && <p role="alert">{error}</p>}
-    {canManage && (!transition || item.target && status === 'Deploying') && <div className="pa-actions">
+    {canManage && (!transition || item.target?.id === 'kubernetes' && status === 'Deploying') && <div className="pa-actions">
       {!action ? <>
         {!item.target && !app.members.some(m => m.resourceKind) && <button className="secondary" onClick={() => confirm('ungroup')}>Ungroup</button>}
         {!!owned.length && <button className="secondary" disabled={blocked} onClick={() => confirm('remove')}>Remove application</button>}
       </> : <Panel title={action === 'remove' ? 'Remove ' + app.name + '?' : 'Ungroup ' + app.name + '?'}>
-        <p>{item.target ? 'Remove the Pods, Services and Secrets for '+owned.join(', ')+' from '+item.target.name+'. Other deployments stay running.'
+        <p>{app.environment ? 'Remove '+owned.join(', ')+' from '+item.target?.name+'? Named volumes and other environments stay in place.'
+          : item.target ? 'Remove the Pods, Services and Secrets for '+owned.join(', ')+' from '+item.target.name+'. Other deployments stay running.'
           : action === 'ungroup' ? 'Remove the grouping and leave all containers and data unchanged.'
           : 'Stop and remove ' + owned.join(', ') + '. ' + (shared.length ? 'Keep ' + shared.join(', ') + '. ' : '') + (edges.some(e => e.binding) ? 'Revoke scoped access. ' : '') + 'Named volumes are retained.'}</p>
         <div className="pa-actions">

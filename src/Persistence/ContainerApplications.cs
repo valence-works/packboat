@@ -28,11 +28,15 @@ public sealed record ApplicationConnection(string Consumer, string Provider, str
             Format is "http" or "https" or "tcp" or "host-port" or "port" && Port is >= 1 and <= 65535);
 }
 
+public sealed record DockerPlacement(Guid Id, string Name, int Revision, string Engine, bool FirstUse);
+
 public sealed record ContainerApplication(Guid Id, string Name, ApplicationMember[] Members, string? Profile = null,
     ApplicationConnection[]? Connections = null, Guid Revision = default, bool ResourceOnly = false)
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public DefinitionReference? Definition { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DockerPlacement? Environment { get; init; }
     public const int MaxMembers = 32;
 
     // Resolve only exact recorded ownership. Leave the historical file unchanged on read.

@@ -35,7 +35,7 @@ internal static partial class OciRuntimeEndpoints
             if (await LoadDefinition(org, id, version, db, ct) is not { } saved) return Results.NotFound();
             var target = (IApplicationTarget)http.Items[typeof(IApplicationTarget)]!;
             return await target.ReviewDefinitionAsync(org, saved, input, http, ct);
-        });
+        }).WithMetadata(new SupportsEnvironment());
     }
 
     private static async Task<SavedDefinition?> LoadDefinition(Guid org, Guid id, int version, PortalDb db, CancellationToken ct)

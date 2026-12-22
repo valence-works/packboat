@@ -10,7 +10,7 @@ internal sealed record ApplicationDraft(string Name, ServiceDraft[] Services, Ap
     Guid? ApplicationId = null, Guid? Revision = null, bool ResourceOnly = false);
 internal sealed record ReviewBinding(Guid Revision, string Consumer, string Scope);
 internal sealed record ApplyApplication(string Ticket);
-internal sealed record TargetInfo(string Id, string Name, bool Enabled);
+internal sealed record TargetInfo(string Id, string Name, bool Enabled, DockerEnvironmentChoice[]? Environments = null);
 
 // The catalog of available targets is operator-owned. No request supplies a daemon endpoint.
 internal interface IApplicationTarget
@@ -41,34 +41,43 @@ internal static partial class OciRuntimeEndpoints
             if (!HttpMethods.IsGet(http.Request.Method) && !BerthEndpoints.CanManage(http))
                 return Results.StatusCode(403);
             var requested = http.Request.Query["target"];
-            if (http.Request.Query.ContainsKey("environment") || http.Request.Query.ContainsKey("environmentId"))
-                return Results.BadRequest(new { error = "This pilot supports only the local workspace environment." });
+            if (http.Request.Query.ContainsKey("environment"))
+                return Results.BadRequest(new { error = "Choose one environment by ID." });
             if (requested.Count > 1)
                 return Results.BadRequest(new { error = "Choose one deployment target." });
             var id = requested.Count == 0 ? "local-docker" : requested[0];
             var target = http.RequestServices.GetServices<IApplicationTarget>().SingleOrDefault(t => t.Info.Id == id && t.Info.Enabled);
             if (target is null) return Results.NotFound();
+            if (http.Request.Query.TryGetValue("environmentId", out var requestedEnvironment))
+            {
+                if (target is not LocalDockerTarget docker || http.GetEndpoint()?.Metadata.GetMetadata<SupportsEnvironment>() is null ||
+                    requestedEnvironment.Count != 1 || !Guid.TryParseExact(requestedEnvironment[0], "D", out var environment) || environment == Guid.Empty)
+                    return Results.BadRequest(new { error = "Select a saved version and a compatible Docker environment." });
+                var org = Guid.Parse((string)http.Request.RouteValues["org"]!);
+                if (await docker.SelectEnvironmentAsync(org, environment, http, http.RequestAborted) is { } failure) return failure;
+            }
             http.Items[typeof(IApplicationTarget)] = target;
             return await next(context);
         });
         MapDefinitions(group, operations);
         MapDatabaseGrants(operations);
         static IApplicationTarget Target(HttpContext http) => (IApplicationTarget)http.Items[typeof(IApplicationTarget)]!;
-        operations.MapGet("/", (Guid org, HttpContext http, CancellationToken ct) => Target(http).ListAsync(org, ct));
+        operations.MapGet("/", (Guid org, HttpContext http, CancellationToken ct) => Target(http).ListAsync(org, ct)).WithMetadata(new SupportsEnvironment());
         operations.MapPost("/inspect", (Guid org, SelectImage image, HttpContext http, CancellationToken ct) =>
             Target(http).InspectAsync(org, image, http, ct));
         operations.MapPost("/review", (Guid org, ApplicationDraft draft, HttpContext http, CancellationToken ct) =>
             Target(http).ReviewAsync(org, draft, http, ct));
         operations.MapPost("/", (Guid org, ApplyApplication input, HttpContext http, CancellationToken ct) =>
-            Target(http).ApplyAsync(org, input, http, ct));
+            Target(http).ApplyAsync(org, input, http, ct)).WithMetadata(new SupportsEnvironment());
         operations.MapPost("/{id:guid}/binding/review", (Guid org, Guid id, ReviewBinding input, HttpContext http, CancellationToken ct) =>
             Target(http).ReviewBindingAsync(org, id, input, http, ct));
         operations.MapPost("/{id:guid}/binding", (Guid org, Guid id, ApplyApplication input, HttpContext http, CancellationToken ct) =>
             Target(http).ApplyBindingAsync(org, id, input, http, ct));
         operations.MapPost("/{id:guid}/recover", (Guid org, Guid id, HttpContext http, CancellationToken ct) =>
             Target(http).RecoverBindingAsync(org, id, ct));
-        foreach (var action in new[] { "remove", "ungroup" })
-            operations.MapPost("/{id:guid}/" + action, (Guid org, Guid id, HttpContext http, CancellationToken ct) =>
-                Target(http).RemoveAsync(org, id, action == "ungroup", ct));
+        operations.MapPost("/{id:guid}/remove", (Guid org, Guid id, HttpContext http, CancellationToken ct) =>
+            Target(http).RemoveAsync(org, id, false, ct)).WithMetadata(new SupportsEnvironment());
+        operations.MapPost("/{id:guid}/ungroup", (Guid org, Guid id, HttpContext http, CancellationToken ct) =>
+            Target(http).RemoveAsync(org, id, true, ct));
     }
 }

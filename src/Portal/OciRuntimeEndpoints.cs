@@ -142,7 +142,7 @@ internal static partial class OciRuntimeEndpoints
 
     internal static async Task<IResult> ResolveImageAsync(Guid org, SelectImage draft, HttpContext http, LocalBerthClient runner, OciRegistry registries,
         PortalDb db, IConfiguration config, CancellationToken ct, ContainerDependency? planned, Func<BerthLaunch, IResult> resolved,
-        Action<JsonElement>? inspect = null)
+        Action<JsonElement>? inspect = null, string servicePrefix = "")
     {
         if (!runner.Enabled) return Results.NotFound();
         if (!BerthEndpoints.CanManage(http)) return Results.StatusCode(403);
@@ -166,7 +166,7 @@ internal static partial class OciRuntimeEndpoints
                 return Results.BadRequest(new { error = "Check the restart policy and user. Use unique variable names, single-line values and nonempty secrets." });
             if (input.ServiceName is not null || input.Volume is not null)
             {
-                var services = await runner.ReadAsync<ContainerService[]>(org, Slot, "services", ct);
+                var services = await runner.ReadAsync<ContainerService[]>(org, Slot, servicePrefix + "services", ct);
                 if (services is null) return Results.Conflict(new { error = "Cannot check the workspace containers. Try again." });
                 if (services.Any(s => s.Occupied && s.ServiceName == input.ServiceName))
                     return Results.Conflict(new { error = "This service name is taken. Choose another or remove its current container first." });
@@ -182,7 +182,7 @@ internal static partial class OciRuntimeEndpoints
             {
                 if (!ContainerSettings.ValidVolumeName(input.Volume) || !ContainerSettings.ValidMount(input.MountPath))
                     return Results.BadRequest(new { error = "Use a lowercase volume name with letters, digits or hyphens and an absolute container path such as /data/db." });
-                var storage = await runner.ReadAsync<TemplateStorage>(org, Slot, "container-volumes/" + input.Volume, ct);
+                var storage = await runner.ReadAsync<TemplateStorage>(org, Slot, servicePrefix + "container-volumes/" + input.Volume, ct);
                 if (storage is not { State: "New" or "Retained" })
                     return Results.Conflict(new { error = "This volume is missing or its ownership could not be verified. Check storage before continuing." });
                 settings = settings with { Volume = new(input.Volume!, input.MountPath!, storage.VolumeId ?? Guid.NewGuid(), storage.State) };

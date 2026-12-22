@@ -8,7 +8,8 @@ public sealed record ContainerVariable(string Name, string Value, bool Secret = 
 
 public sealed record ContainerVolume(string Name, string MountPath, Guid Id, string State)
 {
-    public static string DockerName(Guid org, string name) => $"packboat-{org:N}-data-{name}";
+    public static string DockerName(Guid org, string name, Guid? environment = null) => environment is { } id
+        ? $"packboat-{org:N}-env-{id:N}-data-{name}" : $"packboat-{org:N}-data-{name}";
 }
 
 public sealed record ContainerService(string ServiceName, string Name, Guid LaunchId, string Image, string Status, bool Occupied,

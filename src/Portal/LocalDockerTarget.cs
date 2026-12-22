@@ -15,11 +15,11 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
         Tickets(org, http, protection).CreateProtector("container-app.v2." + Info.Id).ToTimeLimitedDataProtector();
 
     public Task<IResult> ListAsync(Guid org, CancellationToken ct) =>
-        runner.ForwardAsync<ApplicationObservation[]>(org, Slot, HttpMethod.Get, "applications", null, Results.Ok, ct);
+        runner.ForwardAsync<ApplicationObservation[]>(org, Slot, HttpMethod.Get, Prefix + "applications", null, Results.Ok, ct);
 
     public Task<IResult> RemoveAsync(Guid org, Guid id, bool keepServices, CancellationToken ct) =>
         runner.ForwardAsync<ApplicationReceipt>(org, Slot, HttpMethod.Post,
-            $"applications/{id:D}/{(keepServices ? "ungroup" : "remove")}", null, Results.Ok, ct);
+            Prefix + $"applications/{id:D}/{(keepServices ? "ungroup" : "remove")}", null, Results.Ok, ct);
 
     public Task<IResult> InspectAsync(Guid org, SelectImage image, HttpContext http, CancellationToken ct)
     {
@@ -71,7 +71,7 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
             draft.Connections.Any(e => e.Binding is { } b && (!b.ValidInput() || e.Variable != b.Prefix + "HOST" || e.Format != "host")) ||
             draft.Connections.Where(e => e.Binding is not null).GroupBy(e => e.Consumer).Any(g => g.Count() > 1))
             return Invalid("Connect a new service to another member. Use a unique variable name and a valid internal port.");
-        var existing = await runner.ReadAsync<ApplicationObservation[]>(org, Slot, "applications", ct);
+        var existing = await runner.ReadAsync<ApplicationObservation[]>(org, Slot, Prefix + "applications", ct);
         if (existing is null) return Changed();
         var original = existing.SingleOrDefault(x => x.Receipt.Application.Id == draft.ApplicationId)?.Receipt;
         if (original?.Application.Revision != draft.Revision || original?.Application.Id != draft.ApplicationId ||
@@ -160,19 +160,19 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
                 members.Add(new(launch, true, true, next.ReadinessPath, next.Resource?.Kind));
                 starts.Add(new(launch, artifact.Image + "@" + artifact.Digest, Variables: values));
                 return Results.Ok();
-            });
+            }, servicePrefix:Prefix);
             if (result is not IStatusCodeHttpResult { StatusCode: 200 }) return result;
         }
 
         var app = new ContainerApplication(draft.ApplicationId ?? Guid.NewGuid(), draft.Name, members.ToArray(),
-            Connections: [.. original?.Application.Connections ?? [], .. connections], Revision: Guid.NewGuid(), ResourceOnly: draft.ResourceOnly) { Definition = definition ?? original?.Application.Definition };
+            Connections: [.. original?.Application.Connections ?? [], .. connections], Revision: Guid.NewGuid(), ResourceOnly: draft.ResourceOnly) { Definition = definition ?? original?.Application.Definition, Environment = placement };
         if (!app.ResourceOnly && app.Members.Any(m => m.ResourceKind is not null &&
             !app.Connections!.Any(e => e.Provider == m.Service && e.Binding is not null)))
             return Invalid("Connect each resource to a consumer or remove it from this application.");
         if (!app.IsOrdered()) return Invalid("Check service names, unique storage volumes, readiness paths and dependency order.");
         var ticket = Reviews(org, http).Protect(PortalJson.Encode(new ApplicationRequest(app, starts.ToArray(), draft.Revision)), TimeSpan.FromMinutes(15));
         if (ticket.Length > 512000) return Invalid("This application exceeds the local review size limit.");
-        return Results.Ok(new { application = app, ticket });
+        return Results.Ok(new { application = app, ticket, target = placement is null ? null : $"Local Docker · {placement.Name}" });
     }
 
     public async Task<IResult> ApplyAsync(Guid org, ApplyApplication input, HttpContext http, CancellationToken ct)
@@ -181,6 +181,7 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
         ApplicationRequest request;
         try { request = PortalJson.Decode<ApplicationRequest>(Reviews(org, http).Unprotect(input.Ticket)); }
         catch (CryptographicException) { return Changed(); }
+        if (request.Application.Environment != placement) return Changed();
         if (request.Application.Connections?.Any(c => c.Binding?.GrantId is not null) == true)
         {
             var grants = await runner.ReadAsync<DatabaseGrant[]>(org, Slot, "applications/grants", ct) ?? [];
@@ -197,7 +198,7 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
             var access = await registries.OpenAsync(org, source, artifact.Repository, artifact.Digest, ct);
             request.Starts[i] = start with { PullToken = access.PullToken };
         }
-        return await runner.ForwardAsync<ApplicationReceipt>(org, Slot, HttpMethod.Post, "applications", request,
-            receipt => Results.Accepted(value: receipt), ct);
+        return await AdmitAsync(org, http, () => runner.ForwardAsync<ApplicationReceipt>(org, Slot, HttpMethod.Post,
+            Prefix + "applications", request, receipt => Results.Accepted(value: receipt), ct), ct);
     }
 }

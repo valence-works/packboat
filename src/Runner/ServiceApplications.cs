@@ -7,7 +7,7 @@ internal sealed partial class LocalBerths
 {
     // The local runner already owns service journals. A group references exact launches, never just DNS labels.
     private readonly ConcurrentDictionary<Guid, ContainerApplication> applicationJobs = new();
-    private string ApplicationDir(Guid org) => Path.Combine(paths.Project(org, Guid.Empty), "service-applications");
+    private string ApplicationDir(Guid org) => Path.Combine(RuntimeDirectory(org), "service-applications");
     private string ReceiptFile(Guid org, Guid id) => Path.Combine(ApplicationDir(org), $"{id:N}.json");
 
     private static ApplicationReceipt Receipt(string file)
@@ -101,7 +101,9 @@ internal sealed partial class LocalBerths
     public async Task<ApplicationReceipt?> StartGroupAsync(Guid org, ApplicationRequest request, CancellationToken ct)
     {
         var app = request.Application;
-        if (app is null || !app.IsOrdered() || request.Starts is null ||
+        if (app is null || app.Environment?.Id != environmentId || app.Environment?.Engine != environmentEngine ||
+            environmentId.HasValue && (app.Definition is null || app.Members.Any(m => !m.Owned || !m.Create)) ||
+            !app.IsOrdered() || request.Starts is null ||
             !request.Starts.Select(r => r.Launch).SequenceEqual(app.Members.Where(m => m.Create).Select(m => m.Launch)) ||
             request.Starts.Any(r => !Accepts(org, Guid.Empty, r))) return null;
 
@@ -145,7 +147,7 @@ internal sealed partial class LocalBerths
                 if (member.Launch.Source!.Container!.Volume is { } volume)
                 {
                     if (InUse(org, volume.Name, member.Service)) return null;
-                    var storage = await ClaimedVolume.ForContainer(paths, volume.Name).ObserveAsync(org, ct);
+                    var storage = await ClaimedVolume.ForContainer(paths, volume.Name, environmentId).ObserveAsync(org, ct);
                     if (storage.State != volume.State || storage.VolumeId is { } previousId && previousId != volume.Id) return null;
                 }
             }

@@ -113,7 +113,7 @@ internal sealed partial class LocalBerths(ArtifactPaths paths, string registry, 
 
             var settings = request.Launch.Source?.Container;
             var volume = settings?.Volume;
-            var data = volume is null ? null : ClaimedVolume.ForContainer(paths, volume.Name);
+            var data = volume is null ? null : ClaimedVolume.ForContainer(paths, volume.Name, environmentId);
             if (data is not null && volume is not null)
             {
                 var storage = await data.ObserveAsync(org, ct);
@@ -169,13 +169,14 @@ internal sealed partial class LocalBerths(ArtifactPaths paths, string registry, 
                             throw new InvalidOperationException("The selected service changed. Review the connection again.");
                         var network = await ServiceNetworkAsync(org, deadline);
                         create.AddRange(["--network", network, "--network-alias", alias]);
+                        if (environmentId is { } id) create.AddRange(["--label", $"io.packboat.environment={id:D}"]);
                     }
                     create.AddRange(["--restart", settings.Restart]);
                     if (settings.User is not null) create.AddRange(["--user", settings.User]);
                     if (volume is not null && data is not null)
                     {
                         await data.EnsureAsync(org, volume.Id, volume.State, volume.MountPath, run.Image, deadline);
-                        create.AddRange(["--mount", $"type=volume,source={ContainerVolume.DockerName(org, volume.Name)},target={volume.MountPath}"]);
+                        create.AddRange(["--mount", $"type=volume,source={ContainerVolume.DockerName(org, volume.Name, environmentId)},target={volume.MountPath}"]);
                     }
                 }
                 var created = request.Variables is { Length: > 0 } variables
@@ -257,7 +258,7 @@ internal sealed partial class LocalBerths(ArtifactPaths paths, string registry, 
             StartOperation(berth, next, async deadline =>
             {
                 if (command == "restart" && run.Launch.Source?.Container?.Volume is { } volume)
-                    await ClaimedVolume.ForContainer(paths, volume.Name).RequireRetainedAsync(org, volume.Id, deadline);
+                    await ClaimedVolume.ForContainer(paths, volume.Name, environmentId).RequireRetainedAsync(org, volume.Id, deadline);
                 if (command == "restart" && run.Launch.Source?.Template is { } binding)
                 {
                     var template = DeploymentTemplates.ForLaunch(org, run.Launch) ?? throw new InvalidOperationException("The recorded deployment template is unavailable.");
@@ -357,7 +358,7 @@ internal sealed partial class LocalBerths(ArtifactPaths paths, string registry, 
         if (serviceName is not null && (project != Guid.Empty || !ContainerSettings.ValidService(serviceName)))
             throw new InvalidOperationException("Invalid service scope.");
         return berths.GetOrAdd((org, project, serviceName), key => new Berth(
-            key.Item3 is null ? paths.Project(org, project) : Path.Combine(ServicesDirectory(org), key.Item3), org, project));
+            key.Item3 is null ? paths.Project(org, project) : Path.Combine(ServicesDirectory(org), key.Item3), org, project, environmentId));
     }
 
     private static async Task<BerthRun?> ReadAsync(Berth berth, CancellationToken ct, bool probeReadiness = true)
@@ -557,7 +558,7 @@ internal sealed partial class LocalBerths(ArtifactPaths paths, string registry, 
 
     internal sealed record DockerOutput(bool Success, string Out, string Error);
 
-    private sealed class Berth(string directory, Guid org, Guid project)
+    private sealed class Berth(string directory, Guid org, Guid project, Guid? environment)
     {
         public Guid Organization => org;
         private readonly string file = Path.Combine(directory, "berth.json");
@@ -565,7 +566,8 @@ internal sealed partial class LocalBerths(ArtifactPaths paths, string registry, 
         public readonly SemaphoreSlim Gate = new(1, 1);
         public bool Active { get; set; }
         public string Name(BerthLaunch launch) => launch.Source?.Container?.ServiceName is { } name
-            ? $"packboat-{org:N}-svc-{name}-{launch.Id:N}" : $"packboat-{org:N}-{project:N}-{launch.Id:N}";
+            ? environment is { } id ? $"packboat-{org:N}-env-{id:N}-svc-{name}-{launch.Id:N}" :
+                $"packboat-{org:N}-svc-{name}-{launch.Id:N}" : $"packboat-{org:N}-{project:N}-{launch.Id:N}";
         private string HistoryFile(Guid id) => Path.Combine(historyDirectory, $"{id:N}.json");
         public BerthRun? Read() => File.Exists(file) ? ReadFile(file) : null;
 

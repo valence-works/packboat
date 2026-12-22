@@ -30,6 +30,8 @@ export function ReviewPlan({app, target}: {app: Application; target:string}) {
   return <div className="pc-fields">
     <h2>Review {app.name}</h2>
     <p>{target} · {app.definition && <>Version {app.definition.version} · </>}{app.members.length} service{app.members.length !== 1 && 's'} in startup order. Existing containers stay running.</p>
+    {app.environment && <div className="pc-info">Private network for {app.environment.name}. Other environments stay unchanged.{' '}
+      {app.environment.firstUse && <strong>Deploying will associate this environment with this Docker engine.</strong>}</div>}
     {app.members.map((member,i) => <section key={member.service} className="pa-review">
       <h3>{i+1}. {member.create ? 'Create' : 'Keep'} {member.service}</h3>
       <MemberFacts member={member}/>
@@ -44,11 +46,14 @@ export function ReviewPlan({app, target}: {app: Application; target:string}) {
   </div>
 }
 
-type Props = { saved?:SavedDefinition; onSaved?:(saved:SavedDefinition)=>void; items:Observation[]; client:Client; sources:RuntimeSources; base?:Application; quick:boolean; select:(id?:string) => void }
-export function ApplicationComposer({client, items, sources, base, quick, select, saved, onSaved, targets=[]}: Props & {targets?:Target[]}) {
+type Props = { owner?:boolean; saved?:SavedDefinition; onSaved?:(saved:SavedDefinition)=>void; items:Observation[]; client:Client; sources:RuntimeSources; base?:Application; quick:boolean; select:(id?:string) => void }
+export function ApplicationComposer({client, items, owner, sources, base, quick, select, saved, onSaved, targets=[]}: Props & {targets?:Target[]}) {
   const [target,setTarget] = useState('local-docker')
   const cluster = target === 'kubernetes'
-  const destination = {...client,target:target === 'local-docker' ? undefined : target}
+  const [environmentId,setEnvironment] = useState('')
+  const environments = targets.find(t=>t.id===target)?.environments ?? []
+  const environment = environments.find(e=>e.id===environmentId)
+  const destination = {...client,target:target === 'local-docker' ? undefined : target,environmentId}
   const [initial] = useState(() => saved && restore(saved.definition,sources))
   const [canvas,setCanvas] = useState(!quick)
   const fresh = () => blank(sources.sources[0]?.id ?? '')
@@ -137,6 +142,12 @@ export function ApplicationComposer({client, items, sources, base, quick, select
     if (reaches(e.provider)) return setError('This connection creates a cycle. Choose another service.')
     setEdges(next); choose(e.consumer)
   }
+  function changeDestination(nextTarget:string,nextEnvironment:string) {
+    setTarget(nextTarget);setEnvironment(nextEnvironment);setError('')
+    if (selected==='resource') choose(services[0].key)
+    setServices(rows=>rows.map(d=>({...d,volume:'',launchId:undefined,resource:undefined,readOnly:undefined,
+      service:d.requirement ?? d.service,variables:d.variables.map(v=>v.secret ? {...v,value:''} : v)})))
+  }
   async function save() {
     setSaving(true); setError('')
     try {
@@ -211,17 +222,21 @@ export function ApplicationComposer({client, items, sources, base, quick, select
   return <fieldset className="pc-compose" disabled={busy || saving}>
     <div className="pa-row pc-top">
       <label>Application name<input className="field" placeholder={services[0]?.service || 'Defaults to service name'} disabled={!!base} value={name} onChange={e => setName(e.target.value)}/></label>
-      {saved && targets.length > 1 ? <label>Deployment target<select className="field" value={target} onChange={e=>{
-        setTarget(e.target.value); setError('')
-        setServices(rows=>rows.map(d=>({...d,volume:'',launchId:undefined,resource:undefined,readOnly:undefined,
-          variables:d.variables.map(v=>v.secret ? {...v,value:''} : v)})))
-      }}>{targets.map(t=><option key={t.id} value={t.id}
+      {saved && targets.length > 1 ? <label>Deployment target<select className="field" value={target} onChange={e=>changeDestination(e.target.value,'')}>{targets.map(t=><option key={t.id} value={t.id}
         disabled={t.id==='kubernetes' && services.some(d=>d.resourceKind || d.mount)}>{t.name}</option>)}</select></label>
         : <span className="pc-target"><EntityIcon kind="target" size={24}/>{sources.target}</span>}
+      {saved && environments.length>0 && <label>Environment<select className="field" value={environmentId}
+        onChange={e=>changeDestination(target,e.target.value)}>
+        <option value="">Local · workspace default</option>
+        {environments.map(e=><option key={e.id} value={e.id} disabled={!e.compatible || !owner && !e.assigned}>
+          {e.name}{!e.compatible ? ' · different engine' : !owner && !e.assigned ? ' · owner setup required' : ''}
+        </option>)}
+      </select></label>}
       {canvas && actions}
     </div>
     {reusable && <div className="pc-version">
-      {saved && targets.length>1 && <small>Changing target clears deployment secrets, storage and server choices.</small>}
+      {saved && (targets.length>1 || environments.length>0) && <small>Changing the destination clears deployment secrets, storage and server choices.</small>}
+      {environment && <small>Services share a private network in {environment.name}. {environment.assigned ? '' : 'Review the first Docker association before deploying.'}</small>}
       {saved && targets.length>1 && services.some(d=>d.resourceKind || d.mount) && <small>Kubernetes is unavailable for versions with storage or database requirements.</small>}
       {cluster && <small>Internal access only. This pilot supports stateless services on Kubernetes.</small>}
       {saved && <strong role="status">{changed ? 'Editing version ' : 'Saved version '}{saved.reference.version}</strong>}
@@ -255,12 +270,12 @@ export function ApplicationComposer({client, items, sources, base, quick, select
             if (!remaining.length) remaining.push(fresh())
             setServices(remaining); setEdges(links); choose(remaining[0].key)
           }}>Remove from draft</button><button type="button" className="secondary" onClick={() => askRemoval(false)}>Keep service</button>
-        </div> : selected === 'resource' ? <ResourcePicker allowDeferred={!base} consumers={unbound} initial={resourceConsumer} services={services} items={items}
+        </div> : selected === 'resource' ? <ResourcePicker allowDeferred={!base} consumers={unbound} initial={resourceConsumer} services={services} items={environmentId ? [] : items}
           providers={sources.databaseProviders} cancel={() => choose(resourceConsumer)} accept={(row,edge) => {
             if (!ids.has(row.key)) setServices([...services,row])
             setEdges([...edges,edge]);choose('link-'+graph.length)
           }}/> : current?.resourceKind ? <div className="pc-fields">
-            {current.requirement ? <AssignResource row={current} root={client.root} saved={changed ? undefined : saved} items={items} change={change}/> : <>
+            {current.requirement ? <AssignResource row={current} root={client.root} saved={changed ? undefined : saved} items={environmentId ? [] : items} change={change}/> : <>
             <h3>{current.service}</h3><span>{current.image} · {current.launchId && !fixed?.owned ? 'Workspace resource' : 'Dedicated resource'}</span>
             <small>Private network · Persistent storage</small></>}
             {!fixed && <button type="button" className="secondary" onClick={() => askRemoval(true)}>Remove from draft</button>}

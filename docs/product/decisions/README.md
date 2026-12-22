@@ -13,6 +13,7 @@
 | [0009 · Reusable application definitions](0009-application-definitions.md) | Owner-approved direction | Editable compositions, immutable versions and deployment inputs |
 | [0010 · Kubernetes in the runner](0010-kubernetes-runner.md) | Owner-approved execution boundary | Optional local target, single namespace, private service network |
 | [0011 · Read-only access to an existing database](0011-allocation-grants.md) | Owner-approved grant lifetime | One saved version, service, requirement and environment |
+| [0012 · Docker environments](0012-docker-environments.md) | Owner-approved isolation | Separate Docker networks for named environments and an unchanged Local path |
 
 The [typed relationship API](../../api/connected-system.md) implements decision 0002. The [versioned deployment template contract](../../deployment-template-contract.md) and [protected distribution proof](../../protected-distribution.md) describe the two other executable foundations.
 
