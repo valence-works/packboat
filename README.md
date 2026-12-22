@@ -49,6 +49,28 @@ For a project with an authorized Azure Container App, select a published candida
 
 Select **Open Blueprint** on a published image or hosted deployment to see the root package, frozen shell settings, reviewed manifest, verified build and publication together. From the diagram you can reopen the exact source manifest or return to the same candidate or deployment receipt. The sample package declares `GET /hello`; a reviewed shell with path prefix `demo` exposes the declaration as `GET /demo/hello`. Earlier publications retain their build history even when they have no route declarations. [Blueprint walkthrough](docs/discovery/logical-blueprint.md)
 
+### Reuse a setting within a shell
+
+For a compatible host, open **Shell settings JSON** in the build plan. Define a non-sensitive string, number or boolean once in the shell's `Values` and reference it from individual settings.
+
+```json
+{
+  "CShells": {
+    "Shells": {
+      "shop": {
+        "Values": { "RetryLimit": 3 },
+        "Features": {
+          "Orders": { "MaxRetries": "$value:RetryLimit" },
+          "Inventory": { "MaxRetries": "$value:RetryLimit" }
+        }
+      }
+    }
+  }
+}
+```
+
+Review checks the effective values against the selected packages and preserves the references in the plan. A shell without `Values` treats these strings literally. Final verification depends on the target host and its features. Keep credentials and other runtime inputs out of build settings, including `Values`.
+
 ## Run locally
 
 Prerequisites are .NET 10, Node.js 22, Docker, and Docker Buildx.

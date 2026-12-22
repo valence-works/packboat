@@ -135,23 +135,65 @@ export function runtimeInputs(source: string, groups: PackageFeatures[]) {
   }
   collect(root)
   let issue: string | undefined
+  const protectedAliases = new Set<string>()
   for (const { feature, field } of protectedFields) {
     const id = feature.id.toLowerCase()
     const property = field.name.toLowerCase()
     const prefix = id + ':' + property
     for (const [path, entries] of paths) {
       const shell = /^cshells:shells:[^:]+:(configuration|features):(.*)$/.exec(path)
+      // CShells trims the feature name in maps, just as it does for named array entries.
+      const map = shell?.[1] === 'features' ? /^([^:]+):(.*)$/.exec(shell[2]) : null
+      const sameFeature = map?.[1].trim() === id && map[2] === property
       const array = /^(cshells:shells:[^:]+:features:\d+):(?:settings:)?(.*)$/.exec(path)
       const names = array ? paths.get(array[1] + ':name') : undefined
       const sameEntry = array?.[2] === property && names?.some(name => String(name.object[name.key]).trim().toLowerCase() === id)
-      if (path === prefix || shell?.[2] === prefix || sameEntry) {
-        for (const { object, key } of entries) delete object[key]
+      if (path === prefix || shell?.[2] === prefix || sameFeature || sameEntry) {
+        for (const { object, key } of entries) {
+          // A runtime-only setting can point at a shell-local value. Do not retain its payload in a saved draft.
+          const value = object[key]
+          const scope = /^(cshells:shells:[^:]+):/.exec(path)?.[1]
+          if (scope && typeof value === 'string' && value.startsWith('$value:')) {
+            const alias = value.slice('$value:'.length).toLowerCase()
+            protectedAliases.add(scope + ':values:' + alias)
+          }
+          delete object[key]
+        }
         issue ??= [feature.displayName || feature.id, field.displayName || field.name].join(' · ') +
           ' is supplied at runtime. Remove it from the build settings.'
       }
     }
   }
-  if (issue) return { issue, cleaned: printSettingsJson(root) }
+  if (!issue) return
+  // Decide which aliases still have consumers only after removing all runtime fields.
+  const shared = new Map<string, string>()
+  for (const [path, entries] of paths) {
+    const scope = /^(cshells:shells:([^:]+)):(?:configuration|features):/.exec(path)
+    if (!scope) continue
+    for (const { object, key } of entries) {
+      const value = object[key]
+      if (typeof value !== 'string' || !value.startsWith('$value:')) continue
+      const alias = value.slice('$value:'.length)
+      const target = scope[1] + ':values:' + alias.toLowerCase()
+      if (protectedAliases.has(target) && paths.has(target)) shared.set(target, scope[2] + ' · ' + alias)
+    }
+  }
+  for (const path of protectedAliases) {
+    for (const { object, key } of paths.get(path) ?? []) {
+      if (shared.has(path)) object[key] = null
+      else delete object[key]
+    }
+  }
+  const replaceShared = (inputs: FormData) => {
+    let index = 0
+    for (const path of shared.keys()) {
+      const replacement = parseSettingsJson(String(inputs.get(String(index++))))
+      if (replacement === null || isFields(replacement) || Array.isArray(replacement)) throw Error()
+      for (const { object, key } of paths.get(path) ?? []) object[key] = replacement
+    }
+    return printSettingsJson(root)
+  }
+  return { issue, cleaned: printSettingsJson(root), shared: [...shared.values()], replaceShared }
 }
 
 export function protectRemembered(remembered: FeatureMemory | undefined, groups: PackageFeatures[]) {

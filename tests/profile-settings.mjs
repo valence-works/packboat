@@ -24,7 +24,10 @@ with ZipFile(argv[1], 'w', compression=ZIP_DEFLATED) as package:
         {"name":"Items","jsonType":"array"},
         {"name":"Token","jsonType":"string","secret":true,"required":true,"defaultValue":"fixture-sensitive-default"},
         {"name":"Unresolved","jsonType":"integer","required":true,"extensions":{"nullable":false}}
-      ]}
+      ]},
+      {"id":"Parent","dependencies":[{"featureId":"Acme.Required"}]},
+      {"id":"Optional","dependencies":[{"featureId":"Acme.Required","optional":true}]},
+      {"id":"Cycle","dependencies":[{"featureId":"Cycle"}]}
     ]}''')
     package.writestr('lib/net10.0/oversized-evidence.dll', bytes(32 * 1024 * 1024 + 1))
 with ZipFile(argv[2], 'w') as package:
@@ -53,7 +56,17 @@ with ZipFile(argv[2], 'w') as package:
     headers, data: { packageIds, shellSettings, projectRevision: current.projectRevision, profilePlanId: current.profilePlanId },
   })
   const profile = features => ({ CShells: { Shells: { north: { Features: features } } } })
+  const named = (settings, values = {}) => ({ CShells: { Shells: { north: { Values: values, Features: { Required: settings } } } } })
   for (const [source, error] of [
+    [named({ Count: '$value:Absent' }), /Required:Count refers to a missing named value/],
+    [named({ Count: '$value:Limit' }, { Limit: 2147483648 }), /Count requires an integer/],
+    [named({ Count: 1, Label: '$value:Limit' }, { Limit: 42 }), /Label requires valid text/],
+    [named({ Count: 1, Enabled: '$value:Flag' }, { Flag: 'fixture-secret' }), /Enabled requires a boolean/],
+    [named({ Count: 1, Token: '$value:Runtime' }, { Runtime: 'fixture-secret' }), /Token is supplied at runtime/],
+    [named({ Count: '$value:Limit' }, { Limit: { invalid: true } }), /invalid Values/],
+    [profile({ Parent: true }), /Count requires an authored value/],
+    [profile({ Cycle: true }), /circular feature dependency/],
+    [{ Required: { Count: 2 }, ...profile({ Required: { Enabled: false } }) }, /Count requires an authored value/],
     [profile({ Required: true }), /Count requires an authored value/],
     [profile({ Required: { Count: null } }), /Count requires a non-empty value/],
     [profile([{ name: 'Required', Settings: { cOuNt: 'overflow' } }]), /Count requires an integer/],
@@ -75,13 +88,18 @@ with ZipFile(argv[2], 'w') as package:
   assert.equal(duplicated.status(), 400, await duplicated.text())
   assert.match((await duplicated.json()).error, /Token is supplied at runtime/)
   assert.deepEqual(await getProfile(), previous)
-  if (process.argv.includes('--profile-settings')) await checkDraftProtection(actor, id, shadow, profile)
+  if (process.argv.includes('--profile-settings')) {
+    await checkDraftProtection(actor, id, shadow, profile, false, directory)
+    await checkDraftProtection(actor, id, shadow, profile, true, directory)
+  }
   const sparse = {
     CShells: { Shells: {
-      north: { Configuration: { Required: { Count: 'not effective' } }, Features: [
-        { nAmE: 'Required', Settings: { cOuNt: '0', Enabled: false, Maybe: null, Label: '', Items: [], Unknown: { x: 1 } } },
+      north: { Values: { Limit: 0, Flag: false }, Configuration: { Required: { Count: '$value:Overridden' } }, Features: [
+        { nAmE: 'Required', Settings: { cOuNt: '$value:limit', Enabled: '$value:Flag', Maybe: null, Label: '', Items: [], Unknown: { x: 1 } } },
       ] },
-      south: { Features: { Required: false, Unknown: { Keep: ['value'] } } },
+      south: { Values: {}, Features: { Required: false, Optional: true, Unknown: { Keep: ['$value:Conditional'] } } },
+      west: { Features: { Required: { Count: 0, Enabled: false, Label: '$value:Literal' } } },
+      east: { Values: { Limit: 3 }, Configuration: { Required: { Count: '$value:Limit' } }, Features: { Parent: true } },
     } },
   }
   const historical = previous.planId ? await context.request.get(api + '/operations/' + previous.planId + '/inputs') : null
@@ -100,7 +118,7 @@ with ZipFile(argv[2], 'w') as package:
   if (original) assert.deepEqual(await (await context.request.get(api + '/operations/' + previous.planId + '/inputs')).body(), original)
 }
 
-async function checkDraftProtection({ api, context, project }, protectedId, shadowId, profile) {
+async function checkDraftProtection({ api, context, project }, protectedId, shadowId, profile, shared, directory) {
   const page = await context.newPage()
   try {
     await page.goto(new URL('/?view=profile&project=' + project.id, api).href)
@@ -113,7 +131,12 @@ async function checkDraftProtection({ api, context, project }, protectedId, shad
     const openRaw = () => page.getByText('Shell settings JSON', { exact: true }).click()
     await openRaw()
     const raw = page.getByLabel('Profile shell settings JSON')
-    const unprotected = profile({ Required: { Token: 'private-fixture-a', toKEN: 'private-fixture-b', Unrelated: 'keep' } })
+    const unprotected = profile({ Required: { Token: 'private-fixture-a', toKEN: '$value:Runtime', Unrelated: 'keep' } })
+    unprotected.CShells.Shells.north.Values = { runtime: 'private-fixture-b', RetryLimit: 3 }
+    if (shared) unprotected.CShells.Shells.north.Features.Required.Label = '$value:RUNTIME'
+    unprotected.CShells.Shells.south = {
+      Features: { ' Required ': { Token: '$value:Runtime' } }, Values: { Runtime: 'private-fixture-c' },
+    }
     await raw.fill(JSON.stringify(unprotected))
     await sections.getByRole('button', { name: 'Packages' }).click()
     await openLibrary()
@@ -121,13 +144,42 @@ async function checkDraftProtection({ api, context, project }, protectedId, shad
     await sections.getByRole('button', { name: 'Configuration' }).click()
     const clean = page.getByRole('button', { name: 'Remove runtime inputs from draft' })
     await clean.waitFor()
-    const saved = await page.evaluate(() => JSON.parse(Object.entries(sessionStorage)
-      .find(([key]) => key.includes('packboat.profile'))[1]))
+    const snapshot = () => page.evaluate(() => JSON.parse(Object.entries(sessionStorage)
+      .find(([key]) => key.includes('packboat.profile'))?.[1] ?? 'null'))
+    if (shared) {
+      const replacement = page.getByLabel('Replacement for north · RUNTIME')
+      await replacement.waitFor()
+      assert.equal(await snapshot(), null)
+      assert.doesNotMatch(await page.getByRole('main').innerText(), /private-fixture/)
+      await page.setViewportSize({ width: 390, height: 900 })
+      await clean.scrollIntoViewIfNeeded()
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      await page.screenshot({ path: resolve(directory, 'shared-replacement-mobile.png') })
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.screenshot({ path: resolve(directory, 'shared-replacement.png') })
+      await replacement.fill('null')
+      await clean.click()
+      await page.getByText(/Use a JSON string/).waitFor()
+      assert.equal(await snapshot(), null)
+      await replacement.fill('"Public label"')
+      await replacement.press('Enter')
+    }
+    const saved = await snapshot()
     assert.ok(saved.draft.packageIds.includes(protectedId))
     assert.doesNotMatch(saved.draft.shellSettings, /private-fixture/)
-    await clean.click()
+    if (!shared) await clean.click()
     await openRaw()
-    assert.deepEqual(JSON.parse(await raw.inputValue()), profile({ Required: { Unrelated: 'keep' } }))
+    const cleaned = profile({ Required: { Unrelated: 'keep' } })
+    cleaned.CShells.Shells.north.Values = { RetryLimit: 3 }
+    cleaned.CShells.Shells.south = { Features: { ' Required ': {} }, Values: {} }
+    if (shared) {
+      cleaned.CShells.Shells.north.Features.Required.Label = '$value:RUNTIME'
+      cleaned.CShells.Shells.north.Values.runtime = 'Public label'
+      assert.deepEqual(JSON.parse(saved.draft.shellSettings), cleaned)
+      await page.reload()
+      await openRaw()
+    }
+    assert.deepEqual(JSON.parse(await raw.inputValue()), cleaned)
     const editKey = JSON.stringify(['north', 'Required', 'Items'])
     const memoryKey = JSON.stringify(['north', 'Required'])
     await page.evaluate(({ editKey, memoryKey }) => {

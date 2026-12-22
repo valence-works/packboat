@@ -1,5 +1,13 @@
 # Implementation checkpoint
 
+## Shell profile inspection · implementation review
+
+The [sparse settings review](https://github.com/valence-works/packboat/issues/77) now uses CShells 0.0.35 to inspect the submitted profile with the selected packages' partial catalog. Review validates named values in their original JSON types and stores the authored references. The target host still determines availability. The portal and native witness use 0.0.35. The Hello sample retains the stock image builder's 0.0.31 contract.
+
+When package metadata identifies a runtime input, the existing draft cleanup removes its value. If another setting in that shell still references the value, the developer supplies a non-sensitive replacement in the same notice before saving. Keep the references and unrelated inputs intact. Until repair, keep the draft in memory and clear any unsafe tab copy. The browser check must cover both the automatic save and explicit cleanup, including recovery after reload.
+
+The signed-in SQLite profile check covered missing values, typed overrides, required and optional dependencies, runtime-only draft cleanup and unchanged build inputs. The published Jint 4.0.24-preview plan also built and verified on the stock image. Separately, the [native witness](../../tests/profile-settings-native/shells.json) bound a named depth of 42 in the explicit-null and reset shells and evaluated JavaScript to 42 in all three shells. [Reproduction steps](../reviews/profile-settings/README.md#reproduce-the-checks)
+
 ## Custom project setup · implementation candidate
 
 After saving a custom project, the confirmation focuses the next step, **Open build plan**. The plan prioritizes **Choose a base image** when an owner can resolve that prerequisite and keeps **Add packages** available. Saving or cancelling opens the same plan. The signed-in SQLite proof exercised desktop and 320 px sessions, developer access, cancelled settings, reload, and the return to package discovery. The local onboarding scenario built a verified image and published the same candidate after a separate destination review. [Journey review, screenshots and verification](../reviews/project-build-handoff/README.md) · [Open #104](https://github.com/valence-works/packboat/issues/104) · [Open #64](https://github.com/valence-works/packboat/issues/64)
