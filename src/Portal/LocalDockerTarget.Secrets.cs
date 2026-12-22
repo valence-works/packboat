@@ -45,8 +45,8 @@ internal sealed partial class LocalDockerTarget
         if (snapshot is null) return SettingsChanged();
         return Results.Ok(from source in snapshot.Sources
             from grant in source.Grants
-            where grant.Recipient.Definition == version && !grant.Revoked
-            select new { grant.Id, source.Name, grant.Recipient.Service, grant.Recipient.Variable, source.Current,
+            where grant.Recipient.Definition == version && !grant.Revoked && source.Versions.Any(v => !v.Revoked && v.Number <= source.Current)
+            select new { grant.Id, source.Name, grant.Recipient.Service, grant.Recipient.Variable, source.Current, following = source.Active(source.Current) is not null,
                 versions = source.Versions.Where(v => !v.Revoked && v.Number <= source.Current).Select(v => v.Number) });
     }
 
@@ -69,7 +69,7 @@ internal sealed partial class LocalDockerTarget
     private async Task<IResult> ManageSecretAsync(Guid org, HttpContext http, SecretCommand cmd, CancellationToken ct)
     {
         if ((cmd.Action is "Create" or "Stage") != (cmd.Value is not null) ||
-            cmd.Action is not ("Create" or "Stage" or "Grant" or "Revoke" or "Retire") ||
+            cmd.Action is not ("Create" or "Stage" or "Grant" or "Revoke" or "Retire" or "ReportRevocation") ||
             cmd.Value is not null && !SettingChanges.Valid(cmd.Value)) return Invalid("Check the operation and value.");
         if (cmd.Action == "Grant")
         {

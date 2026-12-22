@@ -23,7 +23,7 @@ public sealed record SettingUpdate(SettingSlot Slot, Guid Launch, string Before,
 public sealed record SettingStamp(Guid Application, Guid Revision);
 public sealed record SettingChange(Guid Environment, string Engine, int Previous, Guid? LastOperation, SettingCatalog Catalog,
     SettingStamp[] Deployments, SettingUpdate[] Updates, SecretRelease? Release = null);
-public sealed record SettingOutcome(Guid Operation, string Status, string Message);
+public sealed record SettingOutcome(Guid Operation, string Status, string Message, bool ForwardOnly = false);
 public sealed record SettingRecovery(Guid Operation);
 public sealed record SettingField(SettingSlot Slot, string ApplicationName, string Default, Guid Launch,
     string Digest, bool Supported);

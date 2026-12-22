@@ -100,7 +100,7 @@ internal sealed partial class LocalBerths(ArtifactPaths paths, string registry, 
         finally { gate.Release(); }
     }
 
-    private async Task<BerthRun?> AdmitAsync(Guid org, Guid project, BerthRequest request, string? serviceName, CancellationToken ct)
+    private async Task<BerthRun?> AdmitAsync(Guid org, Guid project, BerthRequest request, string? serviceName, CancellationToken ct, ContainerApplication? app = null)
     {
         var berth = Get(org, project, serviceName);
         await berth.Gate.WaitAsync(ct);
@@ -179,6 +179,9 @@ internal sealed partial class LocalBerths(ArtifactPaths paths, string registry, 
                         create.AddRange(["--mount", $"type=volume,source={ContainerVolume.DockerName(org, volume.Name, environmentId)},target={volume.MountPath}"]);
                     }
                 }
+                using var delivery = app?.SecretLinks is { Length: >0 } ? await DeliveryAsync(org, deadline) : null;
+                if (delivery is not null && Invalidated(Store(org), app!.SecretLinks, serviceName!))
+                    throw new InvalidOperationException("A credential was revoked. Review a replacement in Shared secrets.");
                 var created = request.Variables is { Length: > 0 } variables
                     ? await CreateWithEnvironmentAsync(create, run.Image, null, variables.Select(v => $"{v.Name}={v.Value}"), deadline)
                     : binding?.EnvironmentProjection is not null

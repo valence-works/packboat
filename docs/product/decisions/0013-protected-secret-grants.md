@@ -17,3 +17,16 @@ Only a workspace owner manages sources, grants and releases in the pilot. A depl
 Show the current revision, pending revision, followers, pins, blocked consumers and consequences of revocation. A manually supplied secret stays local to the deployment. Never silently switch to a different source. Cancelling a review preserves the running revision. A stale grant, missing value, wrong environment or changed service blocks delivery. Denying future delivery does not invalidate a credential at its issuer. Refuse retirement while still in use during routine rotation. An invalid previous credential must never be restored.
 
 Demonstrate independent authentication with two followers, an unaffected consumer, an invalid credential, a revoked grant, a changed saved version, a stale approval and runner restart. Inspect the signed-in flow on narrow screens and check the recorded evidence for plaintext.
+
+## Revocation at the issuer · 22 December 2026
+
+The owner selected keeping running services up. Stopping every consumer immediately risks an additional outage. Asking for an incident-specific stop policy would delay the decision that matters, which is ensuring no one can deliver the invalid revision again.
+
+An owner who has already revoked a credential at its issuer opens **Shared secrets** in the affected environment. They need to identify the revision, see which services hold it and prevent further use, including during recovery. The issuer remains responsible for invalidating the credential.
+
+    Select secret → Report revocation for vN → Check affected services → Confirm or cancel
+    Affected services → Replacement required → Stage a valid value
+    Review replacement → Check followers and any pins to be replaced → Apply replacement
+    Failed or interrupted → Clean up without restarting revoked versions → Review a new attempt
+
+An owner can report revocation during an interrupted change. Recording it is irreversible. Leave running containers in place, disable Docker automatic restart for affected launches and flag them in the deployment and secret views. A stopped service stays stopped until reviewed replacement. Surface any failure to change Docker's restart policy and allow retry. Deny new use and stale reviews even if the runner restarts. A deployment manager cannot report revocation or bypass it with a pin. During replacement, explicitly show which invalid pins will be pinned to the replacement. Keep other pins and unrelated applications unchanged. Confirm with real containers, failed readiness, interruption, both kinds of recipient and an unrelated service.

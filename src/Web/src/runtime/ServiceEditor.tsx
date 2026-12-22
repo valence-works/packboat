@@ -88,7 +88,7 @@ export function ServiceEditor({client, sources, draft, change, remove, locked, c
               }}>
               <option value="">Enter once</option>
               {grants.filter(g=>g.service===draft.service && g.variable===v.name).flatMap(g=>[
-                <option key={g.id} value={g.id+':follow'}>Follow {g.name} · v{g.current}</option>,
+                g.following && <option key={g.id} value={g.id+':follow'}>Follow {g.name} · v{g.current}</option>,
                 ...g.versions.map(n=><option key={g.id+n} value={g.id+':'+n}>Pin {g.name} · v{n}</option>)])}
               {v.grant && !grants.some(g=>g.id===v.grant && g.service===draft.service && g.variable===v.name) &&
                 <option disabled value={v.grant+':'+(v.pin ?? 'follow')}>Unavailable · choose again</option>}

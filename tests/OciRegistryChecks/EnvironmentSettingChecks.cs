@@ -49,6 +49,14 @@ internal static class EnvironmentSettingChecks
         Check(!source.Permits(use with { Reference = Guid.NewGuid() }, saved));
         Check(!(source with { Grants = [grant with { Revoked = true }] }).Permits(use, saved));
         Check(!(source with { Versions = [source.Versions[0] with { Revoked = true }] }).Permits(use, saved));
+        var blocked = source with { Versions = [source.Versions[0] with { Revoked = true, IssuerRevoked = true }, source.Versions[1]] };
+        var pin = use with { Pinned = true };
+        var release = new SecretRelease(source.Id, 2);
+        Check(source.ForRelease(pin, release) == pin && !blocked.Permits(pin, saved));
+        Check(blocked.ForRelease(pin, null) == pin && blocked.ForRelease(pin, release with { Source = Guid.NewGuid() }) == pin);
+        var replacement = blocked.ForRelease(pin, release);
+        Check(replacement is { Version:2, Pinned:true } && blocked.Permits(replacement, saved));
+        Check(!(blocked with { Grants = [grant with { Revoked = true }] }).Permits(replacement, saved));
         Check(SecretPlan.Review(source, []) is { Release.Version:2, Blocked:false });
         Check(SecretPlan.Review(source with { Current = 2 }, []) is null);
         Console.WriteLine("Shared inputs, selection precedence, immutable revisions, reset, no-op and blocked changes passed.");

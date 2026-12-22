@@ -7,7 +7,7 @@ type Slot = { application:string; service:string; variable:string }
 type Field = { slot:Slot; applicationName:string; default:string; supported:boolean }
 type Choice = { slot:Slot; mode:string; pin?:number; override?:string }
 type Source = { name:string; values:string[]; choices:Choice[] }
-type Outcome = { operation:string; status:string; message:string }
+type Outcome = { operation:string; status:string; message:string; forwardOnly?:boolean }
 type Snapshot = { catalog:{revision:number; sources:Source[]; suggested?:string}; fields:Field[]; outcome?:Outcome }
 type Impact = { slot:Slot; applicationName:string; before:string; after:string; mode:string; version?:number; digest:string }
 type Review = { ticket?:string; version:number; impact:Impact[]; suggested?:string }
@@ -73,7 +73,7 @@ export function EnvironmentSettings({client,environments,change,close}:Props) {
     {outcome && (!editing || blocked) && <div role="status" className={['Recovery','Restored'].includes(outcome.status)?'notice':'pa-review'}>
       <strong>{environment.name} · {outcome.status}</strong> {outcome.message}{' '}
       {outcome.status==='Recovery' && <button className="secondary" disabled={busy} onClick={()=>
-        send('/settings/recover',{operation:outcome.operation},selected).catch(reason=>setError(message(reason)))}>Recover services</button>}
+        send('/settings/recover',{operation:outcome.operation},selected).catch(reason=>setError(message(reason)))}>{outcome.forwardOnly?'Finish cleanup':'Recover services'}</button>}
     </div>}
     {snapshot && (!blocked || busy && outcome?.status!=='Recovery') && <Editor key={current?.name ?? ''} snapshot={snapshot}
       current={current} environment={environment.name} client={client} close={close} refresh={reload}

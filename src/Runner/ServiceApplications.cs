@@ -93,6 +93,16 @@ internal sealed partial class LocalBerths
                 status = "Degraded";
                 receipt = receipt with { Error = "Read-only access has ended or is being revoked. Check Resources before redeploying." };
             }
+            if (receipt.Phase == "Active" && app.SecretLinks is { Length: >0 } links)
+            {
+                var store = Store(org);
+                var affected = links.Where(l => Invalidated(store, l)).Select(l => l.Service).Distinct().ToArray();
+                if (affected.Length != 0)
+                {
+                    status = "Degraded";
+                    receipt = receipt with { Error = $"Credential revoked at issuer for {string.Join(", ", affected)}. Review a replacement in Shared secrets." };
+                }
+            }
             result.Add(new(receipt, status, states.ToArray(), ports.LastOrDefault(), ports.ToArray(), checks));
         }
         return result;
@@ -165,7 +175,7 @@ internal sealed partial class LocalBerths
                         await ConfigureResourceAsync(org, app, edge.Provider, edge.Binding, password, deadline);
                     }
                     if (!await AvailableAsync(org, settings.Dependency, deadline) ||
-                        await AdmitAsync(org, Guid.Empty, start, settings.ServiceName, deadline) is null)
+                        await AdmitAsync(org, Guid.Empty, start, settings.ServiceName, deadline, app) is null)
                         throw new InvalidOperationException("The selected service or storage changed. Review the application again.");
                     var member = app.Members.Single(m => m.Launch == start.Launch);
                     await WaitForServiceAsync(org, member, "Running", deadline);

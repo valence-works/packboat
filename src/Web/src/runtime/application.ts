@@ -9,7 +9,7 @@ export type Member = {
 }
 export type Binding = { id?:string; grantId?:string|null; requirement?:string; scope:string; prefix:string; database?:string; username?:string; previousScope?:string | null; allocation?:{id:string} }
 export type Edge = { binding?:Binding | null; consumer: string; provider: string; variable: string; format: 'host'|'host-port'|'port'|'http'|'https'|'tcp'; port: number | null }
-export type SecretOption = { id:string; name:string; service:string; variable:string; current:number; versions:number[] }
+export type SecretOption = { id:string; name:string; service:string; variable:string; current:number; following:boolean; versions:number[] }
 export type SecretLink = { service:string; variable:string; grant:string; source:string; sourceName:string; version:number; pinned:boolean }
 export type Application = { secretLinks?:SecretLink[]; environment?:{id:string;name:string;revision:number;firstUse:boolean}; definition?:VersionRef; resourceOnly?:boolean; id: string; revision: string; name: string; members: Member[]; connections?: Edge[] | null }
 export type Receipt = { application: Application; phase: string; error?: string }

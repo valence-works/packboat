@@ -153,7 +153,8 @@ internal sealed partial class LocalBerths
     }
 
     private async Task<BerthRun> ReplaceSettingsAsync(Guid org, Berth berth, ApplicationMember member,
-        BerthRun previous, BerthRun next, Dictionary<string, string> values, CancellationToken ct, Func<Task>? prepare = null)
+        BerthRun previous, BerthRun next, Dictionary<string, string> values, CancellationToken ct, Func<Task>? prepare = null,
+        int? reviewedRevision = null, bool replaceStopped = false)
     {
         var settings = next.Launch.Source!.Container!;
         // Reuse only explicitly reviewed settings from this exact consumer, on the same immutable
@@ -167,7 +168,8 @@ internal sealed partial class LocalBerths
                 if (pair.Length == 2 && keys.Contains(pair[0])) values.TryAdd(pair[0], pair[1]);
             }
         });
-        if (before?.Status != "Running" || values.Count != keys.Length || keys.Any(k => !values.ContainsKey(k)))
+        if (before is null || before.Status != "Running" && !(replaceStopped && before.Status is "Stopped" or "Exited") ||
+            values.Count != keys.Length || keys.Any(k => !values.ContainsKey(k)))
             throw new InvalidOperationException();
         if (prepare is not null) await prepare();
         var network = await ServiceNetworkAsync(org, ct);
@@ -177,10 +179,15 @@ internal sealed partial class LocalBerths
             "--restart", settings.Restart];
         if (environmentId is { } id) create.AddRange(["--label", $"io.packboat.environment={id:D}"]);
         if (settings.User is not null) create.AddRange(["--user", settings.User]);
-        var created = await CreateWithEnvironmentAsync(create, next.Image, null, values.Select(v => $"{v.Key}={v.Value}"), ct);
-        next = next with { ContainerId = created.Out.Trim() };
-        await RequireAsync(["container", "stop", before.ContainerId!], "Could not stop the consumer.", ct);
-        await RequireAsync(["container", "start", next.ContainerId], "Could not start the replacement.", ct);
+        using (reviewedRevision.HasValue ? await DeliveryAsync(org, ct) : null)
+        {
+            if (reviewedRevision.HasValue && Store(org).Catalog.Revision != reviewedRevision) throw new InvalidOperationException();
+            var created = await CreateWithEnvironmentAsync(create, next.Image, null, values.Select(v => $"{v.Key}={v.Value}"), ct);
+            next = next with { ContainerId = created.Out.Trim() };
+            if (before.Status == "Running")
+                await RequireAsync(["container", "stop", before.ContainerId!], "Could not stop the consumer.", ct);
+            await RequireAsync(["container", "start", next.ContainerId], "Could not start the replacement.", ct);
+        }
         for (var attempt = 0; attempt < 30; attempt++)
         {
             var observed = await InspectAsync(berth, next, ct);

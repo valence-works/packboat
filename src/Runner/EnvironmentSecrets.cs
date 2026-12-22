@@ -63,12 +63,16 @@ internal sealed partial class LocalBerths
         try
         {
             var store = Store(org);
-            if (environmentId is not { } env || SettingsPending(org) || applicationJobs.ContainsKey(org) ||
+            if (environmentId is not { } env ||
+                command.Action != "ReportRevocation" && (SettingsPending(org) || applicationJobs.ContainsKey(org)) ||
                 command.Revision != store.Catalog.Revision) return Results.Conflict();
             var sources = store.Sources ?? [];
             var source = sources.SingleOrDefault(s => s.Id == command.Source);
             switch (command.Action)
             {
+                case "ReportRevocation" when source is not null && command.Version is { } invalid &&
+                    source.Versions.SingleOrDefault(v => v.Number == invalid) is { } target && (!target.Revoked || target.RestartPending):
+                    return await ReportRevocationAsync(org, store, source, target, ct);
                 case "Create" when command.Source is null && ContainerSettings.ValidKey(command.Name) &&
                     !sources.Any(s => s.Name == command.Name) && SettingChanges.Valid(command.Value):
                     var first = new SecretRevision(1, Guid.NewGuid());
@@ -135,9 +139,9 @@ internal sealed partial class LocalBerths
         foreach (var link in app.SecretLinks?.Where(l => l.Service == service) ?? [])
         {
             var source = store.Sources?.SingleOrDefault(s => s.Id == link.Source);
-            if (source is null || !source.Permits(link, app.Definition)) return null;
-            var number = release?.Source == link.Source && !link.Pinned ? release.Version : link.Version;
-            if (source.Active(number) is not { } revision ||
+            if (source is null) return null;
+            var selected = source.ForRelease(link, release);
+            if (!source.Permits(selected, app.Definition) || source.Active(selected.Version) is not { } revision ||
                 secrets.Resolve(org, environmentId!.Value, source.Id, revision) is not { } value) return null;
             values.Add(link.Variable, value);
         }

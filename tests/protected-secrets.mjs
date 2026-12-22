@@ -9,8 +9,8 @@ export async function proveSecrets(ctx) {
     staging,production,stage,prod,suffix,observe,open,check,restartRunner,other}=ctx
   const destination=suffix(staging)
   const route=action=>'/secrets'+action+destination
-  const material=[24,24,24,21].map(n=>randomBytes(n).toString('hex'))
-  const [v1,v2,isolated,bad]=material
+  const material=[24,24,24,21,22,23,24].map(n=>randomBytes(n).toString('hex'))
+  const [v1,v2,isolated,bad,failed,interrupted,valid]=material
   const redacted=result=>{
     const text=typeof result==='string'?result:JSON.stringify(result)
     assert.ok(!material.some(secret=>text.includes(secret)),'Expected secret-free data')
@@ -32,7 +32,7 @@ export async function proveSecrets(ctx) {
     throw Error('Timed out waiting for credential change')
   }
   const service=async (name,id)=>{
-    const def={...first.definition.services[1],name:id,settings:[{name:'SERVICE_TOKEN',secret:true,value:null}]}
+    const def={...first.definition.services[1],name:id,restart:'always',settings:[{name:'SERVICE_TOKEN',secret:true,value:null}]}
     const result=await request('/definitions',{definition:{name,resources:[],connections:[],services:[def]}})
     return {name,id,version:result.reference,saved:result,recipient:{definition:result.reference,service:id,variable:'SERVICE_TOKEN'}}
   }
@@ -159,10 +159,104 @@ export async function proveSecrets(ctx) {
   await rename(protectedFile,protectedFile+'.held')
   try {assert.equal((await post('/applications'+destination,{ticket:missing.ticket})).status(),409)}
   finally {await rename(protectedFile+'.held',protectedFile)}
-  await deploy(d,await prepare(d,gd))
+  await deploy(d,await prepare(d,gd,3))
   assert.equal((await inspect(d,v2,v1)).version,3)
   await restartRunner()
   await inspect(b,v2,v1)
+  const follower=await inspect(b,v2,v1),pinned=await inspect(d,v2,v1)
+  const priorTicket=await prepare(a,await grant(a))
+  const policy=id=>docker('inspect','--format','{{.HostConfig.RestartPolicy.Name}}',id)
+  const running=id=>docker('inspect','--format','{{.State.Running}}',id)==='true'
+  const started=id=>docker('inspect','--format','{{.State.StartedAt}}',id)
+  assert.equal(policy(follower.container),'unless-stopped')
+  const originalStart=started(pinned.container)
+  await stageRevision(failed)
+  const preIncident=await review()
+  const incident={action:'ReportRevocation',source,version:3,revision:(await library()).revision}
+  assert.equal((await byBuilder(route(''),incident)).status(),403)
+  await show()
+  await page.getByText('Report revocation at issuer',{exact:true}).press('Enter')
+  await ctx.button('Report v3 revoked').press('Enter')
+  await ctx.button('Cancel').press('Enter')
+  assert.equal((await library()).revision,incident.revision)
+  await ctx.button('Report v3 revoked').press('Enter')
+  const marked=redacted(await submit('Confirm report v3 revoked',route('')))
+  assert.ok(marked.versions[2].issuerRevoked && !marked.versions[2].restartPending)
+  await page.getByText('Replacement required',{exact:true}).waitFor()
+  await screen('issuer-revoked')
+  for(const row of [follower,pinned]){
+    assert.ok(running(row.container))
+    assert.equal(policy(row.container),'no')
+  }
+  assert.equal(started(pinned.container),originalStart)
+  assert.equal((await post('/applications'+destination,{ticket:priorTicket.ticket})).status(),409)
+  assert.equal((await post('/applications'+route('/apply'),{ticket:preIncident.ticket})).status(),409)
+  for(const [row,g,pin] of [[b,gb,undefined],[d,gd,3]]) {
+    assert.equal((await post('/applications'+versionPath(row)+'/review'+destination,credentials(row,g,pin))).status(),400)
+    const observed=await observe(staging,row.deployment,'Degraded')
+    assert.match(observed.receipt.error,/revoked at issuer/)
+  }
+  await open(b.deployment)
+  await page.getByRole('alert').filter({hasText:'revoked at issuer'}).waitFor()
+  assert.equal(await page.getByText('HTTP readiness failed',{exact:true}).count(),0)
+  await restartRunner()
+  const deniedPlan=await review()
+  assert.equal(deniedPlan.impact.filter(r=>r.forwardOnly).length,2)
+  assert.ok(deniedPlan.impact.some(r=>r.mode==='Pin' && r.before===3 && r.after===4))
+  await settle(await apply(deniedPlan),'Replacement required')
+  assert.ok(!running(pinned.container) && running(follower.container))
+  assert.equal(started(pinned.container),originalStart)
+  await manage({action:'Retire',source,version:4})
+  console.log('Revocation kept existing containers running, disabled restart and blocked stale delivery. Failed replacement did not restore the revoked pin.')
+  await stageRevision(interrupted)
+  const paused=await apply(await review())
+  const journal=resolve(secretFolder,'..','settings.json.pending')
+  const steps=redacted(JSON.parse(await readFile(journal,'utf8'))).steps
+  const candidate=steps[0].candidate.launch.id
+  for(let i=0;i<100 && !docker('ps','-q','--filter','label=io.packboat.launch='+candidate);i++)await delay(150)
+  assert.ok(docker('ps','-q','--filter','label=io.packboat.launch='+candidate))
+  await restartRunner()
+  const recovery=await settle(paused,'Recovery')
+  assert.ok(recovery.outcome.forwardOnly)
+  await manage({action:'ReportRevocation',source,version:5})
+  await show()
+  await ctx.button('Finish cleanup').waitFor()
+  await screen('issuer-cleanup')
+  const cleanup=await submit('Finish cleanup','/settings/recover'+destination)
+  await settle(cleanup,'Replacement required')
+  assert.ok(!running(pinned.container) && running(follower.container))
+  assert.equal(started(pinned.container),originalStart)
+  assert.equal(docker('ps','-aq','--filter','label=io.packboat.launch='+candidate),'')
+  await stageRevision(valid)
+  await show()
+  const forward=redacted(await submit('Review rotation',route('/review')))
+  assert.ok(forward.impact.every(r=>r.forwardOnly && r.after===6))
+  await ctx.button('Apply replacement').focus()
+  await screen('issuer-review')
+  await page.setViewportSize({width:390,height:844})
+  await screen('issuer-mobile')
+  await page.setViewportSize({width:1440,height:960})
+  const recovered=await settle(await submit('Apply replacement',route('/apply')))
+  assert.equal(recovered.sources[0].current,6)
+  assert.ok(recovered.uses.some(u=>u.link.grant===gd && u.link.pinned && u.link.version===6))
+  const changed=await inspect(b,valid,v2),repinned=await inspect(d,valid,v2)
+  for(const [prev,next] of [[follower,changed],[pinned,repinned]]) {
+    assert.equal(next.digest,prev.digest)
+    assert.notEqual(next.container,prev.container)
+    assert.equal(next.version,6)
+    assert.equal(policy(next.container),'unless-stopped')
+  }
+  assert.deepEqual(await inspect(c,isolated,valid),after.customer)
+  assert.deepEqual(await check(production,prod.deployment),prod)
+  await restartRunner()
+  assert.deepEqual(await inspect(d,valid,v2),repinned)
+  assert.equal((await post('/applications'+versionPath(d)+'/review'+destination,credentials(d,gd,3))).status(),400)
+  await writeFile(resolve(directory,'forward-recovery.json'),JSON.stringify(redacted({
+    follower,pinned,changed,repinned,deniedOldDelivery:true,automaticRestartDisabled:true,
+    previousStartUnchanged:true,failedAttempt:'Replacement required',interruptedCleanup:true,
+    approvedPinPreserved:true,realAuthentication:true,unrelatedPreserved:true
+  }),null,2)+'\n')
+  console.log('Interrupted recovery left the revoked service stopped. A reviewed replacement restored authentication and preserved the pin, images and unrelated consumer.')
   for(const row of [b,c,d])await remove(row)
   for(const file of ['Portal.log','Runner.log','Worker.log'])redacted(await readFile(resolve(directory,file),'utf8'))
   const files=await readdir(resolve(secretFolder,'..'),{recursive:true})
