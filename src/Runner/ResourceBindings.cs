@@ -144,16 +144,22 @@ internal sealed partial class LocalBerths
 
     private async Task<BerthRun> ReplaceConsumerAsync(Guid org, Berth berth, ContainerApplication app, PendingBinding pending, CancellationToken ct)
     {
-        var next = pending.Candidate;
         var edge = pending.After;
         var member = app.Members.Single(m => m.Service == edge.Consumer);
-        var settings = next.Launch.Source!.Container!;
         var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         var values = edge.Binding!.Variables(edge.Provider, password).ToDictionary(v => v.Name, v => v.Value);
+        return await ReplaceSettingsAsync(org, berth, member, pending.Previous, pending.Candidate, values, ct,
+            () => ConfigureResourceAsync(org, app, edge.Provider, edge.Binding, password, ct));
+    }
+
+    private async Task<BerthRun> ReplaceSettingsAsync(Guid org, Berth berth, ApplicationMember member,
+        BerthRun previous, BerthRun next, Dictionary<string, string> values, CancellationToken ct, Func<Task>? prepare = null)
+    {
+        var settings = next.Launch.Source!.Container!;
         // Reuse only explicitly reviewed settings from this exact consumer, on the same immutable
         // image. Keep unrelated image defaults and the old database credentials out of the copy.
         var keys = (settings.Variables + ", " + settings.Secrets).Split(", ", StringSplitOptions.RemoveEmptyEntries);
-        var before = await InspectAsync(berth, pending.Previous, ct, reuseSettings: config =>
+        var before = await InspectAsync(berth, previous, ct, reuseSettings: config =>
         {
             foreach (var item in config.GetProperty("Env").EnumerateArray())
             {
@@ -163,12 +169,13 @@ internal sealed partial class LocalBerths
         });
         if (before?.Status != "Running" || values.Count != keys.Length || keys.Any(k => !values.ContainsKey(k)))
             throw new InvalidOperationException();
-        await ConfigureResourceAsync(org, app, edge.Provider, edge.Binding, password, ct);
+        if (prepare is not null) await prepare();
         var network = await ServiceNetworkAsync(org, ct);
         List<string> create = ["container", "create", "--pull", "never", "--name", next.ContainerName!,
             "--label", $"io.packboat.launch={next.Launch.Id:D}", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
             "--publish", $"127.0.0.1::{next.Launch.ContainerPort}", "--network", network, "--network-alias", member.Service,
             "--restart", settings.Restart];
+        if (environmentId is { } id) create.AddRange(["--label", $"io.packboat.environment={id:D}"]);
         if (settings.User is not null) create.AddRange(["--user", settings.User]);
         var created = await CreateWithEnvironmentAsync(create, next.Image, null, values.Select(v => $"{v.Key}={v.Value}"), ct);
         next = next with { ContainerId = created.Out.Trim() };

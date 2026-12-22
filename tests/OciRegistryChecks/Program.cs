@@ -21,6 +21,7 @@ if (args is ["--protected-reader"])
 TemplateChecks.Run();
 ResourceChecks.Run();
 DefinitionChecks.Run();
+EnvironmentSettingChecks.Run();
 await ApplicationReleaseChecks.RunAsync();
 var org = Guid.NewGuid();
 var other = Guid.NewGuid();

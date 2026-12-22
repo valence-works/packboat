@@ -1,0 +1,195 @@
+using Nuplane.Portal.Persistence;
+
+namespace Nuplane.Portal.Runner;
+
+internal sealed partial class LocalBerths
+{
+    // One atomic catalog per environment is the commit point. The recovery journal contains
+    // launch identities only. Keeping old containers makes rollback possible without a rebuild.
+    private sealed record SettingStore(SettingCatalog Catalog, SettingOutcome? Last);
+    private sealed record Replacement(Guid Application, BerthRun Previous, BerthRun Candidate);
+    private sealed record SettingJournal(Guid Operation, Replacement[] Steps);
+    private string SettingsFile(Guid org) => Path.Combine(RuntimeDirectory(org), "settings.json");
+    private string JournalFile(Guid org) => SettingsFile(org) + ".pending";
+    private bool SettingsPending(Guid org) => environmentId.HasValue && File.Exists(JournalFile(org));
+    private volatile bool changingSettings;
+
+    private static void SaveSettings<T>(string file, T value)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file + ".tmp", PortalJson.Encode(value));
+        File.Move(file + ".tmp", file, true);
+    }
+
+    private SettingStore Store(Guid org) => File.Exists(SettingsFile(org))
+        ? PortalJson.Decode<SettingStore>(File.ReadAllText(SettingsFile(org))) : new(new(0, []), null);
+
+    private async Task<SettingSnapshot> SettingsAsync(Guid org, CancellationToken ct)
+    {
+        var gate = admissions.GetOrAdd(org, _ => new(1, 1));
+        await gate.WaitAsync(ct);
+        try
+        {
+            var store = Store(org);
+            var outcome = store.Last;
+            if (SettingsPending(org))
+            {
+                var journal = PortalJson.Decode<SettingJournal>(File.ReadAllText(JournalFile(org)));
+                outcome = changingSettings ? new(journal.Operation, "Applying", "Checking the affected services.")
+                    : new(journal.Operation, "Recovery", store.Last?.Operation == journal.Operation && store.Last.Status == "Applied"
+                        ? "The new revision was committed. Finish checking the new services and retiring their predecessors."
+                        : "The change was interrupted. Restore the previous containers and settings.");
+            }
+            var apps = Groups(org).ToArray();
+            var active = apps.Select(a => a.Application.Id).ToHashSet();
+            var catalog = store.Catalog with { Sources = store.Catalog.Sources.Select(s => s with
+                { Choices = s.Choices.Where(c => active.Contains(c.Slot.Application)).ToArray() }).ToArray() };
+            return new(catalog, apps, outcome);
+        }
+        finally { gate.Release(); }
+    }
+
+    private async Task<IResult> BeginSettingsAsync(Guid org, SettingChange? change, SettingRecovery? recovery, CancellationToken ct)
+    {
+        var gate = admissions.GetOrAdd(org, _ => new(1, 1));
+        await gate.WaitAsync(ct);
+        try
+        {
+            if (changingSettings || applicationJobs.ContainsKey(org)) return Results.Conflict();
+            SettingJournal journal;
+            if (recovery is not null)
+            {
+                if (!SettingsPending(org)) return Results.Conflict();
+                journal = PortalJson.Decode<SettingJournal>(File.ReadAllText(JournalFile(org)));
+                if (journal.Operation != recovery.Operation) return Results.Conflict();
+            }
+            else
+            {
+                var store = Store(org);
+                var apps = Groups(org).ToArray();
+                if (change is null || SettingsPending(org) || change.Environment != environmentId || change.Engine != environmentEngine ||
+                    store.Catalog.Revision != change.Previous || store.Last?.Operation != change.LastOperation ||
+                    change.Catalog.Revision != change.Previous + 1 || !change.Deployments.SequenceEqual(SettingChanges.Stamps(apps)))
+                    return Results.Conflict();
+                var steps = new List<Replacement>();
+                foreach (var group in change.Updates.GroupBy(u => (u.Slot.Application, u.Slot.Service)))
+                {
+                    if (apps.SingleOrDefault(a => a.Application.Id == group.Key.Application) is not { Phase:"Active", Application:var app } ||
+                        app.Members.SingleOrDefault(m => m.Service == group.Key.Service) is not { } member ||
+                        !SettingChanges.Supports(app, member) || member.Launch.Source?.Container is not { } settings ||
+                        group.Any(u => u.Launch != member.Launch.Id || !settings.Variables.Split(", ").Contains(u.Slot.Variable)) ||
+                        !await AvailableAsync(org, settings.Dependency, ct)) return Results.Conflict();
+                    var berth = Get(org, Guid.Empty, member.Service);
+                    if (berth.Active || await ReadAsync(org, Guid.Empty, ct, serviceName:member.Service)
+                        is not { Status:"Running", ContainerId:not null } current || current.Launch != member.Launch)
+                        return Results.Conflict();
+                    var verified = false;
+                    await InspectAsync(berth, current, ct, reuseSettings: config =>
+                    {
+                        var env = config.GetProperty("Env").EnumerateArray().Select(p => p.GetString()).ToHashSet();
+                        verified = group.All(u => env.Contains(u.Slot.Variable + "=" + u.Before));
+                    });
+                    if (!verified) return Results.Conflict();
+                    var next = current.Launch with { Id = Guid.NewGuid() };
+                    steps.Add(new(app.Id, current, new(next, current.Image, "Creating", ContainerName:berth.Name(next))));
+                }
+                journal = new(Guid.NewGuid(), [..steps]);
+                if (steps.Count == 0)
+                {
+                    var outcome = new SettingOutcome(journal.Operation, "Applied", "Selections saved. No containers changed.");
+                    SaveSettings(SettingsFile(org), new SettingStore(change.Catalog, outcome));
+                    return Results.Ok(outcome);
+                }
+                SaveSettings(JournalFile(org), journal);
+            }
+            changingSettings = true;
+            _ = Task.Run(() => RunSettingsAsync(org, journal, change));
+            return Results.Accepted(value:new SettingOutcome(journal.Operation, "Applying", "Checking the affected services."));
+        }
+        finally { gate.Release(); }
+    }
+
+    private async Task RunSettingsAsync(Guid org, SettingJournal journal, SettingChange? change)
+    {
+        try
+        {
+            if (change is not null)
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping);
+                timeout.CancelAfter(TimeSpan.FromMinutes(3));
+                try
+                {
+                    foreach (var step in journal.Steps)
+                    {
+                        var app = Receipt(ReceiptFile(org, step.Application)).Application;
+                        var member = app.Members.Single(m => m.Launch.Id == step.Previous.Launch.Id);
+                        var values = change.Updates.Where(u => u.Launch == member.Launch.Id)
+                            .ToDictionary(u => u.Slot.Variable, u => u.After);
+                        await ReplaceSettingsAsync(org, Get(org, Guid.Empty, member.Service), member, step.Previous, step.Candidate,
+                            values, timeout.Token);
+                    }
+                    SaveSettings(SettingsFile(org), new SettingStore(change.Catalog,
+                        new(journal.Operation, "Applied", "Updated the affected services and checked readiness.")));
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning("Setting change {Operation} failed ({Error}). Restoring services.", journal.Operation, ex.GetType().Name);
+                }
+            }
+            using var timeoutCleanup = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            var ct = timeoutCleanup.Token;
+            var store = Store(org);
+            var committed = store.Last is { Status:"Applied" } && store.Last.Operation == journal.Operation;
+            foreach (var step in journal.Steps)
+            {
+                var keep = committed ? step.Candidate : step.Previous;
+                var discard = committed ? step.Previous : step.Candidate;
+                var app = Receipt(ReceiptFile(org, step.Application)).Application;
+                var service = keep.Launch.Source!.Container!.ServiceName!;
+                var member = app.Members.Single(m => m.Service == service);
+                if (member.Launch != keep.Launch && member.Launch != discard.Launch) throw new InvalidOperationException();
+                var berth = Get(org, Guid.Empty, service);
+                var retained = await InspectAsync(berth, keep, ct) ?? throw new InvalidOperationException();
+                if (await InspectAsync(berth, discard, ct) is { ContainerId: { } unused })
+                    await RequireAsync(["container", "rm", "--force", "--volumes", unused], "Could not retire a container.", ct);
+                if (retained.Status != "Running")
+                    await RequireAsync(["container", "start", retained.ContainerId!], "Could not restart a service.", ct);
+                for (var attempt = 0; ; attempt++)
+                {
+                    retained = await InspectAsync(berth, retained, ct) ?? throw new InvalidOperationException();
+                    if (retained.Status == "Running" && await ObserveHttpAsync(member, retained.HostPort, ct) == "Passed") break;
+                    if (attempt >= 29) throw new InvalidOperationException();
+                    await Task.Delay(500, ct);
+                }
+                await berth.Gate.WaitAsync(ct);
+                try
+                {
+                    if (committed) berth.Archive(step.Previous with { Status = "Removed", ContainerId = null, HostPort = null });
+                    berth.Save(retained);
+                }
+                finally { berth.Gate.Release(); }
+                if (committed && member.Launch != keep.Launch)
+                {
+                    var updated = app with { Revision = journal.Operation, Members = app.Members.Select(m =>
+                        m.Service == service ? m with { Launch = keep.Launch } : m).ToArray() };
+                    if (!updated.IsOrdered()) throw new InvalidOperationException();
+                    SaveGroup(org, updated, "Active");
+                }
+            }
+            var gate = admissions[org];
+            await gate.WaitAsync(ct);
+            try
+            {
+                if (!committed) SaveSettings(SettingsFile(org), new SettingStore(store.Catalog,
+                    new(journal.Operation, "Restored", "The change failed. Previous containers and settings were restored.")));
+                File.Delete(JournalFile(org));
+            }
+            finally { gate.Release(); }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning("Setting change {Operation} requires recovery ({Error}).", journal.Operation, ex.GetType().Name);
+        }
+        finally { changingSettings = false; }
+    }
+}

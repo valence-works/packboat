@@ -112,6 +112,7 @@ internal sealed partial class LocalBerths
         await gate.WaitAsync(ct);
         try
         {
+            if (SettingsPending(org)) return null;
             var active = Groups(org).ToArray();
             if (!AllowsGrants(org, app, Grants(org))) return null;
             var previous = active.SingleOrDefault(g => g.Application.Id == id);
@@ -181,7 +182,7 @@ internal sealed partial class LocalBerths
         await gate.WaitAsync(ct);
         try
         {
-            if (!File.Exists(ReceiptFile(org, id)) || applicationJobs.ContainsKey(org)) return null;
+            if (SettingsPending(org) || !File.Exists(ReceiptFile(org, id)) || applicationJobs.ContainsKey(org)) return null;
             var saved = Receipt(ReceiptFile(org, id));
             var app = saved.Application;
             if (saved.Phase == "Removed") return saved;

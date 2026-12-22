@@ -8,6 +8,7 @@ import type { RuntimeSources } from './registryImage'
 import './applications.css'
 
 import { SavedApplications, VersionEditor } from './SavedApplications'
+import { EnvironmentSettings } from './EnvironmentSettings'
 import { versionRoute } from './definitions'
 import { MemberFacts } from './ApplicationComposer'
 import { Resources, BindingInspector } from './Resources'
@@ -37,7 +38,8 @@ export default function Applications({ organization, route, token, navigate }: N
   const id = route.runtimeApplication
   const editing = id?.startsWith('extend-') ? id.slice(7) : undefined
   const version = id?.startsWith('version-')
-  const creating = version || id === 'new' || id === 'image' || id === 'compose' || !!editing
+  const settings = id?.startsWith('settings-')
+  const creating = settings || version || id === 'new' || id === 'image' || id === 'compose' || !!editing
   const location = (runtimeApplication?: string): WorkspaceLocation => ({ view:'applications', organization:organization.id, runtimeApplication })
   const select = (value?: string) => { setItems(undefined); navigate(location(value)); setRefresh(x => x + 1) }
 
@@ -91,16 +93,19 @@ export default function Applications({ organization, route, token, navigate }: N
   }, [removing, items, id, navigate, organization.id])
 
   const selected = id ? items?.find(item => item.receipt.application.id === (editing ?? id)) : items?.[0]
+  const environments = targets.find(t=>t.id==='local-docker')?.environments?.filter(e=>e.assigned && e.compatible) ?? []
+  const destination = selected?.receipt.application.environment?.id ?? environments[0]?.id
   if (route.view === 'resources') return <Resources organization={organization.id} navigate={navigate} client={{root,token}}
     sources={sources} items={all} error={error} refresh={() => setRefresh(x => x+1)}/>
   return <section className="pb-applications" aria-label="Applications">
     <header className="pa-row pc-heading"><div>
       {creating && <WorkspaceLink route={location(editing)} navigate={navigate} className="pc-text">← Applications</WorkspaceLink>}
-      <h1>{editing ? 'Extend '+(selected?.receipt.application.name ?? 'application') : id === 'image' ? 'Deploy an image' :
+      <h1>{settings ? 'Shared settings' : editing ? 'Extend '+(selected?.receipt.application.name ?? 'application') : id === 'image' ? 'Deploy an image' :
         version ? 'Saved application' : id === 'compose' ? 'Compose application' : creating ? 'Create application' : 'Applications'}</h1>
       {!creating && <p>Run a single image or connect services on the same network.</p>}
     </div>
       {!creating && sources?.enabled && sources.canManage && <div className="pa-actions">
+        {organization.role === 'Owner' && destination && <WorkspaceLink className="secondary" route={location('settings-'+destination)} navigate={navigate}>Shared settings</WorkspaceLink>}
         <WorkspaceLink className="primary" route={location('image')} navigate={navigate}>Deploy an image</WorkspaceLink>
         <WorkspaceLink className="secondary" route={location('compose')} navigate={navigate}>Compose application</WorkspaceLink>
       </div>}
@@ -110,6 +115,10 @@ export default function Applications({ organization, route, token, navigate }: N
       : !sources || !items ? <p role="status">Loading applications…</p>
       : !sources.enabled ? <EmptyState icon="target" title="Local Docker is unavailable">Connect a local runner to manage applications.</EmptyState>
       : creating && !sources.canManage ? <EmptyState title="Deployment access required">Ask a workspace owner to deploy an application.</EmptyState>
+      : settings ? organization.role === 'Owner' && environments.some(e=>e.id===id!.slice(9))
+        ? <EnvironmentSettings key={id} client={{root,token,environmentId:id!.slice(9)}} environments={environments}
+            change={next=>select('settings-'+next)} close={()=>select()}/>
+        : <EmptyState title="Shared settings unavailable">A workspace owner can manage settings for a connected Docker environment.</EmptyState>
       : editing && !selected ? <EmptyState title="Application unavailable"/>
       : id === 'new' ? <CreateApplication client={{root,token}} sources={sources} items={items} select={select}/>
       : creating ? <VersionEditor owner={organization.role==='Owner'} route={id!} location={location} navigate={navigate} targets={targets} items={all!} client={{root,token}} sources={sources} quick={id === 'image'} base={editing ? selected?.receipt.application : undefined} select={select}/>

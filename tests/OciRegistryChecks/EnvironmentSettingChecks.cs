@@ -1,0 +1,41 @@
+using Nuplane.Portal.Persistence;
+
+internal static class EnvironmentSettingChecks
+{
+    internal static void Run()
+    {
+        static void Check(bool success)
+        {
+            if (!success) throw new InvalidOperationException("Environment selection or effective setting mismatch.");
+        }
+        var id = Guid.NewGuid();
+        var primary = new SettingSlot(id, "worker", "LEVEL");
+        var secondary = primary with { Variable = "TRACE_LEVEL" };
+        var first = new SettingField(primary, "Reporting", "info", Guid.NewGuid(), "image", true);
+        SettingField[] fields = [first, first with { Slot = secondary }];
+        var follow = new SettingChoice(primary, "Follow");
+        var catalog = new SettingCatalog(0, []);
+        var edit = new SettingEdit(0, "SHARED", "info", true, [follow, follow with { Slot = secondary }]);
+        var plan = SettingChanges.Plan(catalog, fields, edit)!;
+        Check(plan is { Changed:true, Updates.Length:0, Impact.Length:2 } && catalog.Sources.Length == 0);
+        catalog = plan.Catalog;
+        edit = edit with { Revision = 1, Value = "debug", Choices = [] };
+        SettingPlan? Review(params SettingChoice[] choices) => SettingChanges.Plan(catalog, fields, edit with { Choices = choices });
+        Check(Review() is { Updates.Length:2 } both && both.Updates.Select(u => u.Launch).Distinct().Count() == 1);
+        Check(Review(follow, follow) is null && Review(follow with { Slot = primary with { Variable = "PASSWORD" } }) is null);
+        Check(Review(follow with { Mode = "Pin", Pin = 99 }) is null && Review(follow with { Override = "extra" }) is null);
+        Check(Review(follow with { Mode = "Override", Override = " " }) is null);
+        Check(Review(follow with { Mode = "Override", Override = "a\nb" }) is null);
+        Check(SettingChanges.Plan(catalog, fields, edit with { Revision = 0 }) is null);
+        Check(SettingChanges.Plan(catalog, fields, edit with { Name = "OTHER", Choices = [follow] }) is null);
+        Check(SettingChanges.Plan(catalog, [first with { Supported = false }, fields[1]], edit) is null);
+        Check(SettingChanges.Plan(catalog, fields, edit with { Value = "info" }) is { Changed:false, Updates.Length:0 });
+        catalog = Review(new(primary, "Pin", 1), new(secondary, "Override", Override:"warn"))!.Catalog;
+        edit = edit with { Revision = 2, Value = "trace" };
+        Check(Review() is { Updates.Length:0, Changed:true });
+        Check(Review(new SettingChoice(primary, "Reset")) is { Updates:[{ Before:"info", After:"trace" }] });
+        Check(Review(new SettingChoice(secondary, "Saved")) is { Updates:[{ Before:"warn", After:"info" }] });
+        Check(catalog.Sources.Single().Values.SequenceEqual(["info","debug"]));
+        Console.WriteLine("Shared inputs, selection precedence, immutable revisions, reset, no-op and blocked changes passed.");
+    }
+}

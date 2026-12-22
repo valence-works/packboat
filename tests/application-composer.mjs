@@ -27,6 +27,8 @@ CMD ["node","/relay.mjs"]
     process.on('SIGTERM',()=>process.exit(0))
     createServer(async (_,res) => {
       const {FIRST_URL,SECOND_URL,MESSAGE} = process.env
+      if (MESSAGE==='refuse-report' && !FIRST_URL) return res.writeHead(503).end()
+      if (MESSAGE==='wait-for-restart') await new Promise(resolve=>setTimeout(resolve,30000))
       try {
         const peers = await Promise.all([FIRST_URL,SECOND_URL].filter(Boolean).map(async url =>
           (await (await fetch(url,{signal:AbortSignal.timeout(2000)})).json()).message))

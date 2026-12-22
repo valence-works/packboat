@@ -38,7 +38,7 @@ internal static partial class OciRuntimeEndpoints
         }).WithMetadata(new SupportsEnvironment());
     }
 
-    private static async Task<SavedDefinition?> LoadDefinition(Guid org, Guid id, int version, PortalDb db, CancellationToken ct)
+    internal static async Task<SavedDefinition?> LoadDefinition(Guid org, Guid id, int version, PortalDb db, CancellationToken ct)
     {
         var document = await db.ApplicationVersions.AsNoTracking()
             .Where(x => x.OrganizationId == org && x.DefinitionId == id && x.Version == version)

@@ -33,6 +33,11 @@ internal sealed partial class LocalBerths
             return await next(context);
         });
         static LocalBerths Runtime(HttpContext http) => (LocalBerths)http.Items[typeof(LocalBerths)]!;
+        scoped.MapGet("/settings", (Guid org, HttpContext http, CancellationToken ct) => Runtime(http).SettingsAsync(org, ct));
+        scoped.MapPost("/settings", (Guid org, HttpContext http, SettingChange change, CancellationToken ct) =>
+            Runtime(http).BeginSettingsAsync(org, change, null, ct));
+        scoped.MapPost("/settings/recover", (Guid org, HttpContext http, SettingRecovery recovery, CancellationToken ct) =>
+            Runtime(http).BeginSettingsAsync(org, null, recovery, ct));
         scoped.MapGet("/services", (Guid org, HttpContext http, CancellationToken ct) => Runtime(http).ServicesAsync(org, ct));
         scoped.MapGet("/container-volumes/{name}", async (Guid org, Guid environment, string name, ArtifactPaths storage, CancellationToken ct) =>
             ContainerSettings.ValidVolumeName(name) ? Results.Ok(await ClaimedVolume.ForContainer(storage, name, environment).ObserveAsync(org, ct)) : Results.BadRequest());
