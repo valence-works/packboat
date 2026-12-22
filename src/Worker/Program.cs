@@ -41,6 +41,14 @@ else
             client.Timeout = TimeSpan.FromSeconds(75);
         }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
         builder.Services.AddHostedService<MonitoringExecutionService>();
+        builder.Services.AddHttpClient(nameof(RolloutPermissionService), client =>
+        {
+            client.BaseAddress = local;
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            client.Timeout = TimeSpan.FromSeconds(12);
+        }).RedactLoggedHeaders(_ => true)
+          .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
+        builder.Services.AddHostedService<RolloutPermissionService>();
     }
     builder.Services.AddHttpClient<RunnerClient>(client =>
     {

@@ -29,6 +29,7 @@ CMD ["node","/relay.mjs"]
       const {FIRST_URL,SECOND_URL,MESSAGE,SERVICE_TOKEN} = process.env
       if (SERVICE_TOKEN && SERVICE_TOKEN.length!==48) return res.writeHead(503).end()
       if (_.url==='/authorized') return res.writeHead(SERVICE_TOKEN && _.headers.authorization==='Bearer '+SERVICE_TOKEN?204:403).end()
+      if (MESSAGE==='change-owner' && process.uptime()<4) return res.writeHead(503).end()
       if (MESSAGE==='refuse-report' && !FIRST_URL) return res.writeHead(503).end()
       if (MESSAGE==='wait-for-restart') await new Promise(resolve=>setTimeout(resolve,30000))
       try {

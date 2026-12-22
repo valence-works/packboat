@@ -27,6 +27,7 @@ builder.Services.AddSingleton<LocalBerths>(services => new(storage, registry, bu
     services.GetRequiredService<IHostApplicationLifetime>(), services.GetRequiredService<ILogger<LocalBerths>>(), services.GetServices<IResourceProvider>(), services.GetRequiredService<IEnvironmentSecretStore>()));
 builder.Services.AddSingleton<LocalMonitoring>();
 builder.Services.AddSingleton<JobJournal>();
+builder.Services.AddSingleton<RolloutPermissions>();
 KubernetesTarget.Register(builder.Services, builder.Configuration);
 builder.Services.AddSingleton<PresetJobs>();
 if (builder.Configuration["Testing:ReleaseVerificationFile"] is { Length: > 0 } verificationFile)
@@ -43,6 +44,10 @@ ValueTask<object?> AuthorizeRunner(EndpointFilterInvocationContext context, Endp
     return CryptographicOperations.FixedTimeEquals(SHA256.HashData(Encoding.UTF8.GetBytes(provided)), expectedCredential)
         ? next(context) : ValueTask.FromResult<object?>(Results.Unauthorized());
 }
+var permissions = app.MapGroup("/rollout-permissions").AddEndpointFilter(AuthorizeRunner);
+permissions.MapGet("/", (RolloutPermissions service, CancellationToken ct) => service.NextAsync(ct));
+permissions.MapPost("/", (RolloutPermissions service, RolloutAnswer answer) => service.Answer(answer));
+
 var jobs = app.MapGroup("/jobs/{org:guid}/{project:guid}/{operation:guid}").AddEndpointFilter(AuthorizeRunner);
 jobs.MapPut("/", async (Guid org, Guid project, Guid operation, OperationInput input, JobJournal journal, CancellationToken ct) =>
 {

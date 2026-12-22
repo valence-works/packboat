@@ -5,7 +5,7 @@ import {writeFile,rename} from 'node:fs/promises'
 import {resolve} from 'node:path'
 
 export async function proveConnections(ctx) {
-  const {page,org,portalUrl,read,post,submit,owner,volumes,v1,docker,open}=ctx
+  const {page,org,portalUrl,read,post,submit,owner,volumes,v1,docker,open,directory}=ctx
   const env = randomUUID()
   const scope = '?environmentId='+env
   const bridge = 'packboat-services-'+org.replaceAll('-','')+'-'+env.replaceAll('-','')
@@ -13,6 +13,9 @@ export async function proveConnections(ctx) {
     {data:{name:'Staging',expectedRevision:0},headers:{'X-CSRF':owner.csrfToken}})
   assert.ok(init.ok())
   const password=randomBytes(20).toString('hex')
+  const combined=process.argv.includes('--combined-rollout')
+  const initialToken=randomBytes(24).toString('hex')
+  const nextToken=randomBytes(24).toString('hex')
   const button = name=>page.getByRole('button',{name,exact:true})
   const combo = name=>page.getByRole('combobox',{name,exact:true})
   const select = async()=>combo('Environment').selectOption(env)
@@ -22,7 +25,7 @@ export async function proveConnections(ctx) {
     const response=await post('/applications'+path+suffix,body)
     assert.ok(response.ok(),path+' '+response.status())
     const text=await response.text()
-    assert.ok(!text.includes(password))
+    assert.ok(![password,initialToken,nextToken].some(secret=>text.includes(secret)))
     return JSON.parse(text)
   }
   async function observe(id,expected='Ready') {
@@ -47,6 +50,11 @@ export async function proveConnections(ctx) {
     definition.name=name
     definition.services[0].name=service
     definition.connections[0].consumer=service
+    if(combined)definition.services[0].settings=[
+      {name:'CONSUMER',value:service,secret:false},
+      {name:'DISPLAY_LABEL',value:service==='customer-web'?'private':'original',secret:false},
+      ...service==='customer-web'?[]:[{name:'ACCESS_TOKEN',value:null,secret:true}]
+    ]
     return send('/definitions',{definition},'')
   }
   const run=async app=>{
@@ -78,11 +86,20 @@ export async function proveConnections(ctx) {
       org,id:volume.id,template:'registry-image'})
     await submit('Deploy resource',scope)
     await observe(plan.application.id,'Running')
+    const savedWriter=combined?await createVersion('Harbor Notes','notes-web'):v1
     const reports=await createVersion('Reporting','report-web')
     const customer=await createVersion('Customer Portal','customer-web')
+    const secrets=async()=>read('/applications/secrets'+scope)
+    const manage=async cmd=>send('/secrets',{...cmd,revision:(await secrets()).revision})
+    if(combined) {
+      const source=(await manage({action:'Create',name:'NOTES_KEY',value:initialToken})).id
+      for(const saved of [savedWriter,reports]) await manage({action:'Grant',source,
+        recipient:{definition:saved.reference,service:saved.definition.services[0].name,variable:'ACCESS_TOKEN'}})
+    }
     const deploy=async(saved,grant)=>{
       await open('applications','version-'+saved.reference.id+'-1')
       await select()
+      if(combined && saved!==customer)await combo('Secret source for ACCESS_TOKEN').selectOption({label:'Follow NOTES_KEY · v1'})
       await button('documents · server').click()
       const serverPicker=combo('Database server')
       assert.equal(await serverPicker.locator('option',{hasText:/^shared$/}).count(),0)
@@ -93,7 +110,7 @@ export async function proveConnections(ctx) {
       await submit('Deploy application',scope)
       return (await observe(review.application.id)).receipt.application
     }
-    const writer=await deploy(v1)
+    const writer=await deploy(savedWriter)
     const before=await run(writer)
     const note='original-'+randomUUID()
     await notes(before.port,note)
@@ -108,13 +125,17 @@ export async function proveConnections(ctx) {
     const portal=await deploy(customer)
     await notes((await run(portal)).port,'private')
     const state=()=>Promise.all([writer,reader,portal].map(run))
+    const baseline=await state()
+    const journey=combined ? await import('./combined-rollout.mjs') : null
+    if(journey) await journey.configure({state,send,read,scope,secrets,manage,initialToken,nextToken,baseline,directory})
     const original=await state()
     assert.deepEqual(original.map(r=>r.rows),[[note],[note],['private']])
     assert.equal(original[0].allocation,original[1].allocation)
     assert.notEqual(original[0].allocation,original[2].allocation)
     await notes(original[1].port,'denied',503)
     console.log('Saved writer, scoped reader and isolated database verified in Staging. Local grant list stayed separate.')
-    await connections({...ctx,send,readApps,resources,server,scope,env,bridge,original,state,notes,writer,reader,portal,note,grant})
+    await connections({...ctx,send,readApps,resources,server,scope,env,bridge,original,state,notes,writer,reader,portal,note,grant,
+      verify:journey && (async()=>journey.verify(await state(),baseline,nextToken,initialToken,'approved'))})
     for(const app of [reader,writer,portal])await remove(app.id)
     await remove(plan.application.id)
   } finally {
@@ -231,6 +252,7 @@ async function connections(ctx) {
   assert.deepEqual(final[1].rows,['after change',note])
   assert.deepEqual((await read('/applications/grants'+scope)).grants,[grant])
   assert.deepEqual(final[2],original[2])
+  if(ctx.verify) await ctx.verify()
   // A grant can change without rewriting application receipts or the configuration catalog.
   const back=await send('/settings/review',edit(approved.catalog.revision,base))
   await send('/grants/revoke',{id:grant.id,bindings:[reader.connections[0].binding.id]})

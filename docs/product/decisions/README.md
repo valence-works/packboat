@@ -15,6 +15,8 @@
 | [0011 · Read-only access to an existing database](0011-allocation-grants.md) | Owner-approved grant lifetime | One saved version, service, requirement and environment |
 | [0012 · Docker environments](0012-docker-environments.md) | Owner-approved isolation | Separate Docker networks for named environments and an unchanged Local path |
 | [0013 · Protected secret grants](0013-protected-secret-grants.md) | Owner-approved grant lifetime | Reviewed rotations for an exact saved version, service, input and environment |
+| [0014 · Shared connection endpoints](0014-shared-connection-endpoints.md) | Local pilot | Verified aliases for a single managed database |
+| [0015 · Rollout recovery](0015-rollout-recovery.md) | Local pilot | A current owner reviews the actual state before resuming recovery |
 
 The [typed relationship API](../../api/connected-system.md) implements decision 0002. The [versioned deployment template contract](../../deployment-template-contract.md) and [protected distribution proof](../../protected-distribution.md) describe the two other executable foundations.
 

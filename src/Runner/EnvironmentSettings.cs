@@ -5,11 +5,15 @@ namespace Nuplane.Portal.Runner;
 internal sealed partial class LocalBerths
 {
     // One atomic catalog per environment is the commit point. The recovery journal contains
-    // launch identities only. Keeping old containers makes rollback possible without a rebuild.
+    // launch identities, reference handles and progress. Keep old containers for recovery.
     private sealed record SettingStore(SettingCatalog Catalog, SettingOutcome? Last, SharedSecret[]? Sources = null);
     private sealed record Replacement(Guid Application, BerthRun Previous, BerthRun Candidate,
-        SecretLink[]? PreviousLinks = null, SecretLink[]? NextLinks = null);
-    private sealed record SettingJournal(Guid Operation, Replacement[] Steps, SecretRelease? Release = null);
+        SecretLink[]? PreviousLinks = null, SecretLink[]? NextLinks = null, string? Before = null, string? After = null);
+    private sealed record SettingJournal(Guid Operation, Replacement[] Steps, SecretRelease? Release = null,
+        SettingStamp[]? Deployments = null, Guid? Server = null, RolloutEvent[]? History = null);
+    private sealed class RolloutPaused : Exception;
+    private void ArchiveOutcome(Guid org, SettingOutcome result) =>
+        SaveSettings(Path.Combine(RuntimeDirectory(org), "rollouts", result.Operation.ToString("N") + ".json"), result);
     private string SettingsFile(Guid org) => Path.Combine(RuntimeDirectory(org), "settings.json");
     private string JournalFile(Guid org) => SettingsFile(org) + ".pending";
     private bool SettingsPending(Guid org) => environmentId.HasValue && File.Exists(JournalFile(org));
@@ -46,11 +50,13 @@ internal sealed partial class LocalBerths
                 var links = committed ? CandidateLinks(step, app, store, journal.Release) : step.PreviousLinks ?? app.SecretLinks;
                 return Invalidated(store, links, step.Previous.Launch.Source!.Container!.ServiceName!);
             });
-            outcome = changingSettings ? new(journal.Operation, "Applying", "Checking the affected services.")
+            var paused = journal.History?.LastOrDefault()?.Action == "Approval or target could no longer be verified";
+            outcome = changingSettings ? new(journal.Operation, "Applying", "Checking the affected services.", History:journal.History)
                 : new(journal.Operation, "Recovery", forward
                     ? "Finish cleanup. Services with revoked credentials will not be restarted. Review a replacement in Shared secrets."
                     : committed ? "The new revision was committed. Finish checking the new services and retiring their predecessors."
-                    : "The change was interrupted. Restore the previous containers and settings.", forward);
+                    : paused ? "Approval stopped. A current workspace owner must review the running services."
+                    : "The rollout stopped before commit. Review the running services before restoring the previous revision.", forward, journal.History);
         }
         var apps = Groups(org).ToArray();
         var active = apps.Select(a => a.Application.Id).ToHashSet();
@@ -65,19 +71,27 @@ internal sealed partial class LocalBerths
         return new(catalog, apps, outcome);
     }
 
-    private async Task<IResult> BeginSettingsAsync(Guid org, SettingChange? change, SettingRecovery? recovery, CancellationToken ct)
+    private async Task<IResult> BeginSettingsAsync(Guid org, SettingChange? change, SettingRecovery? recovery, RolloutPermissions permits, CancellationToken ct)
     {
         var gate = admissions.GetOrAdd(org, _ => new(1, 1));
         await gate.WaitAsync(ct);
         try
         {
             if (changingSettings || applicationJobs.ContainsKey(org)) return Results.Conflict();
+            var actor = change?.Approval ?? recovery?.Approval;
+            if (actor is null || actor.Destination.Id != environmentId || actor.Destination.Engine != environmentEngine ||
+                actor.Destination.FirstUse || actor.Membership == Guid.Empty) return Results.Conflict();
             SettingJournal journal;
             if (recovery is not null)
             {
                 if (!SettingsPending(org)) return Results.Conflict();
                 journal = PortalJson.Decode<SettingJournal>(File.ReadAllText(JournalFile(org)));
-                if (journal.Operation != recovery.Operation) return Results.Conflict();
+                if (journal.Operation != recovery.Review.Operation ||
+                    PortalJson.Encode(await RecoveryStateAsync(org, journal, ct)) != PortalJson.Encode(recovery.Review))
+                    return Results.Conflict();
+                journal = journal with { History = [..journal.History ?? [],
+                    new(DateTime.UtcNow, actor.Membership, "", "Recovery approved")] };
+                SaveSettings(JournalFile(org), journal);
             }
             else
             {
@@ -128,37 +142,64 @@ internal sealed partial class LocalBerths
                     var previous = app.SecretLinks?.Where(l => l.Service == member.Service).ToArray();
                     var revised = previous?.Select(l => store.Sources!.Single(s => s.Id == l.Source)
                         .ForRelease(l, change.Release)).ToArray();
+                    string Version(SecretLink[]? links, int revision) => change.Release is { } credential &&
+                        links?.FirstOrDefault(l => l.Source == credential.Source) is { } link
+                        ? $"{link.SourceName} v{link.Version}" : $"Configuration r{revision}";
                     steps.Add(new(app.Id, current, new(next, current.Image, "Creating", ContainerName:berth.Name(next)),
-                        previous, revised));
+                        previous, revised, Version(previous, change.Previous), Version(revised, change.Catalog.Revision)));
                 }
-                journal = new(Guid.NewGuid(), [..steps], change.Release);
+                journal = new(Guid.NewGuid(), [..steps], change.Release, change.Deployments, change.Connection?.Server,
+                    [new(DateTime.UtcNow, actor.Membership, "", "Change approved")]);
                 if (steps.Count == 0)
                 {
-                    var outcome = new SettingOutcome(journal.Operation, "Applied", "Selections saved. No containers changed.");
+                    if (!await permits.AllowedAsync(org, journal.Operation, actor, ct)) return Results.Conflict();
+                    var outcome = new SettingOutcome(journal.Operation, "Applied", "Selections saved. No containers changed.", History:journal.History);
                     SaveSettings(SettingsFile(org), new SettingStore(change.Catalog, outcome, Promote(store, change.Release)));
+                    ArchiveOutcome(org, outcome);
                     return Results.Ok(outcome);
                 }
                 SaveSettings(JournalFile(org), journal);
             }
             changingSettings = true;
-            _ = Task.Run(() => RunSettingsAsync(org, journal, change));
+            _ = Task.Run(() => RunSettingsAsync(org, journal, change, actor, permits, recovery?.Review));
             return Results.Accepted(value:new SettingOutcome(journal.Operation, "Applying", "Checking the affected services."));
         }
         finally { gate.Release(); }
     }
 
-    private async Task RunSettingsAsync(Guid org, SettingJournal journal, SettingChange? change)
+    private async Task RunSettingsAsync(Guid org, SettingJournal journal, SettingChange? change,
+        RolloutApproval actor, RolloutPermissions permits, RecoveryReview? recovery)
     {
+        void Record(string service, string action)
+        {
+            journal = journal with { History = [..journal.History ?? [], new(DateTime.UtcNow, actor.Membership, service, action)] };
+            SaveSettings(JournalFile(org), journal);
+        }
+
+        async Task AuthorizeAsync(bool committed, CancellationToken token)
+        {
+            CheckDeployments(org, journal, committed);
+            if ((await LocalMonitoring.TargetAsync(org, token)).Id != actor.Destination.Engine ||
+                !await permits.AllowedAsync(org, journal.Operation, actor, token))
+            {
+                Record("", "Approval or target could no longer be verified");
+                throw new RolloutPaused();
+            }
+        }
+
         try
         {
             if (change is not null)
             {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping);
                 timeout.CancelAfter(TimeSpan.FromMinutes(3));
+                var completed = 0;
+                var serviceName = "";
                 try
                 {
                     foreach (var step in journal.Steps)
                     {
+                        serviceName = Service(step);
                         var app = Receipt(ReceiptFile(org, step.Application)).Application;
                         var member = app.Members.Single(m => m.Launch.Id == step.Previous.Launch.Id);
                         var current = Store(org);
@@ -173,18 +214,38 @@ internal sealed partial class LocalBerths
                                 values.Add(update.Slot.Variable, update.After);
                         await ReplaceSettingsAsync(org, Get(org, Guid.Empty, member.Service), member, step.Previous, step.Candidate,
                             values, timeout.Token, reviewedRevision:change.Previous,
-                            replaceStopped:Invalidated(current, step.PreviousLinks, member.Service));
+                            replaceStopped:Invalidated(current, step.PreviousLinks, member.Service), authorize:async () =>
+                            {
+                                await AuthorizeAsync(false, timeout.Token);
+                                Record(member.Service, "Replacing on the same image");
+                            });
+                        completed++;
+                        Record(member.Service, "Replacement ready");
                     }
                     using var commit = await DeliveryAsync(org, timeout.Token);
                     var latest = Store(org);
                     if (latest.Catalog.Revision != change.Previous || change.Connection?.Server is { } finalServer &&
                         await VerifiedConnectionAsync(org, ReadSettings(org, latest), finalServer, timeout.Token) is null)
                         throw new InvalidOperationException();
+                    foreach (var step in journal.Steps)
+                    {
+                        var app = Receipt(ReceiptFile(org, step.Application)).Application;
+                        var member = app.Members.Single(m => m.Service == Service(step));
+                        if (!AllowsGrants(org, app, Grants(org)) ||
+                            await InspectAsync(Get(org, Guid.Empty, member.Service), step.Candidate, timeout.Token)
+                                is not { Status:"Running" } run ||
+                            await ObserveHttpAsync(member, run.HostPort, timeout.Token) != "Passed") throw new InvalidOperationException();
+                    }
+                    await AuthorizeAsync(false, timeout.Token);
                     SaveSettings(SettingsFile(org), new SettingStore(change.Catalog,
-                        new(journal.Operation, "Applied", "Updated the affected services and checked readiness."), Promote(latest, change.Release)));
+                        new(journal.Operation, "Applied", "Updated the affected services and checked readiness.", History:journal.History), Promote(latest, change.Release)));
+                    Record("", "Revision committed");
                 }
+                catch (RolloutPaused) { return; }
                 catch (Exception ex)
                 {
+                    Record(serviceName, "Could not verify the replacement");
+                    if (completed > 0 || lifetime.ApplicationStopping.IsCancellationRequested) return;
                     logger.LogWarning("Setting change {Operation} failed ({Error}). Checking recovery options.", journal.Operation, ex.GetType().Name);
                 }
             }
@@ -208,10 +269,28 @@ internal sealed partial class LocalBerths
                 bool invalid;
                 using (await DeliveryAsync(org, ct))
                 {
-                    invalid = Invalidated(Store(org), keptLinks, service);
+                    var state = Store(org);
+                    if (recovery is not null && state.Catalog.Revision != recovery.Revision ||
+                        !AllowsGrants(org, app, Grants(org)) || journal.Server is { } server &&
+                        await VerifiedConnectionAsync(org, ReadSettings(org, state), server, ct) is null)
+                        throw new InvalidOperationException();
+                    invalid = Invalidated(state, keptLinks, service);
                     forwardOnly |= invalid;
                     retained = await InspectAsync(berth, keep, ct) ?? throw new InvalidOperationException();
-                    if (await InspectAsync(berth, discard, ct) is { ContainerId: { } unused })
+                    var other = await InspectAsync(berth, discard, ct);
+                    if (recovery is not null)
+                    {
+                        var expected = recovery.Services.Single(s => s.Service == service);
+                        var (prior, next) = committed ? (other, retained) : (retained, other);
+                        if (prior?.ContainerId != expected.PreviousId || next?.ContainerId != expected.CandidateId ||
+                            (prior?.Status ?? "Absent") != expected.Previous || (next?.Status ?? "Absent") != expected.Candidate)
+                            throw new InvalidOperationException();
+                    }
+                    if (!invalid && retained.Status != "Running" &&
+                        ProtectedValues(org, state, app with { SecretLinks = keptLinks }, service, null) is null)
+                        throw new InvalidOperationException();
+                    await AuthorizeAsync(committed, ct);
+                    if (other is { ContainerId: { } unused })
                         await RequireAsync(["container", "rm", "--force", "--volumes", unused], "Could not retire a container.", ct);
                     if (!invalid && retained.Status != "Running")
                         await RequireAsync(["container", "start", retained.ContainerId!], "Could not restart a service.", ct);
@@ -239,19 +318,20 @@ internal sealed partial class LocalBerths
                     if (!updated.IsOrdered()) throw new InvalidOperationException();
                     SaveGroup(org, updated, "Active");
                 }
+                Record(service, invalid ? "Credential blocked" : committed ? "Replacement verified" : "Previous version verified");
             }
             var gate = admissions[org];
             await gate.WaitAsync(ct);
             try
             {
-                if (!committed)
-                {
-                    var latest = Store(org);
-                    SettingOutcome outcome = forwardOnly
-                        ? new(journal.Operation, "Replacement required", "No revoked credential was restarted. Review a valid replacement in Shared secrets.", true)
-                        : new(journal.Operation, "Restored", "The change failed. Previous containers and settings were restored.");
-                    SaveSettings(SettingsFile(org), latest with { Last = outcome });
-                }
+                var latest = Store(org);
+                await AuthorizeAsync(committed, ct);
+                SettingOutcome outcome = forwardOnly
+                    ? new(journal.Operation, "Replacement required", "No revoked credential was restarted. Review a valid replacement in Shared secrets.", true)
+                    : committed ? latest.Last! : new(journal.Operation, "Restored", "Previous containers and settings were restored.");
+                outcome = outcome with { History = journal.History };
+                ArchiveOutcome(org, outcome);
+                SaveSettings(SettingsFile(org), latest with { Last = outcome });
                 File.Delete(JournalFile(org));
             }
             finally { gate.Release(); }

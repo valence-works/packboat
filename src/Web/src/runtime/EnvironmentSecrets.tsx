@@ -3,12 +3,13 @@ import { request } from '../api'
 import { Panel } from '../design/Primitives'
 import { post, message, type Client, type DockerEnvironment, type SecretLink } from './application'
 import type { VersionRef } from './definitions'
+import { RolloutStatus, type Outcome } from './RolloutStatus'
 
 type Recipient = { definition:VersionRef; service:string; variable:string }
 type Source = { id:string; name:string; current:number; versions:{number:number;revoked:boolean;issuerRevoked:boolean;restartPending:boolean}[]
   grants:{id:string;recipient:Recipient;revoked:boolean}[] }
 type Library = { revision:number; sources:Source[]; recipients:{name:string;recipient:Recipient}[]
-  uses:{name:string;link:SecretLink}[]; outcome?:{operation:string;status:string;message:string;forwardOnly?:boolean} }
+  uses:{name:string;link:SecretLink}[]; outcome?:Outcome }
 type Plan = { ticket?:string; name:string; version:number; impact:{applicationName:string; slot:{service:string;variable:string}
   mode:string; before:number; after:number; forwardOnly:boolean; blocker?:string; digest:string}[] }
 type Props = { client:Client; environments:DockerEnvironment[]; change:(id:string)=>void; close:()=>void }
@@ -63,9 +64,8 @@ export function EnvironmentSecrets({client,environments,change,close}:Props) {
       if(action==='Review') {
         track(undefined)
         review(await post<Plan>(client,'/secrets/review',input))
-      } else if(action==='Apply'||action==='Recover') {
-        const result=action==='Apply' ? await post<{operation:string}>(client,'/secrets/apply',{ticket:plan!.ticket}) :
-          await post<{operation:string}>(client,'/settings/recover',{operation:data!.outcome!.operation})
+      } else if(action==='Apply') {
+        const result=await post<Outcome>(client,'/secrets/apply',{ticket:plan!.ticket})
         refresh(current?.id,result.operation)
       } else {
         const saved=await post<Source>(client,'/secrets',{...input,action,...extra})
@@ -111,10 +111,8 @@ export function EnvironmentSecrets({client,environments,change,close}:Props) {
         {!changing && <option value="">New secret</option>}
       </select></label>
     </div>}
-    {outcome && (changing || rotation===outcome.operation) && <div role="status" className={outcome.status==='Applied'?'pa-review':'notice'}>
-      <strong>{environment.name} · {outcome.status}</strong> {outcome.message}{' '}
-      {outcome.status==='Recovery' && <button className="secondary" onClick={()=>act('Recover')}>{outcome.forwardOnly?'Finish cleanup':'Recover services'}</button>}
-    </div>}
+    {outcome && (changing || rotation===outcome.operation) && <RolloutStatus key={environmentId+outcome.operation}
+      client={client} environment={environment.name} outcome={outcome} refresh={result=>refresh(current?.id,result.operation)}/>}
     {current && !plan && <>
       {affected.length>0 && <div role="alert" className="notice">
         <strong>Replacement required</strong>
@@ -137,7 +135,7 @@ export function EnvironmentSecrets({client,environments,change,close}:Props) {
         {i.blocker && <span>{i.blocker}</span>}<details><summary>Image digest</summary><code>{i.digest}</code></details>
       </div>)}
       {forward ? <p>Expect a brief interruption and new local ports. If the change fails, a service stopped with a revoked credential stays stopped. Review a new attempt to bring it back.</p> :
-        <p>On failure Packboat will try to restore the previous containers. The old credential stays available until separately retired.</p>}
+        <p>If only some replacements succeed, review recovery before restoring the previous containers. The old credential stays available until separately retired.</p>}
       <div className="pa-actions">{plan.ticket && <button className="primary" onClick={()=>act('Apply')}>{forward?'Apply replacement':'Apply rotation'}</button>}
         <button className="secondary" onClick={()=>review(undefined)}>Back to secret</button></div>
     </Panel> : <>

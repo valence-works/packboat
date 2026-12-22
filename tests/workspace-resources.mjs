@@ -14,6 +14,23 @@ export async function proveResources({owner,other,org,portalUrl,directory,docker
   const tag = source.registry+'/'+source.namespace+'/harbor-notes:bindings'
   localImages.push(tag)
   docker('build','--provenance=false','-t',tag,'samples/harbor-notes')
+  if (process.argv.includes('--combined-rollout')) {
+    // Extend only the disposable test image. Exercise authorization and application readiness over HTTP.
+    const fixture=resolve(directory,'rollout-fixture')
+    await mkdir(fixture)
+    const sample=await readFile(new URL('../samples/harbor-notes/server.mjs',import.meta.url),'utf8')
+    const server=sample.replace("  if (req.url !== '/notes')",`
+      if (req.url==='/authorized') return res.writeHead(process.env.ACCESS_TOKEN &&
+        req.headers.authorization==='Bearer '+process.env.ACCESS_TOKEN ? 204 : 403).end()
+      if (req.url==='/label') return res.end(process.env.DISPLAY_LABEL)
+      if (process.env.DISPLAY_LABEL==='check-failure' && process.env.CONSUMER==='report-web')
+        return res.writeHead(503).end()
+      if (req.url !== '/notes')`)
+    assert.notEqual(sample,server)
+    await writeFile(resolve(fixture,'server.mjs'),server)
+    await writeFile(resolve(fixture,'Dockerfile'),'FROM '+tag+'\nCOPY server.mjs /app/\n')
+    docker('build','--provenance=false','-t',tag,fixture)
+  }
   docker('push',tag)
   const password = randomBytes(22).toString('hex')
   const field = name => page.getByLabel(name,{exact:true})

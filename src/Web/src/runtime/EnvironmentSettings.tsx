@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { RolloutStatus, type Outcome } from './RolloutStatus'
 import { request } from '../api'
 import { Panel, StatusBadge } from '../design/Primitives'
 import { post, message, type Client, type DockerEnvironment } from './application'
@@ -7,7 +8,6 @@ type Slot = { application:string; service:string; variable:string }
 type Field = { slot:Slot; applicationName:string; default:string; supported:boolean; allocation?:string; role?:string }
 type Choice = { slot:Slot; mode:string; pin?:number; override?:string }
 type Source = { name:string; values:string[]; choices:Choice[] }
-type Outcome = { operation:string; status:string; message:string; forwardOnly?:boolean }
 type Snapshot = { connection?:{server:string;name:string;aliases:string[]}; catalog:{revision:number; sources:Source[]; suggested?:string}; fields:Field[]; outcome?:Outcome }
 type Impact = { slot:Slot; applicationName:string; before:string; after:string; mode:string; version?:number; digest:string }
 type Review = { ticket?:string; version:number; impact:Impact[]; suggested?:string }
@@ -71,11 +71,8 @@ export function EnvironmentSettings({client,environments,change,close,server}:Pr
     </div>}
     {error && <div role="alert" className="notice">{error} <button className="secondary" onClick={reload}>Refresh</button></div>}
     {!snapshot && !outcome && !error && <p role="status">Loading settings…</p>}
-    {outcome && (!editing || blocked) && <div role="status" className={['Recovery','Restored'].includes(outcome.status)?'notice':'pa-review'}>
-      <strong>{environment.name} · {outcome.status}</strong> {outcome.message}{' '}
-      {outcome.status==='Recovery' && <button className="secondary" disabled={busy} onClick={()=>
-        send('/settings/recover',{operation:outcome.operation},selected).catch(reason=>setError(message(reason)))}>{outcome.forwardOnly?'Finish cleanup':'Recover services'}</button>}
-    </div>}
+    {outcome && (!editing || blocked) && <RolloutStatus key={environmentId+outcome.operation} outcome={outcome}
+      client={client} environment={environment.name} refresh={result=>{setPending(result);reload()}}/>}
     {snapshot && (!blocked || busy && outcome?.status!=='Recovery') && <Editor key={current?.name ?? ''} snapshot={snapshot}
       current={current} environment={environment.name} client={client} close={close} refresh={reload}
       apply={(ticket,name)=>send('/settings/apply',{ticket},name)}/>}
@@ -120,7 +117,7 @@ function Editor({snapshot,current,environment,client,close,refresh,apply}:{
         <p>Shared value <strong>{value}</strong> · Suggested setting <strong>{review.suggested ?? 'None'}</strong></p>}
       {!review.ticket ? <p role="status">No changes to apply.</p> : count ?
         <p>Replace {count} {count===1?'service':'services'} using the same images. Expect a brief interruption and new local ports.
-          If readiness fails, Packboat will try to restore the previous containers.</p> :
+          If only some replacements succeed, review recovery before restoring the previous containers.</p> :
         <p>Save the selection without replacing any containers.</p>}
       {[changed,unchanged].map((rows,index)=>rows.length>0 && <div className="pc-fields" key={index}>
         <h3>{index?'Unchanged':'Update'}</h3>

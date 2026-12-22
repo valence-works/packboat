@@ -23,9 +23,19 @@ public sealed record SettingSnapshot(SettingCatalog Catalog, ApplicationReceipt[
 public sealed record SettingUpdate(SettingSlot Slot, Guid Launch, string Before, string After);
 public sealed record SettingStamp(Guid Application, Guid Revision);
 public sealed record SettingChange(Guid Environment, string Engine, int Previous, Guid? LastOperation, SettingCatalog Catalog,
-    SettingStamp[] Deployments, SettingUpdate[] Updates, SecretRelease? Release = null, SettingEdit? Connection = null);
-public sealed record SettingOutcome(Guid Operation, string Status, string Message, bool ForwardOnly = false);
-public sealed record SettingRecovery(Guid Operation);
+    SettingStamp[] Deployments, SettingUpdate[] Updates, SecretRelease? Release = null, SettingEdit? Connection = null,
+    RolloutApproval? Approval = null);
+public sealed record RolloutApproval(Guid Membership, int Generation, int Revision, DockerPlacement Destination);
+public sealed record RolloutCheck(Guid Request, Guid Organization, Guid Operation, RolloutApproval Approval);
+public sealed record RolloutAnswer(RolloutCheck Check, bool Allowed);
+public sealed record RolloutEvent(DateTime At, Guid Owner, string Service, string Action);
+public sealed record SettingOutcome(Guid Operation, string Status, string Message, bool ForwardOnly = false,
+    RolloutEvent[]? History = null);
+public sealed record RecoveryService(string Application, string Service, string Previous, string Candidate,
+    string Running, string Action, string Digest, string? PreviousId, string? CandidateId, string? Readiness);
+public sealed record RecoveryReview(Guid Operation, int Revision, bool Committed, RecoveryService[] Services,
+    SettingStamp[] Deployments, RolloutEvent[] History);
+public sealed record SettingRecovery(RecoveryReview Review, RolloutApproval Approval);
 public sealed record SettingField(SettingSlot Slot, string ApplicationName, string Default, Guid Launch,
     string Digest, bool Supported, Guid? Allocation = null, string? Role = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

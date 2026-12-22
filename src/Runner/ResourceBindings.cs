@@ -154,7 +154,7 @@ internal sealed partial class LocalBerths
 
     private async Task<BerthRun> ReplaceSettingsAsync(Guid org, Berth berth, ApplicationMember member,
         BerthRun previous, BerthRun next, Dictionary<string, string> values, CancellationToken ct, Func<Task>? prepare = null,
-        int? reviewedRevision = null, bool replaceStopped = false)
+        int? reviewedRevision = null, bool replaceStopped = false, Func<Task>? authorize = null)
     {
         var settings = next.Launch.Source!.Container!;
         // Reuse only explicitly reviewed settings from this exact consumer, on the same immutable
@@ -182,6 +182,7 @@ internal sealed partial class LocalBerths
         using (reviewedRevision.HasValue ? await DeliveryAsync(org, ct) : null)
         {
             if (reviewedRevision.HasValue && Store(org).Catalog.Revision != reviewedRevision) throw new InvalidOperationException();
+            if (authorize is not null) await authorize();
             var created = await CreateWithEnvironmentAsync(create, next.Image, null, values.Select(v => $"{v.Key}={v.Value}"), ct);
             next = next with { ContainerId = created.Out.Trim() };
             if (before.Status == "Running")

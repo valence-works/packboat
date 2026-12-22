@@ -26,15 +26,44 @@ internal sealed partial class LocalDockerTarget
             Target(http).SettingsAsync(org, http, edit, null, ct));
         group.MapPost("/apply", (Guid org, HttpContext http, ApplyApplication input, CancellationToken ct) =>
             Target(http).SettingsAsync(org, http, null, input, ct));
-        group.MapPost("/recover", (Guid org, HttpContext http, SettingRecovery recovery, CancellationToken ct) =>
-            Target(http).SendSettingsAsync(org, http, "settings/recover", recovery, ct));
+        group.MapPost("/review-recovery", (Guid org, HttpContext http, CancellationToken ct) =>
+            Target(http).RecoverAsync(org, http, null, ct));
+        group.MapPost("/recover", (Guid org, HttpContext http, ApplyApplication input, CancellationToken ct) =>
+            Target(http).RecoverAsync(org, http, input, ct));
     }
 
     private static IResult SettingsChanged() => Results.Conflict(new { error =
         "The environment, services or approved settings changed. Refresh and review again." });
 
+    private RolloutApproval Approval(HttpContext http)
+    {
+        var actor = (Membership)http.Items[typeof(Membership)]!;
+        return new(actor.Id, actor.OwnerGeneration, actor.Revision, placement!);
+    }
+
+    private async Task<IResult> RecoverAsync(Guid org, HttpContext http, ApplyApplication? apply, CancellationToken ct)
+    {
+        var actor = Approval(http);
+        var protector = Tickets(org, http, protection).CreateProtector(
+            $"setting-recovery.v1.{actor.Membership:N}.{actor.Generation}.{actor.Revision}").ToTimeLimitedDataProtector();
+        if (apply is null)
+        {
+            var review = await runner.ReadAsync<RecoveryReview>(org, Slot, Prefix + "settings/recovery", ct);
+            if (review is null) return SettingsChanged();
+            var ticket = protector.Protect(PortalJson.Encode(new SettingRecovery(review, actor)), TimeSpan.FromMinutes(10));
+            return Results.Ok(new { ticket, review.Operation, review.Committed, review.Services, review.History });
+        }
+        if (apply.Ticket is not { Length: >0 and <=2000000 }) return Results.BadRequest();
+        SettingRecovery recovery;
+        try { recovery = PortalJson.Decode<SettingRecovery>(protector.Unprotect(apply.Ticket)); }
+        catch (CryptographicException) { return SettingsChanged(); }
+        if (recovery.Approval != actor) return SettingsChanged();
+        return await SendSettingsAsync(org, http, "settings/recover", recovery, ct);
+    }
+
     private Task<IResult> SendSettingsAsync(Guid org, HttpContext http, string path, object change, CancellationToken ct) =>
-        AdmitAsync(org, http, () => runner.ForwardAsync<SettingOutcome>(org, Slot, HttpMethod.Post, Prefix + path, change,
+        AdmitAsync(org, http, () => runner.ForwardAsync<SettingOutcome>(org, Slot, HttpMethod.Post, Prefix + path,
+            change is SettingChange plan ? plan with { Approval = Approval(http) } : change,
             outcome => Results.Accepted(value:outcome), ct), ct, requireOwner:true);
 
     private async Task<IResult> SettingsAsync(Guid org, HttpContext http, SettingEdit? edit, ApplyApplication? apply,

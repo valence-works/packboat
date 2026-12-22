@@ -39,10 +39,12 @@ internal sealed partial class LocalBerths
         scoped.MapGet("/connections/{server:guid}", (Guid org, Guid server, HttpContext http, CancellationToken ct) =>
             Runtime(http).CheckConnectionAsync(org, server, ct));
         scoped.MapGet("/settings", (Guid org, HttpContext http, CancellationToken ct) => Runtime(http).SettingsAsync(org, ct));
-        scoped.MapPost("/settings", (Guid org, HttpContext http, SettingChange change, CancellationToken ct) =>
-            Runtime(http).BeginSettingsAsync(org, change, null, ct));
-        scoped.MapPost("/settings/recover", (Guid org, HttpContext http, SettingRecovery recovery, CancellationToken ct) =>
-            Runtime(http).BeginSettingsAsync(org, null, recovery, ct));
+        scoped.MapPost("/settings", (Guid org, HttpContext http, SettingChange change, RolloutPermissions permits, CancellationToken ct) =>
+            Runtime(http).BeginSettingsAsync(org, change, null, permits, ct));
+        scoped.MapGet("/settings/recovery", (Guid org, HttpContext http, CancellationToken ct) =>
+            Runtime(http).ReviewRecoveryAsync(org, ct));
+        scoped.MapPost("/settings/recover", (Guid org, HttpContext http, SettingRecovery recovery, RolloutPermissions permits, CancellationToken ct) =>
+            Runtime(http).BeginSettingsAsync(org, null, recovery, permits, ct));
         scoped.MapGet("/services/{name}/", async (Guid org, string name, HttpContext http, CancellationToken ct) =>
             ContainerSettings.ValidService(name) ? Results.Ok(new BerthState(true, true,
                 await Runtime(http).ReadAsync(org, Guid.Empty, ct, serviceName:name))) : Results.BadRequest());
