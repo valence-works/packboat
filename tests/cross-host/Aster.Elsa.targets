@@ -1,0 +1,8 @@
+<Project>
+  <!-- The pinned Elsa 3.9 dependency graph otherwise fails NuGet audit while packing the test adapter.
+       Keep the audited versions in its package dependencies so the workflow host runs the same graph. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Aster.Elsa'">
+    <PackageReference Include="System.Text.Json" Version="10.0.16" />
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
+  </ItemGroup>
+</Project>

@@ -10,7 +10,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Host.cs" Link="Host.cs" />
     <PackageReference Include="Aster.Core" Version="[$(AsterVersion)]" />
     <PackageReference Include="Aster.Persistence.SqliteJson" Version="[$(AsterVersion)]" />
-    <PackageReference Include="CShells.AspNetCore" Version="[0.0.31]" />
+    <PackageReference Include="CShells.AspNetCore" Version="[0.0.35]" />
   </ItemGroup>
   <PropertyGroup Condition="'$(BusinessPilot)' == 'true'">
     <DefineConstants>$(DefineConstants);BUSINESS_PILOT</DefineConstants>

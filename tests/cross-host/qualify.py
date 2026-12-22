@@ -62,6 +62,7 @@ def pack(work, env, *, business_pilot=False):
         projects.append("persistence/Aster.Persistence.SqlServerJson")
     for project in projects:
         run("dotnet", "pack", checkout / "src" / project, "-c", "Release", "-o", feed,
+            f"-p:CustomAfterMicrosoftCommonTargets={Path(__file__).with_name('Aster.Elsa.targets').resolve()}",
             f"-p:RestoreConfigFile={work / 'public.config'}", f"-p:Version={VERSION}", "-p:ContinuousIntegrationBuild=true", env=env)
     config(work / "consumer.config", feed)
     package = feed / f"Aster.Core.{VERSION}.nupkg"
@@ -81,6 +82,7 @@ def build_base(work, name, registry, platform, env, images, *, business_pilot=Fa
         f"-p:BusinessPilot={str(business_pilot).lower()}", env=env)
     graph = json.loads((output / (assembly + ".deps.json")).read_text())["libraries"]
     assert f"Aster.Core/{VERSION}" in graph and f"Aster.Persistence.SqliteJson/{VERSION}" in graph
+    assert "CShells.AspNetCore/0.0.35" in graph
     if name == "Custom":
         assert not any(key.startswith(("Elsa/", "Elsa.", "Aster.Elsa/")) for key in graph)
     else:
