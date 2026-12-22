@@ -1,12 +1,18 @@
 # Implementation checkpoint
 
+## Reviewed rollout recovery · local Docker
+
+The [recovery walkthrough and evidence](../reviews/application-composer/rollout-recovery.md) cover product `4cef834` and the corrected combined test at `73b1505`. Any current workspace owner can review the actual services and approve recovery. A change of approver stops further work until a fresh review. The previous credential cannot be restarted after its owner reports revocation.
+
+SQLite and SQL Server each passed the saved-version, named environment, shared setting, protected rotation, interrupted recovery and combined three-application journeys. Harbor Notes and Reporting kept their roles after a failed second replacement, recovery, retry and endpoint change. Customer Portal retained its override and its container. The SQLite quick path also passed from one image to three services and back through removal. These results cover the local Docker target. Existing deployments and release holds are unchanged.
+
 ## Shared database connections · local Docker
 
 Local product revision `f7a667a` adds **Resources → Shared connection** for a named Docker environment. One review changes the private endpoint for Harbor Notes and Reporting on the same MongoDB server. Each application retains its database allocation, scoped account, role and image digest. Customer Portal keeps its override and its running container. [Decision 0014](decisions/0014-shared-connection-endpoints.md) describes the limits on verified aliases and automatic replacement.
 
 The [operator guide and evidence](../reviews/application-composer/shared-connections.md) cover real MongoDB reads and writes with both portal stores. The SQLite follow-up at `b3831e7` revoked Reporting’s grant after review. Packboat rejected the stale switch before changing any service. The stateless Kubernetes check ran independently on a disposable cluster.
 
-Combined recovery still needs a decision on who can approve recovery if the original owner loses access after a service changes. Kubernetes shared configuration and managed database storage remain open. The existing preview and deployments are unchanged. Staging and publication stay on hold, issue #64 stays open and Elsa GA remains independent.
+A current workspace owner can now [review recovery](decisions/0015-rollout-recovery.md). Kubernetes shared configuration and managed database storage remain separate. The existing preview and deployments are unchanged. Staging and publication stay on hold, issue #64 stays open and Elsa GA remains independent.
 
 ## Owner-reported credential revocation · local Docker
 

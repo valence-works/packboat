@@ -15,7 +15,7 @@ A workspace owner can authorize one saved workload to receive reviewed revisions
 - The runner stores protected bytes under each environment using ASP.NET Core Data Protection. Keep the runner key ring persistent, access controlled and separate from the deployment artifacts. Unix files holding protected values use owner-only permissions. Version references are scoped to workspace, environment, source and version. Retiring a revision blocks its use in Packboat and does not erase the protected file.
 - A grant authorizes the workload to receive the value. Only use images you trust. Docker administrators and the workload itself can read its environment. This local provider does not contact an external credential issuer.
 - Automatic replacement covers running stateless HTTP services with readiness checks and no dependent services. The pilot checks readiness. The test additionally authenticates directly against the disposable service. Readiness alone cannot guarantee a successful login to a third-party dependency.
-- Before commit the runner can restore the old containers after failed readiness if the previous revision remains valid. After commit it finishes retiring the old containers. An interruption leaves the environment locked for recovery. A stale review requires a fresh review.
+- Before commit the runner can restore the old containers after failed readiness if the previous revision remains valid. After commit it finishes retiring the old containers. An interruption leaves the environment locked for recovery. A current workspace owner can choose **Review recovery**, check each service, then confirm the [recovery action](rollout-recovery.md). A stale review requires a fresh review.
 
 ## Recover after revocation at the issuer
 

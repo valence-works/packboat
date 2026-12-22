@@ -28,7 +28,7 @@ The local pilot supports workspace owners and stateless leaf services with a pub
 
 ## Recovery
 
-Replacements use the existing digest, runtime settings, network alias and an ephemeral loopback port. Expect a brief interruption and check the new address. The runner retains the original containers until every replacement passes readiness. It commits by atomically replacing the environment catalog. A failed replacement triggers restoration of the originals. After interruption, open **Shared settings** and choose **Recover services**. Packboat restores the old containers before commit or finishes cleanup after commit. Other deployment changes in that environment remain blocked until recovery finishes. This procedure covers container configuration only. It cannot undo writes an application has made to another system.
+Replacements use the existing digest, runtime settings, network alias and an ephemeral loopback port. Expect a brief interruption and check the new address. The runner retains the original containers until every replacement passes readiness. It commits by atomically replacing the environment catalog. If a later replacement fails or the runner stops, open **Shared settings** and choose **Review recovery**. Check each service and confirm **Recover services** or **Finish cleanup** as appropriate. A current workspace owner can handle this even when the previous approver has lost access. [Recovery and evidence](rollout-recovery.md) cover the detailed checks. Other deployment changes in that environment remain blocked until recovery finishes. This procedure covers container configuration only. It cannot undo writes an application has made to another system.
 
 ## Local evidence
 
