@@ -4,6 +4,7 @@ namespace Nuplane.Portal.Runner;
 
 internal sealed partial class LocalBerths
 {
+    private string GrantEnvironment => environmentId?.ToString("D") ?? DatabaseGrant.Local;
     private string GrantDirectory(Guid org) => Path.Combine(ApplicationDir(org), "grants");
 
     public DatabaseGrant[] Grants(Guid org)
@@ -14,7 +15,7 @@ internal sealed partial class LocalBerths
         {
             using var stream = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete));
             return PortalJson.Decode<DatabaseGrant>(stream.ReadToEnd());
-        }).Where(g => g.Workspace == org && g.Environment == DatabaseGrant.Local &&
+        }).Where(g => g.Workspace == org && g.Environment == GrantEnvironment &&
             g.Target == DatabaseGrant.Docker && g.State != "Revoked").ToArray();
     }
 
@@ -32,7 +33,7 @@ internal sealed partial class LocalBerths
         await gate.WaitAsync(ct);
         try
         {
-            if (applicationJobs.ContainsKey(org) || input.Recipient is not { } recipient) return null;
+            if (SettingsPending(org) || applicationJobs.ContainsKey(org) || input.Recipient is not { } recipient) return null;
             var groups = Groups(org).ToArray();
             if (groups.SingleOrDefault(r => r.Application.Id == input.Writer) is not { Phase:"Active", Application:var writer } ||
                 writer.Revision != input.Revision ||
@@ -43,7 +44,7 @@ internal sealed partial class LocalBerths
                 !groups.Any(r => r is { Phase:"Active", Application.ResourceOnly:true } && r.Application.Members[0].Launch == server.Launch) ||
                 await ReadAsync(org, Guid.Empty, ct, serviceName:server.Service) is not { Status:"Running" } run ||
                 run.Launch != server.Launch || Grants(org).Any(g => g.Recipient == recipient && g.Allocation == allocation)) return null;
-            return SaveGrant(new(Guid.NewGuid(), org, DatabaseGrant.Local, DatabaseGrant.Docker,
+            return SaveGrant(new(Guid.NewGuid(), org, GrantEnvironment, DatabaseGrant.Docker,
                 allocation, binding.Scope, writer.Name, recipient, "Active"));
         }
         finally { gate.Release(); }
@@ -55,7 +56,7 @@ internal sealed partial class LocalBerths
         await gate.WaitAsync(ct);
         try
         {
-            if (applicationJobs.ContainsKey(org) || input.Bindings is null ||
+            if (SettingsPending(org) || applicationJobs.ContainsKey(org) || input.Bindings is null ||
                 Grants(org).SingleOrDefault(g => g.Id == input.Id) is not { } grant) return null;
             var uses = Groups(org).SelectMany(r => (r.Application.Connections ?? [])
                 .Where(e => e.Binding?.GrantId == grant.Id).Select(e => (Receipt:r, Edge:e))).ToArray();

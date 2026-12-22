@@ -169,6 +169,8 @@ internal sealed partial class LocalBerths(ArtifactPaths paths, string registry, 
                             throw new InvalidOperationException("The selected service changed. Review the connection again.");
                         var network = await ServiceNetworkAsync(org, deadline);
                         create.AddRange(["--network", network, "--network-alias", alias]);
+                        if (environmentId.HasValue && app?.ResourceOnly == true)
+                            create.AddRange(["--network-alias", ConnectionEndpoint.Alias(alias, run.Launch.Id)]);
                         if (environmentId is { } id) create.AddRange(["--label", $"io.packboat.environment={id:D}"]);
                     }
                     create.AddRange(["--restart", settings.Restart]);

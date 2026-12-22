@@ -55,6 +55,7 @@ export function ApplicationComposer({client, items, owner, sources, base, quick,
   const [environmentId,setEnvironment] = useState('')
   const environments = targets.find(t=>t.id===target)?.environments ?? []
   const environment = environments.find(e=>e.id===environmentId)
+  const scopedItems = items.filter(o=>(o.receipt.application.environment?.id ?? '')===environmentId && (!o.target || o.target.id==='local-docker'))
   const destination = {...client,target:target === 'local-docker' ? undefined : target,environmentId}
   const [initial] = useState(() => saved && restore(saved.definition,sources))
   const [canvas,setCanvas] = useState(!quick)
@@ -285,12 +286,12 @@ export function ApplicationComposer({client, items, owner, sources, base, quick,
             if (!remaining.length) remaining.push(fresh())
             setServices(remaining); setEdges(links); choose(remaining[0].key)
           }}>Remove from draft</button><button type="button" className="secondary" onClick={() => askRemoval(false)}>Keep service</button>
-        </div> : selected === 'resource' ? <ResourcePicker allowDeferred={!base} consumers={unbound} initial={resourceConsumer} services={services} items={environmentId ? [] : items}
+        </div> : selected === 'resource' ? <ResourcePicker allowDeferred={!base} consumers={unbound} initial={resourceConsumer} services={services} items={scopedItems}
           providers={sources.databaseProviders} cancel={() => choose(resourceConsumer)} accept={(row,edge) => {
             if (!ids.has(row.key)) setServices([...services,row])
             setEdges([...edges,edge]);choose('link-'+graph.length)
           }}/> : current?.resourceKind ? <div className="pc-fields">
-            {current.requirement ? <AssignResource row={current} root={client.root} saved={changed ? undefined : saved} items={environmentId ? [] : items} change={change}/> : <>
+            {current.requirement ? <AssignResource row={current} environmentId={environmentId} root={client.root} saved={changed ? undefined : saved} items={scopedItems} change={change}/> : <>
             <h3>{current.service}</h3><span>{current.image} · {current.launchId && !fixed?.owned ? 'Workspace resource' : 'Dedicated resource'}</span>
             <small>Private network · Persistent storage</small></>}
             {!fixed && <button type="button" className="secondary" onClick={() => askRemoval(true)}>Remove from draft</button>}

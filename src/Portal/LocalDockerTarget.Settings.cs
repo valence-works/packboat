@@ -20,7 +20,8 @@ internal sealed partial class LocalDockerTarget
                 return Results.BadRequest(new { error = "Choose a named environment with a Docker deployment." });
             return await next(context);
         });
-        group.MapGet("/", (Guid org, HttpContext http, CancellationToken ct) => Target(http).SettingsAsync(org, http, null, null, ct));
+        group.MapGet("/", (Guid org, Guid? server, HttpContext http, CancellationToken ct) =>
+            Target(http).SettingsAsync(org, http, null, null, ct, server));
         group.MapPost("/review", (Guid org, HttpContext http, SettingEdit edit, CancellationToken ct) =>
             Target(http).SettingsAsync(org, http, edit, null, ct));
         group.MapPost("/apply", (Guid org, HttpContext http, ApplyApplication input, CancellationToken ct) =>
@@ -36,28 +37,37 @@ internal sealed partial class LocalDockerTarget
         AdmitAsync(org, http, () => runner.ForwardAsync<SettingOutcome>(org, Slot, HttpMethod.Post, Prefix + path, change,
             outcome => Results.Accepted(value:outcome), ct), ct, requireOwner:true);
 
-    private async Task<IResult> SettingsAsync(Guid org, HttpContext http, SettingEdit? edit, ApplyApplication? apply, CancellationToken ct)
+    private async Task<IResult> SettingsAsync(Guid org, HttpContext http, SettingEdit? edit, ApplyApplication? apply,
+        CancellationToken ct, Guid? server = null)
     {
-        var snapshot = await runner.ReadAsync<SettingSnapshot>(org, Slot, Prefix + "settings", ct);
-        if (snapshot is null) return SettingsChanged();
-        var stamps = SettingChanges.Stamps(snapshot.Deployments);
+        SettingReview? review = null;
         var actor = (Membership)http.Items[typeof(Membership)]!;
         var protector = Tickets(org, http, protection).CreateProtector(
             $"environment-settings.v1.{actor.Id:N}.{actor.OwnerGeneration}.{actor.Revision}").ToTimeLimitedDataProtector();
         if (apply is not null)
         {
             if (apply.Ticket is not { Length: >0 and <=512000 }) return Results.BadRequest();
-            SettingReview review;
             try { review = PortalJson.Decode<SettingReview>(protector.Unprotect(apply.Ticket)); }
             catch (CryptographicException) { return SettingsChanged(); }
-            if (review.Destination != placement || !review.Deployments.SequenceEqual(stamps) ||
-                review.LastOperation != snapshot.Outcome?.Operation) return SettingsChanged();
+            if (review.Destination != placement) return SettingsChanged();
             edit = review.Edit;
         }
+        server ??= edit?.Server;
+        var path = server is { } id ? $"connections/{id:D}" : "settings";
+        var snapshot = await runner.ReadAsync<SettingSnapshot>(org, Slot, Prefix + path, ct);
+        if (snapshot is null) return server is null ? SettingsChanged() : Results.Conflict(new { error =
+            "Cannot verify the original server, volume and both private endpoints. Check the resource before trying again." });
+        var stamps = SettingChanges.Stamps(snapshot.Deployments);
+        if (review is not null && (!review.Deployments.SequenceEqual(stamps) ||
+            review.LastOperation != snapshot.Outcome?.Operation)) return SettingsChanged();
+        var connection = server is { } key ? ConnectionEndpoint.From(snapshot, key) : null;
+        if (server.HasValue && connection is null) return SettingsChanged();
         var fields = new List<SettingField>();
-        foreach (var receipt in snapshot.Deployments.OrderBy(a => a.Application.Name))
+        if (connection is not null) fields.AddRange(connection.Fields);
+        else foreach (var receipt in snapshot.Deployments.OrderBy(a => a.Application.Name))
         {
             var app = receipt.Application;
+            if (app.ResourceOnly) continue;
             if (app.Definition is not { } version || await LoadDefinition(org, version.Id, version.Version, db, ct) is not { } saved)
                 return SettingsChanged();
             foreach (var service in saved.Definition.Services)
@@ -73,17 +83,21 @@ internal sealed partial class LocalDockerTarget
             }
         }
         var catalog = snapshot.Catalog;
-        if (edit is null) return Results.Ok(new { catalog, fields, snapshot.Outcome });
+        if (edit is null) return Results.Ok(new { catalog = connection?.Catalog ?? catalog with { Connections = null },
+            fields, snapshot.Outcome, connection = connection is null ? null : new { connection.Name, connection.Server, connection.Aliases } });
         if (snapshot.Outcome?.Status is "Recovery" or "Applying" || edit.Revision != catalog.Revision) return SettingsChanged();
-        if (SettingChanges.Plan(catalog, [..fields], edit) is not { } plan)
-            return Invalid("Check the setting name, non-empty value, selected service inputs, overrides and pinned revisions.");
+        var plan = connection is null ? SettingChanges.Plan(catalog, [..fields], edit) : connection.Review(catalog, edit);
+        if (plan is null) return Invalid(connection is null
+            ? "Check the setting name, non-empty value, selected service inputs, overrides and pinned revisions."
+            : "Select verified endpoints and eligible bindings on this server.");
         if (apply is null)
         {
             var ticket = plan.Changed ? protector.Protect(PortalJson.Encode(
                 new SettingReview(placement!, edit, stamps, snapshot.Outcome?.Operation)), TimeSpan.FromMinutes(15)) : null;
             if (ticket?.Length > 512000) return Invalid("Select fewer service inputs in one review.");
             return Results.Ok(new { ticket, plan.Impact, plan.Catalog.Revision, version =
-                plan.Catalog.Sources.Single(s => s.Name == edit.Name).Values.Length, plan.Catalog.Suggested });
+                server is { } launch ? plan.Catalog.Connections![launch].Values.Length :
+                    plan.Catalog.Sources.Single(s => s.Name == edit.Name).Values.Length, plan.Catalog.Suggested });
         }
         if (!plan.Changed) return SettingsChanged();
         var sources = await SourcesAsync(org, runner, db, config, ct);
@@ -91,6 +105,6 @@ internal sealed partial class LocalDockerTarget
         if (snapshot.Deployments.Where(r => selected.Contains(r.Application.Id))
             .SelectMany(r => r.Application.Members).Any(m => !sources.Any(m.Launch.Source!.Matches))) return SettingsChanged();
         return await SendSettingsAsync(org, http, "settings", new SettingChange(placement!.Id, placement.Engine, catalog.Revision,
-            snapshot.Outcome?.Operation, plan.Catalog, stamps, plan.Updates), ct);
+            snapshot.Outcome?.Operation, plan.Catalog, stamps, plan.Updates, Connection:connection is null ? null : edit), ct);
     }
 }

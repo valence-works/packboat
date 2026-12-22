@@ -63,7 +63,8 @@ export function ResourcePicker({consumers, initial, providers, items, services, 
   </div>
 }
 
-export function AssignResource({row,items,change,root,saved}:{
+export function AssignResource({row,items,change,root,saved,environmentId}:{
+  environmentId?:string;
   root:string; saved?:SavedDefinition
   row:Draft; items:Observation[]; change:(patch:Partial<Draft>)=>void
 }) {
@@ -82,7 +83,7 @@ export function AssignResource({row,items,change,root,saved}:{
     </select></label>
     {row.resource && <BootstrapFields name={row.service} setName={service=>change({service})}
       password={row.resource.password} setPassword={password=>change({resource:{kind:row.resourceKind!,password}})}/>}
-    {row.launchId && saved ? <AllocationPicker {...{row,change,root,saved}}/> :
+    {row.launchId && saved ? <AllocationPicker key={environmentId} {...{row,change,root,saved,environmentId}}/> :
       <small>Each consumer gets a private database by default. Save a version to use a read-only grant.</small>}
   </>
 }

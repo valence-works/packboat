@@ -62,7 +62,7 @@ internal sealed partial class LocalBerths
         return true;
     }
 
-    private async Task<string> ServiceNetworkAsync(Guid org, CancellationToken ct)
+    private async Task<string> ServiceNetworkAsync(Guid org, CancellationToken ct, bool createIfMissing = true)
     {
         if (environmentEngine is not null && (await LocalMonitoring.TargetAsync(org, ct)).Id != environmentEngine)
             throw new InvalidOperationException("The selected environment uses a different Docker engine.");
@@ -71,7 +71,7 @@ internal sealed partial class LocalBerths
         var network = await DockerAsync(inspect, ct);
         if (!network.Success)
         {
-            if (!network.Error.Contains("not found", StringComparison.OrdinalIgnoreCase) &&
+            if (!createIfMissing || !network.Error.Contains("not found", StringComparison.OrdinalIgnoreCase) &&
                 !network.Error.Contains("no such network", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Cannot inspect the workspace network.");
             // Another service can create it at the same time. Verify ownership in both cases.

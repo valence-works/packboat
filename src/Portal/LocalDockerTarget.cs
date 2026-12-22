@@ -48,7 +48,8 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
     private static IResult Invalid(string error) => Results.BadRequest(new { error });
 
     public Task<IResult> ReviewAsync(Guid org, ApplicationDraft draft, HttpContext http, CancellationToken ct) =>
-        ReviewCoreAsync(org, draft, http, ct, null);
+        placement is not null && !draft.ResourceOnly ? Task.FromResult(Invalid("Select a saved application version in this environment.")) :
+            ReviewCoreAsync(org, draft, http, ct, null);
 
     private async Task<IResult> ReviewCoreAsync(Guid org, ApplicationDraft draft, HttpContext http, CancellationToken ct,
         DefinitionReference? definition, Dictionary<string, DatabaseGrant>? grants = null, SecretLink[]? links = null)
@@ -94,7 +95,7 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
         }
         foreach (var current in services.Values.Where(s => s.LaunchId.HasValue).ToArray())
         {
-            var state = await runner.ReadAsync<BerthState>(org, Slot, $"services/{current.Service}/", ct);
+            var state = await runner.ReadAsync<BerthState>(org, Slot, Prefix + $"services/{current.Service}/", ct);
             if (state?.Run is not { Status: "Running" } run || run.Launch.Id != current.LaunchId ||
                 run.Launch.Source?.Container?.ServiceName != current.Service) return Changed();
             if (current.Owned && existing.Any(x => x.Receipt.Application.Members.Any(m => m.Owned && m.Launch.Id == run.Launch.Id)))
@@ -137,7 +138,7 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
                         binding.GrantId is not null || binding.Requirement is not null)
                         return Invalid("Choose a private allocation for this connection.");
                     var grant = grants?.GetValueOrDefault(edge.Consumer);
-                    if (grant is not null && !grant.Permits(org, definition, edge.Consumer, grant.Recipient.Requirement, provider))
+                    if (grant is not null && !grant.Permits(org, definition, edge.Consumer, grant.Recipient.Requirement, provider, placement?.Id))
                         return Changed();
                     connections[i] = edge with { Binding = grant?.Bind() ?? ResourceBinding.CreatePrivate(binding.Scope, binding.Prefix, provider) };
                 }
@@ -184,7 +185,7 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
         if (request.Application.Environment != placement) return Changed();
         if (request.Application.Connections?.Any(c => c.Binding?.GrantId is not null) == true)
         {
-            var grants = await runner.ReadAsync<DatabaseGrant[]>(org, Slot, "applications/grants", ct) ?? [];
+            var grants = await runner.ReadAsync<DatabaseGrant[]>(org, Slot, Prefix + "applications/grants", ct) ?? [];
             if (request.Application.Connections.Where(c => c.Binding?.GrantId is not null)
                 .Any(edge => !grants.Any(grant => grant.Matches(org, request.Application, edge))))
                 return Results.Conflict(new { error = "Read-only access has changed. Check Resources and review the deployment again." });

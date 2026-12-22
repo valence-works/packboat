@@ -68,7 +68,7 @@ internal static partial class OciRuntimeEndpoints
         operations.MapPost("/inspect", (Guid org, SelectImage image, HttpContext http, CancellationToken ct) =>
             Target(http).InspectAsync(org, image, http, ct));
         operations.MapPost("/review", (Guid org, ApplicationDraft draft, HttpContext http, CancellationToken ct) =>
-            Target(http).ReviewAsync(org, draft, http, ct));
+            Target(http).ReviewAsync(org, draft, http, ct)).WithMetadata(new SupportsEnvironment());
         operations.MapPost("/", (Guid org, ApplyApplication input, HttpContext http, CancellationToken ct) =>
             Target(http).ApplyAsync(org, input, http, ct)).WithMetadata(new SupportsEnvironment());
         operations.MapPost("/{id:guid}/binding/review", (Guid org, Guid id, ReviewBinding input, HttpContext http, CancellationToken ct) =>

@@ -94,13 +94,18 @@ export async function proveResources({owner,other,org,portalUrl,directory,docker
     assert.equal((await post('/applications/review', {name:'unknown',resourceOnly:true,services:[
       {service:'unknown',resource:{kind:'unregistered',password}}],connections:[]})).status(),400)
     console.log('Private resource initialized')
-    if (process.argv.includes('--saved-resource') || process.argv.includes('--database-grants')) {
+    if (process.argv.includes('--saved-resource') || process.argv.includes('--database-grants') || process.argv.includes('--shared-connections')) {
       const { proveSavedResource } = await import('./saved-resource.mjs')
       const inputs = {page,org,root,portalUrl,resource,directory,read,post,current,submit,observe,remember,newOwner,password}
       const grants = process.argv.includes('--database-grants') ? await import('./database-grants.mjs') : null
-      await proveSavedResource({...inputs,withWriter:grants && (writer=>grants.proveGrants({
-        ...inputs,...writer,other,newBuilder,restartRunner,docker,screen,open
-      }))})
+      const connections = process.argv.includes('--shared-connections') ? await import('./shared-connections.mjs') : null
+      await proveSavedResource({...inputs,withWriter:async writer=>{
+        const setup = {...inputs,...writer,other,newBuilder,restartRunner,docker,screen,open,owner,volumes}
+        if (connections) await connections.proveConnections(setup)
+        if (grants) return grants.proveGrants(setup)
+        assert.ok((await post('/applications/'+writer.writer.id+'/remove')).ok())
+        await observe(writer.writer.id,'Removed')
+      }})
       assert.ok((await post('/applications/'+resource.id+'/remove')).ok())
       await observe(resource.id,'Removed')
       return

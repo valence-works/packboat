@@ -21,8 +21,8 @@ public sealed record DatabaseGrant(Guid Id, Guid Workspace, string Environment, 
     public const string Local = "local";
     public const string Docker = "local-docker";
 
-    public bool Permits(Guid org, DefinitionReference? version, string service, string requirement, ApplicationMember server) =>
-        Id != Guid.Empty && State == "Active" && Workspace == org && Environment == Local && Target == Docker &&
+    public bool Permits(Guid org, DefinitionReference? version, string service, string requirement, ApplicationMember server, Guid? environment = null) =>
+        Id != Guid.Empty && State == "Active" && Workspace == org && Environment == (environment?.ToString("D") ?? Local) && Target == Docker &&
         Recipient.Version == version && Recipient.Consumer == service && Recipient.Requirement == requirement &&
         !server.Owned && server.ResourceKind == Recipient.Kind && Allocation.Matches(server);
 
@@ -37,7 +37,7 @@ public sealed record DatabaseGrant(Guid Id, Guid Workspace, string Environment, 
         var server = app.Members.Single(m => m.Service == edge.Provider);
         var source = app.Members.Single(m => m.Service == edge.Consumer).Launch.Source!;
         return b.GrantId == Id && b.Allocation == Allocation && b.Prefix == Recipient.Prefix &&
-            b.Requirement is { } requirement && Permits(org, app.Definition, edge.Consumer, requirement, server) &&
+            b.Requirement is { } requirement && Permits(org, app.Definition, edge.Consumer, requirement, server, app.Environment?.Id) &&
             new ImageIdentity(source.Registry, source.Repository, source.SourceDigest) == Recipient.Image;
     }
 }

@@ -32,12 +32,10 @@ internal sealed partial class LocalDockerTarget
         }
         var draft = DefinitionInputs.Bind(saved.Definition, input, sources, out var error);
         if (draft is null) return Invalid(error!);
-        if (placement is not null && input.Resources.Any(r => r.ExistingId is not null || r.ReadOnly?.Length > 0))
-            return Invalid("Select a dedicated server in this environment. Local resources and grants stay in Local.");
         var choices = new Dictionary<string, DatabaseGrant>();
         if (input.Resources.Any(r => r.ReadOnly?.Length > 0))
         {
-            var grants = await runner.ReadAsync<DatabaseGrant[]>(org, Slot, "applications/grants", ct) ?? [];
+            var grants = await runner.ReadAsync<DatabaseGrant[]>(org, Slot, Prefix + "applications/grants", ct) ?? [];
             var recipients = GrantRecipient.From(saved).ToArray();
             foreach (var slot in input.Resources)
             foreach (var choice in slot.ReadOnly ?? [])

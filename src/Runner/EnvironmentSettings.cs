@@ -56,6 +56,12 @@ internal sealed partial class LocalBerths
         var active = apps.Select(a => a.Application.Id).ToHashSet();
         var catalog = store.Catalog with { Sources = store.Catalog.Sources.Select(s => s with
             { Choices = s.Choices.Where(c => active.Contains(c.Slot.Application)).ToArray() }).ToArray() };
+        if (catalog.Connections is { } connections)
+        {
+            var servers = apps.Where(r => r.Application.ResourceOnly).Select(r => r.Application.Members[0].Launch.Id).ToHashSet();
+            catalog = catalog with { Connections = connections.Where(p => servers.Contains(p.Key)).ToDictionary(p => p.Key,
+                p => p.Value with { Choices = p.Value.Choices.Where(c => active.Contains(c.Slot.Application)).ToArray() }) };
+        }
         return new(catalog, apps, outcome);
     }
 
@@ -87,12 +93,21 @@ internal sealed partial class LocalBerths
                     !plan.Updates().SequenceEqual(change.Updates) ||
                     secrets.Resolve(org, environmentId!.Value, source.Id, source.Active(release.Version)!) is null))
                     return Results.Conflict();
+                if (change.Connection is { } edit)
+                {
+                    var snapshot = ReadSettings(org, store);
+                    if (change.Release is not null || edit.Server is not { } server ||
+                        await VerifiedConnectionAsync(org, snapshot, server, ct) is not { } endpoint ||
+                        endpoint.Review(snapshot.Catalog, edit) is not { Changed:true } approved ||
+                        !approved.Updates.SequenceEqual(change.Updates)) return Results.Conflict();
+                    change = change with { Catalog = approved.Catalog };
+                }
                 var steps = new List<Replacement>();
                 foreach (var group in change.Updates.GroupBy(u => (u.Slot.Application, u.Slot.Service)))
                 {
                     if (apps.SingleOrDefault(a => a.Application.Id == group.Key.Application) is not { Phase:"Active", Application:var app } ||
                         app.Members.SingleOrDefault(m => m.Service == group.Key.Service) is not { } member ||
-                        !SettingChanges.Supports(app, member) || member.Launch.Source?.Container is not { } settings ||
+                        !AllowsGrants(org, app, Grants(org)) || !SettingChanges.Supports(app, member) || member.Launch.Source?.Container is not { } settings ||
                         group.Any(u => u.Launch != member.Launch.Id || !(change.Release is null ? settings.Variables : settings.Secrets).Split(", ").Contains(u.Slot.Variable)) ||
                         !await AvailableAsync(org, settings.Dependency, ct)) return Results.Conflict();
                     if (ProtectedValues(org, store, app, member.Service, change.Release) is null) return Results.Conflict();
@@ -147,7 +162,10 @@ internal sealed partial class LocalBerths
                         var app = Receipt(ReceiptFile(org, step.Application)).Application;
                         var member = app.Members.Single(m => m.Launch.Id == step.Previous.Launch.Id);
                         var current = Store(org);
-                        if (current.Catalog.Revision != change.Previous) throw new InvalidOperationException();
+                        if (current.Catalog.Revision != change.Previous || !AllowsGrants(org, app, Grants(org)) ||
+                            change.Connection?.Server is { } server &&
+                            await VerifiedConnectionAsync(org, ReadSettings(org, current), server, timeout.Token) is null)
+                            throw new InvalidOperationException();
                         var values = ProtectedValues(org, current, app, member.Service, change.Release)
                             ?? throw new InvalidOperationException();
                         if (change.Release is null)
@@ -159,7 +177,9 @@ internal sealed partial class LocalBerths
                     }
                     using var commit = await DeliveryAsync(org, timeout.Token);
                     var latest = Store(org);
-                    if (latest.Catalog.Revision != change.Previous) throw new InvalidOperationException();
+                    if (latest.Catalog.Revision != change.Previous || change.Connection?.Server is { } finalServer &&
+                        await VerifiedConnectionAsync(org, ReadSettings(org, latest), finalServer, timeout.Token) is null)
+                        throw new InvalidOperationException();
                     SaveSettings(SettingsFile(org), new SettingStore(change.Catalog,
                         new(journal.Operation, "Applied", "Updated the affected services and checked readiness."), Promote(latest, change.Release)));
                 }

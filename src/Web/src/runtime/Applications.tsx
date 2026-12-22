@@ -55,17 +55,17 @@ export default function Applications({ organization, route, token, navigate }: N
         const groups = access.enabled ? await request<Observation[]>(root + '/applications', { signal }) : []
         let available:Target[] = []
         let warning = ''
-        if (access.enabled && route.view === 'applications') {
+        if (access.enabled && (route.view === 'applications' || route.view === 'resources')) {
           try {
             available = (await request<Target[]>(root+'/applications/targets',{signal})).filter(t=>t.enabled)
-            if (!creating) for (const env of available.find(t=>t.id==='local-docker')?.environments ?? []) {
+            if (!creating || version) for (const env of available.find(t=>t.id==='local-docker')?.environments ?? []) {
               if (!env.assigned || !env.compatible) continue
               try {
                 const rows = await request<Observation[]>(root+'/applications?environmentId='+env.id,{signal})
                 groups.push(...rows.map(row=>({...row,target:{id:'local-docker',name:env.name+' · Local Docker',enabled:true}})))
               } catch {warning='Some environment deployments could not be checked. Their status is unknown.'}
             }
-            if (!creating) for (const target of available.filter(t=>t.id !== 'local-docker')) {
+            if (!creating && route.view === 'applications') for (const target of available.filter(t=>t.id !== 'local-docker')) {
               const rows = await request<Observation[]>(root+'/applications?target='+encodeURIComponent(target.id),{signal})
               groups.push(...rows.map(row=>({...row,target})))
             }
@@ -85,7 +85,7 @@ export default function Applications({ organization, route, token, navigate }: N
     }
     void read()
     return () => { controller.abort(); clearTimeout(timer) }
-  }, [root, refresh, creating, route.view])
+  }, [root, refresh, creating, version, route.view])
 
   useEffect(() => {
     if (removing && items && !items.some(o => o.receipt.application.id === removing)) {
@@ -98,7 +98,8 @@ export default function Applications({ organization, route, token, navigate }: N
   const environments = targets.find(t=>t.id==='local-docker')?.environments?.filter(e=>e.assigned && e.compatible) ?? []
   const destination = selected?.receipt.application.environment?.id ?? environments[0]?.id
   if (route.view === 'resources') return <Resources organization={organization.id} navigate={navigate} client={{root,token}}
-    sources={sources} items={all} error={error} refresh={() => setRefresh(x => x+1)}/>
+    environments={targets.find(t=>t.id==='local-docker')?.environments ?? []} owner={organization.role==='Owner'}
+    sources={sources} items={all} error={error || targetError} refresh={() => setRefresh(x => x+1)}/>
   return <section className="pb-applications" aria-label="Applications">
     <header className="pa-row pc-heading"><div>
       {creating && <WorkspaceLink route={location(editing)} navigate={navigate} className="pc-text">← Applications</WorkspaceLink>}
@@ -226,7 +227,7 @@ function ApplicationDetail({item, items, client, organization, navigate, canMana
           </div>
         </> : edge && <div className="pa-facts">
           <h3>{edge.consumer} → {edge.provider}</h3>
-          {edge.variable && <code>{edge.variable}={address(edge,app)}</code>}
+          {edge.variable && <code>{edge.variable}={edge.binding ? item.connectionHosts?.[edge.consumer] ?? address(edge,app) : address(edge,app)}</code>}
           <span>{edge.port ? 'Internal port '+edge.port : 'Workspace network'} · <span>{checks[app.members.findIndex(m => m.service === edge.consumer)] === 'Passed' ?
             'HTTP readiness passed' : 'Declared connection'}</span></span>
           {edge.binding && !app.environment && <WorkspaceLink route={{view:'resources',organization:organization.id}} navigate={navigate} className="pc-text">View resources and consumers</WorkspaceLink>}

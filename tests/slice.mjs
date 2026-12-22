@@ -504,7 +504,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     break qualification
   }
   const owner = await workspace({ context: acme.context, page: ownerPage, csrfToken: ownerSession.csrfToken }, orgBody.name)
-  if (process.argv.includes('--workspace-resources') || process.argv.includes('--saved-resource') || process.argv.includes('--database-grants')) {
+  if (process.argv.includes('--workspace-resources') || process.argv.includes('--saved-resource') || process.argv.includes('--database-grants') || process.argv.includes('--shared-connections')) {
     const { proveResources } = await import('./workspace-resources.mjs')
     const org = owner.project.organizationId
     if (process.env.PACKBOAT_PILOT_SUBNET_SERVICES)

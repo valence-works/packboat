@@ -36,11 +36,21 @@ internal sealed partial class LocalBerths
         scoped.MapGet("/secrets", (Guid org, HttpContext http, CancellationToken ct) => Runtime(http).SecretSnapshotAsync(org, ct));
         scoped.MapPost("/secrets", (Guid org, HttpContext http, SecretCommand command, CancellationToken ct) =>
             Runtime(http).ChangeSecretAsync(org, command, ct));
+        scoped.MapGet("/connections/{server:guid}", (Guid org, Guid server, HttpContext http, CancellationToken ct) =>
+            Runtime(http).CheckConnectionAsync(org, server, ct));
         scoped.MapGet("/settings", (Guid org, HttpContext http, CancellationToken ct) => Runtime(http).SettingsAsync(org, ct));
         scoped.MapPost("/settings", (Guid org, HttpContext http, SettingChange change, CancellationToken ct) =>
             Runtime(http).BeginSettingsAsync(org, change, null, ct));
         scoped.MapPost("/settings/recover", (Guid org, HttpContext http, SettingRecovery recovery, CancellationToken ct) =>
             Runtime(http).BeginSettingsAsync(org, null, recovery, ct));
+        scoped.MapGet("/services/{name}/", async (Guid org, string name, HttpContext http, CancellationToken ct) =>
+            ContainerSettings.ValidService(name) ? Results.Ok(new BerthState(true, true,
+                await Runtime(http).ReadAsync(org, Guid.Empty, ct, serviceName:name))) : Results.BadRequest());
+        scoped.MapGet("/applications/grants", (Guid org, HttpContext http) => Runtime(http).Grants(org));
+        scoped.MapPost("/applications/grants", async (Guid org, IssueDatabaseGrant input, HttpContext http, CancellationToken ct) =>
+            await Runtime(http).IssueGrantAsync(org, input, ct) is { } grant ? Results.Ok(grant) : Results.Conflict());
+        scoped.MapPost("/applications/grants/revoke", async (Guid org, RevokeDatabaseGrant input, HttpContext http, CancellationToken ct) =>
+            await Runtime(http).RevokeGrantAsync(org, input, ct) is { } grant ? Results.Ok(grant) : Results.Conflict());
         scoped.MapGet("/services", (Guid org, HttpContext http, CancellationToken ct) => Runtime(http).ServicesAsync(org, ct));
         scoped.MapGet("/container-volumes/{name}", async (Guid org, Guid environment, string name, ArtifactPaths storage, CancellationToken ct) =>
             ContainerSettings.ValidVolumeName(name) ? Results.Ok(await ClaimedVolume.ForContainer(storage, name, environment).ObserveAsync(org, ct)) : Results.BadRequest());

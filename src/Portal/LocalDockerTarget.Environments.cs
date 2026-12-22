@@ -10,7 +10,8 @@ internal sealed partial class LocalDockerTarget
 {
     // One target instance per HTTP request. A named destination is always resolved by workspace identity.
     private DockerPlacement? placement;
-    private string Prefix => placement is { } p ? $"environments/{p.Id:D}/{p.Engine}/" : "";
+    internal bool FirstUse => placement?.FirstUse == true;
+    internal string Prefix => placement is { } p ? $"environments/{p.Id:D}/{p.Engine}/" : "";
 
     public async Task<TargetInfo?> DiscoverAsync(Guid org, CancellationToken ct)
     {
@@ -36,7 +37,7 @@ internal sealed partial class LocalDockerTarget
         return null;
     }
 
-    private Task<IResult> AdmitAsync(Guid org, HttpContext http, Func<Task<IResult>> apply, CancellationToken ct, bool requireOwner = false)
+    internal Task<IResult> AdmitAsync(Guid org, HttpContext http, Func<Task<IResult>> apply, CancellationToken ct, bool requireOwner = false)
     {
         if (placement is not { } reviewed) return apply();
         return LocalPlacementRuntime.SerializeAsync(db, org, http, async () =>

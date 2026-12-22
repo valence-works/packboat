@@ -101,4 +101,4 @@ public sealed record ContainerApplication(Guid Id, string Name, ApplicationMembe
 public sealed record ApplicationRequest(ContainerApplication Application, BerthRequest[] Starts, Guid? PreviousRevision = null);
 public sealed record ApplicationReceipt(ContainerApplication Application, string Phase, string? Error = null);
 public sealed record ApplicationObservation(ApplicationReceipt Receipt, string Status, string[] States, int? Port,
-    int?[]? Ports = null, string?[]? Checks = null);
+    int?[]? Ports = null, string?[]? Checks = null, Dictionary<string,string>? ConnectionHosts = null);

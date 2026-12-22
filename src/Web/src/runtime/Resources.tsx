@@ -1,9 +1,10 @@
 import { useState } from 'react'
+import { EnvironmentSettings } from './EnvironmentSettings'
 import { GrantManager, useDatabaseAccess } from './DatabaseAccess'
 import { EmptyState, EntityIcon, Panel, StatusBadge } from '../design/Primitives'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
-import { message, post, type Application, type Client, type Edge, type Observation, type Receipt, type Review } from './application'
+import { message, post, type Application, type Client, type DockerEnvironment, type Edge, type Observation, type Receipt, type Review } from './application'
 import type { RuntimeSources } from './registryImage'
 
 type Props = {
@@ -23,7 +24,23 @@ export function BootstrapFields({name, setName, password, setPassword}: {
   </>
 }
 
-export function Resources({organization,navigate,client,sources,items,error,refresh}:Props) {
+export function Resources({environments,owner,...props}:Props & {environments:DockerEnvironment[];owner:boolean}) {
+  const [id,select] = useState('')
+  const env = environments.find(e=>e.id===id)
+  const items = props.items?.filter(o=>(o.receipt.application.environment?.id ?? '')===id && (!o.target || o.target.id==='local-docker'))
+  return <ScopedResources key={id} {...props} items={items} client={{...props.client,environmentId:id}}
+    environment={env} selector={environments.length>0 && <label>Environment<select className="field" value={id} onChange={e=>select(e.target.value)}>
+      <option value="">Local · workspace default</option>
+      {environments.map(e=><option key={e.id} value={e.id} disabled={!e.compatible || !owner && !e.assigned}>
+        {e.name}{!e.compatible?' · different engine':!e.assigned?' · owner setup required':''}
+      </option>)}
+    </select></label>}/>
+}
+
+function ScopedResources({organization,navigate,client,sources,items,error,refresh,environment,selector}:Props & {
+  environment?:DockerEnvironment;selector:React.ReactNode
+}) {
+  const [connection,editConnection] = useState<string>()
   const [creating,create] = useState(false)
   const [kind,pick] = useState('')
   const [name,setName] = useState('')
@@ -33,7 +50,7 @@ export function Resources({organization,navigate,client,sources,items,error,refr
   const [busy,setBusy] = useState(false)
   const [failure,setFailure] = useState('')
   const providers = sources?.databaseProviders ?? []
-  const access = useDatabaseAccess(client.root,!!sources?.canManage && !!sources.enabled && !!items?.some(o=>o.receipt.application.resourceOnly))
+  const access = useDatabaseAccess(client.root,!!sources?.canManage && !!sources.enabled && !!items?.some(o=>o.receipt.application.resourceOnly),client.environmentId)
   const rows = (items ?? []).flatMap(item => item.receipt.application.members.flatMap((member,i) =>
     member.resourceKind && member.owned ? [{item,member,i}] : []))
   function clear() {
@@ -56,12 +73,17 @@ export function Resources({organization,navigate,client,sources,items,error,refr
   const application = (app:Application) => <WorkspaceLink className="pc-text" navigate={navigate}
     route={{view:'applications',organization,runtimeApplication:app.id}}>{app.name}</WorkspaceLink>
   const launch = review?.application.members[0].launch
+  if (connection && environment) return <section className="pb-applications"><h1>Shared connection</h1>
+    <EnvironmentSettings client={client} environments={[environment]} server={connection} change={()=>{}}
+      close={()=>{editConnection(undefined);refresh()}}/>
+  </section>
   return <section className="pb-applications" aria-label="Resources">
     <header className="pa-row pc-heading"><div><h1>Resources</h1>
       <p>Applications get private databases by default. Share data through a separate read-only account.</p></div>
       {sources?.canManage && sources.enabled && !!providers.length && !creating &&
         <button className="primary" onClick={() => {clear();create(true)}}>Create resource</button>}
     </header>
+    {selector}
     {error && <p role="alert" className="notice">{error} <button className="secondary" onClick={refresh}>Retry</button></p>}
       {access.error && <p role="alert" className="notice">{access.error} <button className="secondary" onClick={access.refresh}>Refresh access</button></p>}
     {failure && <p role="alert" className="notice">{failure}</p>}
@@ -70,7 +92,8 @@ export function Resources({organization,navigate,client,sources,items,error,refr
       {!providers.length && <small>No approved database images are available for this workspace.</small>}
       {creating && <Panel className="pc-review"><div className="pc-fields">
         {launch ? <>
-          <h2>Review {name}</h2><p>Workspace resource · {sources.target} · Private network</p>
+          <h2>Review {name}</h2><p>Workspace resource · {review?.target ?? sources.target} · Private network</p>
+          {review?.application.environment?.firstUse && <p>This first deployment connects {environment?.name} to the local Docker engine.</p>}
           <code>{launch.source.image}@{launch.source.digest}</code>
           <p>New volume · {launch.source.container?.volume?.name} · retained after removal</p>
           <small>Applications can connect after startup. Removing a connected application leaves this server running.</small>
@@ -103,7 +126,7 @@ export function Resources({organization,navigate,client,sources,items,error,refr
           <div className="pa-row"><div className="pa-actions"><EntityIcon kind="database" size={48}/>
             <div><h2>{member.service} <StatusBadge tone={state === 'Running' ? 'success' : 'warning'}>{state}</StatusBadge></h2>
               <small>{provider?.name ?? member.resourceKind} · {app.resourceOnly ? 'Workspace resource' : <>Dedicated to {application(app)}</>}</small></div></div>
-            {item.states[i] !== 'Missing' && item.states[i] !== 'Replaced' &&
+            {!client.environmentId && item.states[i] !== 'Missing' && item.states[i] !== 'Replaced' &&
               <WorkspaceLink className="secondary" navigate={navigate} route={{view:'deployments',organization,runtimeService:member.service}}>Inspect deployment</WorkspaceLink>}
           </div>
           <div className="pa-actions"><span>Private endpoint · <code>{member.service}{provider && ':'+provider.port}</code></span>
@@ -119,11 +142,14 @@ export function Resources({organization,navigate,client,sources,items,error,refr
             {consumers.length ? <small>Stopping this server interrupts every consumer above. {app.resourceOnly && 'Removal is blocked while connected.'}</small>
               : <small>No applications are using this resource.</small>}
           </div>
+          {environment && app.resourceOnly && access.data?.owner && <div className="pa-actions">
+            <button className="secondary" disabled={busy || creating || state!=='Running'} onClick={()=>editConnection(member.launch.id)}>Shared connection</button>
+          </div>}
           {app.resourceOnly && access.data && <GrantManager client={client} access={access.data} kind={member.resourceKind!}
             launch={member.launch.id} uses={consumers} refresh={()=>{access.refresh();refresh()}}/>}
           {app.resourceOnly && granted && <small>Revoke read-only access before removing this resource.</small>}
           {app.resourceOnly && <div className="pa-actions">
-            {state === 'Running' && sources.canManage && <WorkspaceLink className="secondary" navigate={navigate}
+            {!client.environmentId && state === 'Running' && sources.canManage && <WorkspaceLink className="secondary" navigate={navigate}
               route={{view:'applications',organization,runtimeApplication:'compose'}}>Compose application</WorkspaceLink>}
             {sources.canManage && !['Deploying','Removing'].includes(state) && (removing === app.id ? <>
               <span>Remove {member.service} and keep its volume?</span>

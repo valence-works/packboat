@@ -10,7 +10,7 @@ type Use = {app:Application;edge:Edge;status:string}
 const label = (r:Recipient) => r.name+' · v'+r.version.version+' · '+r.consumer+' / '+r.requirement
 const recipientKey = (r:Recipient) => [r.version.id,r.version.version,r.consumer,r.requirement].join('/')
 
-export function useDatabaseAccess(root:string,enabled:boolean) {
+export function useDatabaseAccess(root:string,enabled:boolean,environmentId?:string) {
   const [data,setData] = useState<Access>()
   const [error,setError] = useState('')
   const [retry,refresh] = useState(0)
@@ -18,11 +18,11 @@ export function useDatabaseAccess(root:string,enabled:boolean) {
     setData(undefined);setError('')
     if (!enabled) return
     const controller = new AbortController()
-    request<Access>(root+'/applications/grants',{signal:controller.signal})
+    request<Access>(root+'/applications/grants'+(environmentId?'?environmentId='+environmentId:''),{signal:controller.signal})
       .then(result=>{if (!controller.signal.aborted) setData(result)})
       .catch(reason=>{if (!controller.signal.aborted) setError(message(reason))})
     return ()=>controller.abort()
-  },[root,enabled,retry])
+  },[root,enabled,retry,environmentId])
   return {data,error,refresh:()=>refresh(n=>n+1)}
 }
 
@@ -97,10 +97,11 @@ export function GrantManager({client,access,kind,launch,uses,refresh}:{
   </div>
 }
 
-export function AllocationPicker({root,saved,row,change}:{
+export function AllocationPicker({root,saved,row,change,environmentId}:{
+  environmentId?:string;
   root:string;saved:SavedDefinition;row:Draft;change:(patch:Partial<Draft>)=>void
 }) {
-  const {data,error,refresh} = useDatabaseAccess(root,true)
+  const {data,error,refresh} = useDatabaseAccess(root,true,environmentId)
   const matches = data?.grants.filter(g=>g.state==='Active' && g.recipient.version.id===saved.reference.id &&
     g.recipient.version.version===saved.reference.version && g.recipient.requirement===row.requirement &&
     g.allocation.serverLaunch===row.launchId) ?? []

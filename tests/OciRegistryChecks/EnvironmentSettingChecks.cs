@@ -36,6 +36,16 @@ internal static class EnvironmentSettingChecks
         Check(Review(new SettingChoice(primary, "Reset")) is { Updates:[{ Before:"info", After:"trace" }] });
         Check(Review(new SettingChoice(secondary, "Saved")) is { Updates:[{ Before:"warn", After:"info" }] });
         Check(catalog.Sources.Single().Values.SequenceEqual(["info","debug"]));
+        var server = Guid.NewGuid();
+        var endpoint = new ConnectionEndpoint(server, "shared", new(catalog.Revision, []), [first with { Default = "shared" }]);
+        var selectHost = new SettingEdit(catalog.Revision, "HOST", "shared", false, [follow], server);
+        var hostPlan = endpoint.Review(catalog, selectHost)!;
+        Check(hostPlan.Catalog.Sources == catalog.Sources && hostPlan.Catalog.Suggested == catalog.Suggested);
+        Check(hostPlan.Catalog.Connections![server].Resolve(follow) == "shared" && catalog.Connections is null);
+        Check(endpoint.Review(catalog, selectHost with { Server = Guid.NewGuid() }) is null);
+        Check(endpoint.Review(catalog, selectHost with { Value = "unverified" }) is null);
+        Check(endpoint.Review(catalog, selectHost with { Choices = [new(primary, "Override", Override:"unverified")] }) is null);
+        Check(endpoint.Review(catalog, selectHost with { Suggested = true }) is null);
         var saved = new DefinitionReference(Guid.NewGuid(), 1);
         var grant = new SecretGrant(Guid.NewGuid(), new(saved, "worker", "AUTH"));
         var source = new SharedSecret(Guid.NewGuid(), "AUTH_KEY", 1,

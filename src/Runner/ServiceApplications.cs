@@ -53,6 +53,7 @@ internal sealed partial class LocalBerths
     {
         var result = new List<ApplicationObservation>();
         var grants = Grants(org);
+        var connections = environmentId.HasValue ? Store(org).Catalog.Connections : null;
         foreach (var saved in Groups(org).OrderBy(item => item.Application.Name))
         {
             var app = saved.Application;
@@ -103,7 +104,9 @@ internal sealed partial class LocalBerths
                     receipt = receipt with { Error = $"Credential revoked at issuer for {string.Join(", ", affected)}. Review a replacement in Shared secrets." };
                 }
             }
-            result.Add(new(receipt, status, states.ToArray(), ports.LastOrDefault(), ports.ToArray(), checks));
+            var hosts = connections?.Values.SelectMany(s => s.Choices.Where(c => c.Slot.Application == app.Id)
+                .Select(c => (c.Slot.Service, Host:s.Resolve(c)))).ToDictionary(x => x.Service, x => x.Host);
+            result.Add(new(receipt, status, states.ToArray(), ports.LastOrDefault(), ports.ToArray(), checks, hosts));
         }
         return result;
     }
@@ -112,7 +115,8 @@ internal sealed partial class LocalBerths
     {
         var app = request.Application;
         if (app is null || app.Environment?.Id != environmentId || app.Environment?.Engine != environmentEngine ||
-            environmentId.HasValue && (app.Definition is null || app.Members.Any(m => !m.Owned || !m.Create)) ||
+            environmentId.HasValue && ((!app.ResourceOnly && app.Definition is null) ||
+                app.Members.Any(m => !m.Create && (m.ResourceKind is null || m.Owned))) ||
             !app.IsOrdered() || request.Starts is null ||
             !request.Starts.Select(r => r.Launch).SequenceEqual(app.Members.Where(m => m.Create).Select(m => m.Launch)) ||
             request.Starts.Any(r => !Accepts(org, Guid.Empty, r))) return null;
@@ -139,6 +143,18 @@ internal sealed partial class LocalBerths
                     return null;
             }
             var groups = active.Where(g => g.Application.Id != id).ToArray();
+            if (environmentId.HasValue)
+            {
+                var known = groups.Select(g => g.Application).ToArray();
+                var aliases = known.Where(a => a.ResourceOnly).Select(a => a.Members.Single())
+                    .Select(m => ConnectionEndpoint.Alias(m.Service, m.Launch.Id)).ToHashSet();
+                if (app.Members.Any(m => m.Create && aliases.Contains(m.Service))) return null;
+                if (app.ResourceOnly)
+                {
+                    var alias = ConnectionEndpoint.Alias(app.Members[0].Service, app.Members[0].Launch.Id);
+                    if (aliases.Contains(alias) || known.Any(a => a.Members.Any(m => m.Service == alias))) return null;
+                }
+            }
             if (applicationJobs.ContainsKey(org) || groups.Any(g => g.Application.Name.Equals(app.Name, StringComparison.OrdinalIgnoreCase))) return null;
             foreach (var member in app.Members)
             {

@@ -17,18 +17,19 @@ public sealed record SettingSource(string Name, string[] Values, SettingChoice[]
         _ => throw new InvalidDataException("Unknown source selection.")
     };
 }
-public sealed record SettingCatalog(int Revision, SettingSource[] Sources, string? Suggested = null);
+public sealed record SettingCatalog(int Revision, SettingSource[] Sources, string? Suggested = null,
+    Dictionary<Guid,SettingSource>? Connections = null);
 public sealed record SettingSnapshot(SettingCatalog Catalog, ApplicationReceipt[] Deployments, SettingOutcome? Outcome);
 public sealed record SettingUpdate(SettingSlot Slot, Guid Launch, string Before, string After);
 public sealed record SettingStamp(Guid Application, Guid Revision);
 public sealed record SettingChange(Guid Environment, string Engine, int Previous, Guid? LastOperation, SettingCatalog Catalog,
-    SettingStamp[] Deployments, SettingUpdate[] Updates, SecretRelease? Release = null);
+    SettingStamp[] Deployments, SettingUpdate[] Updates, SecretRelease? Release = null, SettingEdit? Connection = null);
 public sealed record SettingOutcome(Guid Operation, string Status, string Message, bool ForwardOnly = false);
 public sealed record SettingRecovery(Guid Operation);
 public sealed record SettingField(SettingSlot Slot, string ApplicationName, string Default, Guid Launch,
-    string Digest, bool Supported);
+    string Digest, bool Supported, Guid? Allocation = null, string? Role = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record SettingEdit(int Revision, string Name, string Value, bool Suggested, SettingChoice[] Choices);
+public sealed record SettingEdit(int Revision, string Name, string Value, bool Suggested, SettingChoice[] Choices, Guid? Server = null);
 public sealed record SettingImpact(SettingSlot Slot, string ApplicationName, string Before, string After,
     string Mode, int? Version, string Digest);
 public sealed record SettingPlan(SettingCatalog Catalog, SettingImpact[] Impact, SettingUpdate[] Updates, bool Changed);
@@ -80,7 +81,7 @@ public static class SettingChanges
         var changed = versions.Length != source.Values.Length || !source.Choices.SequenceEqual(nextSource.Choices) ||
             suggested != catalog.Suggested;
         var result = changed ? new SettingCatalog(catalog.Revision + 1,
-            [..others.Append(nextSource).OrderBy(s => s.Name, StringComparer.Ordinal)], suggested) : catalog;
+            [..others.Append(nextSource).OrderBy(s => s.Name, StringComparer.Ordinal)], suggested, catalog.Connections) : catalog;
         var impact = new List<SettingImpact>();
         var updates = new List<SettingUpdate>();
         foreach (var slot in source.Choices.Select(c => c.Slot).Union(choices.Keys))
