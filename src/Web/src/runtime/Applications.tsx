@@ -22,7 +22,7 @@ type Action = 'remove' | 'ungroup' | 'recover'
 
 function badge(status: string) {
   const tone = ['Ready', 'Running'].includes(status) ? 'success' : status === 'Failed' ? 'error'
-    : ['Degraded', 'Stopped', 'Missing', 'Replaced', 'Exited'].includes(status) ? 'warning' : 'neutral'
+    : ['Degraded', 'Stopped', 'Missing', 'Replaced', 'Exited', 'Access changed'].includes(status) ? 'warning' : 'neutral'
   return <StatusBadge tone={tone}>{status}</StatusBadge>
 }
 
@@ -208,7 +208,9 @@ function ApplicationDetail({item, items, client, organization, navigate, canMana
       {status === 'Recovery' && canManage && <button className="secondary" disabled={busy} onClick={() => apply('recover')}>Recover binding</button>}
       {failure && <p className="notice" role="alert">{failure}</p>}
       {status === 'Degraded' && (states.some(s => s !== 'Running') || checks.includes('Failed')) &&
-        <p className="notice" role="status">{states.some(s => s !== 'Running') ? 'Connection unavailable' : 'HTTP readiness failed'}</p>}
+        <p className="notice" role="status">{states.includes('Access changed')
+          ? 'Database access changed. Check the grant with the namespace operator. Existing Pods may still have access.'
+          : states.some(s => s !== 'Running') ? 'Connection unavailable' : 'HTTP readiness failed'}</p>}
       {usage.map(({member,others}) => <div key={member.service} className="pc-usage">
         <strong>{member.service}</strong> · Also used by {others.map((other,i) => <span key={other.id}>{i > 0 && ', '}
           <WorkspaceLink route={{view:'applications',organization:organization.id,runtimeApplication:other.id}}
@@ -244,7 +246,7 @@ function ApplicationDetail({item, items, client, organization, navigate, canMana
         {!!owned.length && <button className="secondary" disabled={blocked} onClick={() => confirm('remove')}>Remove application</button>}
       </> : <Panel title={action === 'remove' ? 'Remove ' + app.name + '?' : 'Ungroup ' + app.name + '?'}>
         <p>{app.environment ? 'Remove '+owned.join(', ')+' from '+item.target?.name+'? Named volumes and other environments stay in place.'
-          : item.target ? 'Remove the Pods, Services and Secrets for '+owned.join(', ')+' from '+item.target.name+'. Other deployments stay running.'
+          : item.target ? 'Remove the Pods, Services and Secrets created for '+owned.join(', ')+' from '+item.target.name+'? Existing databases and other deployments stay in place.'
           : action === 'ungroup' ? 'Remove the grouping and leave all containers and data unchanged.'
           : 'Stop and remove ' + owned.join(', ') + '. ' + (shared.length ? 'Keep ' + shared.join(', ') + '. ' : '') + (edges.some(e => e.binding) ? 'Revoke scoped access. ' : '') + 'Named volumes are retained.'}</p>
         <div className="pa-actions">

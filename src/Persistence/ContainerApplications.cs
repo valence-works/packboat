@@ -5,6 +5,8 @@ public sealed record ApplicationMember(BerthLaunch Launch, bool Owned, bool Crea
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? NetworkName { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public KubernetesGrant? DatabaseGrant { get; init; }
     public string Service => Launch.Source!.Container!.ServiceName!;
 
     public bool ValidReadiness() => ReadinessPath is null || Launch is { ContainerPort: not null, AppPath: not null } &&

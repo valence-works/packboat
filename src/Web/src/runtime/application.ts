@@ -2,7 +2,11 @@ import type { ImagePin, VersionRef } from './definitions'
 import { request } from '../api'
 import type { ExternalImage, RegistrySource } from './registryImage'
 
+export type DatabaseGrant = {
+  id:string; consumer:string; requirement:string; host:string; allocation:string; access:'read'|'readWrite'
+}
 export type Member = {
+  databaseGrant?:DatabaseGrant
   networkName?: string
   resourceKind?: string | null; service: string; owned: boolean; create: boolean; readinessPath?: string | null
   launch: { id: string; name: string; source: ExternalImage; containerPort: number | null; appPath: string | null }

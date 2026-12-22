@@ -44,6 +44,20 @@ internal static class DefinitionChecks
         Check(Bind(first with { Resources=[first.Resources[0] with { Password="must-not-override" }] }) is null);
         Check(Bind(first with { Storage=[] }) is null);
         Check(DefinitionInputs.Bind(definition,first,[source with { Namespace="someone-else" }],out _) is null);
-        Console.WriteLine("Application definitions, pinned images, named secrets, storage, shared and dedicated bindings passed.");
+        var saved = new SavedDefinition(new(Guid.NewGuid(), 1), definition);
+        var grant = new KubernetesGrant(Guid.NewGuid(), saved.Reference, service.Name, image, edge.Provider,
+            "mongodb", edge.Binding!, Guid.NewGuid(), "read", "notes-store", Guid.NewGuid(), "17");
+        Check(PortalJson.Decode<KubernetesGrant>(PortalJson.Encode(grant)).Matches(saved));
+        Check(!grant.Matches(saved with { Reference = saved.Reference with { Version = 2 } }));
+        Check(!(grant with { Consumer = "other" }).Matches(saved));
+        Check(!(grant with { Requirement = "another" }).Matches(saved));
+        Check(!(grant with { Access = "admin" }).Matches(saved));
+        Check(!(grant with { ServiceUid = Guid.Empty }).Matches(saved));
+        Check(!(grant with { Host = "outside.invalid" }).Matches(saved));
+        Check(!(grant with { Image = image with { Repository = "other/notes" } }).Matches(saved));
+        Check(!(grant with { Binding = new("OTHER_", "notes") }).Matches(saved));
+        Check(!(grant with { Binding = new("MONGO_", "private") }).Matches(saved));
+        Check(!grant.Matches(saved with { Definition = definition with { Connections = [edge, edge with { Consumer = "another" }] } }));
+        Console.WriteLine("Application definitions, pinned images, named secrets, storage, Docker assignments and scoped Kubernetes grants passed.");
     }
 }

@@ -22,4 +22,4 @@ cleanup() {
 trap cleanup EXIT
 KUBECONFIG="$config" kind create cluster --name "$name" --kubeconfig "$config" --image "$node" --wait 120s
 PACKBOAT_PILOT_SUBNET_SERVICES="${PACKBOAT_PILOT_SUBNET_SERVICES:-10.228.211.112/28}" \
-  npm --prefix src/Web run test:e2e -- "${1:-Sqlite}" --application-definitions --local-kubernetes
+  npm --prefix src/Web run test:e2e -- "${1:-Sqlite}" --application-definitions --local-kubernetes "${@:2}"

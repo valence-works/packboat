@@ -24,10 +24,11 @@ internal sealed class KubernetesTarget(NamespaceClient api, ArtifactPaths storag
                 return Results.NotFound();
             try { return await next(ctx); }
             catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.Conflict) { return Results.Conflict(); }
-            catch (Exception e) when (e is IOException or HttpRequestException or JsonException or OperationCanceledException)
+            catch (Exception e) when (e is InvalidDataException or IOException or HttpRequestException or JsonException or OperationCanceledException)
             { return Results.StatusCode(503); }
         });
         group.MapGet("/target", target.PlacementAsync);
+        group.MapGet("/grants/{id:guid}/{version:int}", target.GrantsAsync);
         group.MapGet("/applications", target.ObserveAsync);
         group.MapPost("/applications", target.StartAsync);
         group.MapPost("/applications/{id:guid}/remove", target.RemoveAsync);
@@ -35,13 +36,51 @@ internal sealed class KubernetesTarget(NamespaceClient api, ArtifactPaths storag
 
     private Guid Organization => api.Organization;
     // Replacing the namespace or its operator-owned marker invalidates all outstanding approvals.
-    private async Task<KubernetesPlacement> PlacementAsync(CancellationToken ct)
+    private async Task<KubernetesPlacement> PlacementAsync(CancellationToken ct) => (await MarkerAsync(ct)).Placement;
+
+    private async Task<(KubernetesPlacement Placement, KubernetesGrant[] Grants)> MarkerAsync(CancellationToken ct)
     {
         var marker = await api.ReadAsync("configmaps", "packboat-target", ct)
             ?? throw new InvalidDataException("This namespace is no longer enabled.");
-        var id = marker.GetProperty("metadata").GetProperty("uid").GetGuid();
-        return api.Target with { Identity = api.Target.Identity + "." + id.ToString("N") };
+        var meta = marker.GetProperty("metadata");
+        var identity = $"{api.Target.Identity}.{meta.GetProperty("uid").GetGuid():N}.{meta.GetProperty("resourceVersion").GetString()}";
+        if (meta.TryGetProperty("deletionTimestamp", out _)) throw new InvalidDataException("Target is being removed.");
+        KubernetesGrant[] grants = marker.TryGetProperty("data", out var data) && data.TryGetProperty("bindings.json", out var value)
+            ? PortalJson.Decode<KubernetesGrant[]>(value.GetString() ?? "[]") : [];
+        if (grants.Length > 256 || grants.Any(g => g is null || !g.Valid()) || grants.Select(g => g.Id).Distinct().Count() != grants.Length)
+            throw new InvalidDataException("Invalid namespace grants.");
+        return (api.Target with { Identity = identity }, grants);
     }
+
+    private async Task<bool> AvailableAsync(KubernetesGrant grant, CancellationToken ct)
+    {
+        if (await api.ReadAsync("services", grant.Host, ct) is not { } service) return false;
+        var meta = service.GetProperty("metadata");
+        var spec = service.GetProperty("spec");
+        return meta.GetProperty("uid").GetGuid() == grant.ServiceUid && !meta.TryGetProperty("deletionTimestamp", out _) &&
+            meta.GetProperty("resourceVersion").GetString() == grant.ServiceVersion && spec.GetProperty("type").GetString() == "ClusterIP" &&
+            spec.TryGetProperty("ports", out var ports) && ports.EnumerateArray().Any(p =>
+                p.GetProperty("port").GetInt32() == DatabaseProviders.Find(grant.Kind)!.Port && p.GetProperty("protocol").GetString() == "TCP");
+    }
+
+    private async Task<KubernetesGrant[]> GrantsAsync(Guid id, int version, CancellationToken ct)
+    {
+        var grants = (await MarkerAsync(ct)).Grants;
+        var available = new List<KubernetesGrant>();
+        foreach (var grant in grants.Where(g => g.Definition == new DefinitionReference(id, version)))
+            if (await AvailableAsync(grant, ct)) available.Add(grant);
+        return available.ToArray();
+    }
+
+    private async Task<bool> CurrentAsync(KubernetesPlan plan, CancellationToken ct)
+    {
+        var (placement, grants) = await MarkerAsync(ct);
+        if (placement != plan.Target) return false;
+        foreach (var member in plan.Request.Application.Members)
+            if (member.DatabaseGrant is { } grant && (!grants.Contains(grant) || !await AvailableAsync(grant, ct))) return false;
+        return true;
+    }
+
     private readonly SemaphoreSlim guard = new(1, 1);
     private string Root => Path.Combine(storage.Project(api.Organization, Guid.Empty), "kubernetes", api.Target.Identity);
     private string FileFor(Guid id) => Path.Combine(Root, id.ToString("N") + ".json");
@@ -66,7 +105,7 @@ internal sealed class KubernetesTarget(NamespaceClient api, ArtifactPaths storag
         await guard.WaitAsync(ct);
         try
         {
-            if (File.Exists(FileFor(app.Id)) || plan.Target != await PlacementAsync(ct)) return Results.Conflict();
+            if (File.Exists(FileFor(app.Id)) || !await CurrentAsync(plan, ct)) return Results.Conflict();
             var state = new Journal(new(app, "Deploying"), []);
             Save(state, true);
             try
@@ -76,6 +115,8 @@ internal sealed class KubernetesTarget(NamespaceClient api, ArtifactPaths storag
                     var name = app.Members[i].NetworkName!;
                     foreach (var (kind, body) in Workload.Objects(plan.Request, i))
                     {
+                        if (kind == "pods" && app.Members[i].DatabaseGrant is not null && !await CurrentAsync(plan, ct))
+                            throw new IOException("The database assignment changed.");
                         Save(state with { Pending = kind + "/" + name });
                         Guid uid;
                         try { uid = await api.CreateAsync(kind, body, ct); }
@@ -91,7 +132,7 @@ internal sealed class KubernetesTarget(NamespaceClient api, ArtifactPaths storag
                 state = state with { Receipt = new(app, "Active") };
                 Save(state);
             }
-            catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException or JsonException)
+            catch (Exception e) when (e is HttpRequestException or OperationCanceledException or InvalidDataException or IOException or JsonException)
             {
                 state = PortalJson.Decode<Journal>(File.ReadAllText(FileFor(app.Id)));
                 state = state with { Receipt = new(app, "Failed", "Creation stopped. Check namespace access and remove the partial deployment before retrying.") };
@@ -139,7 +180,7 @@ internal sealed class KubernetesTarget(NamespaceClient api, ArtifactPaths storag
                     receipt = new(receipt.Application, "Failed", "Creation was interrupted. Remove this partial deployment before retrying.");
                 var members = receipt.Application.Members;
                 var states = await Task.WhenAll(members.Select(m => ObserveMemberAsync(state, m, ct)));
-                var checks = members.Select((m,i) => m.ReadinessPath is null ? null : states[i] == "Running" ? "Passed" :
+                var checks = members.Select((m,i) => m.ReadinessPath is null || states[i] == "Access changed" ? null : states[i] == "Running" ? "Passed" :
                     states[i] == "Pending" ? "Pending" : "Failed").ToArray();
                 var status = receipt.Phase != "Active" ? receipt.Phase :
                     states.Any(s => s is not ("Running" or "Pending")) ? "Degraded" :
@@ -154,6 +195,8 @@ internal sealed class KubernetesTarget(NamespaceClient api, ArtifactPaths storag
     private async Task<string> ObserveMemberAsync(Journal journal, ApplicationMember member, CancellationToken ct)
     {
         var name = member.NetworkName!;
+        if (member.DatabaseGrant is { } grant && (!(await MarkerAsync(ct)).Grants.Contains(grant) || !await AvailableAsync(grant, ct)))
+            return "Access changed";
         var status = "Missing";
         foreach (var obj in journal.Created.Where(o => o.Name == name && o.Kind != "secrets"))
         {

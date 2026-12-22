@@ -3,11 +3,29 @@ import { request } from '../api'
 import { EntityIcon, Panel } from '../design/Primitives'
 import type { ContainerService, RuntimeSources } from './registryImage'
 import { address, blank, connections, imageInput, message, post, type Application, type Client, type Draft,
-  type Edge, type Observation, type Member, type SecretOption, type Receipt, type Review, type Target } from './application'
+  type DatabaseGrant, type Edge, type Observation, type Member, type SecretOption, type Receipt, type Review, type Target } from './application'
 import { assignments, describe, restore, versionPath, type SavedDefinition } from './definitions'
 import { AssignResource, ResourcePicker } from './ResourcePicker'
 import { ServiceEditor } from './ServiceEditor'
 import { ServiceGraph } from './ServiceGraph'
+
+const accessLabel = (grant:DatabaseGrant) => grant.access === 'read' ? 'Read only' : 'Read and write'
+
+function ClusterDatabase({row,choices,change}:{row:Draft;choices?:DatabaseGrant[];change:(patch:Partial<Draft>)=>void}) {
+  const available = choices?.filter(g=>g.requirement === row.requirement)
+  const grant = available?.find(g=>g.id === row.launchId)
+  return <>
+    <h3>{row.requirement}</h3>
+    <label>Database access<select className="field" disabled={!available?.length} value={grant?.id ?? ''}
+      onChange={e=>change({launchId:e.target.value || undefined})}>
+      <option value="">{available ? 'Choose an existing database' : 'Checking access…'}</option>
+      {available?.map(g=><option key={g.id} value={g.id}>{g.host} · {accessLabel(g)} · {g.allocation.slice(0,8)}</option>)}
+    </select></label>
+    {available?.length === 0 && <p role="status">No compatible grant. Ask the namespace operator for access to {row.requirement} for this saved version.</p>}
+    {grant && <small>{grant.consumer} → {grant.host} · {accessLabel(grant)}</small>}
+    <small>The namespace operator manages credentials and data. Removing the application keeps the database.</small>
+  </>
+}
 
 export function MemberFacts({member}: {member:Member}) {
   const {source,containerPort,appPath} = member.launch
@@ -17,6 +35,8 @@ export function MemberFacts({member}: {member:Member}) {
     <code>{source.image}{source.reference.startsWith('sha256:') ? '@' : ':'}{source.reference}</code>
     <span>{source.platform} · {member.networkName ? 'Pod '+member.networkName+(containerPort ? ' · Internal port '+containerPort : '') :
       containerPort ? (appPath ? 'Local HTTP' : 'Local TCP') + ' → ' + containerPort + (appPath ?? '') : 'Private network'}</span>
+    {member.databaseGrant && <span>Database · {member.databaseGrant.requirement} → {member.databaseGrant.host} · {accessLabel(member.databaseGrant)}
+      <br/>Allocation · {member.databaseGrant.allocation.slice(0,8)} · Retained on removal</span>}
     {member.readinessPath && <span>Readiness · GET {member.readinessPath}</span>}
     {volume && <span>Volume {volume.name} at <code>{volume.mountPath}</code>{member.create && ' · ' + volume.state + ' at review'}</span>}
     {settings?.variables && <span>Variables · {settings.variables}</span>}
@@ -85,6 +105,20 @@ export function ApplicationComposer({client, items, owner, sources, base, quick,
       [{key:d.key,label:(d.requirement ?? d.service)+' · server'}] : [])
   ])
   const [error,setError] = useState('')
+  const [databases,setDatabases] = useState<DatabaseGrant[]>()
+  useEffect(()=>{
+    const controller = new AbortController()
+    setDatabases(undefined)
+    if(cluster && saved?.definition.resources.length) {
+      request<DatabaseGrant[]>(client.root+'/applications'+versionPath(saved.reference)+'/grants?target=kubernetes',
+        {signal:controller.signal}).then(rows=>{if(!controller.signal.aborted)setDatabases(rows)})
+        .catch(()=>{if(!controller.signal.aborted) {
+          setDatabases([])
+          setError('Could not check database access. Reopen this version to try again.')
+        }})
+    }
+    return ()=>controller.abort()
+  },[client.root,saved?.reference.id,saved?.reference.version,cluster])
   const [grants,setGrants] = useState<SecretOption[]>([])
   useEffect(()=>{
     const controller=new AbortController()
@@ -239,7 +273,7 @@ export function ApplicationComposer({client, items, owner, sources, base, quick,
     <div className="pa-row pc-top">
       <label>Application name<input className="field" placeholder={services[0]?.service || 'Defaults to service name'} disabled={!!base} value={name} onChange={e => setName(e.target.value)}/></label>
       {saved && targets.length > 1 ? <label>Deployment target<select className="field" value={target} onChange={e=>changeDestination(e.target.value,'')}>{targets.map(t=><option key={t.id} value={t.id}
-        disabled={t.id==='kubernetes' && services.some(d=>d.resourceKind || d.mount)}>{t.name}</option>)}</select></label>
+        disabled={t.id==='kubernetes' && services.some(d=>d.mount)}>{t.name}</option>)}</select></label>
         : <span className="pc-target"><EntityIcon kind="target" size={24}/>{sources.target}</span>}
       {saved && environments.length>0 && <label>Environment<select className="field" value={environmentId}
         onChange={e=>changeDestination(target,e.target.value)}>
@@ -253,8 +287,8 @@ export function ApplicationComposer({client, items, owner, sources, base, quick,
     {reusable && <div className="pc-version">
       {saved && (targets.length>1 || environments.length>0) && <small>Changing the destination clears deployment secrets, storage and server choices.</small>}
       {environment && <small>Services share a private network in {environment.name}. {environment.assigned ? '' : 'Review the first Docker association before deploying.'}</small>}
-      {saved && targets.length>1 && services.some(d=>d.resourceKind || d.mount) && <small>Kubernetes is unavailable for versions with storage or database requirements.</small>}
-      {cluster && <small>Internal access only. This pilot supports stateless services on Kubernetes.</small>}
+      {saved && targets.length>1 && services.some(d=>d.mount) && <small>Kubernetes is unavailable for versions with storage mounts.</small>}
+      {cluster && <small>Internal access only. Assign existing databases through the namespace operator.</small>}
       {saved && <strong role="status">{changed ? 'Editing version ' : 'Saved version '}{saved.reference.version}</strong>}
       <small>{changed ? 'Save a new version to review your changes. Running deployments stay unchanged.' :
         'Versions include ordinary settings. Secret values, servers and volume names stay with this deployment.'}</small>
@@ -291,7 +325,8 @@ export function ApplicationComposer({client, items, owner, sources, base, quick,
             if (!ids.has(row.key)) setServices([...services,row])
             setEdges([...edges,edge]);choose('link-'+graph.length)
           }}/> : current?.resourceKind ? <div className="pc-fields">
-            {current.requirement ? <AssignResource row={current} environmentId={environmentId} root={client.root} saved={changed ? undefined : saved} items={scopedItems} change={change}/> : <>
+            {current.requirement && cluster ? <ClusterDatabase row={current} choices={changed ? [] : databases} change={change}/> :
+             current.requirement ? <AssignResource row={current} environmentId={environmentId} root={client.root} saved={changed ? undefined : saved} items={scopedItems} change={change}/> : <>
             <h3>{current.service}</h3><span>{current.image} · {current.launchId && !fixed?.owned ? 'Workspace resource' : 'Dedicated resource'}</span>
             <small>Private network · Persistent storage</small></>}
             {!fixed && <button type="button" className="secondary" onClick={() => askRemoval(true)}>Remove from draft</button>}

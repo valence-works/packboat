@@ -30,6 +30,14 @@ internal static partial class OciRuntimeEndpoints
         library.MapGet("/{id:guid}/{version:int}", async (Guid org, Guid id, int version, PortalDb db, CancellationToken ct) =>
             await LoadDefinition(org, id, version, db, ct) is { } saved ? Results.Ok(saved) : Results.NotFound());
         library.MapPost("/", SaveVersionAsync);
+        operations.MapGet("/definitions/{id:guid}/{version:int}/grants", async (Guid org, Guid id, int version,
+            PortalDb db, HttpContext http, CancellationToken ct) =>
+        {
+            if (!BerthEndpoints.CanManage(http)) return Results.StatusCode(403);
+            if (http.Items[typeof(IApplicationTarget)] is not KubernetesTarget target ||
+                await LoadDefinition(org, id, version, db, ct) is not { } saved) return Results.NotFound();
+            return Results.Ok(await target.GrantsAsync(org, saved, ct));
+        });
         operations.MapPost("/definitions/{id:guid}/{version:int}/review", async (Guid org, Guid id, int version,
             DeploymentInputs input, PortalDb db, HttpContext http, CancellationToken ct) =>
         {

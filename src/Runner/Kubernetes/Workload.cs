@@ -41,6 +41,15 @@ internal static class Workload
                 immutable = true, stringData = values.ToDictionary(v => v.Name, v => v.Value) });
             container["envFrom"] = new JsonArray(new JsonObject { ["secretRef"] = new JsonObject { ["name"] = name } });
         }
+        if (member.DatabaseGrant is { } grant)
+        {
+            var prefix = grant.Binding.Prefix;
+            var env = new JsonArray(new JsonObject { ["name"] = prefix + "HOST", ["value"] = grant.Host });
+            foreach (var key in new[] { "USER", "PASSWORD", "DATABASE" })
+                env.Add(new JsonObject { ["name"] = prefix + key, ["valueFrom"] = new JsonObject {
+                    ["secretKeyRef"] = new JsonObject { ["name"] = $"pb-binding-{grant.Id:N}", ["key"] = key } } });
+            container["env"] = env;
+        }
         if (member.ReadinessPath is { } path)
             container["readinessProbe"] = new JsonObject { ["httpGet"] = new JsonObject { ["path"] = path,
                 ["port"] = member.Launch.ContainerPort }, ["periodSeconds"] = 2, ["timeoutSeconds"] = 2 };

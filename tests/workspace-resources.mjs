@@ -4,7 +4,7 @@ import { mkdir, writeFile, readFile, rename, unlink } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
-export async function proveResources({owner,other,org,portalUrl,directory,docker,containers,localImages,volumes,restartRunner,newOwner,newBuilder}) {
+export async function proveResources({owner,kubernetes,other,org,portalUrl,directory,docker,containers,localImages,volumes,restartRunner,newOwner,newBuilder}) {
   const page = await owner.context.newPage()
   const root = portalUrl+'/api/orgs/'+org+'/runtime'
   const read = async path => (await page.request.get(root+path)).json()
@@ -117,7 +117,7 @@ export async function proveResources({owner,other,org,portalUrl,directory,docker
       const grants = process.argv.includes('--database-grants') ? await import('./database-grants.mjs') : null
       const connections = process.argv.includes('--shared-connections') ? await import('./shared-connections.mjs') : null
       await proveSavedResource({...inputs,withWriter:async writer=>{
-        const setup = {...inputs,...writer,other,newBuilder,restartRunner,docker,screen,open,owner,volumes}
+        const setup = {...inputs,...writer,kubernetes,other,newBuilder,restartRunner,docker,screen,open,owner,volumes}
         if (connections) await connections.proveConnections(setup)
         if (grants) return grants.proveGrants(setup)
         assert.ok((await post('/applications/'+writer.writer.id+'/remove')).ok())

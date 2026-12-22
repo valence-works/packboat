@@ -504,6 +504,18 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     break qualification
   }
   const owner = await workspace({ context: acme.context, page: ownerPage, csrfToken: ownerSession.csrfToken }, orgBody.name)
+  if (process.argv.includes('--local-kubernetes')) {
+    const org = owner.project.organizationId
+    assert.ok(!cloud && process.argv.includes('--application-definitions'))
+    const { prepareNamespace } = await import('./local-kubernetes.mjs')
+    kubernetes = await prepareNamespace({root,registry,org,docker,directory})
+    kubernetes.restart = async () => {
+      await stop(runner,'SIGKILL')
+      runner = start('Runner',runnerPort,{...runnerEnv,...kubernetes.env})
+      await checkHttp(runnerUrl+'/health')
+    }
+    await kubernetes.restart()
+  }
   if (process.argv.includes('--workspace-resources') || process.argv.includes('--saved-resource') || process.argv.includes('--database-grants') || process.argv.includes('--shared-connections')) {
     const { proveResources } = await import('./workspace-resources.mjs')
     const org = owner.project.organizationId
@@ -511,7 +523,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
       docker('network','create','--driver','bridge','--label','io.packboat.services=' + org,
         '--subnet',process.env.PACKBOAT_PILOT_SUBNET_SERVICES,'packboat-services-' + org.replaceAll('-',''))
     serviceNetworks.push(org)
-    await proveResources({ owner, other:contoso, org, portalUrl, directory, docker, containers, localImages, volumes,
+    await proveResources({ owner, kubernetes, other:contoso, org, portalUrl, directory, docker, containers, localImages, volumes,
       newBuilder: async () => {
         const invitation = await command(owner, `/api/orgs/${org}/invitations`, {email:'pilot-dev@example.invalid'})
         assert.equal(invitation.status(),201)
@@ -520,27 +532,16 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
         return builder
       },
       newOwner: () => login('pilot-owner@example.invalid'),
-      restartRunner: async () => {
+      restartRunner: kubernetes?.restart ?? (async () => {
         await stop(runner, 'SIGKILL')
         runner = start('Runner', runnerPort, runnerEnv)
         await checkHttp(runnerUrl + '/health')
-      } })
+      }) })
     break qualification
   }
   if (process.argv.includes('--application-composer') || process.argv.includes('--application-definitions')) {
     const { proveComposer } = await import('./application-composer.mjs')
     const org = owner.project.organizationId
-    if (process.argv.includes('--local-kubernetes')) {
-      assert.ok(!cloud && process.argv.includes('--application-definitions'))
-      const { prepareNamespace } = await import('./local-kubernetes.mjs')
-      kubernetes = await prepareNamespace({root,registry,org,docker,directory})
-      kubernetes.restart = async () => {
-        await stop(runner,'SIGKILL')
-        runner = start('Runner',runnerPort,{...runnerEnv,...kubernetes.env})
-        await checkHttp(runnerUrl+'/health')
-      }
-      await kubernetes.restart()
-    }
     if (process.env.PACKBOAT_PILOT_SUBNET_SERVICES)
       docker('network','create','--driver','bridge','--label','io.packboat.services=' + org,
         '--subnet',process.env.PACKBOAT_PILOT_SUBNET_SERVICES,'packboat-services-' + org.replaceAll('-',''))

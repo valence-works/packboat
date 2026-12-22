@@ -26,6 +26,10 @@ public sealed record KubernetesPlan(KubernetesPlacement Target, ApplicationReque
                 !sources.Any(source.Matches) || source.Reference != source.SourceDigest || start.Image != source.Image + "@" + source.Digest ||
                 !settings.Matches(variables) || settings.User is { } uid && (!int.TryParse(uid, out var u) || u < 0))
                 return false;
+            if (member.DatabaseGrant is { } grant && (!grant.Valid() || grant.Definition != version ||
+                member.Service != grant.Consumer || grant.Image != new ImageIdentity(source.Registry, source.Repository, source.SourceDigest) ||
+                variables.Any(v => new[] { "HOST", "USER", "PASSWORD", "DATABASE" }.Any(k => v.Name == grant.Binding.Prefix + k))))
+                return false;
             if (links.Where(e => e.Consumer == member.Service).Any(e =>
                     !variables.Contains(new ContainerVariable(e.Variable, Address(app.Id, e))))) return false;
         }

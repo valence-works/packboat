@@ -51,7 +51,23 @@ export async function prepareNamespace({root,registry,org,docker,directory}) {
       ctr('pull','--plain-http',remote)
       ctr('tag',remote,source.image+'@'+source.digest)
     }
-    return {ns,env,run,preload,cleanup}
+    const input = (data,...args) => {
+      try {
+        return execFileSync('kubectl',['--kubeconfig',config,'-n',ns,...args],{input:data,encoding:'utf8',stdio:'pipe'}).trim()
+      } catch {
+        // kubectl and mongosh may echo submitted fields.
+        throw Error('Could not provision the disposable database fixture ('+args[0]+')')
+      }
+    }
+    const loadCached = (source,tag) => {
+      const local = 'packboat-test/'+name+':'+tag
+      docker('tag',source,local)
+      try {
+        execFileSync('kind',['load','docker-image',local,'--name',name],{env:{...process.env,KUBECONFIG:config}})
+      } finally { docker('image','rm',local) }
+      return local
+    }
+    return {ns,env,run,preload,cleanup,input,loadCached}
   } catch (error) {await cleanup();throw error}
 }
 

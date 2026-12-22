@@ -134,6 +134,10 @@ export async function proveConnections(ctx) {
     assert.notEqual(original[0].allocation,original[2].allocation)
     await notes(original[1].port,'denied',503)
     console.log('Saved writer, scoped reader and isolated database verified in Staging. Local grant list stayed separate.')
+    if(ctx.kubernetes) {
+      const { proveKubernetesBindings } = await import('./kubernetes-bindings.mjs')
+      await proveKubernetesBindings({...ctx,savedWriter,reports,customer,writer,reader,portal,state,original})
+    }
     await connections({...ctx,send,readApps,resources,server,scope,env,bridge,original,state,notes,writer,reader,portal,note,grant,
       verify:journey && (async()=>journey.verify(await state(),baseline,nextToken,initialToken,'approved'))})
     for(const app of [reader,writer,portal])await remove(app.id)

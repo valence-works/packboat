@@ -14,9 +14,17 @@ internal sealed class KubernetesTarget(LocalBerthClient runner, OciRegistry regi
     private Task<KubernetesPlacement?> Placement(Guid org, CancellationToken ct) =>
         runner.ReadAsync<KubernetesPlacement>(org, Guid.Empty, Route + "target", ct);
 
-    public async Task<TargetInfo?> DiscoverAsync(Guid org, CancellationToken ct) =>
-        runner.Enabled && await Placement(org, ct) is { } target
-            ? Info with { Name = $"Kubernetes · {target.Namespace}" } : null;
+    public async Task<TargetInfo?> DiscoverAsync(Guid org, CancellationToken ct)
+    {
+        // An unavailable namespace must not prevent use of other deployment targets.
+        try
+        {
+            return runner.Enabled && await Placement(org, ct) is { } target
+                ? Info with { Name = $"Kubernetes · {target.Namespace}" } : null;
+        }
+        catch (HttpRequestException) { return null; }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; }
+    }
 
     private ITimeLimitedDataProtector Reviews(Guid org, HttpContext http) =>
         Tickets(org, http, protection).CreateProtector("container-app.kubernetes.v1").ToTimeLimitedDataProtector();
@@ -37,13 +45,33 @@ internal sealed class KubernetesTarget(LocalBerthClient runner, OciRegistry regi
 
     private static IResult Changed() => Results.Conflict(new { error = "This review is no longer valid for this deployment. Review again." });
 
+    internal async Task<KubernetesGrant[]> GrantsAsync(Guid org, SavedDefinition saved, CancellationToken ct)
+    {
+        var reference = saved.Reference;
+        var grants = await runner.ReadAsync<KubernetesGrant[]>(org, Guid.Empty, Route + $"grants/{reference.Id:D}/{reference.Version}", ct);
+        return grants?.Where(g => g.Matches(saved)).ToArray() ?? [];
+    }
+
     public async Task<IResult> ReviewDefinitionAsync(Guid org, SavedDefinition saved, DeploymentInputs input, HttpContext http, CancellationToken ct)
     {
         if (await Placement(org, ct) is not { } target) return Results.NotFound();
-        if (saved.Definition.Resources.Length != 0 || saved.Definition.Services.Any(s => s.Mount is not null))
-            return Results.BadRequest(new { error = "This Kubernetes pilot supports stateless services. Database assignments and storage require a compatible target." });
+        var definition = saved.Definition;
+        if (definition.Validate() is not null || definition.Services.Any(s => s.Mount is not null))
+            return Results.BadRequest(new { error = "Choose a saved version without storage mounts for Kubernetes." });
+        if (input.Resources is null || input.Resources.Length != definition.Resources.Length) return Changed();
+        var available = definition.Resources.Length == 0 ? [] : await GrantsAsync(org, saved, ct);
+        var selected = new Dictionary<string, KubernetesGrant>();
+        foreach (var slot in definition.Resources)
+        {
+            if (input.Resources.Where(r => r?.Requirement == slot.Name).ToArray() is not [{ ExistingId: { } grantId,
+                    Password: null, ReadOnly: null } choice] || choice.Service != slot.Name ||
+                available.SingleOrDefault(g => g.Id == grantId && g.Requirement == slot.Name) is not { } grant ||
+                !selected.TryAdd(grant.Consumer, grant)) return Changed();
+        }
+        // External resources stay outside the set of objects that this deployment creates and removes.
+        var workloads = definition with { Resources = [], Connections = definition.Connections.Where(e => e.Binding is null).ToArray() };
         var sources = await SourcesAsync(org, runner, db, config, ct);
-        if (DefinitionInputs.Bind(saved.Definition, input, sources, out var error) is not { } draft)
+        if (DefinitionInputs.Bind(workloads, input with { Resources = [] }, sources, out var error) is not { } draft)
             return Results.BadRequest(new { error });
         var appId = Guid.NewGuid();
         var pending = draft.Services.ToDictionary(s => s.Service);
@@ -65,7 +93,8 @@ internal sealed class KubernetesTarget(LocalBerthClient runner, OciRegistry regi
             var settings = new ContainerSettings(container.Restart, container.User, ContainerSettings.Names(values, false),
                 ContainerSettings.Names(values, true), null, next.Service);
             var launch = new BerthLaunch(image.Id, null, image.ContainerPort, image.AppPath, artifact with { Container = settings }, next.Service);
-            members.Add(new(launch, true, true, next.ReadinessPath) { NetworkName = KubernetesPlan.NetworkName(appId, next.Service) });
+            members.Add(new(launch, true, true, next.ReadinessPath) { NetworkName = KubernetesPlan.NetworkName(appId, next.Service),
+                DatabaseGrant = selected.GetValueOrDefault(next.Service) });
             starts.Add(new(launch, artifact.Image + "@" + artifact.Digest, Variables: values));
         }
         var app = new ContainerApplication(appId, draft.Name, members.ToArray(), Connections: draft.Connections,
