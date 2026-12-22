@@ -1,0 +1,26 @@
+{
+  "approved": {
+    "id": "89261381-6ef8-41fa-855a-64c9838b32a3",
+    "version": 1
+  },
+  "refused": {
+    "id": "89261381-6ef8-41fa-855a-64c9838b32a3",
+    "version": 2
+  },
+  "workspaceResource": "3d11d07f-0bd7-407a-b0e6-507673b55302",
+  "allocation": "05524524-c8ca-9032-3ece-f7a5915c8e51",
+  "reader": "05524524-c8ca-9032-3ece-f7a5915c8e51",
+  "independent": "d3a62de1-d8e2-6a32-e198-b5f257bb3c35",
+  "readerRole": "read",
+  "writeDenied": 13,
+  "otherDatabaseDenied": 13,
+  "revokedLoginDenied": 18,
+  "staleApplyRejected": true,
+  "redeployed": true,
+  "bothRemovalOrders": true,
+  "digest": "sha256:64a2be3a99ae3e830b41d0f3f04656f9f257f16372f82776db9b9323ca9e468c",
+  "retained": {
+    "users": 0,
+    "rows": 2
+  }
+}

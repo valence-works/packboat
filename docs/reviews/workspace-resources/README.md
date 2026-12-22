@@ -13,7 +13,37 @@ The [allocation design](../../product/allocations.md) separates the database, it
 - Changing to `archive` selected a different allocation. Returning to `notes` restored the original one. [Rotating credentials](allocation-rotation.png) kept the database, binding ID, image and records while replacing the scoped account. The other consumer retained its container and data.
 - The test also rejected stale reviews, blocked removal of an in-use server, verified user revocation on removal and recovered from failed readiness and runner interruption. The SQLite saved-version and single-image-to-three-service composer checks passed again on this code.
 
-These checks cover private allocations on a shared server. A second application reading the first application's records requires a separate grant. That part of the pilot is pending.
+## Give an application read-only access
+
+Start with a workspace server and an application that already uses it. Save the reader as a version with a compatible logical database requirement. The pilot uses the current workspace's local environment on Docker.
+
+1. As a workspace owner, open **Resources → Grant read-only access**. Select the writer's database, then the saved version, service and requirement that should read it. Check the image and database identifiers and choose **Confirm grant**. This creates a permission. The database user is created at deployment.
+2. Open that saved version in **Applications**. Choose its server and select **Use existing allocation** for the approved service. The default still creates a private database. Review the version, read-only access and scoped account, then deploy.
+3. Open **Resources** to see the writer, reader and independent databases. **Revoke access** shows which service will lose access. Confirming revocation blocks new use and removes the reader's database account. If the server is unavailable, restore it and retry revocation. A running reader can fail readiness. Revocation cannot retract data already read.
+
+The [owner's decision](../../product/decisions/0011-allocation-grants.md) permits redeploying that exact version with a new account. A newer version requires a fresh grant. Removing an application drops its own user and retains the data. A grant can stay active with no running reader. Revoke it before removing the server.
+
+The [signed-in test](../../../tests/database-grants.mjs) uses three separate saved applications with the same configurable sample image. This lets the test exercise the write path as the reader and observe MongoDB's own denial. The checks include owner and builder permissions, workspace boundaries, revocation after review, redeployment, removal in both orders, and retained data after the last unbind. Use `npm --prefix src/Web run test:e2e -- Sqlite --database-grants` or substitute `SqlServer`.
+
+The [portal](../../../src/Portal/DatabaseGrantEndpoints.cs) resolves the saved recipient and checks authorization. The [runner](../../../src/Runner/DatabaseGrants.cs) serializes grant changes and deployment admission per workspace. The [MongoDB adapter](../../../src/Runner/ResourceProviders/MongoDatabase.cs) assigns one role on the selected database. This local pilot trusts the operator of the Docker engine. Separate named environments, shared configuration rollout and Kubernetes database bindings remain outside this check.
+
+### Results on local Docker
+
+On product revision `209be0d6e3d3de3114d8e660cf8a38a7e3affa64`, the signed-in journey passed on macOS arm64 with OrbStack running Linux arm64 containers. Both [SQLite](grants-sqlite.json) and [SQL Server](grants-sqlserver.json) stored Packboat's records. MongoDB stored the application data in both runs.
+
+| Application | Database on the shared server | Observed behavior |
+|---|---|---|
+| Harbor Notes | Original, read and write | Wrote a note, served it to a new session and continued writing after Reporting was removed. |
+| Reporting v1 | Original, independent read-only account | Read the note. MongoDB denied writes and access to Customer Portal's database with code 13. After revocation the running service became **Degraded** and a fresh login failed with code 18. |
+| Customer Portal | Private, read and write | Kept its own record and running container. MongoDB denied access to the original database with code 13. |
+
+The [owner's grant review](grant-review.png) opened from the keyboard. The [deployment review](reader-review.png) identified the selected database as read only. The [resource view](shared-readers.png) showed both the shared and private allocations. The [narrow review](reader-mobile.png) and [narrow resource view](shared-readers-mobile.png) fit a 390-pixel viewport without horizontal scrolling.
+
+Packboat refused a stale deployment after revocation. A fresh grant allowed repeated deployments of Reporting v1, each with a new account. Reporting v2 required its own grant even with the same image. Both removal orders preserved access for the remaining application. An unused grant still blocked server removal after a runner restart. After the final unbind and revocation, the original database held both records and the server had zero scoped users.
+
+The .NET and web builds, OCI and resource contract checks, and SQLite saved-version regression passed. The .NET build reported ASPIRE010 for the disabled Aspire CLI bundle. These checks exercised successful online revocation. They did not interrupt a revocation while MongoDB was unavailable.
+
+On the same product revision, `tests/local-kubernetes.sh Sqlite` passed the [stateless regression](grants-kubernetes-regression.json) on a disposable kind v1.33.4 cluster. The same saved version and digest ran on Docker and Kubernetes. The checks covered a private peer read, a scoped secret, stale destination and replay rejection, partial failure cleanup, restart and removal with Docker still serving requests. The harness removed its cluster, network and operator configuration. Kubernetes database grants were outside this run.
 
 ## Independent databases
 

@@ -1,14 +1,20 @@
 # Implementation checkpoint
 
+## Read-only access for a saved application · local Docker
+
+On local product revision `209be0d`, a workspace owner can open **Resources → Grant read-only access** and choose the exact saved version, service and database requirement. Open that version in **Applications** and choose **Use existing allocation** when assigning the server. [Decision 0011](decisions/0011-allocation-grants.md) allows redeploying that version with a new account. A newer version requires another grant. Private databases remain the default.
+
+The [signed-in MongoDB proof](../reviews/workspace-resources/README.md#results-on-local-docker) passed with both Packboat stores. Reporting read Harbor Notes data, MongoDB denied its write and Customer Portal used a private database. Revocation cut off the running reader's access. Removing either application first kept the other working. The final unbind retained two records and zero scoped users.
+
+The next decision concerns how Staging and Production share a Docker engine. Environment settings, protected secret references, named connections, selective rollout and interruption recovery follow that decision. These changes remain local. The existing preview and deployments are unchanged. Staging and publication stay on hold, issue #64 stays open and Elsa GA remains independent.
+
 ## Stable database allocations · local Docker
 
 Product revision `90f79f0` preserves the [identity of a database](allocations.md) across credential rotation and can reopen existing receipts without rewriting them. **Applications → Connection → Database** and **Resources** show the allocation ID in the details. Ambiguous or missing ownership blocks changes and removal. The [local evidence](../reviews/workspace-resources/README.md#allocation-identity) covers SQLite and SQL Server, real MongoDB data, isolation, credential rotation and recovery. No change was applied to the existing preview.
 
-The next decision concerns how long an explicit read-only grant to a different application lasts. Independent grants and revocation come before the shared configuration work. That work covers environment settings, protected secret references, named connections, selective rollout and interruption recovery. Repeat the applicable checks on the isolated Kubernetes target as support becomes available. All work stays independent of Elsa GA.
-
 ## Kubernetes in the local runner
 
-Local implementation and first cluster evidence are in `8818b50`. A [fresh cluster check with SQL Server](../reviews/application-composer/kubernetes-sqlserver.json) passed on `90f79f0` after the allocation changes.
+Local implementation and first cluster evidence are in `8818b50`. A [fresh cluster check with SQL Server](../reviews/application-composer/kubernetes-sqlserver.json) passed on `90f79f0` after the allocation changes. The [stateless regression with SQLite](../reviews/workspace-resources/grants-kubernetes-regression.json) passed again on `209be0d` after read-only grants were added on Docker.
 
 With the optional [namespace-scoped runner module](decisions/0010-kubernetes-runner.md), open a saved stateless version, select the target and review both deployments under **Applications**. The [signed-in local proof](../reviews/application-composer/kubernetes.md) ran the same version and digest on Docker and a disposable kind cluster, verified a peer read and scoped secret, rejected stale and replayed reviews, cleaned up a partial failure after a runner restart, and preserved the original Docker deployment. Database grants, storage and configuration rollouts on Kubernetes remain open.
 
