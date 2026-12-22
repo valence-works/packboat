@@ -15,8 +15,21 @@ A workspace owner can authorize one saved workload to receive reviewed revisions
 - The runner stores protected bytes under each environment using ASP.NET Core Data Protection. Keep the runner key ring persistent, access controlled and separate from the deployment artifacts. Unix files holding protected values use owner-only permissions. Version references are scoped to workspace, environment, source and version. Retiring a revision blocks its use in Packboat and does not erase the protected file.
 - A grant authorizes the workload to receive the value. Only use images you trust. Docker administrators and the workload itself can read its environment. This local provider does not contact an external credential issuer.
 - Automatic replacement covers running stateless HTTP services with readiness checks and no dependent services. The pilot checks readiness. The test additionally authenticates directly against the disposable service. Readiness alone cannot guarantee a successful login to a third-party dependency.
-- Use this flow only while the previous revision remains valid. Before commit the runner can restore the old containers after failed readiness. After commit it finishes retiring the old containers. An interruption leaves the environment locked for recovery. A stale review requires a fresh review.
-- Emergency revocation at an external issuer and forward-only recovery are separate from routine grant revocation and retirement. This revision does not support that incident flow. Shared connection updates and Kubernetes delivery of these named secrets remain open.
+- Before commit the runner can restore the old containers after failed readiness if the previous revision remains valid. After commit it finishes retiring the old containers. An interruption leaves the environment locked for recovery. A stale review requires a fresh review.
+
+## Recover after revocation at the issuer
+
+In **Shared secrets**, open **Report revocation at issuer**, select the exact version, check the recipients and confirm. The report is irreversible. It records an external event. The local runner has no access to the issuer. A report immediately blocks delivery and rollback of that reference, including pinned uses. Existing processes keep running and may lose access. The runner disables Docker automatic restart on affected launches. If Docker is unavailable, retry the restart protection when available. Operators with direct Docker access still control those containers.
+
+Review a valid replacement. The review identifies invalid pins that will move and stay pinned. Only an explicit approval authorizes the replacement. If an attempt stops a consumer and fails, that consumer stays stopped until a subsequent approved attempt succeeds. After interruption choose **Finish cleanup** before reviewing a replacement. A separate manually supplied value is outside this versioned reference.
+
+### Local evidence for issuer reports
+
+Product revision `1823fccb8d8acf9af2e7a7021c90e3694f9d0336` passed the signed-in [SQLite](forward-sqlite.json) and [SQL Server](forward-sqlserver.json) runs on macOS arm64 with local OrbStack and Linux arm64 containers. SQLite also exercised the ordinary settings rollout in the same workspace. The [incident notice](issuer-revoked.png) covers both recipients. The [desktop](issuer-review.png) and [narrow review](issuer-mobile.png) show the pin and follower before approval.
+
+The disposable issuer report for v3 preserved both original start times, disabled automatic restart and invalidated old deployment and rotation reviews. A failed v4 could not restore the revoked credential. The test stopped the runner during v5, reported v5 revoked while recovery was pending and finished cleanup without restarting the old consumer. A fresh v6 review restored both HTTP authentication checks on the same image digests, with the original pin policy and an unrelated service unchanged. The test checked generated values against stored artifacts, logs and pending records. No live issuer was contacted.
+
+The separate [SQLite Kubernetes check](forward-kubernetes.json) verified the saved stateless application, peer read, scoped secret, runner restart, stale destination, failure cleanup and preserved Docker service in an isolated kind cluster. The cluster was removed. Named secret rotation remains Docker-only. The full first-slice suite and any rollout to the original preview stayed outside this check.
 
 ## Reproduce locally
 

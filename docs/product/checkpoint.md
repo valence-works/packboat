@@ -1,12 +1,16 @@
 # Implementation checkpoint
 
+## Owner-reported credential revocation · local Docker
+
+Local product revision `1823fcc` adds **Shared secrets → Report revocation at issuer**. Packboat blocks new delivery and rollback, flags affected services, leaves running containers in place and disables automatic restart. Failed or interrupted replacements never restart a reported version. An approved replacement preserves the pin policy. The [recovery evidence](../reviews/application-composer/protected-secrets.md#recover-after-revocation-at-the-issuer) includes the signed-in SQLite and SQL Server tests, a narrow-screen review and the separate stateless Kubernetes regression.
+
 ## Protected secret grants and routine rotation · local Docker
 
 On local product revision `1708ed4`, **Applications → Shared secrets** lets a workspace owner grant a named secret to one saved version, service, input and environment. A deployment manager can select Follow or Pin on the saved version without reading the value in Packboat. [Decision 0013](decisions/0013-protected-secret-grants.md) covers reviewed rotations for the same recipient. A new application version requires a fresh grant.
 
 The [signed-in evidence and operator guide](../reviews/application-composer/protected-secrets.md) cover authentication, role boundaries, stale approvals, pinning and recovery while the old credential remains valid. The local Docker, MongoDB and isolated Kubernetes regressions ran separately. The existing preview and its deployments remain unchanged.
 
-Before enabling emergency recovery, settle how to treat containers that already hold a credential reported invalid at the issuer. New delivery and rollback to that credential must be blocked. Named connection changes, combined recovery and equivalent shared configuration on Kubernetes remain open. Staging and publication stay on hold, issue #64 stays open and Elsa GA remains independent.
+Named connection changes, combined recovery and equivalent shared configuration on Kubernetes remain open. Staging and publication stay on hold, issue #64 stays open and Elsa GA remains independent.
 
 ## Named Docker environments and reviewed settings
 
