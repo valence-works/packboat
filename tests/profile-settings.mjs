@@ -88,7 +88,10 @@ with ZipFile(argv[2], 'w') as package:
   assert.equal(duplicated.status(), 400, await duplicated.text())
   assert.match((await duplicated.json()).error, /Token is supplied at runtime/)
   assert.deepEqual(await getProfile(), previous)
-  if (process.argv.includes('--profile-settings')) await checkDraftProtection(actor, id, shadow, profile)
+  if (process.argv.includes('--profile-settings')) {
+    await checkDraftProtection(actor, id, shadow, profile, false, directory)
+    await checkDraftProtection(actor, id, shadow, profile, true, directory)
+  }
   const sparse = {
     CShells: { Shells: {
       north: { Values: { Limit: 0, Flag: false }, Configuration: { Required: { Count: '$value:Overridden' } }, Features: [
@@ -115,7 +118,7 @@ with ZipFile(argv[2], 'w') as package:
   if (original) assert.deepEqual(await (await context.request.get(api + '/operations/' + previous.planId + '/inputs')).body(), original)
 }
 
-async function checkDraftProtection({ api, context, project }, protectedId, shadowId, profile) {
+async function checkDraftProtection({ api, context, project }, protectedId, shadowId, profile, shared, directory) {
   const page = await context.newPage()
   try {
     await page.goto(new URL('/?view=profile&project=' + project.id, api).href)
@@ -130,6 +133,7 @@ async function checkDraftProtection({ api, context, project }, protectedId, shad
     const raw = page.getByLabel('Profile shell settings JSON')
     const unprotected = profile({ Required: { Token: 'private-fixture-a', toKEN: '$value:Runtime', Unrelated: 'keep' } })
     unprotected.CShells.Shells.north.Values = { runtime: 'private-fixture-b', RetryLimit: 3 }
+    if (shared) unprotected.CShells.Shells.north.Features.Required.Label = '$value:RUNTIME'
     unprotected.CShells.Shells.south = {
       Features: { ' Required ': { Token: '$value:Runtime' } }, Values: { Runtime: 'private-fixture-c' },
     }
@@ -140,15 +144,41 @@ async function checkDraftProtection({ api, context, project }, protectedId, shad
     await sections.getByRole('button', { name: 'Configuration' }).click()
     const clean = page.getByRole('button', { name: 'Remove runtime inputs from draft' })
     await clean.waitFor()
-    const saved = await page.evaluate(() => JSON.parse(Object.entries(sessionStorage)
-      .find(([key]) => key.includes('packboat.profile'))[1]))
+    const snapshot = () => page.evaluate(() => JSON.parse(Object.entries(sessionStorage)
+      .find(([key]) => key.includes('packboat.profile'))?.[1] ?? 'null'))
+    if (shared) {
+      const replacement = page.getByLabel('Replacement for north · RUNTIME')
+      await replacement.waitFor()
+      assert.equal(await snapshot(), null)
+      assert.doesNotMatch(await page.getByRole('main').innerText(), /private-fixture/)
+      await page.setViewportSize({ width: 390, height: 900 })
+      await clean.scrollIntoViewIfNeeded()
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      await page.screenshot({ path: resolve(directory, 'shared-replacement-mobile.png') })
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.screenshot({ path: resolve(directory, 'shared-replacement.png') })
+      await replacement.fill('null')
+      await clean.click()
+      await page.getByText(/Use a JSON string/).waitFor()
+      assert.equal(await snapshot(), null)
+      await replacement.fill('"Public label"')
+      await replacement.press('Enter')
+    }
+    const saved = await snapshot()
     assert.ok(saved.draft.packageIds.includes(protectedId))
     assert.doesNotMatch(saved.draft.shellSettings, /private-fixture/)
-    await clean.click()
+    if (!shared) await clean.click()
     await openRaw()
     const cleaned = profile({ Required: { Unrelated: 'keep' } })
     cleaned.CShells.Shells.north.Values = { RetryLimit: 3 }
     cleaned.CShells.Shells.south = { Features: { ' Required ': {} }, Values: {} }
+    if (shared) {
+      cleaned.CShells.Shells.north.Features.Required.Label = '$value:RUNTIME'
+      cleaned.CShells.Shells.north.Values.runtime = 'Public label'
+      assert.deepEqual(JSON.parse(saved.draft.shellSettings), cleaned)
+      await page.reload()
+      await openRaw()
+    }
     assert.deepEqual(JSON.parse(await raw.inputValue()), cleaned)
     const editKey = JSON.stringify(['north', 'Required', 'Items'])
     const memoryKey = JSON.stringify(['north', 'Required'])

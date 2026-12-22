@@ -135,6 +135,7 @@ export function runtimeInputs(source: string, groups: PackageFeatures[]) {
   }
   collect(root)
   let issue: string | undefined
+  const protectedAliases = new Set<string>()
   for (const { feature, field } of protectedFields) {
     const id = feature.id.toLowerCase()
     const property = field.name.toLowerCase()
@@ -154,7 +155,7 @@ export function runtimeInputs(source: string, groups: PackageFeatures[]) {
           const scope = /^(cshells:shells:[^:]+):/.exec(path)?.[1]
           if (scope && typeof value === 'string' && value.startsWith('$value:')) {
             const alias = value.slice('$value:'.length).toLowerCase()
-            for (const source of paths.get(scope + ':values:' + alias) ?? []) delete source.object[source.key]
+            protectedAliases.add(scope + ':values:' + alias)
           }
           delete object[key]
         }
@@ -163,7 +164,36 @@ export function runtimeInputs(source: string, groups: PackageFeatures[]) {
       }
     }
   }
-  if (issue) return { issue, cleaned: printSettingsJson(root) }
+  if (!issue) return
+  // Decide which aliases still have consumers only after removing all runtime fields.
+  const shared = new Map<string, string>()
+  for (const [path, entries] of paths) {
+    const scope = /^(cshells:shells:([^:]+)):(?:configuration|features):/.exec(path)
+    if (!scope) continue
+    for (const { object, key } of entries) {
+      const value = object[key]
+      if (typeof value !== 'string' || !value.startsWith('$value:')) continue
+      const alias = value.slice('$value:'.length)
+      const target = scope[1] + ':values:' + alias.toLowerCase()
+      if (protectedAliases.has(target) && paths.has(target)) shared.set(target, scope[2] + ' · ' + alias)
+    }
+  }
+  for (const path of protectedAliases) {
+    for (const { object, key } of paths.get(path) ?? []) {
+      if (shared.has(path)) object[key] = null
+      else delete object[key]
+    }
+  }
+  const replaceShared = (inputs: FormData) => {
+    let index = 0
+    for (const path of shared.keys()) {
+      const replacement = parseSettingsJson(String(inputs.get(String(index++))))
+      if (replacement === null || isFields(replacement) || Array.isArray(replacement)) throw Error()
+      for (const { object, key } of paths.get(path) ?? []) object[key] = replacement
+    }
+    return printSettingsJson(root)
+  }
+  return { issue, cleaned: printSettingsJson(root), shared: [...shared.values()], replaceShared }
 }
 
 export function protectRemembered(remembered: FeatureMemory | undefined, groups: PackageFeatures[]) {
