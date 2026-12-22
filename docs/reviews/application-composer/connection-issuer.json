@@ -1,0 +1,30 @@
+{
+  "follower": {
+    "container": "b63781c2cb0cf7f1a15d078bd895e6f1d38a2e42b76872f5015fdc1c5687286f",
+    "digest": "sha256:75463129b402098c4479e53d994af4967bdd9d369016c5127b19eb783639d6ae",
+    "version": 3
+  },
+  "pinned": {
+    "container": "c988777fcd81be7a1790bf8b7b0c25a081bc5ebe21b8af2fc5ea85696589c419",
+    "digest": "sha256:75463129b402098c4479e53d994af4967bdd9d369016c5127b19eb783639d6ae",
+    "version": 3
+  },
+  "changed": {
+    "container": "fe68c1ce28af5e3c6a64686e8d165b2b72e36d8e66e6182d51b4a0391a8c2891",
+    "digest": "sha256:75463129b402098c4479e53d994af4967bdd9d369016c5127b19eb783639d6ae",
+    "version": 6
+  },
+  "repinned": {
+    "container": "59a4f1f725f4f8a438f5f77945b2e81cc27ecfe5da0a7f3ec502d637bcc71e7e",
+    "digest": "sha256:75463129b402098c4479e53d994af4967bdd9d369016c5127b19eb783639d6ae",
+    "version": 6
+  },
+  "deniedOldDelivery": true,
+  "automaticRestartDisabled": true,
+  "previousStartUnchanged": true,
+  "failedAttempt": "Replacement required",
+  "interruptedCleanup": true,
+  "approvedPinPreserved": true,
+  "realAuthentication": true,
+  "unrelatedPreserved": true
+}

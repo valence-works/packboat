@@ -1,5 +1,13 @@
 # Implementation checkpoint
 
+## Shared database connections · local Docker
+
+Local product revision `f7a667a` adds **Resources → Shared connection** for a named Docker environment. One review changes the private endpoint for Harbor Notes and Reporting on the same MongoDB server. Each application retains its database allocation, scoped account, role and image digest. Customer Portal keeps its override and its running container. [Decision 0014](decisions/0014-shared-connection-endpoints.md) describes the limits on verified aliases and automatic replacement.
+
+The [operator guide and evidence](../reviews/application-composer/shared-connections.md) cover real MongoDB reads and writes with both portal stores. The SQLite follow-up at `b3831e7` revoked Reporting’s grant after review. Packboat rejected the stale switch before changing any service. The stateless Kubernetes check ran independently on a disposable cluster.
+
+Combined recovery still needs a decision on who can approve recovery if the original owner loses access after a service changes. Kubernetes shared configuration and managed database storage remain open. The existing preview and deployments are unchanged. Staging and publication stay on hold, issue #64 stays open and Elsa GA remains independent.
+
 ## Owner-reported credential revocation · local Docker
 
 Local product revision `1823fcc` adds **Shared secrets → Report revocation at issuer**. Packboat blocks new delivery and rollback, flags affected services, leaves running containers in place and disables automatic restart. Failed or interrupted replacements never restart a reported version. An approved replacement preserves the pin policy. The [recovery evidence](../reviews/application-composer/protected-secrets.md#recover-after-revocation-at-the-issuer) includes the signed-in SQLite and SQL Server tests, a narrow-screen review and the separate stateless Kubernetes regression.
@@ -9,8 +17,6 @@ Local product revision `1823fcc` adds **Shared secrets → Report revocation at 
 On local product revision `1708ed4`, **Applications → Shared secrets** lets a workspace owner grant a named secret to one saved version, service, input and environment. A deployment manager can select Follow or Pin on the saved version without reading the value in Packboat. [Decision 0013](decisions/0013-protected-secret-grants.md) covers reviewed rotations for the same recipient. A new application version requires a fresh grant.
 
 The [signed-in evidence and operator guide](../reviews/application-composer/protected-secrets.md) cover authentication, role boundaries, stale approvals, pinning and recovery while the old credential remains valid. The local Docker, MongoDB and isolated Kubernetes regressions ran separately. The existing preview and its deployments remain unchanged.
-
-Named connection changes, combined recovery and equivalent shared configuration on Kubernetes remain open. Staging and publication stay on hold, issue #64 stays open and Elsa GA remains independent.
 
 ## Named Docker environments and reviewed settings
 

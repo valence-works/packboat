@@ -6,7 +6,7 @@ A workspace owner can deploy the same version to two named environments on an ex
 2. Open **Applications**, open a saved version, choose **Local Docker**, select the environment and review its deployment inputs. The first approval associates that environment with the engine. A workspace owner must approve this step.
 3. Choose **Deploy application**. Repeat in the second environment. Both copies can use the same service and volume names. Open each deployment to see its endpoint. The original **Local** option remains available without setup.
 
-The environment ID scopes the bridge, service aliases, volumes, runner journals and operations. A rename keeps this identity. The same Docker host still controls all containers. An organization requiring a stronger isolation boundary should use separate infrastructure. Local database grants remain scoped to Local.
+The environment ID scopes the bridge, service aliases, volumes, runner journals and operations. A rename keeps this identity. The same Docker host still controls all containers. An organization requiring a stronger isolation boundary should use separate infrastructure. Each environment has its own database grants. [Shared connection changes](shared-connections.md) are available for a workspace server in a named environment.
 
 [Environment decision](../../product/decisions/0012-docker-environments.md) · [Deployments](environment-deployments.png) · [Narrow review](environment-mobile.png)
 
