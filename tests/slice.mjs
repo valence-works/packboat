@@ -155,7 +155,7 @@ qualification: try {
   await writeFile(realm, JSON.stringify(keycloakSource))
   const keycloak = container('-p', '127.0.0.1::8080', '-v', realm + ':/opt/keycloak/data/import/nuplane-realm.json:ro',
     'quay.io/keycloak/keycloak:26.5.6', 'start-dev', '--import-realm')
-  const registry = container('-p', '127.0.0.1::5000', ...(connectionChange ? ['--tmpfs', '/var/lib/registry'] : []), 'registry:2')
+  const registry = container('-p', '127.0.0.1::5000', ...(connectionChange || process.argv.includes('--guided-composer') ? ['--tmpfs', '/var/lib/registry'] : []), 'registry:2')
   const issuer = `http://127.0.0.1:${publishedPort(keycloak, 8080)}/realms/nuplane`
   const repositoryHost = `127.0.0.1:${publishedPort(registry, 5000)}`
 
@@ -328,6 +328,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     Identity__Authority: issuer, Identity__ClientSecret: 'nuplane-local-development', AutomaticBuilds__PollSeconds: '1',
     Feed__ServiceIndex: feedOrigin + '/v3/index.json', Feed__ReadToken: feedToken, Feed__AllowLoopback: 'true',
     Workspace__CredentialKey: workspaceKey, Workspace__DevelopmentRegistry: repositoryHost,
+    ...(process.argv.includes('--guided-composer') && { Composer__Directory: directory }),
     ...(process.argv.includes('--docker-hub') && { Oci__LocalExample: 'harbor-notes' }),
     Berth__Endpoint: observationGate.url, Berth__Token: token, Berth__RequirementsPilot:String(connectionChange),
     Portal__Seed: 'true', Identity__OperatorSubjects__0: '33333333-3333-4333-8333-333333333333', ASPNETCORE_WEBROOT: resolve(root, 'src/Web/dist'),
@@ -537,6 +538,16 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
         runner = start('Runner', runnerPort, runnerEnv)
         await checkHttp(runnerUrl + '/health')
       }) })
+    break qualification
+  }
+  if (process.argv.includes('--guided-composer')) {
+    const { guidedComposer } = await import('./guided-composer.mjs')
+    const org = owner.project.organizationId
+    if (process.env.PACKBOAT_PILOT_SUBNET_SERVICES)
+      docker('network','create','--driver','bridge','--label','io.packboat.services=' + org,
+        '--subnet',process.env.PACKBOAT_PILOT_SUBNET_SERVICES,'packboat-services-' + org.replaceAll('-',''))
+    serviceNetworks.push(org)
+    await guidedComposer({owner,org,portalUrl,directory,docker,containers,localImages,volumes,until,login})
     break qualification
   }
   if (process.argv.includes('--application-composer') || process.argv.includes('--application-definitions')) {

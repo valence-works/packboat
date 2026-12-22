@@ -8,6 +8,9 @@ export function ServiceGraph({nodes, edges, selection, select, chooseEdge}: {
   nodes: Node[]; edges: Edge[]; selection?: string; select: (id:string) => void; chooseEdge: (index:number) => void
 }) {
   const marker = useId()
+  // Show one wire per service pair. All mapped inputs remain individually editable below.
+  const wires = edges.map((edge,i)=>({edge,i})).filter(({edge,i})=>
+    edges.findIndex(e=>e.consumer===edge.consumer && e.provider===edge.provider)===i)
   const byName = new Map(nodes.map(n => [n.name, n]))
   // Place consumers to the left of their providers. Cycles are allowed while editing.
   const level = new Map(nodes.map(n => [n.id,0]))
@@ -32,7 +35,7 @@ export function ServiceGraph({nodes, edges, selection, select, chooseEdge}: {
     <div className="pc-scroll"><div className="pc-layer" style={{width,height}}>
       <svg width={width} height={height} aria-hidden="true">
         <defs><marker id={marker} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10Z" fill="currentColor"/></marker></defs>
-        {edges.map((edge,i) => {
+        {wires.map(({edge,i}) => {
           const a = positions.find(n => n.node.name === edge.consumer), b = positions.find(n => n.node.name === edge.provider)
           if (!a || !b) return null
           const x = a.x+190, y = a.y+49, t = b.y+49, focus = selection === 'link-'+i || selection === a.node.id || selection === b.node.id
@@ -51,7 +54,7 @@ export function ServiceGraph({nodes, edges, selection, select, chooseEdge}: {
         <span><strong>{n.name || 'New service'}</strong><small>{n.meta}</small></span>
         <code title={n.image}>{n.image.split('/').pop() || 'Choose an image'}</code>
       </button>)}
-      {edges.map((edge,i) => {
+      {wires.map(({edge,i}) => {
         const a = positions.find(n => n.node.name === edge.consumer), b = positions.find(n => n.node.name === edge.provider)
         if (!a || !b) return null
         return <button type="button" key={i} className="pc-wire" aria-pressed={selection === 'link-'+i}

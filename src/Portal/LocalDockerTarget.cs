@@ -11,8 +11,8 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
 {
     private static readonly Guid Slot = Guid.Empty;
     public TargetInfo Info => new("local-docker", "Local Docker", runner.Enabled);
-    private ITimeLimitedDataProtector Reviews(Guid org, HttpContext http) =>
-        Tickets(org, http, protection).CreateProtector("container-app.v2." + Info.Id).ToTimeLimitedDataProtector();
+    private ITimeLimitedDataProtector Reviews(Guid org, HttpContext http, string revision) =>
+        Tickets(org, http, protection).CreateProtector("container-app.v2." + Info.Id + revision).ToTimeLimitedDataProtector();
 
     public Task<IResult> ListAsync(Guid org, CancellationToken ct) =>
         runner.ForwardAsync<ApplicationObservation[]>(org, Slot, HttpMethod.Get, Prefix + "applications", null, Results.Ok, ct);
@@ -171,7 +171,9 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
             !app.Connections!.Any(e => e.Provider == m.Service && e.Binding is not null)))
             return Invalid("Connect each resource to a consumer or remove it from this application.");
         if (!app.IsOrdered()) return Invalid("Check service names, unique storage volumes, readiness paths and dependency order.");
-        var ticket = Reviews(org, http).Protect(PortalJson.Encode(new ApplicationRequest(app, starts.ToArray(), draft.Revision)), TimeSpan.FromMinutes(15));
+        var catalog = ComposerCatalog.Read(config, org);
+        if (catalog.Check(app) is { } error) return Invalid(error);
+        var ticket = Reviews(org, http, catalog.Revision).Protect(PortalJson.Encode(new ApplicationRequest(app, starts.ToArray(), draft.Revision)), TimeSpan.FromMinutes(15));
         if (ticket.Length > 512000) return Invalid("This application exceeds the local review size limit.");
         return Results.Ok(new { application = app, ticket, target = placement is null ? null : $"Local Docker · {placement.Name}" });
     }
@@ -180,7 +182,7 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
     {
         if (input.Ticket is not { Length: > 0 and <= 512000 }) return Results.BadRequest();
         ApplicationRequest request;
-        try { request = PortalJson.Decode<ApplicationRequest>(Reviews(org, http).Unprotect(input.Ticket)); }
+        try { request = PortalJson.Decode<ApplicationRequest>(Reviews(org, http, ComposerCatalog.Read(config, org).Revision).Unprotect(input.Ticket)); }
         catch (CryptographicException) { return Changed(); }
         if (request.Application.Environment != placement) return Changed();
         if (request.Application.Connections?.Any(c => c.Binding?.GrantId is not null) == true)

@@ -105,3 +105,9 @@
 .pc-version {display:flex;flex-wrap:wrap;gap:.45rem 1rem;align-items:baseline;padding:.75rem 1.15rem;border-bottom:1px solid var(--pb-line);background:var(--pb-inset)}
 .pc-version .pa-actions {width:100%}
 .pc-saved-date {display:block;margin:.2rem 0}
+
+.pc-catalog,.pc-needs {background:var(--pb-panel);padding:.65rem 1rem;border-top:1px solid var(--pb-line)}
+.pc-needs {display:grid;gap:.65rem}
+.pc-needs small {display:block}
+.pc-needs .pa-row {gap:.4rem;overflow-wrap:anywhere}
+.pc-needs .pa-row + .pa-row {border-top:1px solid var(--pb-line);padding-top:.65rem}

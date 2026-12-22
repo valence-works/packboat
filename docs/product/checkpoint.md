@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Guided application composition · local Docker
+
+[Guide, screenshots and focused checks](../reviews/application-composer/intelligent.md). On the local multi-target branch based on `fb21d75`, choosing or inspecting an image with an approved description reveals its required provider. The canvas explains compatibility and supplies ordinary connections for review. The Docker target checks those connections again against the resolved images. Harbor Notes used a scoped MongoDB database. Orders and Shipping shared Mosquitto or EMQX for live and retained delivery. Unknown images retain manual configuration. The optional workspace catalog is a local experiment. No external publication, staging, release or Elsa 4 GA changes.
+
 ## Saved applications on Docker and Kubernetes · local pilot
 
 [Open the guide, screenshots and receipts](../reviews/application-composer/kubernetes-databases.md). A deployment manager can select a namespace-approved database on the application diagram. The saved version stays portable. Deployment review shows access and ownership. Only the runner accesses the configured namespace. The operator owns the database, actual permissions and immutable credential references.

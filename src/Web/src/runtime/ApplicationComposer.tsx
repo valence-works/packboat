@@ -7,6 +7,7 @@ import { address, blank, connections, imageInput, message, post, type Applicatio
 import { assignments, describe, restore, versionPath, type SavedDefinition } from './definitions'
 import { AssignResource, ResourcePicker } from './ResourcePicker'
 import { ServiceEditor } from './ServiceEditor'
+import { bindings, inspectChoice, needKey, Needs, pending, ProviderPicker, requirements, type Description } from './Guidance'
 import { ServiceGraph } from './ServiceGraph'
 
 export const accessLabel = (grant:DatabaseGrant) => grant.access === 'read' ? 'Read only' : 'Read and write'
@@ -92,6 +93,7 @@ export function ApplicationComposer({client, items, owner, sources, base, quick,
   const [review,setReview] = useState<Review>()
   const [busy,setBusy] = useState(false)
   const [saving,setSaving] = useState(false)
+  const [inspecting,setInspecting] = useState(false)
   const [pinned,setPinned] = useState(() => saved && JSON.stringify(describe(saved.definition.name,services,edges)))
   let changed = false
   if (saved) {
@@ -139,6 +141,7 @@ export function ApplicationComposer({client, items, owner, sources, base, quick,
   const label = (id:string) => ids.get(id)?.requirement || ids.get(id)?.service || 'New service'
   const resolve = (e:Edge) => ({...e,consumer:label(e.consumer),provider:label(e.provider)})
   const graph = [...old,...edges.map(resolve)]
+  const pairs = new Set(graph.map(e=>e.consumer+' → '+e.provider)).size
   const index = selected.startsWith('link-') ? Number(selected.slice(5)) : -1
   const ordinary = services.filter(s => !s.resourceKind)
   const candidates = ordinary.filter(s => !s.launchId)
@@ -146,6 +149,9 @@ export function ApplicationComposer({client, items, owner, sources, base, quick,
   const unbound = candidates.filter(s => !edges.some(e => e.binding && e.consumer === s.key))
   const available = existing?.filter(s => s.status === 'Running' && !s.managedResource && !services.some(d => d.service === s.serviceName))
   const resources = services.length - ordinary.length
+  const catalog = cluster || base ? [] : sources.composer ?? []
+  const needs = requirements(services,edges,catalog)
+  const activeNeed = needs.find(r=>needKey(r.row)===selected)
   const nodes = services.map(s => {
     const node = {id:s.key,name:s.requirement || s.service,image:s.image,database:!!s.resourceKind}
     if (cluster && s.resourceKind) {
@@ -155,7 +161,8 @@ export function ApplicationComposer({client, items, owner, sources, base, quick,
     const meta = base?.members.some(m => m.launch.id === s.launchId) ? 'Running' :
       s.launchId ? 'Shared' : s.requirement && !s.resource ? 'Choose server' :
       s.endpoint === 'none' ? 'Private' : (cluster ? 'Internal ' : 'Local ')+s.endpoint.toUpperCase()
-    return {...node,meta}
+    const requirement = needs.find(r=>r.row===s)
+    return {...node,meta:requirement && pending(requirement) ? 'Needs provider' : meta}
   })
   useEffect(() => {
     const controller = new AbortController()
@@ -172,6 +179,33 @@ export function ApplicationComposer({client, items, owner, sources, base, quick,
   }
   function add(row:Draft) {
     setServices([...services,row]); choose(row.key); setCanvas(true)
+  }
+  async function addChoice(entry:Description, existing?:Draft) {
+    setInspecting(true);setError('')
+    try {
+      const row = existing ?? await inspectChoice(client,sources,entry,services)
+      const req = entry.image.offer && activeNeed
+      const extra = req ? bindings(req,row,entry,edges) : []
+      if (!existing) {
+        const empty = services.find(d=>!d.image && !d.service && !d.variables.length && !d.mount && !d.volume &&
+          !d.user && !d.port && d.endpoint==='none' && d.path==='/' && !d.check && d.restart==='no' &&
+          !edges.some(e=>e.provider===d.key || e.consumer===d.key))
+        setServices(empty ? services.map(d=>d===empty ? row : d) : [...services,row])
+      }
+      setEdges([...edges,...extra])
+      const next = needs.find(r=>r!==req && pending(r))
+      if (entry.image.need) choose(needKey(row))
+      else if (req && !row.resourceKind) choose(needKey(next?.row ?? req.row))
+      else choose(row.key)
+    } catch (reason) {setError(message(reason))}
+    finally {setInspecting(false)}
+  }
+  function disconnectNeed() {
+    if (!activeNeed) return
+    const {row,need,provider} = activeNeed
+    const next = edges.filter(e=>e.consumer!==row.key || e.variable!==need.host && e.variable!==need.port)
+    if (provider?.resourceKind && !next.some(e=>e.provider===provider.key)) setServices(services.filter(d=>d!==provider))
+    setEdges(next);choose(row.key)
   }
   function connect() {
     const consumer = current && candidates.includes(current) ? current : candidates[0]
@@ -227,6 +261,11 @@ export function ApplicationComposer({client, items, owner, sources, base, quick,
         select(receipt.application.id)
         return
       }
+      const unresolved = needs.find(pending)
+      if (unresolved) {
+        setCanvas(true);choose(needKey(unresolved.row))
+        throw Error('Connect '+unresolved.row.service+' to '+unresolved.need.name+' before review.')
+      }
       if (!saved && !base) {
         const unassigned = services.find(d => d.requirement && !d.resource && !d.launchId)
         if (unassigned) {
@@ -277,7 +316,7 @@ export function ApplicationComposer({client, items, owner, sources, base, quick,
   const editor = current && <ServiceEditor key={current.key} grants={grants} cluster={cluster} sources={sources.sources} draft={current} client={client} change={change}
     locked={!!fixed} remove={!fixed && services.length>1 ? () => askRemoval(true) : undefined}
     connect={ordinary.length>1 && !current.launchId ? connect : undefined}/>
-  return <fieldset className="pc-compose" disabled={busy || saving}>
+  return <fieldset className="pc-compose" disabled={busy || saving || inspecting}>
     <div className="pa-row pc-top">
       <label>Application name<input className="field" placeholder={services[0]?.service || 'Defaults to service name'} disabled={!!base} value={name} onChange={e => setName(e.target.value)}/></label>
       {saved && targets.length > 1 ? <label>Deployment target<select className="field" value={target} onChange={e=>changeDestination(e.target.value,'')}>{targets.map(t=><option key={t.id} value={t.id}
@@ -312,13 +351,20 @@ export function ApplicationComposer({client, items, owner, sources, base, quick,
           onClick={() => {setResourceConsumer(current && unbound.includes(current) ? current.key : unbound[0].key);choose('resource')}}>Add resource</button>}
         {!saved && <button type="button" className="secondary" onClick={() => choose('existing')}>Use existing</button>}
         <button type="button" className="secondary" onClick={connect} disabled={ordinary.length<2 || !candidates.length}>Connect</button>
-        <small>{ordinary.length} service{ordinary.length !== 1 && 's'}{resources > 0 && <> · {resources} resource{resources !== 1 && 's'}</>} · {graph.length} connection{graph.length !== 1 && 's'}</small>
+        <small>{ordinary.length} service{ordinary.length !== 1 && 's'}{resources > 0 && <> · {resources} resource{resources !== 1 && 's'}</>} · {pairs} connection{pairs !== 1 && 's'}</small>
       </div>
-      <ServiceGraph nodes={nodes} edges={graph} select={choose} selection={selected} chooseEdge={link}/>
+      {!editing && catalog.some(d=>d.image.need) && <div className="pa-actions pc-catalog">
+        <small role="status">{inspecting ? 'Checking image…' : 'Local images'}</small>
+        {catalog.filter(d=>d.image.need).map(d=><button type="button" key={d.image.service}
+          className="pc-text" onClick={()=>addChoice(d)}>{d.image.name}</button>)}
+      </div>}
+      <Needs items={needs} choose={choose}/>
+      <ServiceGraph nodes={nodes} edges={graph} select={choose} selection={activeNeed?.row.key ?? selected} chooseEdge={link}/>
       <small className="pc-help">Select a service to configure it. Connect sends an address to a consumer through an environment variable.</small>
       </div>
       <div className="pc-inspector">
-        {confirmRemoval && current ? <div className="pc-fields">
+        {activeNeed ? <ProviderPicker item={activeNeed} rows={services} catalog={catalog} connect={addChoice}
+          close={()=>choose(activeNeed.row.key)} disconnect={disconnectNeed}/> : confirmRemoval && current ? <div className="pc-fields">
           <h3>Remove {current.service || 'this service'} from the draft?</h3>
           <p>Its connections will be cleared. Running containers stay unchanged.</p>
           <button type="button" className="primary" onClick={() => {
@@ -373,6 +419,8 @@ export function ApplicationComposer({client, items, owner, sources, base, quick,
         </div> : index>=0 ? <p>Existing connection · {graph[index]?.consumer} → {graph[index]?.provider}</p> : editor}
       </div>
     </div> : <div className="pc-quick">{editor}
+      {needs.some(pending) && <button className="secondary" type="button" onClick={()=>{setCanvas(true);choose(needKey(needs[0].row))}}>
+        Choose provider for {needs[0].need.name}</button>}
       <button className="pc-text" type="button" onClick={() => setCanvas(true)}>Open on canvas to add services →</button>
       {actions}</div>}
   </fieldset>
