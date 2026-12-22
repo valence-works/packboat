@@ -1,10 +1,16 @@
 # Implementation checkpoint
 
+## Protected secret grants and routine rotation · local Docker
+
+On local product revision `1708ed4`, **Applications → Shared secrets** lets a workspace owner grant a named secret to one saved version, service, input and environment. A deployment manager can select Follow or Pin on the saved version without reading the value in Packboat. [Decision 0013](decisions/0013-protected-secret-grants.md) covers reviewed rotations for the same recipient. A new application version requires a fresh grant.
+
+The [signed-in evidence and operator guide](../reviews/application-composer/protected-secrets.md) cover authentication, role boundaries, stale approvals, pinning and recovery while the old credential remains valid. The local Docker, MongoDB and isolated Kubernetes regressions ran separately. The existing preview and its deployments remain unchanged.
+
+Before enabling emergency recovery, settle how to treat containers that already hold a credential reported invalid at the issuer. New delivery and rollback to that credential must be blocked. Named connection changes, combined recovery and equivalent shared configuration on Kubernetes remain open. Staging and publication stay on hold, issue #64 stays open and Elsa GA remains independent.
+
 ## Named Docker environments and reviewed settings
 
 On local product revision `ad7790a`, a workspace owner can deploy the same saved application to isolated named Docker environments, open **Applications → Shared settings**, and change an ordinary value across opted-in services. Follow, Pin, Override and Reset keep the saved application immutable. The [signed-in evidence](../reviews/application-composer/environments.md) covers SQLite and SQL Server, real Docker responses, separate networks and volumes, stale approval, failed readiness, recovery after interruption and a fresh isolated Kubernetes regression with SQLite. Kubernetes shared settings remain open.
-
-Next, a grant for one named secret covers reviewed rotations for a specific saved application version, service, input and environment. A new application version requires a new grant. Then qualify named connections and combined recovery. The existing preview and deployments remain untouched. Staging and publication stay on hold, issue #64 stays open and Elsa GA remains independent.
 
 ## Read-only access for a saved application · local Docker
 
