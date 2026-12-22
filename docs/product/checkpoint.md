@@ -1,5 +1,13 @@
 # Implementation checkpoint
 
+## Saved applications on Docker and Kubernetes · local pilot
+
+[Open the guide, screenshots and receipts](../reviews/application-composer/kubernetes-databases.md). A deployment manager can select a namespace-approved database on the application diagram. The saved version stays portable. Deployment review shows access and ownership. Only the runner accesses the configured namespace. The operator owns the database, actual permissions and immutable credential references.
+
+The local runs used macOS 27.0.1 arm64, Docker 29.8.2, Linux arm64, kind 0.30.0 and Kubernetes 1.33.4. The SQLite database pilot at `8889c76` and the SQL Server database pilot at `ef794eb` ran Harbor Notes, Reporting and Customer Portal on the same saved versions and image digests across targets. Each used a separate local MongoDB instance per target. The reader saw the writer’s notes and could not write. The third application kept its own data. A replacement missing its Secret failed, the original survived a runner restart, and a reviewed replacement using a second endpoint read the same data. The test refused stale approvals and kept the operator’s resources intact during application removal. The separate relay and quick composer checks passed at `cb4a11a`.
+
+Use side-by-side replacement only for applications that allow concurrent versions. The coordinated settings, secret and endpoint rollout workflow remains Docker-only. The namespace pilot does not provision storage, switch external traffic or rotate database accounts. Full-suite and independent review remain outside this local qualification. The existing preview is on its original revision. No live deployment, publication or release changes. Keep #64 open and staging on hold. Elsa 4 GA remains independent.
+
 ## Reviewed rollout recovery · local Docker
 
 The [recovery walkthrough and evidence](../reviews/application-composer/rollout-recovery.md) cover product `4cef834` and the corrected combined test at `73b1505`. Any current workspace owner can review the actual services and approve recovery. A change of approver stops further work until a fresh review. The previous credential cannot be restarted after its owner reports revocation.

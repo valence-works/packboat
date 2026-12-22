@@ -1,6 +1,6 @@
 # Running a saved version on two local targets
 
-A deployment manager can open a saved, stateless application and choose **Deployment target → Kubernetes**. The first target stays selected until explicitly changed. Changing target clears deployment secrets, volume names and server choices. Review the namespace, version, private addresses, images and readiness checks. Choose **Deploy application** to create a second deployment. Both deployments appear under **Applications**. Removing one preserves the other.
+A deployment manager can open a saved application without persistent mounts and choose **Deployment target → Kubernetes**. The first target stays selected until explicitly changed. Changing target clears deployment secrets, volume names and server choices. Review the namespace, version, private addresses, images and readiness checks. Choose **Deploy application** to create a second deployment. Both deployments appear under **Applications**. Removing one preserves the other.
 
 ![The same application ready on Docker and Kubernetes](kubernetes-running.png)
 
@@ -41,4 +41,4 @@ The [SQLite result](kubernetes-result.json) and first runner module are in `8818
 
 ## Limits
 
-Local, existing targets only. Kubernetes currently accepts saved stateless versions with public or preloaded images and numeric user IDs or the image default. Standalone Pods preserve explicit restart policies. There is no automatic replacement of deleted Pods, external routing, storage provisioning, private pull credential distribution or managed database binding on this target yet. General configuration rollout and recovery are separate work. The original preview and release environments are unchanged.
+Local, existing targets only. Kubernetes accepts saved workloads with public or preloaded images and numeric user IDs or the image default. A [database assignment](kubernetes-databases.md) can use an existing MongoDB Service and operator-owned access grant. Standalone Pods preserve explicit restart policies. There is no automatic replacement of deleted Pods, external routing, storage provisioning, private pull credential distribution or managed database provisioning. Changes to operator grants use separate reviewed deployments. The coordinated Docker rollout workflow remains specific to Docker. The original preview and release environments are unchanged.

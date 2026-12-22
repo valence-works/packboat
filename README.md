@@ -16,9 +16,9 @@ Use **Workbench → Resources** to create a workspace database server. In **Comp
 
 To reuse a design, inspect each image and choose **Save version**. Reopen it under **Saved applications** and supply the deployment's secrets, volumes and database servers. **Save new version** leaves running containers unchanged. [See the version walkthrough](docs/reviews/application-composer/versions.md).
 
-Run that version in separate [named Docker environments](docs/reviews/application-composer/environments.md) by choosing an environment when deploying. A workspace owner can open **Applications → Shared settings** to review one ordinary setting across services in that environment.
+Run that version in separate [named Docker environments](docs/reviews/application-composer/environments.md) by choosing an environment when deploying. A workspace owner can open **Applications → Shared settings** to review a setting across services in that environment. [Recover a stopped rollout](docs/reviews/application-composer/rollout-recovery.md) to see which replacements passed readiness and how another workspace owner can take over.
 
-With the [optional local Kubernetes runner](docs/reviews/application-composer/kubernetes.md), open a saved stateless version and choose **Deployment target** to run the same design in a dedicated namespace. Local Docker stays available.
+With the [optional local Kubernetes runner](docs/reviews/application-composer/kubernetes.md), open a saved version without persistent mounts and choose **Deployment target** to run the same design in a dedicated namespace. Assign an [existing MongoDB database](docs/reviews/application-composer/kubernetes-databases.md) by selecting its node. The namespace operator manages access. Local Docker stays available.
 
 ## Work from projects and environments
 
