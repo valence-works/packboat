@@ -130,6 +130,9 @@ async function checkDraftProtection({ api, context, project }, protectedId, shad
     const raw = page.getByLabel('Profile shell settings JSON')
     const unprotected = profile({ Required: { Token: 'private-fixture-a', toKEN: '$value:Runtime', Unrelated: 'keep' } })
     unprotected.CShells.Shells.north.Values = { runtime: 'private-fixture-b', RetryLimit: 3 }
+    unprotected.CShells.Shells.south = {
+      Features: { ' Required ': { Token: '$value:Runtime' } }, Values: { Runtime: 'private-fixture-c' },
+    }
     await raw.fill(JSON.stringify(unprotected))
     await sections.getByRole('button', { name: 'Packages' }).click()
     await openLibrary()
@@ -145,6 +148,7 @@ async function checkDraftProtection({ api, context, project }, protectedId, shad
     await openRaw()
     const cleaned = profile({ Required: { Unrelated: 'keep' } })
     cleaned.CShells.Shells.north.Values = { RetryLimit: 3 }
+    cleaned.CShells.Shells.south = { Features: { ' Required ': {} }, Values: {} }
     assert.deepEqual(JSON.parse(await raw.inputValue()), cleaned)
     const editKey = JSON.stringify(['north', 'Required', 'Items'])
     const memoryKey = JSON.stringify(['north', 'Required'])

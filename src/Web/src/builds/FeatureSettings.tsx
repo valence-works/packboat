@@ -141,10 +141,13 @@ export function runtimeInputs(source: string, groups: PackageFeatures[]) {
     const prefix = id + ':' + property
     for (const [path, entries] of paths) {
       const shell = /^cshells:shells:[^:]+:(configuration|features):(.*)$/.exec(path)
+      // CShells trims the feature name in maps, just as it does for named array entries.
+      const map = shell?.[1] === 'features' ? /^([^:]+):(.*)$/.exec(shell[2]) : null
+      const sameFeature = map?.[1].trim() === id && map[2] === property
       const array = /^(cshells:shells:[^:]+:features:\d+):(?:settings:)?(.*)$/.exec(path)
       const names = array ? paths.get(array[1] + ':name') : undefined
       const sameEntry = array?.[2] === property && names?.some(name => String(name.object[name.key]).trim().toLowerCase() === id)
-      if (path === prefix || shell?.[2] === prefix || sameEntry) {
+      if (path === prefix || shell?.[2] === prefix || sameFeature || sameEntry) {
         for (const { object, key } of entries) {
           // A runtime-only setting can point at a shell-local value. Do not retain its payload in a saved draft.
           const value = object[key]
