@@ -4,7 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
-export async function proveComposer({ owner, other, org, portalUrl, directory, docker, containers, localImages, kubernetes, restartRunner }) {
+export async function proveComposer({ owner, other, org, portalUrl, directory, docker, containers, localImages, kubernetes, restartRunner, newBuilder }) {
   const page = await owner.context.newPage()
   const root = portalUrl+'/api/orgs/'+org+'/runtime'
   const read = async path => (await page.request.get(root+path)).json()
@@ -26,7 +26,9 @@ CMD ["node","/relay.mjs"]
     import {createServer} from 'node:http'
     process.on('SIGTERM',()=>process.exit(0))
     createServer(async (_,res) => {
-      const {FIRST_URL,SECOND_URL,MESSAGE} = process.env
+      const {FIRST_URL,SECOND_URL,MESSAGE,SERVICE_TOKEN} = process.env
+      if (SERVICE_TOKEN && SERVICE_TOKEN.length!==48) return res.writeHead(503).end()
+      if (_.url==='/authorized') return res.writeHead(SERVICE_TOKEN && _.headers.authorization==='Bearer '+SERVICE_TOKEN?204:403).end()
       if (MESSAGE==='refuse-report' && !FIRST_URL) return res.writeHead(503).end()
       if (MESSAGE==='wait-for-restart') await new Promise(resolve=>setTimeout(resolve,30000))
       try {
@@ -168,7 +170,7 @@ CMD ["node","/relay.mjs"]
       if (process.argv.includes('--docker-environments')) {
         const { proveEnvironments } = await import('./docker-environments.mjs')
         await proveEnvironments({owner,other,org,portalUrl,directory,docker,page,root,read,post,screen,submit,field,link,button,
-          first,path,key,provider,consumer,deployed,restartRunner})
+          first,path,key,provider,consumer,deployed,restartRunner,newBuilder})
       }
       const newVersion = await post(library,{parent:second.reference,definition:{...second.definition,name:'Another version'}})
       assert.equal(newVersion.status(),200)

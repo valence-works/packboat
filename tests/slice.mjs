@@ -550,7 +550,14 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
       runner = start('Runner',runnerPort,runnerEnv)
       await checkHttp(runnerUrl+'/health')
     }
-    await proveComposer({ owner, other:contoso, org, portalUrl, directory, docker, containers, localImages, kubernetes, restartRunner })
+    const newBuilder = async () => {
+      const invitation = await command(owner, `/api/orgs/${org}/invitations`, {email:'pilot-dev@example.invalid'})
+      assert.equal(invitation.status(),201)
+      const builder = await login('pilot-dev')
+      assert.equal((await command(builder,redeemPath,{token:(await invitation.json()).token})).status(),200)
+      return builder
+    }
+    await proveComposer({ owner, other:contoso, org, portalUrl, directory, docker, containers, localImages, kubernetes, restartRunner, newBuilder })
     break qualification
   }
   if (process.argv.includes('--docker-hub')) {

@@ -79,6 +79,8 @@ internal sealed class LocalBerthClient(HttpClient http, IWebHostEnvironment envi
             using var response = await http.SendAsync(request, ct);
             return response.StatusCode switch
             {
+                HttpStatusCode.Conflict when path.EndsWith("/secrets", StringComparison.Ordinal) =>
+                    Results.Conflict(new { error = "Check access, current revisions and active consumers. Refresh and review the secret again." }),
                 HttpStatusCode.Conflict when path.EndsWith("/settings", StringComparison.Ordinal) || path.EndsWith("/settings/recover", StringComparison.Ordinal) =>
                     Results.Conflict(new { error = "A setting or service changed, or another operation is in progress. Refresh and review again." }),
                 HttpStatusCode.Conflict when path.StartsWith("kubernetes/", StringComparison.Ordinal) =>

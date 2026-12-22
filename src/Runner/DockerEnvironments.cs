@@ -33,6 +33,9 @@ internal sealed partial class LocalBerths
             return await next(context);
         });
         static LocalBerths Runtime(HttpContext http) => (LocalBerths)http.Items[typeof(LocalBerths)]!;
+        scoped.MapGet("/secrets", (Guid org, HttpContext http, CancellationToken ct) => Runtime(http).SecretSnapshotAsync(org, ct));
+        scoped.MapPost("/secrets", (Guid org, HttpContext http, SecretCommand command, CancellationToken ct) =>
+            Runtime(http).ChangeSecretAsync(org, command, ct));
         scoped.MapGet("/settings", (Guid org, HttpContext http, CancellationToken ct) => Runtime(http).SettingsAsync(org, ct));
         scoped.MapPost("/settings", (Guid org, HttpContext http, SettingChange change, CancellationToken ct) =>
             Runtime(http).BeginSettingsAsync(org, change, null, ct));
@@ -49,5 +52,5 @@ internal sealed partial class LocalBerths
     }
 
     private LocalBerths ForEnvironment(Guid org, Guid id, string engine) => environments.GetOrAdd((org, id), _ =>
-        new LocalBerths(paths, registry, configuration, lifetime, logger, providers) { environmentId = id, environmentEngine = engine });
+        new LocalBerths(paths, registry, configuration, lifetime, logger, providers, secrets) { environmentId = id, environmentEngine = engine });
 }

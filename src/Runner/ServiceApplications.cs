@@ -152,6 +152,7 @@ internal sealed partial class LocalBerths
                     if (storage.State != volume.State || storage.VolumeId is { } previousId && previousId != volume.Id) return null;
                 }
             }
+            if (!ResolveProtectedInputs(org, request)) return null;
             if (request.Starts.Length == 0) return SaveGroup(org, app, "Active");
             return BeginGroup(org, app, "Deploying", async deadline =>
             {

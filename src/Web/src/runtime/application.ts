@@ -9,7 +9,9 @@ export type Member = {
 }
 export type Binding = { id?:string; grantId?:string|null; requirement?:string; scope:string; prefix:string; database?:string; username?:string; previousScope?:string | null; allocation?:{id:string} }
 export type Edge = { binding?:Binding | null; consumer: string; provider: string; variable: string; format: 'host'|'host-port'|'port'|'http'|'https'|'tcp'; port: number | null }
-export type Application = { environment?:{id:string;name:string;revision:number;firstUse:boolean}; definition?:VersionRef; resourceOnly?:boolean; id: string; revision: string; name: string; members: Member[]; connections?: Edge[] | null }
+export type SecretOption = { id:string; name:string; service:string; variable:string; current:number; versions:number[] }
+export type SecretLink = { service:string; variable:string; grant:string; source:string; sourceName:string; version:number; pinned:boolean }
+export type Application = { secretLinks?:SecretLink[]; environment?:{id:string;name:string;revision:number;firstUse:boolean}; definition?:VersionRef; resourceOnly?:boolean; id: string; revision: string; name: string; members: Member[]; connections?: Edge[] | null }
 export type Receipt = { application: Application; phase: string; error?: string }
 export type DockerEnvironment = {id:string;name:string;assigned:boolean;compatible:boolean}
 export type Target = {id:string; name:string; enabled:boolean; environments?:DockerEnvironment[]}
@@ -17,7 +19,7 @@ export type Observation = { target?:Target; receipt: Receipt; status: string; st
 export type Review = { application: Application; ticket: string; target?:string }
 export type Client = { root: string; token: string; target?:string; environmentId?:string }
 export type ImageInfo = { source: ExternalImage; ports: number[]; volumes: string[]; variables: string[] }
-export type Variable = { name: string; value: string; secret: boolean }
+export type Variable = { name: string; value: string; secret: boolean; grant?:string; pin?:number }
 export type Draft = {
   readOnly?: {consumer:string;grantId:string}[]
   pin?: ImagePin; requirement?:string

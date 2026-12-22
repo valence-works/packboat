@@ -131,6 +131,10 @@ export async function proveEnvironments(ctx) {
       const {proveSettings}=await import('./shared-settings.mjs')
       await proveSettings({...ctx,staging,production,stage,prod,suffix,observe,request,open,get,check})
     }
+    if(process.argv.includes('--protected-secrets')) {
+      const {proveSecrets}=await import('./protected-secrets.mjs')
+      await proveSecrets({...ctx,staging,production,stage,prod,suffix,observe,request,open,get,check})
+    }
     await open(stage.deployment)
     await button('Remove application').press('Enter')
     await submit('Confirm removal','/'+stage.deployment+'/remove'+suffix(staging))

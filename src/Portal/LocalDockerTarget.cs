@@ -51,7 +51,7 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
         ReviewCoreAsync(org, draft, http, ct, null);
 
     private async Task<IResult> ReviewCoreAsync(Guid org, ApplicationDraft draft, HttpContext http, CancellationToken ct,
-        DefinitionReference? definition, Dictionary<string, DatabaseGrant>? grants = null)
+        DefinitionReference? definition, Dictionary<string, DatabaseGrant>? grants = null, SecretLink[]? links = null)
     {
         if (draft.Name is not { Length: > 0 and <= 80 } || draft.Name.Trim() != draft.Name || draft.Name.Any(char.IsControl))
             return Invalid("Enter an application name of up to 80 characters.");
@@ -165,7 +165,7 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
         }
 
         var app = new ContainerApplication(draft.ApplicationId ?? Guid.NewGuid(), draft.Name, members.ToArray(),
-            Connections: [.. original?.Application.Connections ?? [], .. connections], Revision: Guid.NewGuid(), ResourceOnly: draft.ResourceOnly) { Definition = definition ?? original?.Application.Definition, Environment = placement };
+            Connections: [.. original?.Application.Connections ?? [], .. connections], Revision: Guid.NewGuid(), ResourceOnly: draft.ResourceOnly) { Definition = definition ?? original?.Application.Definition, Environment = placement, SecretLinks = links };
         if (!app.ResourceOnly && app.Members.Any(m => m.ResourceKind is not null &&
             !app.Connections!.Any(e => e.Provider == m.Service && e.Binding is not null)))
             return Invalid("Connect each resource to a consumer or remove it from this application.");

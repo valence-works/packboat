@@ -26,6 +26,7 @@ export function EnvironmentSettings({client,environments,change,close}:Props) {
   const [refresh,load] = useState(0)
   const [selected,select] = useState<string>()
   const [busy,working] = useState(false)
+  const [editing,markEditing] = useState(false)
   const [pending,setPending] = useState<Outcome>()
   useEffect(()=>{
     const controller = new AbortController()
@@ -43,7 +44,7 @@ export function EnvironmentSettings({client,environments,change,close}:Props) {
     void read()
     return ()=>{ controller.abort(); clearTimeout(timer) }
   },[root,environmentId,refresh])
-  function reload() { setError(''); setSnapshot(undefined); load(x=>x+1) }
+  function reload() { markEditing(false); setError(''); setSnapshot(undefined); load(x=>x+1) }
   async function send(path:string,body:unknown,name?:string) {
     working(true)
     try {
@@ -57,7 +58,7 @@ export function EnvironmentSettings({client,environments,change,close}:Props) {
   const sources = snapshot?.catalog.sources ?? []
   const current = sources.find(s=>s.name===(selected ?? snapshot?.catalog.suggested ?? sources[0]?.name))
   const blocked = busy || outcome?.status==='Applying' || outcome?.status==='Recovery'
-  return <div className="pc-fields">
+  return <div className="pc-fields" onChange={()=>markEditing(true)}>
     <div className="pc-two">
       <label>Environment<select className="field" disabled={busy} value={environmentId} onChange={e=>change(e.target.value)}>
         {environments.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}
@@ -69,7 +70,7 @@ export function EnvironmentSettings({client,environments,change,close}:Props) {
     </div>
     {error && <div role="alert" className="notice">{error} <button className="secondary" onClick={reload}>Refresh</button></div>}
     {!snapshot && !outcome && !error && <p role="status">Loading settings…</p>}
-    {outcome && <div role="status" className={['Recovery','Restored'].includes(outcome.status)?'notice':'pa-review'}>
+    {outcome && (!editing || blocked) && <div role="status" className={['Recovery','Restored'].includes(outcome.status)?'notice':'pa-review'}>
       <strong>{environment.name} · {outcome.status}</strong> {outcome.message}{' '}
       {outcome.status==='Recovery' && <button className="secondary" disabled={busy} onClick={()=>
         send('/settings/recover',{operation:outcome.operation},selected).catch(reason=>setError(message(reason)))}>Recover services</button>}
@@ -93,7 +94,7 @@ function Editor({snapshot,current,environment,client,close,refresh,apply}:{
   const [busy,working] = useState(false)
   const [error,setError] = useState('')
   const input = (slot:Slot,mode:string,extra:Partial<Choice>={}) =>
-    setChoices(old=>({...old,[key(slot)]:{slot,mode,...extra}}))
+    { setError(''); setChoices(old=>({...old,[key(slot)]:{slot,mode,...extra}})) }
   async function act() {
     working(true)
     setError('')

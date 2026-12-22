@@ -18,11 +18,13 @@ var storage = new ArtifactPaths(builder.Configuration["Portal:Artifacts"]
 var registry = builder.Configuration["Runner:Registry"]
     ?? throw new InvalidOperationException("Set Runner:Registry to a test registry host and port.");
 builder.Services.AddSingleton(storage);
+builder.Services.AddDataProtection();
+builder.Services.AddSingleton<IEnvironmentSecretStore, LocalEnvironmentSecretStore>();
 builder.Services.AddSingleton<IImageBuildProvider, RivetlineBuildProvider>();
 builder.Services.AddSingleton(services => new ImageOperations(storage, registry, services.GetRequiredService<IImageBuildProvider>()));
 builder.Services.AddSingleton<IResourceProvider, MongoDatabase>();
 builder.Services.AddSingleton<LocalBerths>(services => new(storage, registry, builder.Configuration,
-    services.GetRequiredService<IHostApplicationLifetime>(), services.GetRequiredService<ILogger<LocalBerths>>(), services.GetServices<IResourceProvider>()));
+    services.GetRequiredService<IHostApplicationLifetime>(), services.GetRequiredService<ILogger<LocalBerths>>(), services.GetServices<IResourceProvider>(), services.GetRequiredService<IEnvironmentSecretStore>()));
 builder.Services.AddSingleton<LocalMonitoring>();
 builder.Services.AddSingleton<JobJournal>();
 KubernetesTarget.Register(builder.Services, builder.Configuration);

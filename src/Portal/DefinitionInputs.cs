@@ -15,7 +15,7 @@ internal static class DefinitionInputs
             input.Secrets.Length != definition.Services.Sum(s => s.Settings.Count(v => v.Secret)) ||
             input.Storage.Length != definition.Services.Count(s => s.Mount is not null) ||
             input.Resources.Length != definition.Resources.Length ||
-            input.Secrets.Any(s => s is null) || input.Resources.Any(r => r is null) || input.Storage.Any(s => s is null))
+            input.Secrets.Any(s => s is null || s.Grant is not null || s.Pin is not null) || input.Resources.Any(r => r is null) || input.Storage.Any(s => s is null))
             return null;
         var members = new List<ServiceDraft>();
         foreach (var service in definition.Services)

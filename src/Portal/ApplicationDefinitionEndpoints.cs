@@ -5,7 +5,8 @@ using Nuplane.Portal.Persistence;
 namespace Nuplane.Portal;
 
 internal sealed record SaveDefinition(ApplicationDefinition Definition, DefinitionReference? Parent = null);
-internal sealed record SecretInput(string Service, string Name, string Value);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record SecretInput(string Service, string Name, string? Value, Guid? Grant = null, int? Pin = null);
 internal sealed record StorageInput(string Service, string Name);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record ReadAssignment(string Consumer, Guid GrantId);

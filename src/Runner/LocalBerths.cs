@@ -6,7 +6,7 @@ using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal.Runner;
 
-internal sealed partial class LocalBerths(ArtifactPaths paths, string registry, IConfiguration configuration, IHostApplicationLifetime lifetime, ILogger<LocalBerths> logger, IEnumerable<IResourceProvider> providers)
+internal sealed partial class LocalBerths(ArtifactPaths paths, string registry, IConfiguration configuration, IHostApplicationLifetime lifetime, ILogger<LocalBerths> logger, IEnumerable<IResourceProvider> providers, IEnvironmentSecretStore secrets)
 {
     private readonly WorkbenchProjectionAuthority workbench = new(configuration);
 

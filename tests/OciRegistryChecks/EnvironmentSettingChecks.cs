@@ -36,6 +36,21 @@ internal static class EnvironmentSettingChecks
         Check(Review(new SettingChoice(primary, "Reset")) is { Updates:[{ Before:"info", After:"trace" }] });
         Check(Review(new SettingChoice(secondary, "Saved")) is { Updates:[{ Before:"warn", After:"info" }] });
         Check(catalog.Sources.Single().Values.SequenceEqual(["info","debug"]));
+        var saved = new DefinitionReference(Guid.NewGuid(), 1);
+        var grant = new SecretGrant(Guid.NewGuid(), new(saved, "worker", "AUTH"));
+        var source = new SharedSecret(Guid.NewGuid(), "AUTH_KEY", 1,
+            [new(1, Guid.NewGuid()), new(2, Guid.NewGuid())], [grant]);
+        var use = new SecretLink("worker", "AUTH", source.Id, grant.Id, 1, source.Versions[0].Reference, false, source.Name);
+        Check(source.Permits(use, saved));
+        Check(!source.Permits(use with { SourceName = "DIFFERENT" }, saved));
+        Check(!source.Permits(use, saved with { Version = 2 }));
+        Check(!source.Permits(use with { Service = "other" }, saved));
+        Check(!source.Permits(use with { Variable = "OTHER" }, saved));
+        Check(!source.Permits(use with { Reference = Guid.NewGuid() }, saved));
+        Check(!(source with { Grants = [grant with { Revoked = true }] }).Permits(use, saved));
+        Check(!(source with { Versions = [source.Versions[0] with { Revoked = true }] }).Permits(use, saved));
+        Check(SecretPlan.Review(source, []) is { Release.Version:2, Blocked:false });
+        Check(SecretPlan.Review(source with { Current = 2 }, []) is null);
         Console.WriteLine("Shared inputs, selection precedence, immutable revisions, reset, no-op and blocked changes passed.");
     }
 }

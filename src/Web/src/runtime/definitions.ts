@@ -60,7 +60,7 @@ export function restore(definition:Definition, sources:RuntimeSources) {
 
 export function assignments(rows:Draft[], definition:Definition) {
   return {
-    secrets:rows.flatMap(d => d.variables.filter(v => v.secret).map(v => ({service:d.service,name:v.name,value:v.value}))),
+    secrets:rows.flatMap(d => d.variables.filter(v => v.secret).map(v => ({service:d.service,name:v.name,value:v.grant?null:v.value,grant:v.grant,pin:v.pin}))),
     storage:rows.filter(d => d.mount.trim()).map(d => ({service:d.service,name:d.volume.trim()})),
     resources:rows.filter(d => d.resourceKind).map((d,i) => {
       if (!d.launchId && !d.resource) throw Error('Choose a server for '+definition.resources[i].name+'.')

@@ -3,7 +3,7 @@ import { request } from '../api'
 import { EntityIcon, Panel } from '../design/Primitives'
 import type { ContainerService, RuntimeSources } from './registryImage'
 import { address, blank, connections, imageInput, message, post, type Application, type Client, type Draft,
-  type Edge, type Observation, type Member, type Receipt, type Review, type Target } from './application'
+  type Edge, type Observation, type Member, type SecretOption, type Receipt, type Review, type Target } from './application'
 import { assignments, describe, restore, versionPath, type SavedDefinition } from './definitions'
 import { AssignResource, ResourcePicker } from './ResourcePicker'
 import { ServiceEditor } from './ServiceEditor'
@@ -35,6 +35,8 @@ export function ReviewPlan({app, target}: {app: Application; target:string}) {
     {app.members.map((member,i) => <section key={member.service} className="pa-review">
       <h3>{i+1}. {member.create ? 'Create' : 'Keep'} {member.service}</h3>
       <MemberFacts member={member}/>
+      {app.secretLinks?.filter(l=>l.service===member.service).map(l=>
+        <small key={l.variable}>{l.variable} · {l.pinned?'Pin':'Follow'} · {l.sourceName} v{l.version}</small>)}
       {connections(app).filter(e => e.consumer === member.service).map(e => <code className="pc-binding" key={e.variable}>
         {e.variable ? e.variable+'='+address(e,app) : 'Depends on '+e.provider}
         {e.binding && <><br/>{e.binding.grantId ? 'Existing database · read only · '+e.binding.requirement : 'Private database · read and write'}
@@ -76,12 +78,24 @@ export function ApplicationComposer({client, items, owner, sources, base, quick,
     catch { changed = true }
   }
   const missing = services.flatMap(d => [
-    ...d.variables.filter(v => v.secret && !v.value).map(v => ({key:d.key,label:d.service+' · '+v.name})),
+    ...d.variables.filter(v => v.secret && !v.value && !v.grant).map(v => ({key:d.key,label:d.service+' · '+v.name})),
     ...(d.mount && !d.volume ? [{key:d.key,label:d.service+' · volume'}] : []),
     ...(d.resourceKind && !d.launchId && (!d.resource || !d.service || !d.resource.password) ?
       [{key:d.key,label:(d.requirement ?? d.service)+' · server'}] : [])
   ])
   const [error,setError] = useState('')
+  const [grants,setGrants] = useState<SecretOption[]>([])
+  useEffect(()=>{
+    const controller=new AbortController()
+    setGrants([])
+    if(saved && environment?.assigned && !cluster) {
+      request<SecretOption[]>(client.root+'/applications/secrets/available/'+saved.reference.id+'/'+saved.reference.version+
+        '?environmentId='+environment.id,{signal:controller.signal}).then(rows=>{
+          if (!controller.signal.aborted) setGrants(rows)
+        }).catch(()=>{if(!controller.signal.aborted)setError('Could not check secret grants. Reopen this version before using shared secrets.')})
+    }
+    return ()=>controller.abort()
+  },[client.root,saved?.reference.id,saved?.reference.version,environment?.id,environment?.assigned,cluster])
   const [confirmRemoval,askRemoval] = useState(false)
   const ids = new Map(services.map(s => [s.key,s]))
   const current = ids.get(selected)
@@ -146,7 +160,7 @@ export function ApplicationComposer({client, items, owner, sources, base, quick,
     setTarget(nextTarget);setEnvironment(nextEnvironment);setError('')
     if (selected==='resource') choose(services[0].key)
     setServices(rows=>rows.map(d=>({...d,volume:'',launchId:undefined,resource:undefined,readOnly:undefined,
-      service:d.requirement ?? d.service,variables:d.variables.map(v=>v.secret ? {...v,value:''} : v)})))
+      service:d.requirement ?? d.service,variables:d.variables.map(v=>v.secret ? {...v,value:'',grant:undefined,pin:undefined} : v)})))
   }
   async function save() {
     setSaving(true); setError('')
@@ -155,7 +169,8 @@ export function ApplicationComposer({client, items, owner, sources, base, quick,
       const next = await post<SavedDefinition>(client,'/definitions',{definition,parent:saved?.reference})
       setPinned(JSON.stringify(definition))
       // Reassign the server deliberately when a version changes. Never turn a grant into private access silently.
-      setServices(rows=>rows.map(d=>d.readOnly?.length ? {...d,readOnly:undefined,launchId:undefined,service:d.requirement!} : d))
+      setServices(rows=>rows.map(d=>({...d,...(d.readOnly?.length ? {readOnly:undefined,launchId:undefined,service:d.requirement!} : {}),
+        variables:d.variables.map(v=>v.grant?{...v,grant:undefined,pin:undefined}:v)})))
       setName(definition.name)
       onSaved?.(next)
     } catch (reason) {setError(message(reason))}
@@ -216,7 +231,7 @@ export function ApplicationComposer({client, items, owner, sources, base, quick,
   if (review) return <Panel className="pc-review"><ReviewPlan app={review.application} target={review.target ?? sources.target}/>
     {error && <p role="alert" className="notice">{error}</p>}{actions}</Panel>
   if (!sources.sources.length) return <Panel title="No authorized image sources"><p>Connect an image registry for this workspace.</p><button className="secondary" onClick={cancel}>Back</button></Panel>
-  const editor = current && <ServiceEditor key={current.key} cluster={cluster} sources={sources.sources} draft={current} client={client} change={change}
+  const editor = current && <ServiceEditor key={current.key} grants={grants} cluster={cluster} sources={sources.sources} draft={current} client={client} change={change}
     locked={!!fixed} remove={!fixed && services.length>1 ? () => askRemoval(true) : undefined}
     connect={ordinary.length>1 && !current.launchId ? connect : undefined}/>
   return <fieldset className="pc-compose" disabled={busy || saving}>

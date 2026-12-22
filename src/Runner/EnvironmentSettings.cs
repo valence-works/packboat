@@ -6,9 +6,9 @@ internal sealed partial class LocalBerths
 {
     // One atomic catalog per environment is the commit point. The recovery journal contains
     // launch identities only. Keeping old containers makes rollback possible without a rebuild.
-    private sealed record SettingStore(SettingCatalog Catalog, SettingOutcome? Last);
+    private sealed record SettingStore(SettingCatalog Catalog, SettingOutcome? Last, SharedSecret[]? Sources = null);
     private sealed record Replacement(Guid Application, BerthRun Previous, BerthRun Candidate);
-    private sealed record SettingJournal(Guid Operation, Replacement[] Steps);
+    private sealed record SettingJournal(Guid Operation, Replacement[] Steps, SecretRelease? Release = null);
     private string SettingsFile(Guid org) => Path.Combine(RuntimeDirectory(org), "settings.json");
     private string JournalFile(Guid org) => SettingsFile(org) + ".pending";
     private bool SettingsPending(Guid org) => environmentId.HasValue && File.Exists(JournalFile(org));
@@ -28,25 +28,26 @@ internal sealed partial class LocalBerths
     {
         var gate = admissions.GetOrAdd(org, _ => new(1, 1));
         await gate.WaitAsync(ct);
-        try
-        {
-            var store = Store(org);
-            var outcome = store.Last;
-            if (SettingsPending(org))
-            {
-                var journal = PortalJson.Decode<SettingJournal>(File.ReadAllText(JournalFile(org)));
-                outcome = changingSettings ? new(journal.Operation, "Applying", "Checking the affected services.")
-                    : new(journal.Operation, "Recovery", store.Last?.Operation == journal.Operation && store.Last.Status == "Applied"
-                        ? "The new revision was committed. Finish checking the new services and retiring their predecessors."
-                        : "The change was interrupted. Restore the previous containers and settings.");
-            }
-            var apps = Groups(org).ToArray();
-            var active = apps.Select(a => a.Application.Id).ToHashSet();
-            var catalog = store.Catalog with { Sources = store.Catalog.Sources.Select(s => s with
-                { Choices = s.Choices.Where(c => active.Contains(c.Slot.Application)).ToArray() }).ToArray() };
-            return new(catalog, apps, outcome);
-        }
+        try { return ReadSettings(org, Store(org)); }
         finally { gate.Release(); }
+    }
+
+    private SettingSnapshot ReadSettings(Guid org, SettingStore store)
+    {
+        var outcome = store.Last;
+        if (SettingsPending(org))
+        {
+            var journal = PortalJson.Decode<SettingJournal>(File.ReadAllText(JournalFile(org)));
+            outcome = changingSettings ? new(journal.Operation, "Applying", "Checking the affected services.")
+                : new(journal.Operation, "Recovery", store.Last?.Operation == journal.Operation && store.Last.Status == "Applied"
+                    ? "The new revision was committed. Finish checking the new services and retiring their predecessors."
+                    : "The change was interrupted. Restore the previous containers and settings.");
+        }
+        var apps = Groups(org).ToArray();
+        var active = apps.Select(a => a.Application.Id).ToHashSet();
+        var catalog = store.Catalog with { Sources = store.Catalog.Sources.Select(s => s with
+            { Choices = s.Choices.Where(c => active.Contains(c.Slot.Application)).ToArray() }).ToArray() };
+        return new(catalog, apps, outcome);
     }
 
     private async Task<IResult> BeginSettingsAsync(Guid org, SettingChange? change, SettingRecovery? recovery, CancellationToken ct)
@@ -71,14 +72,21 @@ internal sealed partial class LocalBerths
                     store.Catalog.Revision != change.Previous || store.Last?.Operation != change.LastOperation ||
                     change.Catalog.Revision != change.Previous + 1 || !change.Deployments.SequenceEqual(SettingChanges.Stamps(apps)))
                     return Results.Conflict();
+                if (change.Release is { } release &&
+                    (store.Sources?.SingleOrDefault(s => s.Id == release.Source) is not { } source ||
+                    SecretPlan.Review(source, apps) is not { Blocked:false } plan || plan.Release != release ||
+                    !plan.Updates().SequenceEqual(change.Updates) ||
+                    secrets.Resolve(org, environmentId!.Value, source.Id, source.Active(release.Version)!) is null))
+                    return Results.Conflict();
                 var steps = new List<Replacement>();
                 foreach (var group in change.Updates.GroupBy(u => (u.Slot.Application, u.Slot.Service)))
                 {
                     if (apps.SingleOrDefault(a => a.Application.Id == group.Key.Application) is not { Phase:"Active", Application:var app } ||
                         app.Members.SingleOrDefault(m => m.Service == group.Key.Service) is not { } member ||
                         !SettingChanges.Supports(app, member) || member.Launch.Source?.Container is not { } settings ||
-                        group.Any(u => u.Launch != member.Launch.Id || !settings.Variables.Split(", ").Contains(u.Slot.Variable)) ||
+                        group.Any(u => u.Launch != member.Launch.Id || !(change.Release is null ? settings.Variables : settings.Secrets).Split(", ").Contains(u.Slot.Variable)) ||
                         !await AvailableAsync(org, settings.Dependency, ct)) return Results.Conflict();
+                    if (ProtectedValues(org, store, app, member.Service, change.Release) is null) return Results.Conflict();
                     var berth = Get(org, Guid.Empty, member.Service);
                     if (berth.Active || await ReadAsync(org, Guid.Empty, ct, serviceName:member.Service)
                         is not { Status:"Running", ContainerId:not null } current || current.Launch != member.Launch)
@@ -87,17 +95,17 @@ internal sealed partial class LocalBerths
                     await InspectAsync(berth, current, ct, reuseSettings: config =>
                     {
                         var env = config.GetProperty("Env").EnumerateArray().Select(p => p.GetString()).ToHashSet();
-                        verified = group.All(u => env.Contains(u.Slot.Variable + "=" + u.Before));
+                        verified = change.Release is not null || group.All(u => env.Contains(u.Slot.Variable + "=" + u.Before));
                     });
                     if (!verified) return Results.Conflict();
                     var next = current.Launch with { Id = Guid.NewGuid() };
                     steps.Add(new(app.Id, current, new(next, current.Image, "Creating", ContainerName:berth.Name(next))));
                 }
-                journal = new(Guid.NewGuid(), [..steps]);
+                journal = new(Guid.NewGuid(), [..steps], change.Release);
                 if (steps.Count == 0)
                 {
                     var outcome = new SettingOutcome(journal.Operation, "Applied", "Selections saved. No containers changed.");
-                    SaveSettings(SettingsFile(org), new SettingStore(change.Catalog, outcome));
+                    SaveSettings(SettingsFile(org), new SettingStore(change.Catalog, outcome, Promote(store, change.Release)));
                     return Results.Ok(outcome);
                 }
                 SaveSettings(JournalFile(org), journal);
@@ -123,13 +131,16 @@ internal sealed partial class LocalBerths
                     {
                         var app = Receipt(ReceiptFile(org, step.Application)).Application;
                         var member = app.Members.Single(m => m.Launch.Id == step.Previous.Launch.Id);
-                        var values = change.Updates.Where(u => u.Launch == member.Launch.Id)
-                            .ToDictionary(u => u.Slot.Variable, u => u.After);
+                        var values = ProtectedValues(org, Store(org), app, member.Service, change.Release)
+                            ?? throw new InvalidOperationException();
+                        if (change.Release is null)
+                            foreach (var update in change.Updates.Where(u => u.Launch == member.Launch.Id))
+                                values.Add(update.Slot.Variable, update.After);
                         await ReplaceSettingsAsync(org, Get(org, Guid.Empty, member.Service), member, step.Previous, step.Candidate,
                             values, timeout.Token);
                     }
                     SaveSettings(SettingsFile(org), new SettingStore(change.Catalog,
-                        new(journal.Operation, "Applied", "Updated the affected services and checked readiness.")));
+                        new(journal.Operation, "Applied", "Updated the affected services and checked readiness."), Promote(Store(org), change.Release)));
                 }
                 catch (Exception ex)
                 {
@@ -170,7 +181,14 @@ internal sealed partial class LocalBerths
                 finally { berth.Gate.Release(); }
                 if (committed && member.Launch != keep.Launch)
                 {
-                    var updated = app with { Revision = journal.Operation, Members = app.Members.Select(m =>
+                    var links = app.SecretLinks;
+                    if (journal.Release is { } release && links is not null)
+                    {
+                        var version = store.Sources!.Single(s => s.Id == release.Source).Active(release.Version)!;
+                        links = links.Select(l => l.Service == service && l.Source == release.Source && !l.Pinned
+                            ? l with { Version = version.Number, Reference = version.Reference } : l).ToArray();
+                    }
+                    var updated = app with { Revision = journal.Operation, SecretLinks = links, Members = app.Members.Select(m =>
                         m.Service == service ? m with { Launch = keep.Launch } : m).ToArray() };
                     if (!updated.IsOrdered()) throw new InvalidOperationException();
                     SaveGroup(org, updated, "Active");
@@ -181,7 +199,7 @@ internal sealed partial class LocalBerths
             try
             {
                 if (!committed) SaveSettings(SettingsFile(org), new SettingStore(store.Catalog,
-                    new(journal.Operation, "Restored", "The change failed. Previous containers and settings were restored.")));
+                    new(journal.Operation, "Restored", "The change failed. Previous containers and settings were restored."), store.Sources));
                 File.Delete(JournalFile(org));
             }
             finally { gate.Release(); }

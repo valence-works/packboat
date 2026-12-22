@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { imageInput, message, post, suggestedName, type Client, type Draft, type ImageInfo, type Variable } from './application'
+import { imageInput, message, post, suggestedName, type Client, type Draft, type ImageInfo, type SecretOption, type Variable } from './application'
 import type { RegistrySource } from './registryImage'
 
 const sensitive = (name:string) => /password|secret|token|key|credential/i.test(name)
 
-export function ServiceEditor({client, sources, draft, change, remove, locked, connect, cluster}: {
+export function ServiceEditor({client, sources, draft, change, remove, locked, connect, cluster, grants=[]}: {
+  grants?:SecretOption[]
   cluster?: boolean
   client: Client; sources: RegistrySource[]; draft: Draft; change: (patch:Partial<Draft>) => void
   remove?: () => void; locked?: boolean; connect?: () => void
@@ -20,7 +21,7 @@ export function ServiceEditor({client, sources, draft, change, remove, locked, c
     if (draft.variables.some(v => v.secret && v.value)) setCleared(true)
     const automatic = !draft.service || draft.service === suggestedName(draft.image)
     change({image, sourceId, info:undefined,pin:undefined, service:automatic ? suggestedName(image) : draft.service,
-      variables:draft.variables.map(v => v.secret ? {...v,value:''} : v)})
+      variables:draft.variables.map(v => v.secret ? {...v,value:'',grant:undefined,pin:undefined} : v)})
   }
   async function inspect() {
     setLoading(true)
@@ -32,7 +33,7 @@ export function ServiceEditor({client, sources, draft, change, remove, locked, c
     finally { setLoading(false) }
   }
   function edit(index:number, patch:Partial<Variable>) {
-    change({ variables:draft.variables.map((v,i) => i === index ? {...v,...patch} : v) })
+    change({ variables:draft.variables.map((v,i) => i === index ? {...v,...(v.grant && ('name' in patch || 'secret' in patch) ? {grant:undefined,pin:undefined,value:''} : {}),...patch} : v) })
   }
   function variable(name = '') {
     change({variables:[...draft.variables,{name,value:'',secret:sensitive(name)}]})
@@ -79,8 +80,21 @@ export function ServiceEditor({client, sources, draft, change, remove, locked, c
         </details>}
         {draft.variables.map((v,i) => <div className="pc-variable" key={i}>
           <input className="field" aria-label={'Variable name '+(i+1)} placeholder="NAME" value={v.name} onChange={e => edit(i,{name:e.target.value,secret:v.secret || sensitive(e.target.value)})}/>
-          <input className="field" aria-label={'Variable value '+(i+1)} placeholder={v.secret ? 'Secret' : 'Value'} autoComplete="new-password" type={v.secret ? 'password' : 'text'}
-            value={v.value} onChange={e => edit(i,{value:e.target.value})}/>
+          {v.secret && (v.grant || grants.some(g=>g.service===draft.service && g.variable===v.name)) &&
+            <label>Secret source for {v.name}<select className="field" value={v.grant ? v.grant+':'+(v.pin ?? 'follow'):''}
+              onChange={e=>{
+                const [grant,version]=e.target.value.split(':')
+                edit(i,{grant:grant || undefined,pin:version && version!=='follow'?Number(version):undefined,value:''})
+              }}>
+              <option value="">Enter once</option>
+              {grants.filter(g=>g.service===draft.service && g.variable===v.name).flatMap(g=>[
+                <option key={g.id} value={g.id+':follow'}>Follow {g.name} · v{g.current}</option>,
+                ...g.versions.map(n=><option key={g.id+n} value={g.id+':'+n}>Pin {g.name} · v{n}</option>)])}
+              {v.grant && !grants.some(g=>g.id===v.grant && g.service===draft.service && g.variable===v.name) &&
+                <option disabled value={v.grant+':'+(v.pin ?? 'follow')}>Unavailable · choose again</option>}
+            </select></label>}
+          {!v.grant && <input className="field" aria-label={'Variable value '+(i+1)} placeholder={v.secret ? 'Secret' : 'Value'} autoComplete="new-password" type={v.secret ? 'password' : 'text'}
+            value={v.value} onChange={e => edit(i,{value:e.target.value})}/>}
           <label className="pa-check"><input type="checkbox" checked={v.secret} onChange={e => edit(i,{secret:e.target.checked})}/>Secret</label>
           <button type="button" className="pc-text" onClick={() => change({variables:draft.variables.filter((_,idx) => i !== idx)})}>Remove variable</button>
         </div>)}
