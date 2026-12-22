@@ -3,12 +3,14 @@
     "Shells": {
       "default": { "Features": { "JavaScriptJintEngine": true } },
       "configured": {
+        "Values": { "Depth": 42 },
         "Configuration": { "JavaScriptJintEngine": { "MaxInputDepth": 21 } },
-        "Features": { "JavaScriptJintEngine": { "MaxInputDepth": "42", "MaxStatements": 0, "ExecutionTimeout": null } }
+        "Features": { "JavaScriptJintEngine": { "MaxInputDepth": "$value:Depth", "MaxStatements": 0, "ExecutionTimeout": null } }
       },
       "reset": {
+        "Values": { "Depth": 42 },
         "Configuration": { "JavaScriptJintEngine": { "MaxInputDepth": 21 } },
-        "Features": { "JavaScriptJintEngine": { "MaxInputDepth": "42", "MaxStatements": 0 } }
+        "Features": { "JavaScriptJintEngine": { "MaxInputDepth": "$value:Depth", "MaxStatements": 0 } }
       }
     }
   }

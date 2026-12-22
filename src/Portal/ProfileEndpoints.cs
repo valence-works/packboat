@@ -83,7 +83,7 @@ internal static class ProfileEndpoints
                 // This archive has no usable declarations. The runner still verifies the selected package and host.
             }
         }
-        return await ProfileSettingValidation.CheckAsync(settings, features, ct);
+        return ProfileSettingValidation.Check(settings, features, ct);
     }
 
     internal static string Hash(string settings) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(settings)));

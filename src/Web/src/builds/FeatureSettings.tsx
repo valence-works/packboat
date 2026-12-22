@@ -145,7 +145,16 @@ export function runtimeInputs(source: string, groups: PackageFeatures[]) {
       const names = array ? paths.get(array[1] + ':name') : undefined
       const sameEntry = array?.[2] === property && names?.some(name => String(name.object[name.key]).trim().toLowerCase() === id)
       if (path === prefix || shell?.[2] === prefix || sameEntry) {
-        for (const { object, key } of entries) delete object[key]
+        for (const { object, key } of entries) {
+          // A runtime-only setting can point at a shell-local value. Do not retain its payload in a saved draft.
+          const value = object[key]
+          const scope = /^(cshells:shells:[^:]+):/.exec(path)?.[1]
+          if (scope && typeof value === 'string' && value.startsWith('$value:')) {
+            const alias = value.slice('$value:'.length).toLowerCase()
+            for (const source of paths.get(scope + ':values:' + alias) ?? []) delete source.object[source.key]
+          }
+          delete object[key]
+        }
         issue ??= [feature.displayName || feature.id, field.displayName || field.name].join(' · ') +
           ' is supplied at runtime. Remove it from the build settings.'
       }
