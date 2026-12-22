@@ -1,8 +1,10 @@
 # Implementation checkpoint
 
-## Shell profile inspection · implementation review
+## Shell profile inspection · CShells 0.0.36
 
-The [sparse settings review](https://github.com/valence-works/packboat/issues/77) now uses CShells 0.0.35 to inspect the submitted profile with the selected packages' partial catalog. Review validates named values in their original JSON types and stores the authored references. The target host still determines availability. The portal and native witness use 0.0.35. The Hello sample retains the stock image builder's 0.0.31 contract.
+[PR #122](https://github.com/valence-works/packboat/pull/122) builds on [#121 at f3bbd09](https://github.com/valence-works/packboat/commit/f3bbd0917e877a3b2d1d6b8538cb6b77855f4c61). The [sparse settings review](https://github.com/valence-works/packboat/issues/77) uses the selected packages' partial catalog. Review validates named values in their original JSON types and stores the authored references. The target host determines feature availability.
+
+The portal, native witness and cross-host checks use CShells 0.0.36. On local Linux ARM64 containers, the [custom and Elsa host checks](../../tests/cross-host/qualify.py) preserved `$value:Route` in the plan and served the resolved route before and after restart. The Hello sample still targets the stock image builder's 0.0.31 contract. That image needs a newer runtime before it can resolve named values.
 
 When package metadata identifies a runtime input, the existing draft cleanup removes its value. If another setting in that shell still references the value, the developer supplies a non-sensitive replacement in the same notice before saving. Keep the references and unrelated inputs intact. Until repair, keep the draft in memory and clear any unsafe tab copy. The browser check must cover both the automatic save and explicit cleanup, including recovery after reload.
 
