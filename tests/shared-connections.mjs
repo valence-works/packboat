@@ -116,7 +116,6 @@ export async function proveConnections(ctx) {
     console.log('Saved writer, scoped reader and isolated database verified in Staging. Local grant list stayed separate.')
     await connections({...ctx,send,readApps,resources,server,scope,env,bridge,original,state,notes,writer,reader,portal,note,grant})
     for(const app of [reader,writer,portal])await remove(app.id)
-    await send('/grants/revoke',{id:grant.id,bindings:[]})
     await remove(plan.application.id)
   } finally {
     for(const id of docker('ps','-aq','--filter','label=io.packboat.environment='+env).split('\n').filter(Boolean))
@@ -204,8 +203,10 @@ async function connections(ctx) {
     [['Customer Portal','Override',base],['Harbor Notes','Follow',alias],['Reporting','Follow',alias]])
   await page.getByText('Update',{exact:true}).waitFor()
   await button('Apply to affected services').focus()
+  await page.evaluate(()=>window.scrollTo(0,0))
   await screen('connection-review')
   await page.setViewportSize({width:390,height:844})
+  await page.evaluate(()=>window.scrollTo(0,0))
   await screen('connection-mobile')
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   await page.setViewportSize({width:1280,height:800})
@@ -230,10 +231,20 @@ async function connections(ctx) {
   assert.deepEqual(final[1].rows,['after change',note])
   assert.deepEqual((await read('/applications/grants'+scope)).grants,[grant])
   assert.deepEqual(final[2],original[2])
+  // A grant can change without rewriting application receipts or the configuration catalog.
+  const back=await send('/settings/review',edit(approved.catalog.revision,base))
+  await send('/grants/revoke',{id:grant.id,bindings:[reader.connections[0].binding.id]})
+  assert.equal((await post('/applications'+route('apply'),{ticket:back.ticket})).status(),409)
+  assert.equal((await snapshot()).catalog.revision,approved.catalog.revision)
+  for(const service of final)assert.equal(docker('inspect','--format','{{.State.Running}}',service.id),'true')
+  await notes(final[1].port,null,503)
+  assert.equal((await notes(final[0].port)).host,alias)
+  assert.equal((await notes(final[2].port)).host,base)
+  console.log('Revoking Reporting after review rejected the whole switch before any replacement.')
   await writeFile(resolve(directory,'shared-connection.json'),JSON.stringify({
     environment:env,server:server.id,volume:server.source.container.volume.id,applications:[writer,reader,portal].map(a=>a.definition),
     before:original,review:plan.impact,after,staleRejected:true,ambiguousAliasRejected:true,missingVolumeClaimRefused:true,pinAndReset:true,
-    grantPreserved:true,readOnlyWriteRefused:true,freshWriteVisibleAfterRestart:true,overridePreserved:true
+    grantPreserved:true,laterRevocationBlockedApply:true,readOnlyWriteRefused:true,freshWriteVisibleAfterRestart:true,overridePreserved:true
   },null,2)+'\n')
   console.log('Two followers read the original data on the new endpoint. Read-only grant, image digests, accounts and private override preserved.')
 }
