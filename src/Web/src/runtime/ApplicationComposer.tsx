@@ -9,7 +9,7 @@ import { AssignResource, ResourcePicker } from './ResourcePicker'
 import { ServiceEditor } from './ServiceEditor'
 import { ServiceGraph } from './ServiceGraph'
 
-const accessLabel = (grant:DatabaseGrant) => grant.access === 'read' ? 'Read only' : 'Read and write'
+export const accessLabel = (grant:DatabaseGrant) => grant.access === 'read' ? 'Read only' : 'Read and write'
 
 function ClusterDatabase({row,choices,change}:{row:Draft;choices?:DatabaseGrant[];change:(patch:Partial<Draft>)=>void}) {
   const available = choices?.filter(g=>g.requirement === row.requirement)

@@ -4,7 +4,7 @@ Local pilot implementation choice, 22 December 2026. Extends decisions 0009–00
 
 ## Operator journey
 
-Open a saved version, choose Kubernetes, then select the database node. Offer a labeled list of compatible endpoints and access levels. Show a clear next step if none are available. Reset the choice when switching destinations. Review the consumer, logical requirement, namespace, host, allocation and access before deployment. Keep these details available in the running application's service inspector. Use keyboard controls and check the review on a narrow screen.
+Open a saved version, choose Kubernetes, then select the database node. Offer a labeled list of compatible endpoints and access levels. Show a clear next step if none are available. Reset the choice when switching destinations. Review the consumer, logical requirement, namespace, host, allocation and access before deployment. Keep these details available in the running application's service inspector. Reuse the diagram to show the service connected to its external database. Selecting the database or link reveals the current endpoint and access. Keep the operator's objects out of deployment removal. Use keyboard controls and check the review on a narrow screen.
 
 ## Boundaries
 

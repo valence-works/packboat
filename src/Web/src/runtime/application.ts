@@ -3,7 +3,7 @@ import { request } from '../api'
 import type { ExternalImage, RegistrySource } from './registryImage'
 
 export type DatabaseGrant = {
-  id:string; consumer:string; requirement:string; host:string; allocation:string; access:'read'|'readWrite'
+  id:string; consumer:string; requirement:string; host:string; allocation:string; binding:{prefix:string}; access:'read'|'readWrite'
 }
 export type Member = {
   databaseGrant?:DatabaseGrant

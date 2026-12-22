@@ -6,7 +6,7 @@ import { resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
 // The operator is a test-only identity. Never consult a user's current kubectl context.
-export async function prepareNamespace({root,registry,org,docker,directory}) {
+export async function prepareNamespace({root,registry,repositoryHost,org,docker,directory}) {
   const config = resolve(root,'.artifacts/kubernetes/operator.config')
   const kube = (...args) => execFileSync('kubectl',['--kubeconfig',config,...args],{encoding:'utf8'}).trim()
   const context = kube('config','current-context')
@@ -60,12 +60,16 @@ export async function prepareNamespace({root,registry,org,docker,directory}) {
       }
     }
     const loadCached = (source,tag) => {
-      const local = 'packboat-test/'+name+':'+tag
+      // A cached multi-architecture index can lack the other platforms' blobs. Transfer just the node platform.
+      assert.match(repositoryHost,/^127\.0\.0\.1:\d+$/)
+      const path='/packboat-test/'+name+':'+tag
+      const local=repositoryHost+path, remote=address+':5000'+path
       docker('tag',source,local)
       try {
-        execFileSync('kind',['load','docker-image',local,'--name',name],{env:{...process.env,KUBECONFIG:config}})
+        docker('push','--platform',platform,local)
+        docker('exec',node,'ctr','-n','k8s.io','images','pull','--plain-http',remote)
       } finally { docker('image','rm',local) }
-      return local
+      return remote
     }
     return {ns,env,run,preload,cleanup,input,loadCached}
   } catch (error) {await cleanup();throw error}

@@ -11,7 +11,7 @@ import { SavedApplications, VersionEditor } from './SavedApplications'
 import { EnvironmentSecrets } from './EnvironmentSecrets'
 import { EnvironmentSettings } from './EnvironmentSettings'
 import { versionRoute } from './definitions'
-import { MemberFacts } from './ApplicationComposer'
+import { accessLabel, MemberFacts } from './ApplicationComposer'
 import { Resources, BindingInspector } from './Resources'
 import { ServiceGraph } from './ServiceGraph'
 import { CreateApplication } from './examples/Starters'
@@ -157,6 +157,11 @@ function ApplicationDetail({item, items, client, organization, navigate, canMana
 }) {
   const {receipt:{application:app, error:failure}, states, status, ports, checks} = item
   const edges = connections(app)
+  // An operator-owned database is part of the diagram, never a launch or a removal candidate.
+  const grants = app.members.flatMap(m => m.databaseGrant ? [m.databaseGrant] : [])
+  const diagramEdges = [...edges,...grants.map(g=>({
+    consumer:g.consumer,provider:g.requirement,variable:g.binding.prefix+'HOST',format:'host' as const,port:null
+  }))]
   const [tab, inspect] = useState(edges.length ? 'link-0' : app.members[0].service)
   const [action, confirm] = useState<Action>()
   const [busy, setBusy] = useState(false)
@@ -173,7 +178,9 @@ function ApplicationDetail({item, items, client, organization, navigate, canMana
   const transition = ['Deploying','Removing','Changing','Recovery','Needs review'].includes(status)
   const index = app.members.findIndex(m => m.service === tab)
   const selected = app.members[index]
-  const edge = edges[Number(tab.slice(5))]
+  const edgeIndex = tab.startsWith('link-') ? Number(tab.slice(5)) : -1
+  const edge = edges[edgeIndex]
+  const database = grants.find(g=>'grant:'+g.id===tab) ?? grants[edgeIndex-edges.length]
   const inspectable = selected && !['Missing','Replaced','Removed'].includes(states[index])
   const open = selected?.launch.appPath && ports[index] ? index : app.members.findIndex((m,i) => m.launch.appPath && ports[i])
   const nodes = app.members.map((m,i) => {
@@ -183,6 +190,10 @@ function ApplicationDetail({item, items, client, organization, navigate, canMana
       database:!!m.resourceKind, warning:checks[i] === 'Failed',
       state, meta:(m.owned ? 'Owned' : 'Shared')+' · '+(checks[i] === 'Failed' ? 'Unready' : state)}
   })
+  const diagramNodes = [...nodes,...grants.map(g=>({
+    id:'grant:'+g.id,name:g.requirement,image:g.host,database:true,meta:accessLabel(g),
+    warning:states[app.members.findIndex(m=>m.service===g.consumer)]==='Access changed'
+  }))]
   async function apply(choice: Action) {
     setBusy(true)
     setError('')
@@ -217,7 +228,7 @@ function ApplicationDetail({item, items, client, organization, navigate, canMana
             navigate={navigate} className="pc-text">{other.name}</WorkspaceLink></span>)}.
         {member.owned ? ' Removal is blocked while this service is shared.' : ' This service stays running if you remove this application.'}
       </div>)}
-      {app.members.length>1 && <ServiceGraph nodes={nodes} edges={edges} selection={tab} select={inspect} chooseEdge={i => inspect('link-'+i)}/>}
+      {diagramNodes.length>1 && <ServiceGraph nodes={diagramNodes} edges={diagramEdges} selection={tab} select={inspect} chooseEdge={i => inspect('link-'+i)}/>}
       <div className="pa-inspector" aria-live="polite">
         {selected ? <>
           <MemberFacts member={selected}/>
@@ -227,7 +238,12 @@ function ApplicationDetail({item, items, client, organization, navigate, canMana
             {ports[index] && <code>127.0.0.1:{ports[index]}</code>}
             {inspectable && !item.target && <WorkspaceLink className="secondary" route={{view:'deployments', organization:organization.id, runtimeService:selected.service}} navigate={navigate}>Inspect deployment</WorkspaceLink>}
           </div>
-        </> : edge && <div className="pa-facts">
+        </> : database ? <div className="pa-facts">
+          <h3>{database.consumer} → {database.requirement}</h3>
+          <code>{database.binding.prefix}HOST={database.host}</code>
+          <span>{accessLabel(database)} · Allocation {database.allocation.slice(0,8)}</span>
+          <small>The namespace operator manages this database and its credentials. Removing this application keeps the database.</small>
+        </div> : edge && <div className="pa-facts">
           <h3>{edge.consumer} → {edge.provider}</h3>
           {edge.variable && <code>{edge.variable}={edge.binding ? item.connectionHosts?.[edge.consumer] ?? address(edge,app) : address(edge,app)}</code>}
           <span>{edge.port ? 'Internal port '+edge.port : 'Workspace network'} · <span>{checks[app.members.findIndex(m => m.service === edge.consumer)] === 'Passed' ?

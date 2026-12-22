@@ -138,6 +138,11 @@ export async function proveKubernetesBindings({kubernetes:k,page,open,screen,sub
   await page.locator('.pa-detail h2').getByText('Ready',{exact:true}).waitFor()
   await page.getByText(/Database · documents → primary-store · Read and write/).waitFor()
   await screen('namespace-running')
+  await button('Inspect notes-web to documents MONGO_HOST').press('Enter')
+  await page.getByText('MONGO_HOST=primary-store',{exact:true}).waitFor()
+  await screen('namespace-link')
+  await page.getByRole('group',{name:'Application diagram'}).getByRole('button',{name:/^documents /}).press('Enter')
+  await page.getByText('MONGO_HOST=primary-store',{exact:true}).waitFor()
   const marker='local-'+randomUUID()
   assert.deepEqual(notes(first,marker),[marker])
   const second=await deploy(reports,report,reader)
@@ -185,6 +190,7 @@ export async function proveKubernetesBindings({kubernetes:k,page,open,screen,sub
   const folder=resolve(directory,'artifacts',org.replaceAll('-',''),'0'.repeat(32),'kubernetes')
   for(const file of await readdir(folder,{recursive:true}))
     if(file.endsWith('.json'))redacted(await readFile(resolve(folder,file),'utf8'))
+  for(const name of ['Runner.log','Portal.log','Worker.log'])redacted(await readFile(resolve(directory,name),'utf8'))
   const evidence={namespace:k.ns,services:[first,second,third,replacement].map(a=>({reference:a.definition,
     digest:a.members[0].launch.source.digest,host:a.members[0].databaseGrant.host,access:a.members[0].databaseGrant.access,
     allocation:a.members[0].databaseGrant.allocation})),staleRefused:true,writerReadBack:true,readerWriteDenied:true,

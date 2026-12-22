@@ -508,7 +508,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     const org = owner.project.organizationId
     assert.ok(!cloud && process.argv.includes('--application-definitions'))
     const { prepareNamespace } = await import('./local-kubernetes.mjs')
-    kubernetes = await prepareNamespace({root,registry,org,docker,directory})
+    kubernetes = await prepareNamespace({root,registry,repositoryHost,org,docker,directory})
     kubernetes.restart = async () => {
       await stop(runner,'SIGKILL')
       runner = start('Runner',runnerPort,{...runnerEnv,...kubernetes.env})
