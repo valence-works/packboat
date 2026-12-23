@@ -1,6 +1,7 @@
 export type RegistrySource = { id: string; name: string; registry: string; namespace: string }
 export type DatabaseProvider = { id:string; name:string; port:number; prefix:string; repository:string }
 export type RuntimeSources = {
+  composerRevision?: string
   composer?: import('./Guidance').Description[]
   databaseProviders: DatabaseProvider[]
   enabled: boolean; canManage: boolean; localExample?: string; connections?: { id: string; application: string; environment: string }[]; target: string; berth: string; sources: RegistrySource[]

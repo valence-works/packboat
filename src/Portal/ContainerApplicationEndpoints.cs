@@ -65,6 +65,7 @@ internal static partial class OciRuntimeEndpoints
         LocalDockerTarget.MapSecrets(operations);
         static IApplicationTarget Target(HttpContext http) => (IApplicationTarget)http.Items[typeof(IApplicationTarget)]!;
         operations.MapGet("/", (Guid org, HttpContext http, CancellationToken ct) => Target(http).ListAsync(org, ct)).WithMetadata(new SupportsEnvironment());
+        operations.MapPost("/descriptors", SaveDescriptorAsync);
         operations.MapPost("/inspect", (Guid org, SelectImage image, HttpContext http, CancellationToken ct) =>
             Target(http).InspectAsync(org, image, http, ct));
         operations.MapPost("/review", (Guid org, ApplicationDraft draft, HttpContext http, CancellationToken ct) =>

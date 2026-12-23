@@ -7,11 +7,14 @@ async function prepare(source,org,directory,docker,localImages) {
   assert.match(source.registry,/^127\.0\.0\.1:\d+$/)
   assert.equal(source.namespace,'packboat/external/'+org.replaceAll('-',''))
   const descriptions = JSON.parse(await readFile(new URL('../samples/guided-composer/descriptions.json',import.meta.url)))
-  for (const item of descriptions.filter(d=>!d.resource)) {
+  const reference = process.argv.includes('--catalog-composer') ?
+    JSON.parse(await readFile(new URL('../samples/guided-composer/order-descriptors.json',import.meta.url))) : []
+  for (const item of [...descriptions,...reference].filter(d=>!d.resource)) {
     const repository = source.namespace+'/'+item.service
     const tag = source.registry+'/'+repository+':pilot'
     localImages.push(tag)
-    const args = item.service==='harbor-notes' ? ['samples/harbor-notes'] : ['--target',item.service,'samples/guided-composer']
+    const args = reference.includes(item) ? ['--target',item.service,'-f','samples/guided-composer/Order.Dockerfile','samples'] :
+      item.service==='harbor-notes' ? ['samples/harbor-notes'] : ['--target',item.service,'samples/guided-composer']
     docker('build','--pull=false','--provenance=false','-t',tag,...args)
     docker('push',tag)
     const manifest = await fetch('http://'+source.registry+'/v2/'+repository+'/manifests/pilot',{
@@ -25,7 +28,7 @@ async function prepare(source,org,directory,docker,localImages) {
   }
   const file = resolve(directory,org.replaceAll('-','')+'.json')
   await writeFile(file,JSON.stringify(descriptions))
-  return {file,descriptions}
+  return {file,descriptions,reference}
 }
 
 export async function guidedComposer({owner,org,portalUrl,directory,docker,containers,localImages,volumes,until,login}) {
@@ -34,7 +37,7 @@ export async function guidedComposer({owner,org,portalUrl,directory,docker,conta
   const read = async path => (await page.request.get(root+path)).json()
   const post = (path,data) => page.request.post(root+'/applications'+path,{data,headers:{'X-CSRF':owner.csrfToken}})
   const source = (await read('/sources')).sources.find(s=>s.id==='local')
-  const {file,descriptions} = await prepare(source,org,directory,docker,localImages)
+  const {file,descriptions,reference} = await prepare(source,org,directory,docker,localImages)
   const compose = portalUrl+'/?view=applications&application=compose&organization='+org
   const catalog = (await read('/sources')).composer
   assert.equal(catalog.length,6)
@@ -74,6 +77,11 @@ export async function guidedComposer({owner,org,portalUrl,directory,docker,conta
   try {
     await page.goto(compose)
     await button('Harbor Notes').waitFor()
+    if (reference.length) {
+      const { proveCatalog } = await import('./catalog-composer.mjs')
+      await proveCatalog({reference,page,source,read,post,submit,screen,current,deploy,button,field,password,directory})
+      if (!process.argv.includes('--keep-preview')) return
+    }
     if (process.argv.includes('--keep-preview')) {
       const fresh = await login('pilot-owner@example.invalid',compose)
       if (!fresh.page.url().includes('application=compose')) await fresh.page.goto(compose)

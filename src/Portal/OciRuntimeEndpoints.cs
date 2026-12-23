@@ -54,8 +54,9 @@ internal static partial class OciRuntimeEndpoints
                 foreach (var id in await runner.ReadAsync<Guid[]>(org, Slot, "connection-placements", ct) ?? [])
                     if (await ReadPlacementAsync(db, org, id, ct) is { CanReview: true, Placement.LocalLaunchId: null } scope)
                         connections.Add(new { id, Application = scope.ServiceName, Environment = scope.Environment.Name });
+            var catalog = ComposerCatalog.Read(config, org);
             return Results.Ok(new { runner.Enabled, CanManage = BerthEndpoints.CanManage(http), Connections = connections, Target = "Local Docker", Berth = "Organization Berth",
-                Composer = ComposerCatalog.Read(config, org).Discover(sources),
+                Composer = catalog.Discover(sources), ComposerRevision = catalog.Revision,
                 DatabaseProviders = DatabaseProviders.All.Where(p => sources.Any(s => s.Id == "docker-hub" &&
                     s.Registry == "docker.io" && s.Contains(p.Repository))).Select(p => new { p.Id, p.Name, p.Port, p.Prefix, p.Repository }),
                 LocalExample = config["Oci:LocalExample"], Sources = sources.Select(s => new { s.Id, s.Name, s.Registry, s.Namespace }) });

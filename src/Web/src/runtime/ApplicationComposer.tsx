@@ -7,7 +7,9 @@ import { address, blank, connections, imageInput, message, post, type Applicatio
 import { assignments, describe, restore, versionPath, type SavedDefinition } from './definitions'
 import { AssignResource, ResourcePicker } from './ResourcePicker'
 import { ServiceEditor } from './ServiceEditor'
-import { bindings, inspectChoice, needKey, Needs, pending, ProviderPicker, requirements, type Description } from './Guidance'
+import { ImageCatalog, Shelf, type Catalog } from './ImageCatalog'
+import { bindings, createsCycle, inspectChoice, match, mismatch, needKey, Needs, pending, ProviderPicker, requirements,
+  type Description, type Offer, type Requirement } from './Guidance'
 import { ServiceGraph } from './ServiceGraph'
 
 export const accessLabel = (grant:DatabaseGrant) => grant.access === 'read' ? 'Read only' : 'Read and write'
@@ -70,7 +72,7 @@ export function ReviewPlan({app, target}: {app: Application; target:string}) {
 }
 
 type Props = { owner?:boolean; saved?:SavedDefinition; onSaved?:(saved:SavedDefinition)=>void; items:Observation[]; client:Client; sources:RuntimeSources; base?:Application; quick:boolean; select:(id?:string) => void }
-export function ApplicationComposer({client, items, owner, sources, base, quick, select, saved, onSaved, targets=[]}: Props & {targets?:Target[]}) {
+export function ApplicationComposer({client, items, owner, sources:access, base, quick, select, saved, onSaved, targets=[]}: Props & {targets?:Target[]}) {
   const [target,setTarget] = useState('local-docker')
   const cluster = target === 'kubernetes'
   const [environmentId,setEnvironment] = useState('')
@@ -78,6 +80,9 @@ export function ApplicationComposer({client, items, owner, sources, base, quick,
   const environment = environments.find(e=>e.id===environmentId)
   const scopedItems = items.filter(o=>(o.receipt.application.environment?.id ?? '')===environmentId && (!o.target || o.target.id==='local-docker'))
   const destination = {...client,target:target === 'local-docker' ? undefined : target,environmentId}
+  const [library,showLibrary] = useState(false)
+  const [changes,setCatalog] = useState<Catalog>()
+  const sources = changes ? {...access,...changes} : access
   const [initial] = useState(() => saved && restore(saved.definition,sources))
   const [canvas,setCanvas] = useState(!quick)
   const fresh = () => blank(sources.sources[0]?.id ?? '')
@@ -151,7 +156,7 @@ export function ApplicationComposer({client, items, owner, sources, base, quick,
   const resources = services.length - ordinary.length
   const catalog = cluster || base ? [] : sources.composer ?? []
   const needs = requirements(services,edges,catalog)
-  const activeNeed = needs.find(r=>needKey(r.row)===selected)
+  const activeNeed = needs.find(r=>needKey(r)===selected)
   const nodes = services.map(s => {
     const node = {id:s.key,name:s.requirement || s.service,image:s.image,database:!!s.resourceKind}
     if (cluster && s.resourceKind) {
@@ -161,8 +166,22 @@ export function ApplicationComposer({client, items, owner, sources, base, quick,
     const meta = base?.members.some(m => m.launch.id === s.launchId) ? 'Running' :
       s.launchId ? 'Shared' : s.requirement && !s.resource ? 'Choose server' :
       s.endpoint === 'none' ? 'Private' : (cluster ? 'Internal ' : 'Local ')+s.endpoint.toUpperCase()
-    const requirement = needs.find(r=>r.row===s)
-    return {...node,meta:requirement && pending(requirement) ? 'Needs provider' : meta}
+    const inputs = needs.filter(r=>r.row===s)
+    const entry = match(s,catalog)
+    const missing = inputs.filter(pending).length
+    const sockets = inputs.map(r=>({
+      key:needKey(r),label:r.need.name,variable:r.need.host,connected:!pending(r)
+    }))
+    const outlets = entry?.image.offers.map(offer=>({
+      port:offer.port,protocol:offer.protocol,
+      reason:activeNeed && !activeNeed.provider ? mismatch(activeNeed,entry,offer,s) : undefined,
+      connect:(key:string)=>{
+        const req=needs.find(r=>needKey(r)===key)
+        if (!req || req.provider) return choose(s.key)
+        void addChoice(entry,offer,req,s)
+      }
+    }))
+    return {...node,meta:missing ? missing+' unresolved' : meta,sockets,outlets}
   })
   useEffect(() => {
     const controller = new AbortController()
@@ -180,12 +199,11 @@ export function ApplicationComposer({client, items, owner, sources, base, quick,
   function add(row:Draft) {
     setServices([...services,row]); choose(row.key); setCanvas(true)
   }
-  async function addChoice(entry:Description, existing?:Draft) {
+  async function addChoice(entry:Description, offer?:Offer, req?:Requirement, existing?:Draft) {
     setInspecting(true);setError('')
     try {
       const row = existing ?? await inspectChoice(client,sources,entry,services)
-      const req = entry.image.offer && activeNeed
-      const extra = req ? bindings(req,row,entry,edges) : []
+      const extra = req && offer ? bindings(req,row,entry,offer,edges) : []
       if (!existing) {
         const empty = services.find(d=>!d.image && !d.service && !d.variables.length && !d.mount && !d.volume &&
           !d.user && !d.port && d.endpoint==='none' && d.path==='/' && !d.check && d.restart==='no' &&
@@ -194,8 +212,8 @@ export function ApplicationComposer({client, items, owner, sources, base, quick,
       }
       setEdges([...edges,...extra])
       const next = needs.find(r=>r!==req && pending(r))
-      if (entry.image.need) choose(needKey(row))
-      else if (req && !row.resourceKind) choose(needKey(next?.row ?? req.row))
+      if (entry.image.needs.length && !existing) choose(needKey({row,need:entry.image.needs[0]}))
+      else if (req && !row.resourceKind) choose(needKey(next ?? req))
       else choose(row.key)
     } catch (reason) {setError(message(reason))}
     finally {setInspecting(false)}
@@ -224,13 +242,7 @@ export function ApplicationComposer({client, items, owner, sources, base, quick,
     if (edges.some((edge,i) => i !== index-old.length && edge.consumer === e.consumer && edge.variable === e.variable) ||
       ids.get(e.consumer)?.variables.some(v => v.name === e.variable)) return setError('This variable already has a value. Choose a different name.')
     const next = index < 0 ? [...edges,e] : edges.map((edge,i) => i === index-old.length ? e : edge)
-    const reaches = (from:string, seen = new Set<string>()):boolean => {
-      if (from === e.consumer) return true
-      if (seen.has(from)) return false
-      seen.add(from)
-      return next.some(item => item.consumer === from && reaches(item.provider,seen))
-    }
-    if (reaches(e.provider)) return setError('This connection creates a cycle. Choose another service.')
+    if (createsCycle(e.consumer,e.provider,next)) return setError('This connection creates a cycle. Choose another service.')
     setEdges(next); choose(e.consumer)
   }
   function changeDestination(nextTarget:string,nextEnvironment:string) {
@@ -263,7 +275,7 @@ export function ApplicationComposer({client, items, owner, sources, base, quick,
       }
       const unresolved = needs.find(pending)
       if (unresolved) {
-        setCanvas(true);choose(needKey(unresolved.row))
+        setCanvas(true);choose(needKey(unresolved))
         throw Error('Connect '+unresolved.row.service+' to '+unresolved.need.name+' before review.')
       }
       if (!saved && !base) {
@@ -343,7 +355,7 @@ export function ApplicationComposer({client, items, owner, sources, base, quick,
         {missing.map(item => <button type="button" key={item.label} className="pc-text" onClick={()=>choose(item.key)}>{item.label}</button>)}
       </div>}
     </div>}
-    {error && <p role="alert" className="notice">{error}</p>}
+    {error && !(canvas && activeNeed) && <p role="alert" className="notice">{error}</p>}
     {canvas ? <div className="pc-flex">
       <div className="pc-board"><div className="pa-actions pc-tools">
         <button type="button" className="secondary" onClick={() => add(fresh())}>+ Add image</button>
@@ -353,16 +365,26 @@ export function ApplicationComposer({client, items, owner, sources, base, quick,
         <button type="button" className="secondary" onClick={connect} disabled={ordinary.length<2 || !candidates.length}>Connect</button>
         <small>{ordinary.length} service{ordinary.length !== 1 && 's'}{resources > 0 && <> · {resources} resource{resources !== 1 && 's'}</>} · {pairs} connection{pairs !== 1 && 's'}</small>
       </div>
-      {!editing && catalog.some(d=>d.image.need) && <div className="pa-actions pc-catalog">
-        <small role="status">{inspecting ? 'Checking image…' : 'Local images'}</small>
-        {catalog.filter(d=>d.image.need).map(d=><button type="button" key={d.image.service}
-          className="pc-text" onClick={()=>addChoice(d)}>{d.image.name}</button>)}
-      </div>}
+      {!cluster && !base && !editing && sources.composerRevision &&
+        <Shelf catalog={catalog} checking={inspecting} open={()=>showLibrary(true)} add={d=>addChoice(d)}/>}
+      {library && <ImageCatalog client={client} sources={sources} owner={!!owner} close={()=>showLibrary(false)}
+        changed={next=>{setCatalog(next);choose(services[0].key)}} add={d=>addChoice(d)}/>}
+      <ServiceGraph nodes={nodes} edges={graph} select={choose} selection={activeNeed?.row.key ?? selected} chooseEdge={i=>{
+          const input=needs.find(r=>label(r.row.key)===graph[i].consumer && r.need.host===graph[i].variable)
+          if (input) choose(needKey(input))
+          else link(i)
+        }}
+        active={activeNeed && !activeNeed.provider ? needKey(activeNeed) : undefined}
+        dropImage={key=>{
+          const entry=catalog.find(d=>d.image.service===key)
+          if (entry && !editing && !busy && !saving && !inspecting) void addChoice(entry)
+        }}/>
       <Needs items={needs} choose={choose}/>
-      <ServiceGraph nodes={nodes} edges={graph} select={choose} selection={activeNeed?.row.key ?? selected} chooseEdge={link}/>
-      <small className="pc-help">Select a service to configure it. Connect sends an address to a consumer through an environment variable.</small>
+      <small className="pc-help">{catalog.length ? 'Drag a requirement to an offer, or select each in turn. Select a service to edit settings.' :
+        'Select a service to configure it. Connect sends an address to a consumer through an environment variable.'}</small>
       </div>
       <div className="pc-inspector">
+        {activeNeed && error && <p role="alert" className="notice">{error}</p>}
         {activeNeed ? <ProviderPicker item={activeNeed} rows={services} catalog={catalog} connect={addChoice}
           close={()=>choose(activeNeed.row.key)} disconnect={disconnectNeed}/> : confirmRemoval && current ? <div className="pc-fields">
           <h3>Remove {current.service || 'this service'} from the draft?</h3>
@@ -419,7 +441,7 @@ export function ApplicationComposer({client, items, owner, sources, base, quick,
         </div> : index>=0 ? <p>Existing connection · {graph[index]?.consumer} → {graph[index]?.provider}</p> : editor}
       </div>
     </div> : <div className="pc-quick">{editor}
-      {needs.some(pending) && <button className="secondary" type="button" onClick={()=>{setCanvas(true);choose(needKey(needs[0].row))}}>
+      {needs.some(pending) && <button className="secondary" type="button" onClick={()=>{setCanvas(true);choose(needKey(needs[0]))}}>
         Choose provider for {needs[0].need.name}</button>}
       <button className="pc-text" type="button" onClick={() => setCanvas(true)}>Open on canvas to add services →</button>
       {actions}</div>}
