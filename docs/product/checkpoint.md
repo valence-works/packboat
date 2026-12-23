@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Image catalog and visual connections · local Docker
+
+[Try Harbor Supply and see the evidence](../reviews/application-composer/catalog.md). At `ced024e`, owners can inspect authorized images, describe inputs and offers, and import or export local descriptions. Authors can add images and wire compatible endpoints by dragging, clicking or using the keyboard. In a saved, reopened and reviewed deployment, Order Desk persisted a new order in MongoDB and Dispatch Board received the same order over MQTT. The workspace catalog remains opt-in. The pilot changes no Kubernetes, cloud, publication, staging or Elsa GA decisions.
+
 ## Guided application composition · local Docker
 
 [Guide, screenshots and focused checks](../reviews/application-composer/intelligent.md). On the local multi-target branch based on `fb21d75`, choosing or inspecting an image with an approved description reveals its required provider. The canvas explains compatibility and supplies ordinary connections for review. The Docker target checks those connections again against the resolved images. Harbor Notes used a scoped MongoDB database. Orders and Shipping shared Mosquitto or EMQX for live and retained delivery. Unknown images retain manual configuration. The optional workspace catalog is a local experiment. No external publication, staging, release or Elsa 4 GA changes.
