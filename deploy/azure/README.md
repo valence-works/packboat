@@ -4,6 +4,10 @@ The Packboat portal and worker run as separate Container Apps. Keycloak handles 
 
 Existing installations use `nuplane` identifiers for Azure identities, registry paths, Pulumi state and Keycloak clients. Keep those identifiers when redeploying Packboat so it can access the same resources and resume pending operations.
 
+## Pre-release cutover to Rivetline
+
+Stop new submissions and all workers. Wait for every dispatched Batch job to finish or terminate it and verify that no tasks remain active or queued. Start the new deployment with an empty application database and a fresh artifact location outside the scope of any previous job’s write URLs. Keep the runner bootstrap files, identity configuration and published images. See [decision 0008](../../docs/product/decisions/0008-rivetline-runner.md).
+
 ## Provision staging
 
 Use an approved subscription and resource group. Start with these Bicep templates in order, compiling each with `az bicep build --file <file>` before deployment.
@@ -44,7 +48,7 @@ docker save nuplane-azure-runner:staging -o runner.tar
 shasum -a 256 runner.tar
 ```
 
-Upload `runner.tar` and `batch-task.sh` beneath the same versioned prefix. The runner includes Skopeo. Each build starts a temporary BuildKit container for OCI export, so the VM needs access to the BuildKit image and the pinned base registry. The task checks the runner archive digest and uses a conditional Blob create before execution. The worker adopts the Batch job ID after ambiguous dispatch. The task uploads `result.json` after the verified archive or plan inputs, so the worker can distinguish completed work from interrupted artifact transfer.
+Upload `runner.tar` and `batch-task.sh` beneath the same versioned prefix. The runner includes Skopeo. Each build starts a temporary BuildKit container pinned by digest in `batch-task.sh` for OCI export, so the VM needs access to the BuildKit image and the pinned base registry. The task checks the runner archive digest and uses a conditional Blob create before execution. The worker adopts the Batch job ID after ambiguous dispatch. The task uploads `result.json` after the verified archive or plan inputs, so the worker can distinguish completed work from interrupted artifact transfer.
 
 ## Verify with a real build
 

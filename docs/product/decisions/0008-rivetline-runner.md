@@ -14,4 +14,4 @@ Rivetline rebuilds from the accepted lock and the saved package feed. CShells ow
 
 ## Cutover
 
-Start the unreleased application with an empty application store and matching empty artifact storage. Stop its workers before resetting the selected installation. Keep identity configuration, deployment infrastructure, unrelated test environments and published images intact. The application has no legacy plan reader or automatic deletion on startup.
+Start the unreleased application with an empty application store and matching empty artifact storage. Stop submissions and workers before resetting the selected installation. For Azure, [drain dispatched Batch work and isolate the new artifact storage](../../../deploy/azure/README.md#pre-release-cutover-to-rivetline) before restarting. Keep identity configuration, deployment infrastructure, unrelated test environments and published images intact. The application has no legacy plan reader or automatic deletion on startup.

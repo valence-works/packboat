@@ -130,7 +130,7 @@ To reproduce the assembly, extract **Download build inputs** into an empty direc
 
 ```sh
 dotnet new tool-manifest
-dotnet tool install ValenceWorks.Rivetline.Cli --version 1.4.0
+dotnet tool install ValenceWorks.Rivetline.Cli --version 1.4.0 --source https://api.nuget.org/v3/index.json
 dotnet tool run rivetline -- build --recipe recipe.json --lock recipe.lock.json --locked --output ./replay
 ```
 
