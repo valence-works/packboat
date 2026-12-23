@@ -153,6 +153,19 @@ export default function Applications({ organization, route, token, navigate }: N
   </section>
 }
 
+const kubernetesAdvice:Record<string,string> = {
+  'Pull failed':'Check the registry address, image digest and cluster pull access.',
+  'Inputs missing':'Ask the operator to check the required namespace Secrets.',
+  'Unschedulable':'Check node architecture, available CPU, memory and scheduling rules.',
+  'Restarting':'Check startup settings and service dependencies.',
+  'Rollout blocked':'Check admission rules, quotas and workload events in the namespace.',
+  'Workload changed':'Check the image and replica count against the reviewed deployment.',
+  'Isolation missing':'Ask the operator to restore the namespace default deny ingress policy.',
+  'Unready':'Check the readiness endpoint and dependencies.',
+  'Missing':'An owned resource is missing. Check the namespace before redeploying.',
+  'Replaced':'An owned resource was replaced. Ask the operator to reconcile it.'
+}
+
 function ApplicationDetail({item, items, client, organization, navigate, canManage, onChange}: Navigation & {
   item: Observation; items: Observation[]; client: Client; canManage: boolean; onChange: (phase:string) => void
 }) {
@@ -189,7 +202,7 @@ function ApplicationDetail({item, items, client, organization, navigate, canMana
     const {image,reference} = m.launch.source
     return {id:m.service, name:m.service, image:image+(reference.startsWith('sha256:') ? '@' : ':')+reference,
       database:!!m.resourceKind, warning:checks[i] === 'Failed',
-      state, meta:(m.owned ? 'Owned' : 'Shared')+' · '+(checks[i] === 'Failed' ? 'Unready' : state)}
+      state, meta:(m.owned ? 'Owned' : 'Shared')+' · '+(checks[i] === 'Failed' && state==='Running' ? 'Unready' : state)}
   })
   const diagramNodes = [...nodes,...grants.map(g=>({
     id:'grant:'+g.id,name:g.requirement,image:g.host,database:true,meta:accessLabel(g),
@@ -219,7 +232,16 @@ function ApplicationDetail({item, items, client, organization, navigate, canMana
       </div>
       {status === 'Recovery' && canManage && <button className="secondary" disabled={busy} onClick={() => apply('recover')}>Recover binding</button>}
       {failure && <p className="notice" role="alert">{failure}</p>}
-      {status === 'Degraded' && (states.some(s => s !== 'Running') || checks.includes('Failed')) &&
+      {item.target?.id==='kubernetes' && status==='Deploying' && <p className="pc-info" role="status">
+        Starting services · {states.filter(s=>s==='Running').length} of {states.length} running
+      </p>}
+      {item.target?.id==='kubernetes' && status==='Degraded' && !states.includes('Access changed') ?
+        [...new Set(states)].filter(s=>s!=='Running' && s!=='Pending').map(s=>
+          <div key={s} className="notice" role="status">
+            <strong>{s} · {app.members.filter((_,i)=>states[i]===s).map(m=>m.service).join(', ')}</strong>
+            <p>{kubernetesAdvice[s] ?? 'Inspect the workload in the selected namespace.'}</p>
+          </div>) :
+      status === 'Degraded' && (states.some(s => s !== 'Running') || checks.includes('Failed')) &&
         <p className="notice" role="status">{states.includes('Access changed')
           ? 'Database access changed. Check the grant with the namespace operator. Existing Pods may still have access.'
           : states.some(s => s !== 'Running') ? 'Connection unavailable' : 'HTTP readiness failed'}</p>}
@@ -263,7 +285,7 @@ function ApplicationDetail({item, items, client, organization, navigate, canMana
         {!!owned.length && <button className="secondary" disabled={blocked} onClick={() => confirm('remove')}>Remove application</button>}
       </> : <Panel title={action === 'remove' ? 'Remove ' + app.name + '?' : 'Ungroup ' + app.name + '?'}>
         <p>{app.environment ? 'Remove '+owned.join(', ')+' from '+item.target?.name+'? Named volumes and other environments stay in place.'
-          : item.target ? 'Remove the Pods, Services and Secrets created for '+owned.join(', ')+' from '+item.target.name+'? Existing databases and other deployments stay in place.'
+          : item.target ? 'Remove the workloads, network rules, Services and Secrets created for '+owned.join(', ')+' from '+item.target.name+'? Existing databases and other deployments stay in place.'
           : action === 'ungroup' ? 'Remove the grouping and leave all containers and data unchanged.'
           : 'Stop and remove ' + owned.join(', ') + '. ' + (shared.length ? 'Keep ' + shared.join(', ') + '. ' : '') + (edges.some(e => e.binding) ? 'Revoke scoped access. ' : '') + 'Named volumes are retained.'}</p>
         <div className="pa-actions">

@@ -20,7 +20,7 @@ internal sealed class KubernetesTarget(LocalBerthClient runner, OciRegistry regi
         try
         {
             return runner.Enabled && await Placement(org, ct) is { } target
-                ? Info with { Name = $"Kubernetes · {target.Namespace}" } : null;
+                ? Info with { Name = $"Kubernetes · {target.Namespace}", Managed = target.Managed is not null } : null;
         }
         catch (HttpRequestException) { return null; }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; }
@@ -53,10 +53,22 @@ internal sealed class KubernetesTarget(LocalBerthClient runner, OciRegistry regi
         return grants?.Where(g => g.Matches(saved) && catalog.Allows(g)).ToArray() ?? [];
     }
 
+    private async Task<KubernetesPreflight?> CheckAsync(Guid org, CancellationToken ct)
+    {
+        try { return await runner.ReadAsync<KubernetesPreflight>(org, Guid.Empty, Route + "preflight", ct); }
+        catch (HttpRequestException) { return null; }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; }
+    }
+
     public async Task<IResult> ReviewDefinitionAsync(Guid org, SavedDefinition saved, DeploymentInputs input, HttpContext http, CancellationToken ct)
     {
-        if (await Placement(org, ct) is not { } target) return Results.NotFound();
+        if (await CheckAsync(org, ct) is not { } check)
+            return Results.BadRequest(new { error = Offline });
+        if (check.Blocker is { } reason) return Results.Conflict(new { error = reason });
+        var target = check.Target;
         var definition = saved.Definition;
+        if (target.Managed is not null && !input.KeepRunning && definition.Services.Any(s => s.Restart != "always"))
+            return Results.BadRequest(new { error = "Confirm continuous operation for this deployment. Saved restart settings stay unchanged." });
         if (definition.Validate() is not null || definition.Services.Any(s => s.Mount is not null))
             return Results.BadRequest(new { error = "Choose a saved version without storage mounts for Kubernetes." });
         if (input.Resources is null || input.Resources.Length != definition.Resources.Length) return Changed();
@@ -71,6 +83,8 @@ internal sealed class KubernetesTarget(LocalBerthClient runner, OciRegistry regi
         }
         // External resources stay outside the set of objects that this deployment creates and removes.
         var workloads = definition with { Resources = [], Connections = definition.Connections.Where(e => e.Binding is null).ToArray() };
+        if (target.Managed is not null && workloads.Connections.Any(e => e.Port is null))
+            return Results.BadRequest(new { error = "Choose a port for each connection before creating private network rules." });
         var sources = await SourcesAsync(org, runner, db, config, ct);
         if (DefinitionInputs.Bind(workloads, input with { Resources = [] }, sources, out var error) is not { } draft)
             return Results.BadRequest(new { error });
@@ -84,14 +98,19 @@ internal sealed class KubernetesTarget(LocalBerthClient runner, OciRegistry regi
             pending.Remove(next.Service);
             var image = next.Image!;
             var source = sources.Single(s => s.Id == image.SourceId);
-            if (source.RegistryId is not null)
-                return Results.BadRequest(new { error = "This pilot requires a public or preloaded image. Private pull credentials stay with the registry." });
-            var artifact = await registries.ReviewAsync(org, source, image.Repository, image.Reference, target.Platform, ct);
+            if (!(target.Managed?.Permits(source) ?? source.RegistryId is null))
+                return Results.BadRequest(new { error = $"{next.Service} needs a cluster-accessible registry. Ask the operator to authorize its image source." });
+            OciArtifact? artifact;
+            try { artifact = await registries.ReviewAsync(org, source, image.Repository, image.Reference, target.Platform, ct); }
+            catch (Exception ex) when (ex is InvalidDataException or HttpRequestException)
+            {
+                return Results.BadRequest(new { error = $"Cannot verify {next.Service} for {target.Platform}. Check source access and the image platform." });
+            }
             if (artifact is null || artifact.SourceDigest != image.Reference) return Changed();
             var container = image.Container!;
             var values = (container.Variables ?? []).Concat(draft.Connections.Where(e => e.Consumer == next.Service)
                 .Select(e => new ContainerVariable(e.Variable, KubernetesPlan.Address(appId, e)))).ToArray();
-            var settings = new ContainerSettings(container.Restart, container.User, ContainerSettings.Names(values, false),
+            var settings = new ContainerSettings(target.Managed is null ? container.Restart : "unless-stopped", container.User, ContainerSettings.Names(values, false),
                 ContainerSettings.Names(values, true), null, next.Service);
             var launch = new BerthLaunch(image.Id, null, image.ContainerPort, image.AppPath, artifact with { Container = settings }, next.Service);
             members.Add(new(launch, true, true, next.ReadinessPath) { NetworkName = KubernetesPlan.NetworkName(appId, next.Service),
@@ -106,7 +125,16 @@ internal sealed class KubernetesTarget(LocalBerthClient runner, OciRegistry regi
         if (catalog.Check(app) is { } problem) return Results.BadRequest(new { error = problem });
         var ticket = Reviews(org, http, catalog.Revision).Protect(PortalJson.Encode(plan), TimeSpan.FromMinutes(15));
         if (ticket.Length > 512000) return Results.BadRequest(new { error = "The application exceeds the local review size limit." });
-        return Results.Ok(new { application = app, ticket, target = $"Kubernetes · {target.Namespace}" });
+        var readiness = target.Managed is { } profile ? new {
+            target.Platform, KubernetesProfile.CpuRequest, KubernetesProfile.CpuLimit,
+            KubernetesProfile.MemoryRequest, KubernetesProfile.MemoryLimit,
+            images = app.Members.Select(m => new {
+                m.Service, image = profile.Image(m.Launch.Source!),
+                access = m.Launch.Source!.SourceId != profile.PullSource ? "Public" :
+                    profile.PullSecret is null ? "Cluster identity" : "Namespace pull Secret"
+            })
+        } : null;
+        return Results.Ok(new { application = app, ticket, target = $"Kubernetes · {target.Namespace}", readiness });
     }
 
     public async Task<IResult> ApplyAsync(Guid org, ApplyApplication input, HttpContext http, CancellationToken ct)
@@ -115,7 +143,7 @@ internal sealed class KubernetesTarget(LocalBerthClient runner, OciRegistry regi
         KubernetesPlan plan;
         try { plan = PortalJson.Decode<KubernetesPlan>(Reviews(org, http, ComposerCatalog.Read(config, org).Revision).Unprotect(input.Ticket)); }
         catch (CryptographicException) { return Changed(); }
-        if (await Placement(org, ct) != plan.Target || !plan.Valid(await SourcesAsync(org, runner, db, config, ct)))
+        if (await CheckAsync(org, ct) is not { Blocker: null } check || check.Target != plan.Target || !plan.Valid(await SourcesAsync(org, runner, db, config, ct)))
             return Changed();
         return await runner.ForwardAsync<ApplicationReceipt>(org, Guid.Empty, HttpMethod.Post, Route + "applications", plan,
             receipt => Results.Accepted(value: receipt), ct, Offline);

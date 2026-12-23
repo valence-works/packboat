@@ -5,9 +5,11 @@ namespace Nuplane.Portal.Runner;
 
 internal static class Workload
 {
-    // One Pod preserves the application's declared restart semantics. Service DNS is local to this deployment.
-    public static IEnumerable<(string Kind, object Body)> Objects(ApplicationRequest request, int index)
+    // The local Pod mode preserves restart rules. Managed mode requires continuous operation.
+    public static IEnumerable<(string Kind, object Body)> Objects(KubernetesPlan plan, int index)
     {
+        var request = plan.Request;
+        var managed = plan.Target.Managed;
         var app = request.Application;
         var member = app.Members[index];
         var start = request.Starts[index];
@@ -24,9 +26,28 @@ internal static class Workload
                 spec = new { selector = labels, ports = ports.Select(port => new { name = $"tcp-{port}", port }) } });
         else if (app.Connections!.Any(c => c.Provider == member.Service))
             yield return ("services", new { apiVersion = "v1", kind = "Service", metadata, spec = new { clusterIP = "None", selector = labels } });
+        if (managed is not null)
+        {
+            // The namespace default denies ingress. Open only declared TCP links from this instance.
+            var rules = app.Connections!.Where(c => c.Provider == member.Service && c.Port is not null)
+                .Select(c => (c.Consumer, c.Port)).Distinct().Select(link =>
+                {
+                    var caller = app.Members.Single(m => m.Service == link.Consumer);
+                    var matchLabels = new Dictionary<string, string> {
+                        ["packboat.dev/application"] = app.Id.ToString("N"),
+                        ["packboat.dev/member"] = caller.Launch.Id.ToString("N")
+                    };
+                    return new { from = new[] { new { podSelector = new { matchLabels } } },
+                        ports = new[] { new { port = link.Port, protocol = "TCP" } } };
+                }).ToArray();
+            if (rules.Length > 0)
+                yield return ("networkpolicies", new { apiVersion = "networking.k8s.io/v1", kind = "NetworkPolicy", metadata,
+                    spec = new { podSelector = new { matchLabels = labels }, policyTypes = new[] { "Ingress" }, ingress = rules } });
+        }
         var container = new JsonObject
         {
-            ["name"] = "workload", ["image"] = start.Image, ["imagePullPolicy"] = "IfNotPresent",
+            ["name"] = "workload", ["image"] = managed?.Image(member.Launch.Source) ?? start.Image,
+            ["imagePullPolicy"] = managed is null ? "IfNotPresent" : "Always",
             ["securityContext"] = new JsonObject
             {
                 ["allowPrivilegeEscalation"] = false,
@@ -53,13 +74,28 @@ internal static class Workload
         if (member.ReadinessPath is { } path)
             container["readinessProbe"] = new JsonObject { ["httpGet"] = new JsonObject { ["path"] = path,
                 ["port"] = member.Launch.ContainerPort }, ["periodSeconds"] = 2, ["timeoutSeconds"] = 2 };
-        yield return ("pods", new { apiVersion = "v1", kind = "Pod", metadata, spec = new {
+        var spec = new {
+            imagePullSecrets = managed?.PullSecret is { } secret && managed.PullSource == member.Launch.Source.SourceId
+                ? new[] { new { name = secret } } : [],
             automountServiceAccountToken = false, enableServiceLinks = false, terminationGracePeriodSeconds = 5,
             securityContext = new { seccompProfile = new { type = "RuntimeDefault" } },
             nodeSelector = new Dictionary<string, string> { ["kubernetes.io/os"] = "linux",
                 ["kubernetes.io/arch"] = member.Launch.Source.Platform.Split('/')[1] },
             restartPolicy = settings.Restart switch { "unless-stopped" => "Always", "on-failure" => "OnFailure", _ => "Never" },
             containers = new[] { container }
-        } });
+        };
+        if (managed is null)
+        {
+            yield return ("pods", new { apiVersion = "v1", kind = "Pod", metadata, spec });
+            yield break;
+        }
+        container["resources"] = new JsonObject {
+            ["requests"] = new JsonObject { ["cpu"] = KubernetesProfile.CpuRequest, ["memory"] = KubernetesProfile.MemoryRequest },
+            ["limits"] = new JsonObject { ["cpu"] = KubernetesProfile.CpuLimit, ["memory"] = KubernetesProfile.MemoryLimit }
+        };
+        yield return ("deployments", new { apiVersion = "apps/v1", kind = "Deployment", metadata,
+            spec = new { replicas = 1, revisionHistoryLimit = 1, progressDeadlineSeconds = 120,
+                strategy = new { type = "Recreate" }, selector = new { matchLabels = labels },
+                template = new { metadata = new { labels }, spec } } });
     }
 }

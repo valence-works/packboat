@@ -35,6 +35,8 @@ const require = createRequire(new URL('../src/Web/package.json', import.meta.url
 const { chromium } = require('playwright')
 const provider = process.argv[2] ?? 'Sqlite'
 assert.ok(['Sqlite', 'SqlServer'].includes(provider))
+const managedPilot = process.argv.includes('--managed-kubernetes')
+if (managedPilot) assert.ok(process.argv.includes('--local-kubernetes') && process.argv.includes('--catalog-composer'))
 const guidedPilot = process.argv.includes('--guided-composer') || process.argv.includes('--catalog-composer')
 const profileSettings = process.argv.includes('--profile-settings')
 const projectOnboarding = process.argv.includes('--project-onboarding')
@@ -156,7 +158,7 @@ qualification: try {
   await writeFile(realm, JSON.stringify(keycloakSource))
   const keycloak = container('-p', '127.0.0.1::8080', '-v', realm + ':/opt/keycloak/data/import/nuplane-realm.json:ro',
     'quay.io/keycloak/keycloak:26.5.6', 'start-dev', '--import-realm')
-  const registry = container('-p', '127.0.0.1::5000', ...(connectionChange || guidedPilot ? ['--tmpfs', '/var/lib/registry'] : []), 'registry:2')
+  const registry = container('-p', '127.0.0.1::5000', ...((connectionChange || guidedPilot) && !managedPilot ? ['--tmpfs', '/var/lib/registry'] : []), 'registry:2')
   const issuer = `http://127.0.0.1:${publishedPort(keycloak, 8080)}/realms/nuplane`
   const repositoryHost = `127.0.0.1:${publishedPort(registry, 5000)}`
 
@@ -1730,7 +1732,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await browser?.close()
   for (const child of services) await stop(child, 'SIGKILL')
   if (kubernetes) await kubernetes.cleanup()
-  for (const containerId of containers) run(['docker', 'rm', '-f', containerId], false)
+  for (const containerId of containers) run(['docker', 'rm', '-f', ...(managedPilot ? ['-v'] : []), containerId], false)
   for (const org of serviceNetworks) {
     const name = 'packboat-services-' + org.replaceAll('-','')
     const label = run(['docker','network','inspect','--format','{{index .Labels "io.packboat.services"}}',name], false)

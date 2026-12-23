@@ -10,7 +10,7 @@ internal sealed record ApplicationDraft(string Name, ServiceDraft[] Services, Ap
     Guid? ApplicationId = null, Guid? Revision = null, bool ResourceOnly = false);
 internal sealed record ReviewBinding(Guid Revision, string Consumer, string Scope);
 internal sealed record ApplyApplication(string Ticket);
-internal sealed record TargetInfo(string Id, string Name, bool Enabled, DockerEnvironmentChoice[]? Environments = null);
+internal sealed record TargetInfo(string Id, string Name, bool Enabled, DockerEnvironmentChoice[]? Environments = null, bool Managed = false);
 
 // The catalog of available targets is operator-owned. No request supplies a daemon endpoint.
 internal interface IApplicationTarget

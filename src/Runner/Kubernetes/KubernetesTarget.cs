@@ -27,16 +27,31 @@ internal sealed class KubernetesTarget(NamespaceClient api, ArtifactPaths storag
             catch (Exception e) when (e is InvalidDataException or IOException or HttpRequestException or JsonException or OperationCanceledException)
             { return Results.StatusCode(503); }
         });
-        group.MapGet("/target", target.PlacementAsync);
+        // Keep configured managed targets discoverable when access fails. Reviews still require the live marker.
+        group.MapGet("/target", (CancellationToken ct) => target.ConfiguredTarget.Managed is null
+            ? target.PlacementAsync(ct) : Task.FromResult(target.ConfiguredTarget));
+        group.MapGet("/preflight", target.PreflightAsync);
         group.MapGet("/grants/{id:guid}/{version:int}", target.GrantsAsync);
         group.MapGet("/applications", target.ObserveAsync);
         group.MapPost("/applications", target.StartAsync);
         group.MapPost("/applications/{id:guid}/remove", target.RemoveAsync);
     }
 
+    private KubernetesPlacement ConfiguredTarget => api.Target;
     private Guid Organization => api.Organization;
     // Replacing the namespace or its operator-owned marker invalidates all outstanding approvals.
     private async Task<KubernetesPlacement> PlacementAsync(CancellationToken ct) => (await MarkerAsync(ct)).Placement;
+
+    private async Task<KubernetesPreflight> PreflightAsync(CancellationToken ct)
+    {
+        var target = await PlacementAsync(ct);
+        if (target.Managed is not { } profile) return new(target);
+        if (await NamespaceReadiness.PermissionErrorAsync(api, ct) is { } problem) return new(target, problem);
+        var revision = await NamespaceReadiness.IngressRevisionAsync(api, ct);
+        if (revision is null)
+            return new(target, "Ask the namespace operator to restore packboat-isolation, the default deny ingress policy.");
+        return new(target with { Managed = profile with { Isolation = revision } });
+    }
 
     private async Task<(KubernetesPlacement Placement, KubernetesGrant[] Grants)> MarkerAsync(CancellationToken ct)
     {
@@ -75,6 +90,11 @@ internal sealed class KubernetesTarget(NamespaceClient api, ArtifactPaths storag
     private async Task<bool> CurrentAsync(KubernetesPlan plan, CancellationToken ct)
     {
         var (placement, grants) = await MarkerAsync(ct);
+        if (placement.Managed is { } profile)
+        {
+            if (await NamespaceReadiness.IngressRevisionAsync(api, ct) is not { } revision) return false;
+            placement = placement with { Managed = profile with { Isolation = revision } };
+        }
         if (placement != plan.Target) return false;
         foreach (var member in plan.Request.Application.Members)
             if (member.DatabaseGrant is { } grant && (!grants.Contains(grant) || !await AvailableAsync(grant, ct))) return false;
@@ -105,7 +125,9 @@ internal sealed class KubernetesTarget(NamespaceClient api, ArtifactPaths storag
         await guard.WaitAsync(ct);
         try
         {
-            if (File.Exists(FileFor(app.Id)) || !await CurrentAsync(plan, ct)) return Results.Conflict();
+            if (File.Exists(FileFor(app.Id)) || !await CurrentAsync(plan, ct) ||
+                plan.Target.Managed is not null && await NamespaceReadiness.PermissionErrorAsync(api, ct) is not null)
+                return Results.Conflict();
             var state = new Journal(new(app, "Deploying"), []);
             Save(state, true);
             try
@@ -113,9 +135,9 @@ internal sealed class KubernetesTarget(NamespaceClient api, ArtifactPaths storag
                 for (var i = 0; i < app.Members.Length; i++)
                 {
                     var name = app.Members[i].NetworkName!;
-                    foreach (var (kind, body) in Workload.Objects(plan.Request, i))
+                    foreach (var (kind, body) in Workload.Objects(plan, i))
                     {
-                        if (kind == "pods" && app.Members[i].DatabaseGrant is not null && !await CurrentAsync(plan, ct))
+                        if ((kind == "deployments" || kind == "pods" && app.Members[i].DatabaseGrant is not null) && !await CurrentAsync(plan, ct))
                             throw new IOException("The database assignment changed.");
                         Save(state with { Pending = kind + "/" + name });
                         Guid uid;
@@ -135,7 +157,7 @@ internal sealed class KubernetesTarget(NamespaceClient api, ArtifactPaths storag
             catch (Exception e) when (e is HttpRequestException or OperationCanceledException or InvalidDataException or IOException or JsonException)
             {
                 state = PortalJson.Decode<Journal>(File.ReadAllText(FileFor(app.Id)));
-                state = state with { Receipt = new(app, "Failed", "Creation stopped. Check namespace access and remove the partial deployment before retrying.") };
+                state = state with { Receipt = new(app, "Failed", e is HttpRequestException { StatusCode: HttpStatusCode.Forbidden } ? "Creation was denied. Check namespace permissions, quota and admission rules before retrying." : "Creation stopped. Check namespace access and remove the partial deployment before retrying.") };
                 Save(state);
             }
             return Results.Ok(state.Receipt);
@@ -169,6 +191,7 @@ internal sealed class KubernetesTarget(NamespaceClient api, ArtifactPaths storag
         await guard.WaitAsync(ct);
         try
         {
+            var isolationMissing = api.Target.Managed is not null && await NamespaceReadiness.IngressRevisionAsync(api, ct) is null;
             foreach (var path in Directory.EnumerateFiles(Root, "*.json"))
             {
                 var state = PortalJson.Decode<Journal>(File.ReadAllText(path));
@@ -179,7 +202,8 @@ internal sealed class KubernetesTarget(NamespaceClient api, ArtifactPaths storag
                 else if (receipt.Phase == "Deploying")
                     receipt = new(receipt.Application, "Failed", "Creation was interrupted. Remove this partial deployment before retrying.");
                 var members = receipt.Application.Members;
-                var states = await Task.WhenAll(members.Select(m => ObserveMemberAsync(state, m, ct)));
+                var states = isolationMissing ? Enumerable.Repeat("Isolation missing", members.Length).ToArray() :
+                    await Task.WhenAll(members.Select(m => ObserveMemberAsync(state, m, ct)));
                 var checks = members.Select((m,i) => m.ReadinessPath is null || states[i] == "Access changed" ? null : states[i] == "Running" ? "Passed" :
                     states[i] == "Pending" ? "Pending" : "Failed").ToArray();
                 var status = receipt.Phase != "Active" ? receipt.Phase :
@@ -204,6 +228,30 @@ internal sealed class KubernetesTarget(NamespaceClient api, ArtifactPaths storag
             var metadata = current.GetProperty("metadata");
             if (metadata.GetProperty("uid").GetGuid() != obj.Uid) return "Replaced";
             if (metadata.TryGetProperty("deletionTimestamp", out _)) return "Removing";
+            if (obj.Kind == "deployments")
+            {
+                var spec = current.GetProperty("spec");
+                var workloadContainers = spec.GetProperty("template").GetProperty("spec").GetProperty("containers");
+                if (api.Target.Managed is not { } managed || spec.GetProperty("replicas").GetInt32() != 1 ||
+                    !workloadContainers.EnumerateArray().Any(c => c.GetProperty("name").GetString() == "workload" &&
+                        c.GetProperty("image").GetString() == managed.Image(member.Launch.Source!)))
+                    return "Workload changed";
+                var pods = await api.PodsAsync(journal.Receipt.Application.Id, member.Launch.Id, ct);
+                var active = pods.Where(p => !p.GetProperty("metadata").TryGetProperty("deletionTimestamp", out _)).ToArray();
+                if (current.TryGetProperty("status", out var rollout))
+                {
+                    if (rollout.TryGetProperty("conditions", out var flags) && flags.EnumerateArray().Any(f =>
+                        f.TryGetProperty("reason", out var r) && r.GetString() is "ProgressDeadlineExceeded" or "FailedCreate"))
+                        return "Rollout blocked";
+                    if (active.Length == 1 && rollout.TryGetProperty("observedGeneration", out var observedGeneration) &&
+                        observedGeneration.GetInt64() == metadata.GetProperty("generation").GetInt64() &&
+                        rollout.TryGetProperty("readyReplicas", out var ready) && ready.GetInt32() == 1 &&
+                        rollout.TryGetProperty("updatedReplicas", out var updated) && updated.GetInt32() == 1 &&
+                        active[0].TryGetProperty("status", out var live) && Ready(live))
+                        return "Running";
+                }
+                return active.Select(Problem).FirstOrDefault(p => p is not null) ?? "Pending";
+            }
             if (obj.Kind != "pods") continue;
             var observed = current.GetProperty("status");
             status = observed.TryGetProperty("phase", out var phase) ? phase.GetString() ?? "Unknown" : "Pending";
@@ -217,5 +265,28 @@ internal sealed class KubernetesTarget(NamespaceClient api, ArtifactPaths storag
                 status = "Failed";
         }
         return status;
+    }
+
+    private static bool Ready(JsonElement status) => status.TryGetProperty("conditions", out var flags) &&
+        flags.EnumerateArray().Any(f => f.GetProperty("type").GetString() == "Ready" && f.GetProperty("status").GetString() == "True");
+
+    // Map known reasons to short status codes. Never expose raw Pod messages or registry responses.
+    private static string? Problem(JsonElement pod)
+    {
+        if (!pod.TryGetProperty("status", out var status)) return null;
+        if (status.TryGetProperty("conditions", out var flags) && flags.EnumerateArray().Any(f =>
+            f.TryGetProperty("reason", out var reason) && reason.GetString() == "Unschedulable")) return "Unschedulable";
+        if (status.TryGetProperty("containerStatuses", out var containers))
+            foreach (var container in containers.EnumerateArray())
+                if (container.GetProperty("state").TryGetProperty("waiting", out var waiting) &&
+                    waiting.TryGetProperty("reason", out var reason))
+                    switch (reason.GetString())
+                    {
+                        case "ErrImagePull": case "ImagePullBackOff": case "InvalidImageName": return "Pull failed";
+                        case "CreateContainerConfigError": return "Inputs missing";
+                        case "CrashLoopBackOff": return "Restarting";
+                    }
+        return !Ready(status) && pod.GetProperty("metadata").TryGetProperty("creationTimestamp", out var created) &&
+            DateTimeOffset.UtcNow - created.GetDateTimeOffset() > TimeSpan.FromSeconds(45) ? "Unready" : null;
     }
 }

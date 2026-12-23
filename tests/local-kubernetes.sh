@@ -7,6 +7,7 @@ mkdir -p .artifacts/kubernetes
 config="$PWD/.artifacts/kubernetes/operator.config"
 if [[ " $* " == *" --keep-preview "* ]]; then
   config="$PWD/.artifacts/kubernetes/preview.config"
+  if [[ " $* " == *" --managed-kubernetes "* ]]; then config="$PWD/.artifacts/kubernetes/managed-preview.config"; fi
 fi
 if [[ -e "$config" ]]; then
   echo "An isolated cluster configuration already exists. Finish or clean up that run first." >&2
@@ -23,6 +24,17 @@ cleanup() {
   rm -f "$config"
 }
 trap cleanup EXIT
-KUBECONFIG="$config" kind create cluster --name "$name" --kubeconfig "$config" --image "$node" --wait 120s
+if [[ " $* " == *" --managed-kubernetes "* ]]; then
+  KUBECONFIG="$config" kind create cluster --name "$name" --kubeconfig "$config" --image "$node" --wait 120s --config=- <<'EOF'
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+containerdConfigPatches:
+- |-
+  [plugins."io.containerd.grpc.v1.cri".registry]
+    config_path = "/etc/containerd/certs.d"
+EOF
+else
+  KUBECONFIG="$config" kind create cluster --name "$name" --kubeconfig "$config" --image "$node" --wait 120s
+fi
 PACKBOAT_PILOT_SUBNET_SERVICES="${PACKBOAT_PILOT_SUBNET_SERVICES:-10.228.211.112/28}" \
   npm --prefix src/Web run test:e2e -- "${1:-Sqlite}" --application-definitions --local-kubernetes "${@:2}"

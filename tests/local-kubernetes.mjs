@@ -8,7 +8,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 // The operator is a test-only identity. Never consult a user's current kubectl context.
 export async function prepareNamespace({root,registry,repositoryHost,org,docker,directory}) {
   const preview=process.argv.includes('--keep-preview')
-  const config = resolve(root,'.artifacts/kubernetes',preview?'preview.config':'operator.config')
+  const managed=process.argv.includes('--managed-kubernetes')
+  const config = resolve(root,'.artifacts/kubernetes',preview?(managed?'managed-preview.config':'preview.config'):'operator.config')
   const kube = (...args) => execFileSync('kubectl',['--kubeconfig',config,...args],{encoding:'utf8'}).trim()
   const context = kube('config','current-context')
   assert.match(context,/^kind-packboat-[a-f0-9]{8}$/)
@@ -21,11 +22,12 @@ export async function prepareNamespace({root,registry,repositoryHost,org,docker,
   const ns = 'pb-test-'+randomBytes(4).toString('hex')
   const run = (...args) => kube('-n',ns,...args)
   const ca = resolve(directory,'ca.pem'),token = resolve(directory,'runner-token')
-  const forwards=new Set()
+  const forwards=new Set(),releases=[]
   let renewal
   const cleanup = async () => {
     clearInterval(renewal)
     for (const child of forwards) child.kill()
+    for (const release of releases.reverse()) await release()
     await rm(token,{force:true})
     kube('delete','namespace',ns,'--wait=false','--ignore-not-found')
   }
@@ -34,12 +36,18 @@ export async function prepareNamespace({root,registry,repositoryHost,org,docker,
     run('create','serviceaccount','packboat')
     run('create','configmap','packboat-target')
     run('create','role','destination','--verb=get','--resource=configmaps','--resource-name=packboat-target')
-    run('create','role','workloads','--verb=get,create,delete','--resource=pods,services')
+    run('create','role','workloads','--verb=get,create,delete',managed?'--resource=services':'--resource=pods,services')
+    if(managed){
+      run('create','role','controllers','--verb=get,create,delete','--resource=deployments.apps,networkpolicies.networking.k8s.io')
+      run('create','role','observe','--verb=list','--resource=pods')
+      for(const role of ['controllers','observe'])
+        run('create','rolebinding',role,'--role='+role,'--serviceaccount='+ns+':packboat')
+    }
     run('create','role','inputs','--verb=create,delete','--resource=secrets')
     for (const role of ['workloads','inputs','destination'])
       run('create','rolebinding',role,'--role='+role,'--serviceaccount='+ns+':packboat')
     const as = '--as=system:serviceaccount:'+ns+':packboat'
-    assert.equal(run('auth','can-i','create','pods',as),'yes')
+    assert.equal(run('auth','can-i','create',managed?'deployments':'pods',as),'yes')
     for (const args of [['-n','default','create','pods'],['-n',ns,'get','secrets'],['-n',ns,'create','roles']])
       assert.throws(()=>kube(args[0],args[1],'auth','can-i',...args.slice(2),as),e=>e.stdout.trim()==='no')
     await writeFile(ca,Buffer.from(kube('config','view','--minify','--raw','-o','jsonpath={.clusters[0].cluster.certificate-authority-data}'),'base64'))
@@ -96,7 +104,9 @@ export async function prepareNamespace({root,registry,repositoryHost,org,docker,
       } finally { docker('image','rm',local) }
       return remote
     }
-    return {ns,env,run,preload,cleanup,input,loadCached,forward}
+    const privateTarget=managed ? await (await import('./managed-namespace.mjs')).managedNamespace({
+      kube,run,input,name,node,registry,ns,org,docker,directory,env,cleanup:releases}) : undefined
+    return {ns,env,run,preload,cleanup,input,loadCached,forward,managed:privateTarget}
   } catch (error) {await cleanup();throw error}
 }
 

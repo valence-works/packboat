@@ -37,7 +37,7 @@ export function MemberFacts({member}: {member:Member}) {
   return <div className="pa-facts">
     <strong>{member.service} · {member.owned ? 'Owned' : 'Shared'}</strong>
     <code>{source.image}{source.reference.startsWith('sha256:') ? '@' : ':'}{source.reference}</code>
-    <span>{source.platform} · {member.networkName ? 'Pod '+member.networkName+(containerPort ? ' · Internal port '+containerPort : '') :
+    <span>{source.platform} · {member.networkName ? 'Workload '+member.networkName+(containerPort ? ' · Internal port '+containerPort : '') :
       containerPort ? (appPath ? 'Local HTTP' : 'Local TCP') + ' → ' + containerPort + (appPath ?? '') : 'Private network'}</span>
     {member.databaseGrant && <span>Database · {member.databaseGrant.requirement} → {member.databaseGrant.host} · {accessLabel(member.databaseGrant)}
       <br/>Allocation · {member.databaseGrant.allocation.slice(0,8)} · Retained on removal</span>}
@@ -50,14 +50,25 @@ export function MemberFacts({member}: {member:Member}) {
   </div>
 }
 
-export function ReviewPlan({app, target}: {app: Application; target:string}) {
+export function ReviewPlan({app, target, readiness}: {app: Application; target:string; readiness?:Review['readiness']}) {
   const cluster = !!app.members[0]?.networkName
   const retained = app.members.flatMap(m=>m.databaseGrant ? [m.databaseGrant.host] : [])
   return <div className="pc-fields">
     <h2>Review {app.name}</h2>
     <p>{target} · {app.definition && <>Version {app.definition.version} · </>}{app.members.length} service{app.members.length !== 1 && 's'} in startup order. Existing containers stay running.</p>
+    {readiness && <section aria-label="Deployment readiness" className="pc-readiness">
+      <h3>Deployment readiness</h3>
+      <ul>
+        <li>Namespace connected and runner permissions checked</li>
+        <li>Default deny ingress policy present · Private ports follow the diagram</li>
+        <li>{readiness.images.length} images verified for {readiness.platform} · Pull access is tested at startup</li>
+        {!!retained.length && <li>Database grants and Service assignments checked</li>}
+      </ul>
+      <small>Per service · Request {readiness.cpuRequest} CPU and {readiness.memoryRequest} memory · Limit {readiness.cpuLimit} CPU and {readiness.memoryLimit} memory</small>
+    </section>}
     {cluster && <div className="pc-info">
-      Packboat will create a Pod per service and private Services for connected ports.
+      {readiness ? 'Kubernetes will keep one replica per service running and replace lost Pods.' :
+        'Packboat will create a Pod per service and private Services for connected ports.'}
       {!!retained.length && <> The namespace supplies database access through <strong>{[...new Set(retained)].join(', ')}</strong>. The database stays in place on removal.</>}
       {' '}Deploying does not copy data between targets.
     </div>}
@@ -66,6 +77,9 @@ export function ReviewPlan({app, target}: {app: Application; target:string}) {
     {app.members.map((member,i) => <section key={member.service} className="pa-review">
       <h3>{i+1}. {member.create ? 'Create' : 'Keep'} {member.service}</h3>
       <MemberFacts member={member}/>
+      {readiness?.images.filter(i=>i.service===member.service).map(i=><details key={i.service}>
+        <summary>Image pull · {i.access}</summary><code>{i.image}</code>
+      </details>)}
       {app.secretLinks?.filter(l=>l.service===member.service).map(l=>
         <small key={l.variable}>{l.variable} · {l.pinned?'Pin':'Follow'} · {l.sourceName} v{l.version}</small>)}
       {connections(app).filter(e => e.consumer === member.service).map(e => <code className="pc-binding" key={e.variable}>
@@ -74,7 +88,7 @@ export function ReviewPlan({app, target}: {app: Application; target:string}) {
           <br/>Database · {e.binding.database}<br/>Scoped user · {e.binding.username}</>}</code>)}
     </section>)}
     {app.members[0]?.networkName
-      ? <small>Cluster-internal access only. Each service runs in its own Pod. Database credentials stay in the namespace. Deleted Pods are not automatically replaced. Review expires in 15 minutes.</small>
+      ? <small>Cluster-internal access only. Database credentials stay in the namespace. {readiness ? 'The cluster operator controls network policy enforcement.' : 'Deleted Pods are not automatically replaced.'} Review expires in 15 minutes.</small>
       : <small>Only owned services are removed with this application. Named volumes are retained. Docker operators can inspect the environment. This review expires in 15 minutes.</small>}
   </div>
 }
@@ -83,6 +97,9 @@ type Props = { owner?:boolean; saved?:SavedDefinition; onSaved?:(saved:SavedDefi
 export function ApplicationComposer({client, items, owner, sources:access, base, quick, select, saved, onSaved, targets=[]}: Props & {targets?:Target[]}) {
   const [target,setTarget] = useState('local-docker')
   const cluster = target === 'kubernetes'
+  const managed = cluster && targets.find(t=>t.id===target)?.managed
+  const confirmRecovery = managed && saved?.definition.services.some(s=>s.restart!=='always')
+  const [keepRunning,setKeepRunning] = useState(false)
   const [environmentId,setEnvironment] = useState('')
   const environments = targets.find(t=>t.id===target)?.environments ?? []
   const environment = environments.find(e=>e.id===environmentId)
@@ -253,7 +270,7 @@ export function ApplicationComposer({client, items, owner, sources:access, base,
     setEdges(next); choose(e.consumer)
   }
   function changeDestination(nextTarget:string,nextEnvironment:string) {
-    setTarget(nextTarget);setEnvironment(nextEnvironment);setError('')
+    setTarget(nextTarget);setEnvironment(nextEnvironment);setKeepRunning(false);setError('')
     const resource=services.find(d=>d.requirement)
     if (resource) choose(resource.key)
     else if (selected==='resource') choose(services[0].key)
@@ -300,7 +317,8 @@ export function ApplicationComposer({client, items, owner, sources:access, base,
           choose(missing[0].key)
           throw Error('Complete the deployment inputs before review.')
         }
-        setReview(await post<Review>(destination,versionPath(saved.reference)+'/review',assignments(services,saved.definition)))
+        setReview(await post<Review>(destination,versionPath(saved.reference)+'/review',{
+          ...assignments(services,saved.definition),keepRunning:!!managed && keepRunning}))
         return
       }
       const names = new Set<string>()
@@ -324,14 +342,14 @@ export function ApplicationComposer({client, items, owner, sources:access, base,
   }
   const cancel = () => select(base?.id)
   const actions = <div className="pa-actions">
-    <button className="primary" type="button" disabled={busy || selected === 'resource' || !!editing || !!base && services.length === base.members.length}
+    <button className="primary" type="button" disabled={busy || !!confirmRecovery && !keepRunning || selected === 'resource' || !!editing || !!base && services.length === base.members.length}
       onClick={submit}>{busy ? review ? 'Deploying…' : 'Reviewing…' : review ? 'Deploy application' : 'Review deployment'}</button>
     {reusable && !review && <button className="secondary" type="button" disabled={saving || busy || selected === 'resource' || !!editing || !!saved && !changed}
       onClick={save}>{saving ? 'Saving…' : saved ? 'Save new version' : 'Save version'}</button>}
     {review && <button className="secondary" type="button" disabled={busy} onClick={() => {setReview(undefined);setError('')}}>Back to editing</button>}
     <button className="secondary" type="button" disabled={busy} onClick={cancel}>Cancel</button>
   </div>
-  if (review) return <Panel className="pc-review"><ReviewPlan app={review.application} target={review.target ?? sources.target}/>
+  if (review) return <Panel className="pc-review"><ReviewPlan app={review.application} target={review.target ?? sources.target} readiness={review.readiness}/>
     {error && <p role="alert" className="notice">{error}</p>}{actions}</Panel>
   if (!sources.sources.length) return <Panel title="No authorized image sources"><p>Connect an image registry for this workspace.</p><button className="secondary" onClick={cancel}>Back</button></Panel>
   const editor = current && <ServiceEditor key={current.key} grants={grants} cluster={cluster} sources={sources.sources} draft={current} client={client} change={change}
@@ -357,6 +375,10 @@ export function ApplicationComposer({client, items, owner, sources:access, base,
       {environment && <small>Services share a private network in {environment.name}. {environment.assigned ? '' : 'Review the first Docker association before deploying.'}</small>}
       {saved && targets.length>1 && services.some(d=>d.mount) && <small>Kubernetes is unavailable for versions with storage mounts.</small>}
       {cluster && <small>Internal access only. Images and connections follow the saved version. Database access comes from this namespace.</small>}
+      {confirmRecovery && <label className="pa-check pc-recovery"><input type="checkbox" checked={keepRunning}
+        onChange={e=>setKeepRunning(e.target.checked)}/> Keep services running on Kubernetes
+        <small>Required for this target. Replace lost Pods and restart stopped services for this deployment only. Saved restart settings stay unchanged.</small>
+      </label>}
       {saved && <strong role="status">{changed ? 'Editing version ' : 'Saved version '}{saved.reference.version}</strong>}
       <small>{changed ? 'Save a new version to review your changes. Running deployments stay unchanged.' :
         'Versions include ordinary settings. Secret values, servers and volume names stay with this deployment.'}</small>

@@ -18,9 +18,13 @@ export type SecretLink = { service:string; variable:string; grant:string; source
 export type Application = { secretLinks?:SecretLink[]; environment?:{id:string;name:string;revision:number;firstUse:boolean}; definition?:VersionRef; resourceOnly?:boolean; id: string; revision: string; name: string; members: Member[]; connections?: Edge[] | null }
 export type Receipt = { application: Application; phase: string; error?: string }
 export type DockerEnvironment = {id:string;name:string;assigned:boolean;compatible:boolean}
-export type Target = {id:string; name:string; enabled:boolean; environments?:DockerEnvironment[]}
+export type Target = {managed?:boolean; id:string; name:string; enabled:boolean; environments?:DockerEnvironment[]}
 export type Observation = { connectionHosts?:Record<string,string>; target?:Target; receipt: Receipt; status: string; states: string[]; ports: (number|null)[]; checks: (string|null)[] }
-export type Review = { application: Application; ticket: string; target?:string }
+export type Readiness = {
+  platform:string; cpuRequest:string; cpuLimit:string; memoryRequest:string; memoryLimit:string
+  images:{service:string;image:string;access:string}[]
+}
+export type Review = { application: Application; ticket: string; target?:string; readiness?:Readiness }
 export type Client = { root: string; token: string; target?:string; environmentId?:string }
 export type ImageInfo = { source: ExternalImage; ports: number[]; volumes: string[]; variables: string[] }
 export type Variable = { name: string; value: string; secret: boolean; grant?:string; pin?:number }

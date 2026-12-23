@@ -13,7 +13,7 @@ internal sealed record ReadAssignment(string Consumer, Guid GrantId);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record ResourceAssignment(string Requirement, string Service, Guid? ExistingId, string? Password, ReadAssignment[]? ReadOnly = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record DeploymentInputs(SecretInput[] Secrets, StorageInput[] Storage, ResourceAssignment[] Resources);
+internal sealed record DeploymentInputs(SecretInput[] Secrets, StorageInput[] Storage, ResourceAssignment[] Resources, bool KeepRunning = false);
 
 internal static partial class OciRuntimeEndpoints
 {
