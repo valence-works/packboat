@@ -41,7 +41,7 @@ Use **Add requirement** for each consumer input. Map a network dependency to its
 - One local portal process owns the directory configured by `Composer__Directory`. The original operator file is `<workspace-id-without-hyphens>.json`. Atomic owner saves go to a separate `<workspace-id-without-hyphens>.descriptors.json` in the same directory. With the directory unset the manual flow remains available. Registry grants still determine visibility.
 - This local format supports 64 workspace descriptions and up to 12 requirements and 12 offers per image, with 24 distinct input variables and at most one managed database per consumer. Saved versions retain pinned images and logical wiring. Catalog changes invalidate outstanding Docker reviews. They do not update a running application.
 - Dispatch Board holds its latest 30 events in memory. The broker retains the last published message. The sample demonstrates delivery for the same order. It has no transactional outbox or guaranteed replay of order history.
-- The catalog is for local Docker. Kubernetes and cloud provisioning, remote publishing, Dapr and a public interchange standard are outside this pilot.
+- This walkthrough covers Docker. [Harbor Supply on two targets](harbor-supply.md) uses the same catalog and saved version on local Kubernetes. Cloud provisioning, remote publishing, Dapr and a public interchange standard remain outside the pilot.
 
 ## Local evidence
 

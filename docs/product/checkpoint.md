@@ -1,5 +1,11 @@
 # Implementation checkpoint
 
+## Compose once, deploy anywhere · local Docker and Kubernetes
+
+[Try Harbor Supply, compare the reviews and inspect the receipt](../reviews/application-composer/harbor-supply.md). Product `6be27e7` keeps one saved diagram and checks the same catalog requirements on both targets. A Kubernetes review names the namespace, internal addresses and operator-provided database access. Changing the catalog invalidates an earlier approval.
+
+The local SQLite run `sqlite-8MQxLc` used the same saved version and three workload digests on Docker and a disposable kind namespace. Both accepted real MongoDB writes and delivered the matching MQTT messages. The test removed the deployments independently and recovered the namespace order on redeployment. The Docker composer and guided-composer regressions passed. The preview uses local port forwards and test data. Cloud deployment, provisioning and release holds are unchanged.
+
 ## Image catalog and visual connections · local Docker
 
 [Try Harbor Supply and see the evidence](../reviews/application-composer/catalog.md). At `ced024e`, owners can inspect authorized images, describe inputs and offers, and import or export local descriptions. Authors can add images and wire compatible endpoints by dragging, clicking or using the keyboard. In a saved, reopened and reviewed deployment, Order Desk persisted a new order in MongoDB and Dispatch Board received the same order over MQTT. The workspace catalog remains opt-in. The pilot changes no Kubernetes, cloud, publication, staging or Elsa GA decisions.
