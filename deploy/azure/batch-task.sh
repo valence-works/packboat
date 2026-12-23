@@ -50,7 +50,16 @@ sudo -n docker load --input runner.tar >/dev/null
 sudo -n docker run --rm --network bridge --user "$(id -u):$(id -g)" \
   --group-add "$(stat -c %g /var/run/docker.sock)" -e HOME=/tmp -v /var/run/docker.sock:/var/run/docker.sock \
   -v "$PWD/workspace:/work/workspace" -v "$PWD/job.json:/work/job.json:ro" \
-  nuplane-azure-runner:staging dotnet /app/Nuplane.Portal.Runner.dll --execute-job /work/workspace /work/job.json &
+  nuplane-azure-runner:staging bash -ec '
+    # Batch VMs may use the classic Docker image store. A separate builder can export OCI archives on either store.
+    if [[ "$1" == 1 ]]; then
+      builder=$(docker buildx create --driver docker-container --use \
+        --driver-opt image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c)
+      cleanup() { docker buildx rm "$builder" >/dev/null || echo "Could not remove the temporary builder." >&2; }
+      trap cleanup EXIT
+    fi
+    dotnet /app/Nuplane.Portal.Runner.dll --execute-job /work/workspace /work/job.json
+  ' runner "$kind" &
 runner_pid=$!
 status=0
 while kill -0 "$runner_pid" >/dev/null 2>&1; do

@@ -127,16 +127,20 @@ def build_profile(work, reference, platform, package, sha512, profile, env, imag
             if record.exists():
                 raise RuntimeError(record.read_text()) from error
             raise
-    reviewed = json.loads((area / "jobs" / plan.hex / "shells.json").read_text())
+    reviewed = json.loads((area / "jobs" / plan.hex / "context" / "shells.json").read_text())
     assert reviewed == profile
     lock = json.loads((area / "jobs" / plan.hex / "recipe.lock.json").read_text())
-    root = next(entry for entry in lock["packages"] if entry["id"].lower() == "aster.core")
+    root = next(entry for entry in lock["targets"][0]["packages"] if entry["id"].lower() == "aster.core")
     assert root["version"] == VERSION and root["sha512"] == sha512
     built = json.loads((area / "jobs" / build.hex / "result.json").read_text())["result"]["image"]
     assert json.loads(run("docker", "inspect", candidate))[0]["Id"] == built
+    archive = area / "jobs" / build.hex / "verified-image.tar"
+    run("docker", "image", "rm", candidate)
+    run("docker", "load", "--input", archive)
+    assert json.loads(run("docker", "inspect", candidate))[0]["Id"] == built
     return {"image": built, "candidate": candidate, "base": reference, "package": root,
             "planId": str(plan), "buildId": str(build), "projectId": str(project),
-            "archive": area / "jobs" / build.hex / "verified-image.tar"}
+            "archive": archive}
 
 
 def shell_profile(tenant, channel, path, **configuration):

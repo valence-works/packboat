@@ -702,6 +702,14 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await writeFile(download, await inputZip.body())
   const source = JSON.parse(run(['unzip', '-p', download, 'package-source.json']))
   assert.equal(source.sourceFeed, feedOrigin + '/v3/index.json')
+  const [locked] = JSON.parse(run(['unzip', '-p', download, 'recipe.lock.json'])).targets
+  assert.deepEqual(locked.providedPackages, { 'CShells.Abstractions': '0.0.36', 'CShells.AspNetCore.Abstractions': '0.0.36' })
+  for (const [id, version] of Object.entries(locked.providedPackages)) {
+    assert.equal(locked.nuGetLock.dependencies['net10.0'][id].resolved, version)
+    assert.ok(!locked.packages.some(pkg => pkg.id.toLowerCase() === id.toLowerCase()))
+    assert.ok(run(['unzip', '-Z1', download]).includes('feed/' + id.toLowerCase() + '.' + version + '.nupkg'))
+  }
+  assert.match(plan.result.plan.basePlatformDigest, /^sha256:[a-f0-9]{64}$/)
   assert.ok(!run(['unzip', '-p', download, 'NuGet.Config']).includes(feedToken))
   for (const target of [developer.api, contoso.api]) {
     for (const suffix of ['', '/logs', '/inputs'])
@@ -761,7 +769,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await badge.getByText('Verifying image', { exact: true }).waitFor()
   await developer.page.getByText('View operation logs', { exact: true }).click()
   const log = developer.page.getByLabel('Live operation log')
-  await log.getByText('Verifying the stock host with networking disabled.', { exact: false }).waitFor()
+  await log.getByText('Verifying the image with networking disabled.', { exact: false }).waitFor()
   const planInputForQueue = JSON.parse(await readFile(resolve(jobs, id(planId), 'accepted.json'), 'utf8'))
   const queuedResponse = await developer.context.request.post(`${developer.api}/plans/${planInputForQueue.packageId}`,
     { headers: { 'X-CSRF': developer.csrfToken } })
@@ -1224,8 +1232,9 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const approvedFile = resolve(directory, 'offline-inputs.zip')
   await writeFile(approvedFile, await approved.body())
   const recipe = JSON.parse(run(['unzip', '-p', approvedFile, 'recipe.json']))
-  assert.deepEqual(recipe.packages, { 'acme.hello': '0.1.0', 'acme.decisions': '1.0.0-preview' })
-  const shells = JSON.parse(run(['unzip', '-p', approvedFile, 'shells.json']))
+  assert.equal(recipe.targets[0].useHostPackages, true)
+  assert.deepEqual(recipe.targets[0].packages, { 'acme.hello': '0.1.0', 'acme.decisions': '1.0.0-preview' })
+  const shells = JSON.parse(run(['unzip', '-p', approvedFile, 'context/shells.json']))
   assert.equal(shells.CShells.Shells.demo.Features.Hello.Greeting, 'Hello from the composed profile.')
   assert.equal(shells.CShells.Shells.demo.Features.Hello.AttemptLimit, '3')
   const evidence = JSON.parse(run(['unzip', '-p', approvedFile, 'package-sources.json']))
@@ -1258,7 +1267,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     return response.ok && await response.text()
   }, 'The workspace image did not serve the sample endpoint'), 'Hello from the composed profile.')
   await writeFile(resolve(directory, 'composition-receipt.json'), JSON.stringify({ provider, reviewed, managedBuild, status: verifiedBuild.status,
-    roots: recipe.packages, dependency: { id: dependency.id, version: dependency.version }, greeting: shells.CShells.Shells.demo.Features.Hello.Greeting,
+    roots: recipe.targets[0].packages, dependency: { id: dependency.id, version: dependency.version }, greeting: shells.CShells.Shells.demo.Features.Hello.Greeting,
     imageDigest: managedImage.split('@')[1], route: '/demo/hello', publication: managedPublish }, null, 2))
   console.log(`${provider}: owner setup, private feed selection, project isolation, stale plan rejection, and publication to the reviewed destination passed.`)
 
@@ -1583,14 +1592,30 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const planStarted = await readFile(resolve(planWorkspace, 'started.json'), 'utf8')
   assert.equal(run(planCommand), 'Succeeded')
   assert.equal(await readFile(resolve(planWorkspace, 'started.json'), 'utf8'), planStarted)
-  const buildInput = { ...planInput, operationId: randomUUID(), parentId: planInput.operationId, kind: 1 }
-  const buildFile = resolve(directory, 'batch-build.json')
-  await writeFile(buildFile, JSON.stringify(buildInput))
-  localImages.push('nuplane-local/candidate:' + id(buildInput.operationId))
-  assert.equal(run(['dotnet', runnerAssembly, '--execute-job', nodeWorkspace, buildFile]), 'Succeeded')
-  const buildWorkspace = resolve(projectWorkspace, 'jobs', id(buildInput.operationId))
+  // The Batch build starts on a fresh machine with only the exported plan.
+  const buildNode = resolve(directory, 'batch-build-workspace')
+  const buildJobs = resolve(buildNode, id(planInput.organizationId), id(planInput.projectId), 'jobs')
+  const snapshot = resolve(buildJobs, id(planInput.operationId))
+  await mkdir(snapshot, { recursive: true })
+  run(['unzip', '-q', resolve(planWorkspace, 'inputs.zip'), '-d', snapshot])
+  async function executeBuild(expected) {
+    const buildInput = { ...planInput, operationId: randomUUID(), parentId: planInput.operationId, kind: 1 }
+    const buildFile = resolve(directory, 'batch-build.json')
+    await writeFile(buildFile, JSON.stringify(buildInput))
+    localImages.push('nuplane-local/candidate:' + id(buildInput.operationId))
+    const result = spawnSync('dotnet', [runnerAssembly, '--execute-job', buildNode, buildFile], { encoding: 'utf8' })
+    assert.equal(result.status, expected === 'Succeeded' ? 0 : 1, result.stderr || result.stdout)
+    const folder = resolve(buildJobs, id(buildInput.operationId))
+    assert.equal(JSON.parse(await readFile(resolve(folder, 'result.json'), 'utf8')).state, expected)
+    return folder
+  }
+  const buildWorkspace = await executeBuild('Succeeded')
   await access(resolve(buildWorkspace, 'verified-image.tar'))
-  console.log(`${provider}: a standalone runner prepared the plan, reused the completed result, and produced a verified image archive.`)
+  await writeFile(resolve(snapshot, 'context/shells.json'), '{}')
+  const rejected = await executeBuild('Failed')
+  assert.match(await readFile(resolve(rejected, 'build.log'), 'utf8'), /assembly context changed/)
+  await assert.rejects(access(resolve(rejected, 'verified-image.tar')), { code: 'ENOENT' })
+  console.log(`${provider}: the standalone runner replayed the exported plan on a fresh worker and blocked changed settings.`)
   await checkProfileSettings(owner, run, directory)
 } finally {
   dispatchGate?.close()

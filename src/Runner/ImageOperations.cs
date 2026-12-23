@@ -5,15 +5,16 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using NuGet.Packaging;
-using Nuplane.ImageBuilder;
+using ValenceWorks.Rivetline;
 using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal.Runner;
 
 public sealed partial class ImageOperations(ArtifactPaths paths, string? registry)
 {
-    private static readonly string[] RecipeFiles = ["recipe.json", "recipe.lock.json", "shells.json", "NuGet.Config"];
-    private readonly ImageProfileBuilder builder = new();
+    private const string ShellSettings = "context/shells.json";
+    private static readonly string[] RecipeFiles = ["recipe.json", "recipe.lock.json", ShellSettings, "NuGet.Config"];
+    private readonly DistributionBuilder builder = new();
 
     public Task<OperationResult> ExecuteAsync(OperationInput input, string directory,
         Func<ExecutionStage, CancellationToken, Task> reportStage, CancellationToken ct) =>
@@ -48,27 +49,47 @@ public sealed partial class ImageOperations(ArtifactPaths paths, string? registr
             var baseline = input.Automatic is null ? null : await StageBaselineAsync(input, feed.FullName, ct);
             var configPath = Path.Combine(directory, "NuGet.Config");
             await File.WriteAllTextAsync(configPath, (baseline is null ? configuration : BakedConfiguration()).ToString(), ct);
-            await File.WriteAllTextAsync(Path.Combine(directory, "shells.json"), input.ShellSettings, ct);
-            var recipe = new ImageRecipe(1, input.BaseImage, "shells.json", roots.ToDictionary(p => p.NuGetId, p => p.Version),
-                "NuGet.Config", PullBaseImage: true, Platform: input.Platform);
+            Directory.CreateDirectory(Path.Combine(directory, "context"));
+            await File.WriteAllTextAsync(Path.Combine(directory, ShellSettings), input.ShellSettings, ct);
+            var recipe = new
+            {
+                schemaVersion = 1,
+                targets = new[]
+                {
+                    new
+                    {
+                        name = "application", input.Platform, input.BaseImage, context = "context",
+                        packages = roots.ToDictionary(p => p.NuGetId, p => p.Version),
+                        nuGetConfig = "NuGet.Config", allowPrerelease = true, useHostPackages = true,
+                        assembly = new
+                        {
+                            files = new Dictionary<string, string> { ["shells.json"] = "/app/profile/shells.json" },
+                            packagesTo = "/app/profile/packages", nuplaneTo = "/app/profile"
+                        }
+                    }
+                }
+            };
             var recipePath = Path.Combine(directory, "recipe.json");
             var lockPath = Path.Combine(directory, "recipe.lock.json");
             await File.WriteAllTextAsync(recipePath, PortalJson.Encode(recipe), ct);
-            ProfileLock plan;
+            ReviewedPlan plan;
             var usedFeed = false;
-            try { plan = await builder.PlanAsync(recipePath, lockPath, ct); }
-            catch (InvalidOperationException error) when (baseline is not null && DependencyFailure(error))
+            try { plan = await PrepareAsync(directory, recipePath, lockPath, ct); }
+            catch (DistributionBuildException error) when (baseline is not null && DependencyFailure(error))
             {
                 usedFeed = true;
                 foreach (var package in baseline.Where(package => !roots.Any(root => root.NuGetId == package.Id)))
                     File.Delete(Path.Combine(feed.FullName, ArchiveName(package.Id, package.Version)));
                 await File.WriteAllTextAsync(configPath, configuration.ToString(), ct);
-                try { plan = await builder.PlanAsync(recipePath, lockPath, ct); }
-                catch (InvalidOperationException retry) when (DependencyFailure(retry))
+                try { plan = await PrepareAsync(directory, recipePath, lockPath, ct); }
+                catch (DistributionBuildException retry) when (DependencyFailure(retry) || HostConflict(retry))
                 {
-                    return new OperationResult(ProjectRevision: input.ProjectRevision,
-                        AutomaticReviewReason: "The updated package could not be resolved against the pinned dependency graph. Review an explicit build.");
+                    return ReviewConflict(input);
                 }
+            }
+            catch (DistributionBuildException error) when (baseline is not null && HostConflict(error))
+            {
+                return ReviewConflict(input);
             }
 
             var locked = await SnapshotPackagesAsync(input, plan, feed.FullName, source, baseline, ct);
@@ -103,6 +124,28 @@ public sealed partial class ImageOperations(ArtifactPaths paths, string? registr
         }
     }
 
+    private sealed record ReviewedPlan(string Platform, string BaseImageDigest, string ShellSettingsSha256,
+        JsonElement NuGetLock, IReadOnlyList<PackageArchive> Packages, string BasePlatformDigest);
+
+    private async Task<ReviewedPlan> PrepareAsync(string directory, string recipePath, string lockPath, CancellationToken ct)
+    {
+        var output = Path.Combine(directory, "prepare-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var result = await builder.PrepareAsync(new(recipePath, output, lockPath), ct);
+            var target = result.Receipt.Targets.Single();
+            using var snapshot = JsonDocument.Parse(await File.ReadAllBytesAsync(result.LockPath, ct));
+            var restore = snapshot.RootElement.GetProperty("targets")[0].GetProperty("nuGetLock").Clone();
+            var settings = await File.ReadAllBytesAsync(Path.Combine(directory, ShellSettings), ct);
+            return new(target.Platform, target.BaseImage, Convert.ToHexString(SHA256.HashData(settings)), restore,
+                target.Packages, target.BasePlatformDigest);
+        }
+        finally
+        {
+            if (Directory.Exists(output)) Directory.Delete(output, recursive: true);
+        }
+    }
+
     private static XElement PlanConfiguration(ProfilePackage[] roots, Uri source) => new("configuration",
         new XElement("packageSources", new XElement("clear"),
             new XElement("add", new XAttribute("key", "uploaded"), new XAttribute("value", "feed")),
@@ -118,8 +161,15 @@ public sealed partial class ImageOperations(ArtifactPaths paths, string? registr
         new XElement("packageSources", new XElement("clear"),
             new XElement("add", new XAttribute("key", "approved"), new XAttribute("value", "feed"))));
 
-    private static bool DependencyFailure(InvalidOperationException error) =>
-        error.Message.Contains("error NU11", StringComparison.Ordinal) || error.Message.Contains("error NU16", StringComparison.Ordinal);
+    private static OperationResult ReviewConflict(OperationInput input) => new(ProjectRevision: input.ProjectRevision,
+        AutomaticReviewReason: "The updated package could not be resolved against the pinned dependency graph. Review an explicit build.");
+
+    private static bool HostConflict(DistributionBuildException error) =>
+        error.Failure is { Phase: DistributionBuildPhase.PackageResolution, Category: DistributionFailureCategory.Integrity };
+
+    private static bool DependencyFailure(DistributionBuildException error) =>
+        error.Failure.Phase == DistributionBuildPhase.PackageResolution &&
+        (error.Message.Contains("NU11", StringComparison.Ordinal) || error.Message.Contains("NU16", StringComparison.Ordinal));
 
     private async Task<PackageEvidence[]> StageBaselineAsync(OperationInput input, string feed, CancellationToken ct)
     {
@@ -162,7 +212,7 @@ public sealed partial class ImageOperations(ArtifactPaths paths, string? registr
             string.Join(", ", packages.Select(package => package.Version).Order(StringComparer.Ordinal)) is { Length: > 0 } value ? value : null;
     }
 
-    private static async Task<IReadOnlyList<PackageEvidence>> SnapshotPackagesAsync(OperationInput input, ProfileLock plan,
+    private static async Task<IReadOnlyList<PackageEvidence>> SnapshotPackagesAsync(OperationInput input, ReviewedPlan plan,
         string feed, PlanPackageSource relay, PackageEvidence[]? baseline, CancellationToken ct)
     {
         var pinned = new Dictionary<(string Id, string Version), PackageEvidence>();
@@ -223,25 +273,31 @@ public sealed partial class ImageOperations(ArtifactPaths paths, string? registr
     {
         await reportStage(ExecutionStage.BuildingImage, ct);
         var planDir = Parent(input);
+        Directory.CreateDirectory(Path.Combine(directory, "context"));
         foreach (var name in RecipeFiles)
             File.Copy(Path.Combine(planDir, name), Path.Combine(directory, name));
         var feed = Directory.CreateDirectory(Path.Combine(directory, "feed"));
         foreach (var nupkg in Directory.EnumerateFiles(Path.Combine(planDir, "feed"), "*.nupkg"))
             File.Copy(nupkg, Path.Combine(feed.FullName, Path.GetFileName(nupkg)));
         var manifest = Path.Combine(planDir, "package-sources.json");
-        if (File.Exists(manifest)) await VerifySnapshotAsync(manifest, feed.FullName, ct);
+        await VerifySnapshotAsync(manifest, feed.FullName, ct);
 
         var tag = LocalTag(input.OperationId);
         var progress = new BuildLog(Path.Combine(directory, "build.log"));
-        var result = await builder.BuildAsync(Path.Combine(directory, "recipe.json"),
-            Path.Combine(directory, "recipe.lock.json"), tag, progress, ct);
-        progress.Report("Verifying the stock host with networking disabled.");
+        var result = await builder.BuildAsync(new DistributionBuildRequest(Path.Combine(directory, "recipe.json"),
+            Path.Combine(directory, "distribution"), Path.Combine(directory, "recipe.lock.json"),
+            RequireLock: true, Progress: progress)
+        {
+            Load = true, Tags = new Dictionary<string, string> { ["application"] = tag }
+        }, ct);
+        progress.Report("Verifying the image with networking disabled.");
         await reportStage(ExecutionStage.VerifyingImage, ct);
-        await builder.VerifyAsync(result.ImageId, TimeSpan.FromMinutes(1), ct);
+        var verified = Path.Combine(directory, "checked-image.tar");
+        var imageId = await builder.VerifyAsync(result.Receipt.Targets.Single(), tag, TimeSpan.FromMinutes(2), verified, ct);
         await reportStage(ExecutionStage.SavingImage, ct);
-        await DockerAsync(directory, ["save", "--output", Path.Combine(directory, "verified-image.tar"), tag], ct);
+        File.Move(verified, Path.Combine(directory, "verified-image.tar"));
         progress.Report("Verified image saved.");
-        return new OperationResult(Image: result.ImageId);
+        return new OperationResult(Image: imageId);
     }
 
     private static async Task VerifySnapshotAsync(string manifest, string feed, CancellationToken ct)
@@ -314,8 +370,9 @@ public sealed partial class ImageOperations(ArtifactPaths paths, string? registr
         return output;
     }
 
-    private sealed class BuildLog(string file) : IProgress<string>
+    private sealed class BuildLog(string file) : IProgress<DistributionBuildProgress>
     {
+        public void Report(DistributionBuildProgress value) => Report(value.Phase.ToString());
         private readonly object sync = new();
         public void Report(string value) { lock (sync) File.AppendAllText(file, value + Environment.NewLine); }
     }

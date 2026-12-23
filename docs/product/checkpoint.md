@@ -1,10 +1,18 @@
 # Implementation checkpoint
 
+## Rivetline runner · [#123](https://github.com/valence-works/packboat/issues/123)
+
+[Decision 0008](decisions/0008-rivetline-runner.md) replaces the image builder and starts with fresh pre-release application data. The runner now prepares and replays a Rivetline lock, checks the running image without network access and saves the verified archive for publication.
+
+On Linux ARM64, the [published SDK and CLI](https://github.com/valence-works/rivetline/releases/tag/v1.4.0) replayed an Acme.Hello plan against the [published CShells 0.0.36 host](https://github.com/valence-works/cshells/actions/runs/51419396268) pinned at `sha256:a04eab6fbe45d1c0b8c68b24513324d20648b5abe5f389b9ecb90b1538eec059`. The restore graph retained both shared contracts. Neither transitive archive went into the image. After reloading the verified archive, the image ID matched and the named route returned the configured greeting offline. Changing the authored settings, host package lock or package bytes prevented publication.
+
+The [cross-host checks](../../tests/cross-host/qualify.py) covered a custom host and an Elsa host. The [portal exercise](../../tests/cross-host/qualify-portals.py) built and reloaded two releases each for Beacon and Linden. The Azure runner image also completed two separate local jobs using only the exported plan for the build. These checks used a loopback registry. A live Azure Batch deployment remains unverified.
+
 ## Shell profile inspection · CShells 0.0.36
 
 [PR #122](https://github.com/valence-works/packboat/pull/122) builds on [#121 at f3bbd09](https://github.com/valence-works/packboat/commit/f3bbd0917e877a3b2d1d6b8538cb6b77855f4c61). The [sparse settings review](https://github.com/valence-works/packboat/issues/77) uses the selected packages' partial catalog. Review validates named values in their original JSON types and stores the authored references. The target host determines feature availability.
 
-The portal, native witness and cross-host checks use CShells 0.0.36. On local Linux ARM64 containers, the [custom and Elsa host checks](../../tests/cross-host/qualify.py) preserved `$value:Route` in the plan and served the resolved route before and after restart. The Hello sample still targets the stock image builder's 0.0.31 contract. That image needs a newer runtime before it can resolve named values.
+The portal, native witness and cross-host checks use CShells 0.0.36. On local Linux ARM64 containers, the [custom and Elsa host checks](../../tests/cross-host/qualify.py) preserved `$value:Route` in the plan and served the resolved route before and after restart. At that checkpoint, the older stock image still used CShells 0.0.31. The Rivetline runner above now uses 0.0.36 for the Hello sample as well.
 
 When package metadata identifies a runtime input, the existing draft cleanup removes its value. If another setting in that shell still references the value, the developer supplies a non-sensitive replacement in the same notice before saving. Keep the references and unrelated inputs intact. Until repair, keep the draft in memory and clear any unsafe tab copy. The browser check must cover both the automatic save and explicit cleanup, including recovery after reload.
 

@@ -4,7 +4,7 @@ namespace Nuplane.Portal.Persistence;
 
 public static class Seed
 {
-    public const string BaseImage = "ghcr.io/valence-works/cshells-host@sha256:208c97600a261a9d3c099617fa739459c727ac5a305ef7af5184a79a1972f79e";
+    public const string BaseImage = "ghcr.io/valence-works/cshells-host@sha256:a04eab6fbe45d1c0b8c68b24513324d20648b5abe5f389b9ecb90b1538eec059";
     public const string ShellSettings = """
         {"CShells":{"Shells":{"demo":{"Configuration":{"WebRouting":{"Path":"demo"}},"Features":{"Hello":true}}}}}
         """;
