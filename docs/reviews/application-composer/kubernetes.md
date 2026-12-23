@@ -1,5 +1,7 @@
 # Running a saved version on two local targets
 
+This guide covers the default standalone Pod mode. For service recovery, private image pulls and operator-configured non-loopback HTTPS access, see [managed Kubernetes](managed-kubernetes.md).
+
 A deployment manager can open a saved application without persistent mounts and choose **Deployment target → Kubernetes**. The first target stays selected until explicitly changed. Changing target clears deployment secrets, volume names and server choices. Review the namespace, version, private addresses, images and readiness checks. Choose **Deploy application** to create a second deployment. Both deployments appear under **Applications**. Removing one preserves the other.
 
 ![The same application ready on Docker and Kubernetes](kubernetes-running.png)

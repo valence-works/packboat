@@ -1,0 +1,31 @@
+{
+  "definition": {
+    "id": "9879fb3d-7d00-4f0e-a746-75eb910218f4",
+    "version": 1
+  },
+  "docker": "e76a93ad-516d-4cb8-8473-f3ea960d4d87",
+  "namespace": "pb-test-eee6bea7",
+  "kubernetes": "6135bfd9-3cdd-4fd1-a817-bc2e8d61a3ee",
+  "workloadDigests": {
+    "mosquitto": "sha256:86edda60ea221ec0b14aa6775b7e1c5d8df3bd716e419e1a43d7719fb91cbdac",
+    "dispatch-board": "sha256:1d020bdc5b9ccc60bc5dc60d3c422a8ea9fc34dd08b543fddf1fabc089c08389",
+    "order-desk": "sha256:9b2bc202d913a81bd6e61e55ed1dea7a84714f948eab78f859459dd9865578f5"
+  },
+  "dockerOrder": "4b1ed551-889b-409a-bf1c-2922c7974955",
+  "kubernetesOrder": "153a072c-7d10-4bc6-8bd5-0612a41f69cf",
+  "readOnlyRefused": true,
+  "staleCatalogRefused": true,
+  "incompatibleBrokerRefused": true,
+  "orderAfterReplacement": "f58aee34-cda8-4dc0-a110-158e9a1e9813",
+  "authenticatedPull": true,
+  "ingressChecked": true,
+  "managedRecovery": true,
+  "permissionDenial": true,
+  "stalePolicyRefused": true,
+  "wrongPlatformRefused": true,
+  "pullFailureDiagnosed": true,
+  "workloadImagesPreloaded": false,
+  "dockerSurvivedClusterRemoval": true,
+  "namespaceDataRetained": true,
+  "clusterOrderAfterDockerRemoval": "c7c2f980-0241-4852-bdc0-44be4463c3aa"
+}

@@ -1,5 +1,7 @@
 # Harbor Supply on two local targets
 
+This walkthrough uses standalone Pods. For the same saved version with managed Deployments, private registry pulls, traffic checks and automatic Pod replacement, use the [managed walkthrough](managed-kubernetes.md).
+
 A deployment manager starts with a working Docker application and a saved version. They want to try that version in an existing Kubernetes namespace, see what changes before approving it, and keep the original running.
 
 ## Interaction sketch

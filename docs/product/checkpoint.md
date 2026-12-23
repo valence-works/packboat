@@ -1,5 +1,11 @@
 # Implementation checkpoint
 
+## Private Kubernetes readiness · local qualification
+
+[Open the operator guide, walkthrough, screenshots and receipt](../reviews/application-composer/managed-kubernetes.md). Product `761de81` adds opt-in managed mode to the existing runner. Deployment managers review namespace access, isolation, image delivery, database assignment and resource limits. They confirm continuous operation when it changes the saved restart behavior. Docker and the default standalone Pod path remain available.
+
+SQLite run `sqlite-FnBAoy` deployed the same Harbor Supply v1 on Docker and a disposable kind cluster, with three authenticated workload pulls and no workload preload. The replacement Order Desk Pod read the first order and published a second one over MQTT. Redeployment retained both orders. Removing either target preserved the other. The standalone relay regression passed in `sqlite-ctJSpF` and the original standalone Harbor Supply journey passed in `sqlite-3vNBpA`. The [remaining AKS checks](../reviews/application-composer/managed-kubernetes.md#first-aks-check-after-approval) include live identity, registry access, admission and network enforcement. No live deployment, publication outside the local fixture or provisioning was performed.
+
 ## Compose once, deploy anywhere · local Docker and Kubernetes
 
 [Try Harbor Supply, compare the reviews and inspect the receipt](../reviews/application-composer/harbor-supply.md). Product `6be27e7` keeps one saved diagram and checks the same catalog requirements on both targets. A Kubernetes review names the namespace, internal addresses and operator-provided database access. Changing the catalog invalidates an earlier approval.
