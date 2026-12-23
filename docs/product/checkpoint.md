@@ -1,5 +1,13 @@
 # Implementation checkpoint
 
+## Rivetline runner · [#123](https://github.com/valence-works/packboat/issues/123)
+
+[Decision 0008](decisions/0008-rivetline-runner.md) replaces the image builder and starts with fresh pre-release application data. The runner now prepares and replays a Rivetline lock, checks the running image without network access and saves the verified archive for publication.
+
+On Linux ARM64, the [published SDK and CLI](https://github.com/valence-works/rivetline/releases/tag/v1.4.0) replayed an Acme.Hello plan against a locally built CShells host. The restore graph retained both shared contracts. Neither transitive archive went into the image. After reloading the verified archive, the image ID matched and the named route returned the configured greeting offline. Changing the authored settings, host package lock or package bytes prevented publication.
+
+The [cross-host checks](../../tests/cross-host/qualify.py) covered a custom host and an Elsa host. The [portal exercise](../../tests/cross-host/qualify-portals.py) built and reloaded two releases each for Beacon and Linden. The Azure runner image also completed two separate local jobs using only the exported plan for the build. These checks used a loopback registry. A live Azure Batch deployment remains unverified.
+
 ## Shell profile inspection · CShells 0.0.36
 
 [PR #122](https://github.com/valence-works/packboat/pull/122) builds on [#121 at f3bbd09](https://github.com/valence-works/packboat/commit/f3bbd0917e877a3b2d1d6b8538cb6b77855f4c61). The [sparse settings review](https://github.com/valence-works/packboat/issues/77) uses the selected packages' partial catalog. Review validates named values in their original JSON types and stores the authored references. The target host determines feature availability.

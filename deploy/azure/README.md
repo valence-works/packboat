@@ -44,7 +44,7 @@ docker save nuplane-azure-runner:staging -o runner.tar
 shasum -a 256 runner.tar
 ```
 
-Upload `runner.tar` and `batch-task.sh` beneath the same versioned prefix. The task checks the runner archive digest and uses a conditional Blob create before execution. The worker adopts the Batch job ID after ambiguous dispatch. The task uploads `result.json` after the verified archive or plan inputs, so the worker can distinguish completed work from interrupted artifact transfer.
+Upload `runner.tar` and `batch-task.sh` beneath the same versioned prefix. The runner includes Skopeo. Each build starts a temporary BuildKit container for OCI export, so the VM needs access to the BuildKit image and the pinned base registry. The task checks the runner archive digest and uses a conditional Blob create before execution. The worker adopts the Batch job ID after ambiguous dispatch. The task uploads `result.json` after the verified archive or plan inputs, so the worker can distinguish completed work from interrupted artifact transfer.
 
 ## Verify with a real build
 

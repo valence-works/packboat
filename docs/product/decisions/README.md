@@ -9,6 +9,7 @@
 | [0005 · Inspect a recorded connected system](0005-connected-service-observations.md) | Architecture reviewed for #51 | Provenance, tenant-scoped immutable observations and three inspection surfaces |
 | [0006 · Explain severity at an observed instant](0006-observed-severity-and-impact.md) | Architecture reviewed for #52 | Server-owned event assessment, expected stops, corroboration and dependency impact |
 | [0007 · Reuse a capability across independently released portals](0007-two-business-portals.md) | Architecture reviewed for #54 | Shared packages, portal-owned configuration, independent release and storage evidence |
+| [0008 · Build and verify with Rivetline](0008-rivetline-runner.md) | Owner approved for #123 | Stock host, reviewed package inputs, offline verification and a clean start |
 
 The [typed relationship API](../../api/connected-system.md) implements decision 0002. The [versioned deployment template contract](../../deployment-template-contract.md) and [protected distribution proof](../../protected-distribution.md) describe the two other executable foundations.
 

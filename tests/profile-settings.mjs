@@ -264,7 +264,7 @@ export async function proveJint({ actor, portalUrl, directory, source, until, ru
   }
   await finished(plan)
   const bundle = await exportPlan(plan, 'jint-inputs.zip')
-  const settings = JSON.parse(run(['unzip', '-p', bundle, 'shells.json']))
+  const settings = JSON.parse(run(['unzip', '-p', bundle, 'context/shells.json']))
   assert.equal(settings.CShells.Shells.demo.Features.JavaScriptJintEngine, true)
   const sources = JSON.parse(run(['unzip', '-p', bundle, 'package-sources.json']))
   const jint = sources.find(item => item.id === 'elsa.expressions.javascript.jint')
@@ -311,7 +311,7 @@ export async function proveJint({ actor, portalUrl, directory, source, until, ru
   const nullPlan = await resolvePlan(plan)
   await finished(nullPlan)
   const nullBundle = await exportPlan(nullPlan, 'jint-null-inputs.zip')
-  const nullSettings = JSON.parse(run(['unzip', '-p', nullBundle, 'shells.json']))
+  const nullSettings = JSON.parse(run(['unzip', '-p', nullBundle, 'context/shells.json']))
   assert.deepEqual(nullSettings.CShells.Shells.demo.Features.JavaScriptJintEngine, { ExecutionTimeout: null })
   const reviewedNullBytes = await readFile(nullBundle)
 
@@ -335,7 +335,7 @@ export async function proveJint({ actor, portalUrl, directory, source, until, ru
   const resetPlan = await resolvePlan(nullPlan)
   await finished(resetPlan)
   const resetBundle = await exportPlan(resetPlan, 'jint-reset-inputs.zip')
-  const resetSettings = run(['unzip', '-p', resetBundle, 'shells.json'])
+  const resetSettings = run(['unzip', '-p', resetBundle, 'context/shells.json'])
   assert.match(resetSettings, /"UnknownLargeInteger":\s*9007199254740993/)
   assert.deepEqual(JSON.parse(resetSettings).CShells.Shells.demo.Features.JavaScriptJintEngine, {})
   const historicalNull = await context.request.get(api + '/operations/' + nullPlan + '/inputs')

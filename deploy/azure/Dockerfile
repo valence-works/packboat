@@ -41,6 +41,7 @@ ENTRYPOINT ["dotnet", "Nuplane.Portal.Worker.dll"]
 
 FROM docker:28-cli AS docker-tools
 FROM mcr.microsoft.com/dotnet/sdk:10.0-noble AS runner
+RUN apt-get update && apt-get install -y --no-install-recommends skopeo && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=docker-tools /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker-tools /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/local/libexec/docker/cli-plugins/docker-buildx
