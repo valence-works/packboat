@@ -548,7 +548,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
       docker('network','create','--driver','bridge','--label','io.packboat.services=' + org,
         '--subnet',process.env.PACKBOAT_PILOT_SUBNET_SERVICES,'packboat-services-' + org.replaceAll('-',''))
     serviceNetworks.push(org)
-    await guidedComposer({owner,org,portalUrl,directory,docker,containers,localImages,volumes,until,login})
+    await guidedComposer({owner,kubernetes,org,portalUrl,directory,docker,containers,localImages,volumes,until,login})
     break qualification
   }
   if (process.argv.includes('--application-composer') || process.argv.includes('--application-definitions')) {

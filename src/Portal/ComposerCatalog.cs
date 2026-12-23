@@ -115,6 +115,24 @@ internal sealed record ComposerCatalog(string Revision, ComposerCatalog.Image[] 
         return missing.Length == 0 ? null : "Missing " + string.Join(", ", missing) + ".";
     }
 
+    // A namespace grant replaces the managed connection, never the application's protocol contract.
+    // The operator owns the database. Only the logical provider kind and scoped access are portable.
+    private string? DatabaseMismatch(Need need, KubernetesGrant grant)
+    {
+        if (need.Prefix != grant.Binding.Prefix) return "Check the database input prefix.";
+        if (need.Role == "read-write" && grant.Access != "readWrite") return "Read and write access required.";
+        var provider = Images.FirstOrDefault(i => i.Resource == grant.Kind);
+        return provider is null ? "Choose a described database provider." : Mismatch(need, provider, provider.Offers.Single());
+    }
+
+    public bool Allows(KubernetesGrant grant)
+    {
+        var consumer = Images.FirstOrDefault(i => i.Resource is null && i.Registry == grant.Image.Registry &&
+            i.Repository == grant.Image.Repository && i.Digest == grant.Image.Digest);
+        var database = consumer?.Needs.SingleOrDefault(n => n.Prefix is not null);
+        return database is null || DatabaseMismatch(database, grant) is null;
+    }
+
     // Recheck resolved launches, including versions saved before a description was added.
     public string? Check(ContainerApplication app)
     {
@@ -128,6 +146,11 @@ internal sealed record ComposerCatalog(string Revision, ComposerCatalog.Image[] 
             var edges = (app.Connections ?? []).Where(e => e.Consumer == member.Service).ToArray();
             var host = edges.FirstOrDefault(e => e.Variable == need.Host && e.Format == "host");
             var message = $"{member.Service} needs {need.Name}. ";
+            if (need.Prefix is not null && member.DatabaseGrant is { } grant)
+            {
+                if (DatabaseMismatch(need, grant) is { } problem) return message + problem;
+                continue;
+            }
             if (host is null || Describe(app.Members.Single(m => m.Service == host.Provider)) is not { } provider)
                 return message + "Choose a described provider.";
             if (provider.Offers.Length == 0) return message + "No verified provider description.";

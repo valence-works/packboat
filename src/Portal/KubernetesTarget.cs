@@ -26,8 +26,8 @@ internal sealed class KubernetesTarget(LocalBerthClient runner, OciRegistry regi
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; }
     }
 
-    private ITimeLimitedDataProtector Reviews(Guid org, HttpContext http) =>
-        Tickets(org, http, protection).CreateProtector("container-app.kubernetes.v1").ToTimeLimitedDataProtector();
+    private ITimeLimitedDataProtector Reviews(Guid org, HttpContext http, string catalogRevision) =>
+        Tickets(org, http, protection).CreateProtector("container-app.kubernetes.v2." + catalogRevision).ToTimeLimitedDataProtector();
 
     public Task<IResult> ListAsync(Guid org, CancellationToken ct) =>
         runner.ForwardAsync<ApplicationObservation[]>(org, Guid.Empty, HttpMethod.Get, Route + "applications", null, Results.Ok, ct, Offline);
@@ -49,7 +49,8 @@ internal sealed class KubernetesTarget(LocalBerthClient runner, OciRegistry regi
     {
         var reference = saved.Reference;
         var grants = await runner.ReadAsync<KubernetesGrant[]>(org, Guid.Empty, Route + $"grants/{reference.Id:D}/{reference.Version}", ct);
-        return grants?.Where(g => g.Matches(saved)).ToArray() ?? [];
+        var catalog = ComposerCatalog.Read(config, org);
+        return grants?.Where(g => g.Matches(saved) && catalog.Allows(g)).ToArray() ?? [];
     }
 
     public async Task<IResult> ReviewDefinitionAsync(Guid org, SavedDefinition saved, DeploymentInputs input, HttpContext http, CancellationToken ct)
@@ -101,7 +102,9 @@ internal sealed class KubernetesTarget(LocalBerthClient runner, OciRegistry regi
             Revision: Guid.NewGuid()) { Definition = saved.Reference };
         var plan = new KubernetesPlan(target, new(app, starts.ToArray()));
         if (!plan.Valid(sources)) return Results.BadRequest(new { error = "Check numeric user IDs, service connections and settings." });
-        var ticket = Reviews(org, http).Protect(PortalJson.Encode(plan), TimeSpan.FromMinutes(15));
+        var catalog = ComposerCatalog.Read(config, org);
+        if (catalog.Check(app) is { } problem) return Results.BadRequest(new { error = problem });
+        var ticket = Reviews(org, http, catalog.Revision).Protect(PortalJson.Encode(plan), TimeSpan.FromMinutes(15));
         if (ticket.Length > 512000) return Results.BadRequest(new { error = "The application exceeds the local review size limit." });
         return Results.Ok(new { application = app, ticket, target = $"Kubernetes · {target.Namespace}" });
     }
@@ -110,7 +113,7 @@ internal sealed class KubernetesTarget(LocalBerthClient runner, OciRegistry regi
     {
         if (input.Ticket is not { Length: > 0 and <= 512000 }) return Results.BadRequest();
         KubernetesPlan plan;
-        try { plan = PortalJson.Decode<KubernetesPlan>(Reviews(org, http).Unprotect(input.Ticket)); }
+        try { plan = PortalJson.Decode<KubernetesPlan>(Reviews(org, http, ComposerCatalog.Read(config, org).Revision).Unprotect(input.Ticket)); }
         catch (CryptographicException) { return Changed(); }
         if (await Placement(org, ct) != plan.Target || !plan.Valid(await SourcesAsync(org, runner, db, config, ct)))
             return Changed();

@@ -5,6 +5,9 @@ umask 077
 unset NUPLANE_AZURE_PROOF
 mkdir -p .artifacts/kubernetes
 config="$PWD/.artifacts/kubernetes/operator.config"
+if [[ " $* " == *" --keep-preview "* ]]; then
+  config="$PWD/.artifacts/kubernetes/preview.config"
+fi
 if [[ -e "$config" ]]; then
   echo "An isolated cluster configuration already exists. Finish or clean up that run first." >&2
   exit 1

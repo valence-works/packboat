@@ -132,12 +132,13 @@ export default function Applications({ organization, route, token, navigate }: N
       : creating ? <VersionEditor owner={organization.role==='Owner'} route={id!} location={location} navigate={navigate} targets={targets} items={all!} client={{root,token}} sources={sources} quick={id === 'image'} base={editing ? selected?.receipt.application : undefined} select={select}/>
       : <>
         {sources.canManage && !id && <SavedApplications root={root} location={location} navigate={navigate}/>}
-        <div className="pa-row pc-subhead"><strong>{items.length} {items.length === 1 ? 'deployment' : 'deployments'} · {selected?.target?.name ?? sources.target}</strong>
+        <div className="pa-row pc-subhead"><strong>{items.length} {items.length === 1 ? 'deployment' : 'deployments'}
+          {selected && <> · Viewing {selected.target?.name ?? sources.target}</>}</strong>
           {sources.canManage && <WorkspaceLink className="pc-text" route={location('new')} navigate={navigate}>Group services or use an example</WorkspaceLink>}</div>
         {items.length > 1 && <nav aria-label="Your applications" className="pa-actions">
           {items.map(({receipt:{application:app},status,target}) =>
             <WorkspaceLink key={app.id} route={location(app.id)} navigate={navigate} current={selected?.receipt.application.id === app.id} className="secondary">
-              {app.name} {(targets.length>1 || items.some(o=>o.target)) && ' · '+(target?.name ?? 'Local')}{' '}{badge(status)}
+              {app.name} {(targets.length>1 || items.some(o=>o.target)) && ' · '+(target?.name ?? sources.target)}{' '}{badge(status)}
             </WorkspaceLink>)}
         </nav>}
         {selected ? <ApplicationDetail key={selected.receipt.application.id + selected.receipt.application.revision} item={selected} items={items} client={{root,token,target:selected.receipt.application.environment ? undefined : selected.target?.id,

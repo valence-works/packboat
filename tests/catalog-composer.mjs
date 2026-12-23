@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
-export async function proveCatalog({reference,page,source,read,post,submit,screen,current,deploy,button,field,password,directory}) {
+export async function proveCatalog({reference,page,source,read,post,submit,screen,current,deploy,button,field,password,directory,kubernetes}) {
   const [desk,dispatch] = reference
   const revision = (await read('/sources')).composerRevision
-  if (process.argv.includes('--keep-preview')) {
+  if (!kubernetes && process.argv.includes('--keep-preview')) {
     for (const image of reference) {
       const current = (await read('/sources')).composerRevision
       const result = await post('/descriptors',{sourceId:source.id,revision:current,replace:false,image})
@@ -152,25 +152,31 @@ export async function proveCatalog({reference,page,source,read,post,submit,scree
     return url
   }
   const deskUrl=await origin('order-desk'), boardUrl=await origin('dispatch-board')
+  const order=await placeOrder(page,directory,deskUrl,boardUrl,'Brass compass','catalog')
+  return {saved:savedApp,app:review.application,deskUrl,boardUrl,order}
+}
+
+export async function placeOrder(page,directory,deskUrl,boardUrl,product,prefix) {
   const store=await page.context().newPage(), board=await page.context().newPage()
   try {
     await store.goto(deskUrl)
     await board.goto(boardUrl)
-    await store.getByLabel('Product').selectOption({label:'Brass compass'})
+    await store.getByLabel('Product').selectOption({label:product})
     const response=store.waitForResponse(r=>r.url()===deskUrl+'/orders' && r.request().method()==='POST')
     await store.getByRole('button',{name:'Place order'}).click()
     const receipt=await response
     assert.equal(receipt.status(),201)
     const order=await receipt.json()
-    assert.equal(order.item,'Brass compass')
+    assert.equal(order.item,product)
     await store.reload()
     const row='[data-id="'+order.id+'"]'
     await store.locator(row).getByText('Published').waitFor({timeout:10000})
     await board.locator(row).getByText('Received').waitFor({timeout:15000})
     assert.equal((await (await page.request.get(deskUrl+'/orders')).json())[0].id,order.id)
     assert.deepEqual((await (await page.request.get(boardUrl+'/orders')).json())[0],order)
-    await store.screenshot({path:resolve(directory,'catalog-order.png')})
-    await board.screenshot({path:resolve(directory,'catalog-dispatch.png')})
-    console.log('Order',order.id,'persisted across reload and received via MQTT')
+    await store.screenshot({path:resolve(directory,prefix+'-order.png')})
+    await board.screenshot({path:resolve(directory,prefix+'-dispatch.png')})
+    console.log(prefix,'order',order.id,'persisted across reload and received via MQTT')
+    return order
   } finally {await store.close();await board.close()}
 }

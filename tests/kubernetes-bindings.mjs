@@ -5,7 +5,7 @@ import {resolve} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 
 // The test operator owns every object below. Packboat only gets the namespace runner role.
-function fixture(k) {
+export function databaseFixture(k) {
   const image=k.loadCached('mongo@sha256:409c6c0c62512e19f2b24460e17d5114ed147d555ef4b782d72c902cb816c81c','mongo')
   const create=doc=>k.input(JSON.stringify({apiVersion:'v1',...doc}),'create','-f','-')
   const labels={app:'existing-database'}
@@ -26,8 +26,8 @@ function fixture(k) {
   const authenticated=script=>shell('a.auth("fixture","'+admin+'");'+script)
   function grant(saved,access,allocation,host='primary-store',provision=true) {
     const id=randomUUID()
-    const {name:consumer,image}=saved.definition.services[0]
-    const {provider:requirement,binding}=saved.definition.connections[0]
+    const {consumer,provider:requirement,binding}=saved.definition.connections.find(e=>e.binding)
+    const {image}=saved.definition.services.find(s=>s.name===consumer)
     const service=services[host]
     const record={id,definition:saved.reference,consumer,image,requirement,kind:'mongodb',binding,allocation,access,
       host,serviceUid:service.uid,serviceVersion:service.resourceVersion}
@@ -81,7 +81,7 @@ export async function proveKubernetesBindings({kubernetes:k,page,open,screen,sub
     }
   }
   k.preload(writer.members[1].launch.source)
-  const {grant,publish,redacted}=fixture(k)
+  const {grant,publish,redacted}=databaseFixture(k)
   const shared=randomUUID()
   const write=grant(savedWriter,'readWrite',shared)
   const report=grant(reports,'read',shared)

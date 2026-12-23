@@ -14,11 +14,12 @@ import { ServiceGraph } from './ServiceGraph'
 
 export const accessLabel = (grant:DatabaseGrant) => grant.access === 'read' ? 'Read only' : 'Read and write'
 
-function ClusterDatabase({row,choices,change}:{row:Draft;choices?:DatabaseGrant[];change:(patch:Partial<Draft>)=>void}) {
+function ClusterDatabase({row,choices,requirement,change}:{row:Draft;choices?:DatabaseGrant[];requirement?:Requirement;change:(patch:Partial<Draft>)=>void}) {
   const available = choices?.filter(g=>g.requirement === row.requirement)
   const grant = available?.find(g=>g.id === row.launchId)
   return <>
-    <h3>{row.requirement}</h3>
+    <h3>{row.requirement} · {row.image}</h3>
+    {requirement && <small>{requirement.row.service} needs {requirement.need.protocol} · {requirement.need.role}</small>}
     <label>Database access<select className="field" disabled={!available?.length} value={grant?.id ?? ''}
       onChange={e=>change({launchId:e.target.value || undefined})}>
       <option value="">{available ? 'Choose an existing database' : 'Checking access…'}</option>
@@ -50,9 +51,16 @@ export function MemberFacts({member}: {member:Member}) {
 }
 
 export function ReviewPlan({app, target}: {app: Application; target:string}) {
+  const cluster = !!app.members[0]?.networkName
+  const retained = app.members.flatMap(m=>m.databaseGrant ? [m.databaseGrant.host] : [])
   return <div className="pc-fields">
     <h2>Review {app.name}</h2>
     <p>{target} · {app.definition && <>Version {app.definition.version} · </>}{app.members.length} service{app.members.length !== 1 && 's'} in startup order. Existing containers stay running.</p>
+    {cluster && <div className="pc-info">
+      Packboat will create a Pod per service and private Services for connected ports.
+      {!!retained.length && <> The namespace supplies database access through <strong>{[...new Set(retained)].join(', ')}</strong>. The database stays in place on removal.</>}
+      {' '}Deploying does not copy data between targets.
+    </div>}
     {app.environment && <div className="pc-info">Private network for {app.environment.name}. Other environments stay unchanged.{' '}
       {app.environment.firstUse && <strong>Deploying will associate this environment with this Docker engine.</strong>}</div>}
     {app.members.map((member,i) => <section key={member.service} className="pa-review">
@@ -154,16 +162,15 @@ export function ApplicationComposer({client, items, owner, sources:access, base,
   const unbound = candidates.filter(s => !edges.some(e => e.binding && e.consumer === s.key))
   const available = existing?.filter(s => s.status === 'Running' && !s.managedResource && !services.some(d => d.service === s.serviceName))
   const resources = services.length - ordinary.length
-  const catalog = cluster || base ? [] : sources.composer ?? []
+  const catalog = base ? [] : sources.composer ?? []
   const needs = requirements(services,edges,catalog)
   const activeNeed = needs.find(r=>needKey(r)===selected)
   const nodes = services.map(s => {
     const node = {id:s.key,name:s.requirement || s.service,image:s.image,database:!!s.resourceKind}
-    if (cluster && s.resourceKind) {
-      const grant = databases?.find(g=>g.id === s.launchId && g.requirement === s.requirement)
-      return {...node,image:grant?.host ?? s.resourceKind,meta:grant ? accessLabel(grant) : 'Choose access'}
-    }
-    const meta = base?.members.some(m => m.launch.id === s.launchId) ? 'Running' :
+    const grant = cluster && s.resourceKind ? databases?.find(g=>g.id === s.launchId && g.requirement === s.requirement) : undefined
+    if (grant) node.image=grant.host
+    const meta = cluster && s.resourceKind ? grant ? accessLabel(grant) : 'Choose access' :
+      base?.members.some(m => m.launch.id === s.launchId) ? 'Running' :
       s.launchId ? 'Shared' : s.requirement && !s.resource ? 'Choose server' :
       s.endpoint === 'none' ? 'Private' : (cluster ? 'Internal ' : 'Local ')+s.endpoint.toUpperCase()
     const inputs = needs.filter(r=>r.row===s)
@@ -247,7 +254,9 @@ export function ApplicationComposer({client, items, owner, sources:access, base,
   }
   function changeDestination(nextTarget:string,nextEnvironment:string) {
     setTarget(nextTarget);setEnvironment(nextEnvironment);setError('')
-    if (selected==='resource') choose(services[0].key)
+    const resource=services.find(d=>d.requirement)
+    if (resource) choose(resource.key)
+    else if (selected==='resource') choose(services[0].key)
     setServices(rows=>rows.map(d=>({...d,volume:'',launchId:undefined,resource:undefined,readOnly:undefined,
       service:d.requirement ?? d.service,variables:d.variables.map(v=>v.secret ? {...v,value:'',grant:undefined,pin:undefined} : v)})))
   }
@@ -347,7 +356,7 @@ export function ApplicationComposer({client, items, owner, sources:access, base,
       {saved && (targets.length>1 || environments.length>0) && <small>Changing the destination clears deployment secrets, storage and server choices.</small>}
       {environment && <small>Services share a private network in {environment.name}. {environment.assigned ? '' : 'Review the first Docker association before deploying.'}</small>}
       {saved && targets.length>1 && services.some(d=>d.mount) && <small>Kubernetes is unavailable for versions with storage mounts.</small>}
-      {cluster && <small>Internal access only. Assign existing databases through the namespace operator.</small>}
+      {cluster && <small>Internal access only. Images and connections follow the saved version. Database access comes from this namespace.</small>}
       {saved && <strong role="status">{changed ? 'Editing version ' : 'Saved version '}{saved.reference.version}</strong>}
       <small>{changed ? 'Save a new version to review your changes. Running deployments stay unchanged.' :
         'Versions include ordinary settings. Secret values, servers and volume names stay with this deployment.'}</small>
@@ -365,7 +374,7 @@ export function ApplicationComposer({client, items, owner, sources:access, base,
         <button type="button" className="secondary" onClick={connect} disabled={ordinary.length<2 || !candidates.length}>Connect</button>
         <small>{ordinary.length} service{ordinary.length !== 1 && 's'}{resources > 0 && <> · {resources} resource{resources !== 1 && 's'}</>} · {pairs} connection{pairs !== 1 && 's'}</small>
       </div>
-      {!cluster && !base && !editing && sources.composerRevision &&
+      {!base && !editing && sources.composerRevision &&
         <Shelf catalog={catalog} checking={inspecting} open={()=>showLibrary(true)} add={d=>addChoice(d)}/>}
       {library && <ImageCatalog client={client} sources={sources} owner={!!owner} close={()=>showLibrary(false)}
         changed={next=>{setCatalog(next);choose(services[0].key)}} add={d=>addChoice(d)}/>}
@@ -401,7 +410,8 @@ export function ApplicationComposer({client, items, owner, sources:access, base,
             if (!ids.has(row.key)) setServices([...services,row])
             setEdges([...edges,edge]);choose('link-'+graph.length)
           }}/> : current?.resourceKind ? <div className="pc-fields">
-            {current.requirement && cluster ? <ClusterDatabase row={current} choices={changed ? [] : databases} change={change}/> :
+            {current.requirement && cluster ? (changed ? <p>Save a new version before assigning namespace access.</p> :
+              <ClusterDatabase row={current} choices={databases} requirement={needs.find(r=>r.provider===current)} change={change}/>) :
              current.requirement ? <AssignResource row={current} environmentId={environmentId} root={client.root} saved={changed ? undefined : saved} items={scopedItems} change={change}/> : <>
             <h3>{current.service}</h3><span>{current.image} · {current.launchId && !fixed?.owned ? 'Workspace resource' : 'Dedicated resource'}</span>
             <small>Private network · Persistent storage</small></>}

@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { writeFile, rm, readFile, readdir } from 'node:fs/promises'
+import { writeFile, rm, readFile, readdir, rename } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
 // The operator is a test-only identity. Never consult a user's current kubectl context.
 export async function prepareNamespace({root,registry,repositoryHost,org,docker,directory}) {
-  const config = resolve(root,'.artifacts/kubernetes/operator.config')
+  const preview=process.argv.includes('--keep-preview')
+  const config = resolve(root,'.artifacts/kubernetes',preview?'preview.config':'operator.config')
   const kube = (...args) => execFileSync('kubectl',['--kubeconfig',config,...args],{encoding:'utf8'}).trim()
   const context = kube('config','current-context')
   assert.match(context,/^kind-packboat-[a-f0-9]{8}$/)
@@ -20,7 +21,11 @@ export async function prepareNamespace({root,registry,repositoryHost,org,docker,
   const ns = 'pb-test-'+randomBytes(4).toString('hex')
   const run = (...args) => kube('-n',ns,...args)
   const ca = resolve(directory,'ca.pem'),token = resolve(directory,'runner-token')
+  const forwards=new Set()
+  let renewal
   const cleanup = async () => {
+    clearInterval(renewal)
+    for (const child of forwards) child.kill()
     await rm(token,{force:true})
     kube('delete','namespace',ns,'--wait=false','--ignore-not-found')
   }
@@ -38,7 +43,27 @@ export async function prepareNamespace({root,registry,repositoryHost,org,docker,
     for (const args of [['-n','default','create','pods'],['-n',ns,'get','secrets'],['-n',ns,'create','roles']])
       assert.throws(()=>kube(args[0],args[1],'auth','can-i',...args.slice(2),as),e=>e.stdout.trim()==='no')
     await writeFile(ca,Buffer.from(kube('config','view','--minify','--raw','-o','jsonpath={.clusters[0].cluster.certificate-authority-data}'),'base64'))
-    await writeFile(token,run('create','token','packboat','--duration=20m'),{mode:0o600})
+    const renew=async()=>{
+      await writeFile(token+'.next',run('create','token','packboat','--duration=20m'),{mode:0o600})
+      await rename(token+'.next',token)
+    }
+    await renew()
+    if (preview)
+      renewal=setInterval(()=>renew().catch(()=>console.warn('Could not renew local namespace access.')),10*60*1000)
+    // Only the disposable cluster operator can forward a private Service to a test browser.
+    const forward=service=>new Promise((resolve,reject)=>{
+      assert.match(service,/^pb-[a-f0-9]{11}-[a-z0-9-]+$/)
+      const child=spawn('kubectl',['--kubeconfig',config,'-n',ns,'port-forward','--address','127.0.0.1',
+        'service/'+service,':8080'],{stdio:['ignore','pipe','ignore']})
+      forwards.add(child)
+      const timeout=setTimeout(()=>{child.kill();reject(Error('Timed out opening '+service))},20000)
+      child.on('exit',()=>{clearTimeout(timeout);forwards.delete(child);reject(Error('Could not forward '+service))})
+      child.on('error',reject)
+      child.stdout.on('data',data=>{
+        const port=/Forwarding from 127\.0\.0\.1:(\d+)/.exec(String(data))?.[1]
+        if (port) {clearTimeout(timeout);resolve('http://127.0.0.1:'+port)}
+      })
+    })
     const platform = 'linux/'+kube('get','node',node,'-o','jsonpath={.status.nodeInfo.architecture}')
     const env = {Runner__Kubernetes__OrganizationId:org,Runner__Kubernetes__Namespace:ns,Runner__Kubernetes__Platform:platform,
       Runner__Kubernetes__Server:server,Runner__Kubernetes__CaFile:ca,Runner__Kubernetes__TokenFile:token}
@@ -71,7 +96,7 @@ export async function prepareNamespace({root,registry,repositoryHost,org,docker,
       } finally { docker('image','rm',local) }
       return remote
     }
-    return {ns,env,run,preload,cleanup,input,loadCached}
+    return {ns,env,run,preload,cleanup,input,loadCached,forward}
   } catch (error) {await cleanup();throw error}
 }
 

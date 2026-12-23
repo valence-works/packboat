@@ -31,7 +31,7 @@ async function prepare(source,org,directory,docker,localImages) {
   return {file,descriptions,reference}
 }
 
-export async function guidedComposer({owner,org,portalUrl,directory,docker,containers,localImages,volumes,until,login}) {
+export async function guidedComposer({owner,kubernetes,org,portalUrl,directory,docker,containers,localImages,volumes,until,login}) {
   const page = await owner.context.newPage()
   const root = portalUrl+'/api/orgs/'+org+'/runtime'
   const read = async path => (await page.request.get(root+path)).json()
@@ -79,7 +79,12 @@ export async function guidedComposer({owner,org,portalUrl,directory,docker,conta
     await button('Harbor Notes').waitFor()
     if (reference.length) {
       const { proveCatalog } = await import('./catalog-composer.mjs')
-      await proveCatalog({reference,page,source,read,post,submit,screen,current,deploy,button,field,password,directory})
+      const context={reference,page,source,read,post,submit,screen,current,deploy,button,field,password,directory,kubernetes,until}
+      const original=await proveCatalog(context)
+      if (kubernetes) {
+        const {proveHarborSupply}=await import('./harbor-supply.mjs')
+        return await proveHarborSupply({...context,original,compose})
+      }
       if (!process.argv.includes('--keep-preview')) return
     }
     if (process.argv.includes('--keep-preview')) {

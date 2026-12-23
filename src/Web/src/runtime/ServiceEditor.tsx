@@ -69,7 +69,8 @@ export function ServiceEditor({client, sources, draft, change, remove, locked, c
           <label>Open path<input className="field" value={draft.path} onChange={e => change({path:e.target.value})}/></label>
           <label>Readiness path<input className="field" placeholder="Optional" value={draft.check} onChange={e => change({check:e.target.value})}/></label>
         </div>}
-        <small>{draft.endpoint === 'none' ? 'Only services on the workspace network can reach this container.' :
+        <small>{cluster ? 'Kubernetes uses internal addresses. This does not open a public port.' :
+          draft.endpoint === 'none' ? 'Only services on the workspace network can reach this container.' :
           'Docker chooses a free loopback port.' + (draft.check && draft.endpoint === 'http' ? ' Packboat checks this path with HTTP GET.' : '')}</small>
       </fieldset>
       <section className="pc-fields pc-divider">
