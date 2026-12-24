@@ -246,6 +246,7 @@ async function browse({chromium,signIn,zone,url,until,directory}) {
     console.log('Both HTTPS applications passed browser interactions')
     if(!keep) return false
     const portal=await context.newPage()
+    await portal.goto(new URL(url).origin)
     await signIn(portal,'pilot-owner@example.invalid')
     await portal.goto(url)
     await portal.getByText('HTTP ready',{exact:true}).nth(1).waitFor()
