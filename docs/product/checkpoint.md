@@ -1,5 +1,11 @@
 # Implementation checkpoint
 
+## Design, Deploy and Operate · local Applications pilot
+
+[Try the three tasks and review the local checks](../reviews/application-composer/tasks.md#try-it-locally). Product commit `a13c912` separates the Applications home into three bookmarkable views. Design opens the composer and saved versions. Deploy asks for a destination and outstanding inputs for an exact version, with direct image and ACS import paths. Operate lists deployments by target and health, links back to their source versions and keeps imported placements accessible. The workspace menu collapses on small Applications screens.
+
+The saved design, deployment review, target adapters and lifecycle actions keep their existing contracts. The combined editor remains available. The separate Deployments page still handles placement receipts and advanced standalone operations. This is local work with no publication or cloud rollout.
+
 ## Application inputs and task navigation · local pilot
 
 [Walkthrough, screenshots and verification](../reviews/application-composer/metadata.md). Local product commit `368f8ef` combines the application pilot with the Rivetline runner and CShells profile work from `e660185`. Applications now groups the first actions under Design, Deploy and Operate. The ACS importer and independent image catalog use the same input summary. The selected requirements file and each image description keep their own identity. Owners can describe typed settings on an existing image, reset overrides and supply secrets at deployment.
