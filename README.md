@@ -129,6 +129,10 @@ Try [Harbor Notes with MongoDB](samples/harbor-notes/README.md) to save a note, 
 
 For local development, push an image to the development registry under `packboat/external/<organization-id-without-hyphens>/`. The source selector displays the exact allowed namespace. Operators can authorize additional sources by configuring the same `Oci:Sources:<key>` entry on the Portal and Runner with `OrganizationId`, `Registry` and `Namespace`. An optional `RegistryId` references the organization's configured Azure Container Registry credentials. The review resolves a Linux amd64 or arm64 image compatible with the local daemon before accepting the launch.
 
+### Bring your own web server
+
+The [Linux web server pilot](docs/reviews/application-composer/bring-your-own-server.md) lets a workspace owner pair a dedicated Docker host under **Environments → Web server** and deploy saved HTTP applications to separate HTTPS subdomains. Caddy keeps serving when Packboat is offline. The feature is opt-in. The walkthrough includes a disposable local lab, manual DNS requirements and recovery instructions.
+
 ### Group or deploy connected services
 
 Open **Workbench → Applications → Group services or use an example**. Choose **Group existing services** for two running containers connected through **Connect to**. Both stay shared unless you explicitly take ownership. In a [prepared local workspace](samples/harbor-notes/README.md), **Deploy Harbor Notes** creates the web app with a new MongoDB database or uses a running one. Review both images and storage before confirming once.

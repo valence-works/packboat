@@ -1,5 +1,11 @@
 # Implementation checkpoint
 
+## Bring your own server · dedicated Linux pilot
+
+Local revision `4d2c078` on `codex/packboat-consolidation` follows `1c01488`. **Environments → Web server** pairs an operator-owned Docker host using an outbound agent. **Applications → Web server** reviews a saved single-service version for an HTTPS subdomain. One workspace can use one server, one DNS zone and one operator-approved image repository or namespace. Docker and Caddy serve the sites independently of Packboat.
+
+The [operator guide and signed-in checks](../reviews/application-composer/bring-your-own-server.md) and [local receipt](../reviews/application-composer/server-result.json) cover two HTTPS apps, enrollment, review invalidation, secrets, failed updates, rollback, offline serving, restart, reconnect and selective removal. Public DNS and certificates, private registry pulls on the host and customer applications still require an explicitly approved live pilot. The next step is a read-only review of the proposed host, image requirements, network and rollback plan with the operator. No remote host access, publication, staging or release change.
+
 ## Web application hosting · local Docker pilot
 
 On local branch `codex/packboat-consolidation`, product commit `fdbd438` follows `e056afe`. In **Applications → Operate**, deployment managers can give independent applications HTTPS subdomains on one loopback listener. They can review a switch to an already running replacement, roll back, release the previous deployment and disconnect. Other services stay off the gateway.
