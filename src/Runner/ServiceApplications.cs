@@ -213,6 +213,7 @@ internal sealed partial class LocalBerths
             var saved = Receipt(ReceiptFile(org, id));
             var app = saved.Application;
             if (saved.Phase == "Removed") return saved;
+            if (HoldsWebsite(org, id)) return null;
             if (app.ResourceOnly && Grants(org).Any(g => g.Allocation.ServerLaunch == app.Members[0].Launch.Id)) return null;
             if (Groups(org).Any(r => r.Application.Id == id && r.Phase == "Needs review")) return null;
             if (saved.Phase is "Changing" or "Recovery" or "Needs review" || keep && app.Members.Any(m => m.ResourceKind is not null)) return null;

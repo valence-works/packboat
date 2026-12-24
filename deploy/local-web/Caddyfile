@@ -1,0 +1,36 @@
+{
+	admin off
+	storage file_system {
+		root {$PACKBOAT_TLS_STORAGE}
+	}
+	persist_config off
+	auto_https disable_redirects
+	local_certs
+	skip_install_trust
+	servers {
+		strict_sni_host on
+		protocols h1 h2
+	}
+}
+
+https://*.packboat.localhost:{$PACKBOAT_HTTPS_PORT} {
+	bind 127.0.0.1
+	tls internal
+	route {
+		request_header -X-Packboat-Port
+		request_header -X-Packboat-Resolve
+		forward_auth 127.0.0.1:{$PACKBOAT_RUNNER_PORT} {
+			uri /local-website/resolve
+			header_up -Authorization
+			header_up -Cookie
+			header_up X-Packboat-Resolve {env.PACKBOAT_GATEWAY_KEY}
+			copy_headers X-Packboat-Port
+		}
+		reverse_proxy 127.0.0.1:{http.request.header.X-Packboat-Port} {
+			header_up -X-Packboat-Port
+			transport http {
+				keepalive off
+			}
+		}
+	}
+}

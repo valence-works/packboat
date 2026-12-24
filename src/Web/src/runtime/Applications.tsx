@@ -7,6 +7,7 @@ import type { WorkspaceLocation } from '../workspace/navigation'
 import type { RuntimeSources } from './registryImage'
 import './applications.css'
 
+import { LocalWebsites, type Directory } from './LocalWebsites'
 import { ApplicationImport } from './ApplicationImport'
 import { ApplicationTasks, badge, isTask } from './ApplicationTasks'
 import { VersionEditor } from './SavedApplications'
@@ -25,6 +26,7 @@ type Action = 'remove' | 'ungroup' | 'recover'
 export default function Applications({ organization, route, token, navigate }: Navigation & { route: WorkspaceLocation; token: string }) {
   const root = '/api/orgs/' + organization.id + '/runtime'
   const [sources, setSources] = useState<RuntimeSources>()
+  const [web,setWeb]=useState<Directory>()
   const [all, setItems] = useState<Observation[]>()
   const [targets,setTargets] = useState<Target[]>([])
   const [targetError,setTargetError] = useState('')
@@ -73,7 +75,13 @@ export default function Applications({ organization, route, token, navigate }: N
             }
           } catch { warning = 'Some deployment targets could not be checked. Their status is unknown.' }
         }
+        let directory:Directory|undefined
+        if (observe && route.view==='applications' && !creating) {
+          try { directory=await request<Directory>(root+'/applications/websites',{signal}) }
+          catch { warning='Website status is unavailable. Check the local runner.' }
+        }
         if (signal.aborted) return
+        setWeb(directory)
         setTargets(available)
         setTargetError(warning)
         setSources(access)
@@ -122,6 +130,8 @@ export default function Applications({ organization, route, token, navigate }: N
       : !sources.enabled ? <EmptyState icon="target" title="Local Docker is unavailable">Connect a local runner to manage applications.</EmptyState>
       : creating && !sources.canManage ? <EmptyState title="Deployment access required">Ask a workspace owner to deploy an application.</EmptyState>
       : !id ? <ApplicationTasks task={sources.canManage ? task : 'operate'} root={root} sources={sources} items={items}
+          websites={web && <LocalWebsites key={root} directory={web} client={{root,token}} items={items} manage={sources.canManage}
+            refresh={updated=>{if(updated) setWeb(updated); setRefresh(x=>x+1)}}/>}
           destination={organization.role==='Owner' && sources.canManage ? destination : undefined} location={location} navigate={navigate}/>
       : id === 'requirements' ? <ApplicationImport owner={organization.role==='Owner'} client={{root,token}} sources={sources}
           status={placement=>navigate({view:'deployments',organization:organization.id,runtimePlacement:placement})}/>
@@ -144,7 +154,7 @@ export default function Applications({ organization, route, token, navigate }: N
               {app.name} {(targets.length>1 || items.some(o=>o.target)) && ' · '+(target?.name ?? sources.target)}{' '}{badge(status)}
             </WorkspaceLink>)}
         </nav>}
-        {selected ? <ApplicationDetail key={selected.receipt.application.id + selected.receipt.application.revision} item={selected} items={items} client={{root,token,target:selected.receipt.application.environment ? undefined : selected.target?.id,
+        {selected ? <ApplicationDetail key={selected.receipt.application.id + selected.receipt.application.revision} item={selected} items={items} web={web} client={{root,token,target:selected.receipt.application.environment ? undefined : selected.target?.id,
           environmentId:selected.receipt.application.environment?.id}} organization={organization}
           navigate={navigate} canManage={sources.canManage} onChange={phase => {
             if (phase === 'Removed') select()
@@ -168,8 +178,8 @@ const kubernetesAdvice:Record<string,string> = {
   'Replaced':'An owned resource was replaced. Ask the operator to reconcile it.'
 }
 
-function ApplicationDetail({item, items, client, organization, navigate, canManage, onChange}: Navigation & {
-  item: Observation; items: Observation[]; client: Client; canManage: boolean; onChange: (phase:string) => void
+function ApplicationDetail({item, items, web, client, organization, navigate, canManage, onChange}: Navigation & {
+  item: Observation; items: Observation[]; web?: Directory; client: Client; canManage: boolean; onChange: (phase:string) => void
 }) {
   const {receipt:{application:app, error:failure}, states, status, ports, checks} = item
   const edges = connections(app)
@@ -190,7 +200,8 @@ function ApplicationDetail({item, items, client, organization, navigate, canMana
       other.id !== app.id && other.members.some(m => m.launch.id === member.launch.id))
     return others.length ? [{member,others}] : []
   })
-  const blocked = usage.some(u => u.member.owned)
+  const site=web?.sites.find(s=>s.current.application===app.id || s.previous?.application===app.id)
+  const blocked = !!site || usage.some(u => u.member.owned)
   const transition = ['Deploying','Removing','Changing','Recovery','Needs review'].includes(status)
   const index = app.members.findIndex(m => m.service === tab)
   const selected = app.members[index]
@@ -280,10 +291,15 @@ function ApplicationDetail({item, items, client, organization, navigate, canMana
         </div>}
       </div>
     </Panel>
+    {!item.target && (site || (web?.port && open>=0)) && <Panel className="pa-row">
+      <span>{site ? (site.current.application===app.id ? 'Disconnect the website before removing this deployment.' :
+        'Release this rollback destination before removal.') : 'Give a web service a local HTTPS address.'}</span>
+      <WorkspaceLink className="secondary" route={{view:'applications',organization:organization.id,runtimeApplication:'operate'}} navigate={navigate}>Manage websites</WorkspaceLink>
+    </Panel>}
     {error && !action && <p role="alert">{error}</p>}
     {canManage && (!transition || item.target?.id === 'kubernetes' && status === 'Deploying') && <div className="pa-actions">
       {!action ? <>
-        {!item.target && !app.members.some(m => m.resourceKind) && <button className="secondary" onClick={() => confirm('ungroup')}>Ungroup</button>}
+        {!item.target && !app.members.some(m => m.resourceKind) && <button className="secondary" disabled={!!site} onClick={() => confirm('ungroup')}>Ungroup</button>}
         {!!owned.length && <button className="secondary" disabled={blocked} onClick={() => confirm('remove')}>Remove application</button>}
       </> : <Panel title={action === 'remove' ? 'Remove ' + app.name + '?' : 'Ungroup ' + app.name + '?'}>
         <p>{app.environment ? 'Remove '+owned.join(', ')+' from '+item.target?.name+'? Named volumes and other environments stay in place.'

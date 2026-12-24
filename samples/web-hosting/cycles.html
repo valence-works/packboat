@@ -1,0 +1,12 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wheelhouse Cycles</title><link rel="stylesheet" href="/styles.css">
+<body class="cycles"><main><header><span>Wheelhouse Cycles</span><small>Workshop · v{release}</small></header>
+<svg viewBox="0 0 220 160" aria-hidden="true"><g fill="none" stroke-width="6" stroke-linejoin="round" stroke-linecap="round">
+<g stroke="#c5efcc"><circle cx="53" cy="100" r="38"/><circle cx="167" cy="100" r="38"/></g>
+<path stroke="#ffb365" d="M53 100l30-45h60l-41 45H53l30-45m19 45L76 35M65 35h24M167 100l-30-76h23" /></g></svg>
+<h1>Plan a tune-up.</h1><p>Pick the work your bicycle needs.</p>
+<form oninput="total.value='€ '+Array.from(this.querySelectorAll(':checked')).reduce((n,c)=>n+Number(c.value),0)">
+<label><input type="checkbox" value="35" checked> Basic tune-up · € 35</label>
+<label><input type="checkbox" value="20"> Adjust brakes · € 20</label>
+<label><input type="checkbox" value="15"> Replace tube · € 15</label>
+<footer>Estimate <output name="total">€ 35</output></footer></form></main></body></html>

@@ -37,6 +37,8 @@ const provider = process.argv[2] ?? 'Sqlite'
 assert.ok(['Sqlite', 'SqlServer'].includes(provider))
 const managedPilot = process.argv.includes('--managed-kubernetes')
 if (managedPilot) assert.ok(process.argv.includes('--local-kubernetes') && process.argv.includes('--catalog-composer'))
+const hostingPilot = process.argv.includes('--web-hosting')
+if (hostingPilot) assert.ok(!process.env.NUPLANE_AZURE_PROOF && !process.argv.includes('--local-kubernetes'))
 const galleryPilot = process.argv.includes('--service-gallery')
 const guidedPilot = galleryPilot || process.argv.includes('--guided-composer') || process.argv.includes('--catalog-composer')
 const profileSettings = process.argv.includes('--profile-settings')
@@ -159,7 +161,7 @@ qualification: try {
   await writeFile(realm, JSON.stringify(keycloakSource))
   const keycloak = container('-p', '127.0.0.1::8080', '-v', realm + ':/opt/keycloak/data/import/nuplane-realm.json:ro',
     'quay.io/keycloak/keycloak:26.5.6', 'start-dev', '--import-realm')
-  const registry = container('-p', '127.0.0.1::5000', ...((connectionChange || guidedPilot) && !managedPilot ? ['--tmpfs', '/var/lib/registry'] : []), 'registry:2')
+  const registry = container('-p', '127.0.0.1::5000', ...((connectionChange || guidedPilot || hostingPilot) && !managedPilot ? ['--tmpfs', '/var/lib/registry'] : []), 'registry:2')
   const issuer = `http://127.0.0.1:${publishedPort(keycloak, 8080)}/realms/nuplane`
   const repositoryHost = `127.0.0.1:${publishedPort(registry, 5000)}`
 
@@ -321,6 +323,8 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     runnerEnv.Runner__RequirementsPilot__Directory = workbenchAuthority
     runnerEnv.Runner__RequirementsPilot__Assembly = resolve(root, 'tools/RequirementsPilot/bin/Release/net10.0/Packboat.RequirementsPilot.dll')
   }
+  const gateway=hostingPilot ? await (await import('./local-web-hosting.mjs')).startGateway({
+    directory,runnerEnv,runnerPort,services,until,port:await reservePort()}) : undefined
   let runner = start('Runner', runnerPort, runnerEnv)
   await checkHttp(runnerUrl + '/health')
   const workspaceKey = randomBytes(32).toString('base64')
@@ -358,10 +362,10 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     ? monitoringEnv : cloud || profileSettings || projectOnboarding ? workerEnv : { ...workerEnv, Testing__PauseDispatchFile: marker })
   await checkHttp(`http://127.0.0.1:${workerPort}/health`)
 
-  // Let the gallery preview's signal handler return through the fixture cleanup.
-  const interactiveGallery = galleryPilot && process.argv.includes('--keep-preview')
+  // Let the interactive preview return through the fixture cleanup on shutdown.
+  const interactivePreview = (galleryPilot || hostingPilot) && process.argv.includes('--keep-preview')
   browser = await chromium.launch({ executablePath: process.env.PORTAL_BROWSER_EXECUTABLE || undefined,
-    handleSIGINT: !interactiveGallery, handleSIGTERM: !interactiveGallery })
+    handleSIGINT: !interactivePreview, handleSIGTERM: !interactivePreview })
   const invitationContext = await browser.newContext()
   try {
     const page = await invitationContext.newPage()
@@ -512,6 +516,21 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     break qualification
   }
   const owner = await workspace({ context: acme.context, page: ownerPage, csrfToken: ownerSession.csrfToken }, orgBody.name)
+  if (hostingPilot) {
+    const org=owner.project.organizationId
+    if (process.env.PACKBOAT_PILOT_SUBNET_SERVICES)
+      docker('network','create','--driver','bridge','--label','io.packboat.services='+org,
+        '--subnet',process.env.PACKBOAT_PILOT_SUBNET_SERVICES,'packboat-services-'+org.replaceAll('-',''))
+    serviceNetworks.push(org)
+    const {proveHosting}=await import('./local-web-hosting.mjs')
+    await proveHosting({owner,other:contoso,signIn,org,portalUrl,directory,gateway,docker,containers,localImages,until,chromium,
+      restart:async()=>{
+        await stop(runner,'SIGKILL')
+        runner=start('Runner',runnerPort,runnerEnv)
+        await checkHttp(runnerUrl+'/health')
+      }})
+    break qualification
+  }
   if (process.argv.includes('--local-kubernetes')) {
     const org = owner.project.organizationId
     assert.ok(!cloud && process.argv.includes('--application-definitions'))
@@ -1748,7 +1767,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await browser?.close()
   for (const child of services) await stop(child, 'SIGKILL')
   if (kubernetes) await kubernetes.cleanup()
-  for (const containerId of containers) run(['docker', 'rm', '-f', ...(managedPilot || galleryPilot ? ['-v'] : []), containerId], false)
+  for (const containerId of containers) run(['docker', 'rm', '-f', ...(managedPilot || galleryPilot || hostingPilot ? ['-v'] : []), containerId], false)
   for (const org of serviceNetworks) {
     const name = 'packboat-services-' + org.replaceAll('-','')
     const label = run(['docker','network','inspect','--format','{{index .Labels "io.packboat.services"}}',name], false)

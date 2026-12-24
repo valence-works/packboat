@@ -62,6 +62,7 @@ internal static partial class OciRuntimeEndpoints
         MapDefinitions(group, operations);
         MapDatabaseGrants(operations);
         LocalDockerTarget.MapSettings(operations);
+        LocalDockerTarget.MapWebsites(operations);
         LocalDockerTarget.MapSecrets(operations);
         static IApplicationTarget Target(HttpContext http) => (IApplicationTarget)http.Items[typeof(IApplicationTarget)]!;
         operations.MapGet("/", (Guid org, HttpContext http, CancellationToken ct) => Target(http).ListAsync(org, ct)).WithMetadata(new SupportsEnvironment());

@@ -24,11 +24,12 @@ export function badge(status: string) {
 }
 
 type Props = {
+  websites?:React.ReactNode
   task:Task; root:string; sources:RuntimeSources; items:Observation[]; destination?:string
   location:(id?:string)=>WorkspaceLocation; navigate:(next:WorkspaceLocation)=>void
 }
 
-export function ApplicationTasks({task,root,sources,items,destination,location,navigate}:Props) {
+export function ApplicationTasks({task,websites,root,sources,items,destination,location,navigate}:Props) {
   const organization=location().organization
   const canEdit=sources.canManage
   const [query,search]=useState('')
@@ -62,6 +63,7 @@ export function ApplicationTasks({task,root,sources,items,destination,location,n
         <small>Review a build file and match its connections to an environment.</small></span><span aria-hidden="true">→</span>
       </WorkspaceLink>
     </section>}
+    {task==='operate' && websites}
     {task!=='operate' ? <>
       <SavedApplications root={root} location={location} navigate={navigate} deploy={task==='deploy'}/>
       {task==='design' && <div className="pa-shortcut">Already have an image?{' '}

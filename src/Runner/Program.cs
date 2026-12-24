@@ -77,6 +77,7 @@ KubernetesTarget.Map(berths, app.Services);
 LocalApplications.Map(berths, builder.Configuration, registry);
 LocalMonitoring.Map(berths);
 LocalBerths.MapEnvironments(berths);
+LocalBerths.MapWebsites(app, berths);
 ConnectionChanges.Map(berths, builder.Configuration);
 berths.MapGet("/templates/{templateId}", async (Guid org, Guid project, string templateId, LocalBerths service, CancellationToken ct) =>
     DeploymentTemplates.ById(templateId) is { } template
