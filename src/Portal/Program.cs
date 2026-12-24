@@ -33,6 +33,7 @@ builder.Services.AddHttpClient(OciRegistry.PublicClient, client => client.Timeou
 builder.Services.AddHttpClient(WorkspaceNetwork.Client).RedactLoggedHeaders(_ => true).ConfigurePrimaryHttpMessageHandler(services =>
     WorkspaceNetwork.CreateHandler(services.GetRequiredService<IWebHostEnvironment>(), services.GetRequiredService<IConfiguration>()));
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<WebServers>();
 builder.Services.AddSingleton<InvitationEmail>();
 builder.Services.AddHttpClient(nameof(InvitationEmail)).RemoveAllLoggers()
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
@@ -111,6 +112,7 @@ app.MapGet(InvitationEmail.ReturnPath, (HttpContext http) =>
     return Results.LocalRedirect("/");
 });
 app.MapRunnerFeed();
+app.MapWebServerAgent();
 app.MapGet("/auth/login", (string? returnQuery) =>
 {
     var query = returnQuery is { Length: > 1 and <= 1024 } && returnQuery[0] == '?' &&

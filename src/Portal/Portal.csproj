@@ -2,6 +2,7 @@
   <PropertyGroup><AssemblyName>Nuplane.Portal</AssemblyName></PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Packboat.OciRegistryChecks" />
+    <EmbeddedResource Include="../../deploy/server/packboat-server.py" LogicalName="packboat-server.py" />
     <ProjectReference Include="../Persistence/Persistence.csproj" />
     <PackageReference Include="CShells.AspNetCore" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" />

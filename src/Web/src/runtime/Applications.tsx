@@ -23,7 +23,7 @@ import { address, connections, post, message, type Observation, type Client, typ
 type Navigation = { navigate: (next: WorkspaceLocation) => void; organization: Organization }
 type Action = 'remove' | 'ungroup' | 'recover'
 
-export default function Applications({ organization, route, token, navigate }: Navigation & { route: WorkspaceLocation; token: string }) {
+export default function Applications({ organization, route, token, navigate, webServers }: Navigation & { route: WorkspaceLocation; token: string; webServers?:boolean }) {
   const root = '/api/orgs/' + organization.id + '/runtime'
   const [sources, setSources] = useState<RuntimeSources>()
   const [web,setWeb]=useState<Directory>()
@@ -116,6 +116,7 @@ export default function Applications({ organization, route, token, navigate }: N
       <h1>{id === 'requirements' ? 'Import requirements' : secrets ? 'Shared secrets' : settings ? 'Shared settings' : editing ? 'Extend '+(selected?.receipt.application.name ?? 'application') : id === 'image' ? 'Deploy an image' :
         deploying ? 'Deploy a version' : version ? 'Saved application' : id === 'gallery' || id === 'compose' ? 'Compose application' : creating ? 'Create application' : 'Applications'}</h1>
     </div>
+      {webServers && !id && <WorkspaceLink route={location('server')} navigate={navigate} className="secondary">Web server</WorkspaceLink>}
       {!creating && id && <div className="pa-actions">
         <WorkspaceLink route={location('operate')} navigate={navigate} className="pc-text">All applications</WorkspaceLink>
         {sources?.canManage && organization.role==='Owner' && selected?.receipt.application.environment && destination && <>

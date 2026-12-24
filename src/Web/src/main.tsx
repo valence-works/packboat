@@ -24,6 +24,7 @@ const ProjectOperationsContext = lazy(() => import('./system/OperationsContext')
 const PublicationBlueprint = lazy(() => import('./blueprint/PublicationBlueprint'))
 const HostedDeployment = lazy(() => import('./runtime/HostedDeployment'))
 const Applications = lazy(() => import('./runtime/Applications'))
+const WebServer = lazy(() => import('./runtime/WebServer'))
 const OrganizationBerth = lazy(() => import('./runtime/OrganizationBerth'))
 const ApplicationCatalog = lazy(() => import('./workspace/ApplicationCatalog'))
 const ProjectDelivery = lazy(() => import('./runtime/ProjectDelivery'))
@@ -183,12 +184,14 @@ function App() {
       <SystemManagement key={organization.id + session.subject} organization={organization} token={session.csrfToken} route={route} navigate={navigate}/>
     </Suspense> : <EmptyState title="Owner access required" icon="organization">Open the business map to inspect configured dependencies.</EmptyState>
     : organization && view === 'environments' ? <Suspense fallback={<p role="status">Opening environments…</p>}>
-      <EnvironmentOverview key={organization.id + session.subject} organization={organization} route={route} navigate={navigate}/>
+      <EnvironmentOverview key={organization.id + session.subject} organization={organization} route={route} navigate={navigate} webServers={session.webServers}/>
     </Suspense>
     : organization && view === 'business-map' ? <Suspense fallback={<p role="status">Opening business map…</p>}>
       <BusinessMap key={organization.id + session.subject} organization={organization} route={route} navigate={navigate}/>
+    </Suspense> : organization && session.webServers && view === 'applications' && route.runtimeApplication === 'server' ? <Suspense fallback={<p role="status">Opening web server…</p>}>
+      <WebServer key={organization.id + session.subject} organization={organization} token={session.csrfToken} navigate={navigate}/>
     </Suspense> : organization && (view === 'applications' || view === 'resources') ? <Suspense fallback={<p role="status">Opening applications…</p>}>
-      <Applications key={organization.id + session.subject + view} organization={organization} token={session.csrfToken} route={route} navigate={navigate}/>
+      <Applications webServers={session.webServers} key={organization.id + session.subject + view} organization={organization} token={session.csrfToken} route={route} navigate={navigate}/>
     </Suspense> : organization && view === 'deployments' ? <Suspense fallback={<p role="status">Opening organization deployments…</p>}>
       <OrganizationBerth key={organization.id + session.subject + (route.runtimePlacement ?? '') + '/' + (route.runtimeService ?? '')} organization={organization} subject={session.subject} token={session.csrfToken} route={route} navigate={navigate}/>
     </Suspense> : organization && view === 'marketplace' ? <Suspense fallback={<p role="status">Opening catalog…</p>}><ApplicationCatalog route={route} navigate={navigate}/></Suspense>

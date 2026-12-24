@@ -116,7 +116,7 @@ public sealed class PortalFeature : IWebShellFeature
             }).ToListAsync(ct));
 }
 
-public sealed record PortalSession(string Name, string CsrfToken, bool CanProvisionOrganizations, string? Subject);
+public sealed record PortalSession(string Name, string CsrfToken, bool CanProvisionOrganizations, string? Subject, bool WebServers);
 
 [Get("session")]
 public sealed class SessionEndpoint(IAntiforgery antiforgery, PortalDb db) : ApiEndpointWithoutRequest<PortalSession>
@@ -131,6 +131,7 @@ public sealed class SessionEndpoint(IAntiforgery antiforgery, PortalDb db) : Api
                 .ExecuteUpdateAsync(set => set.SetProperty(row => row.DisplayName, name), ct);
         var host = HttpContext.Features.Get<PortalHostServices>()!.Provider;
         var canProvision = await host.GetRequiredService<IAuthorizationService>().AuthorizeAsync(user, OnboardingEndpoints.OperatorPolicy);
-        return new PortalSession(name ?? "Developer", token, canProvision.Succeeded, user.FindFirstValue("sub"));
+        return new PortalSession(name ?? "Developer", token, canProvision.Succeeded, user.FindFirstValue("sub"),
+            host.GetRequiredService<WebServers>().Enabled);
     }
 }

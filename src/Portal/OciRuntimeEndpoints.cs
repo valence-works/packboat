@@ -67,6 +67,7 @@ internal static partial class OciRuntimeEndpoints
             DeploymentTemplates.ByVersion(templateId, version) is { } template ? Results.Bytes(template.Manifest, "application/json") : Results.NotFound());
         group.MapPost("/review", ReviewAsync);
         MapApplications(group);
+        MapWebServers(group);
         group.MapGet("/services", (Guid org, LocalBerthClient runner, CancellationToken ct) =>
             runner.ForwardAsync<ContainerService[]>(org, Slot, HttpMethod.Get, "services", null, Results.Ok, ct));
         MapBerthOperations(group.MapGroup("/services/{serviceName}").AddEndpointFilter(async (context, next) =>
