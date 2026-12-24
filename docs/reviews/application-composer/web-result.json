@@ -1,0 +1,42 @@
+{
+  "origin": "*.packboat.localhost",
+  "port": 61867,
+  "applications": [
+    {
+      "id": "f1738186-d6c3-4652-94e1-bd9d519abdca",
+      "service": "cafe",
+      "digest": "sha256:e8dd7b71a45ce67ac0ef50145e8e7ddb4b60a5aa157d6aaa8a9cdff145c36aa8"
+    },
+    {
+      "id": "8775eea0-f785-4cd5-baf2-9570af34ffdd",
+      "service": "cafe-next",
+      "digest": "sha256:80cae236283be969050d1b0b650a7ac9bea7ac9caeae55a3f16329ccf2ae1560"
+    },
+    {
+      "id": "1bc1bb8e-0cb2-47ca-89df-f58f6f6d390a",
+      "service": "cycles",
+      "digest": "sha256:c10adf94bd681cf02f247802a8a9d8eed9d17766b089b2037a69b4e34652d837"
+    }
+  ],
+  "checks": [
+    "trusted TLS",
+    "host and query",
+    "unknown host",
+    "SNI mismatch",
+    "occupied label",
+    "stopped candidate",
+    "cancel",
+    "other workspace denied",
+    "switch",
+    "stale review",
+    "runner restart",
+    "rollback",
+    "previous protected",
+    "stopped website",
+    "Docker restart",
+    "release",
+    "disconnect",
+    "replayed connect",
+    "independent removal"
+  ]
+}

@@ -1,5 +1,11 @@
 # Implementation checkpoint
 
+## Web application hosting · local Docker pilot
+
+On local branch `codex/packboat-consolidation`, product commit `fdbd438` follows `e056afe`. In **Applications → Operate**, deployment managers can give independent applications HTTPS subdomains on one loopback listener. They can review a switch to an already running replacement, roll back, release the previous deployment and disconnect. Other services stay off the gateway.
+
+The [walkthrough and signed-in checks](../reviews/application-composer/web-hosting.md) cover real TLS on macOS, two applications, a failed replacement, stale review, restart, rollback and independent removal. [Image digests and results](../reviews/application-composer/web-result.json) accompany the screenshots. The separate Docker Orders journey also passed. This is a local pilot with a private issuer. Public domains, remote server onboarding, Kubernetes ingress and staging remain outside this check. No issue, PR or release was created.
+
 ## Service gallery and Orders · local pilot
 
 [Try the gallery and inspect the local evidence](../reviews/application-composer/service-gallery.md). Product revision `35e401e` adds a searchable gallery to Design and the existing composer. Operator profiles expand into ordinary saved services, settings and connections. Deployment credentials stay outside the version. The local sample includes an ASP.NET Core API and worker, a managed PostgreSQL resource, a RabbitMQ broker and a Redis cache.
