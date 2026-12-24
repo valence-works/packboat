@@ -10,6 +10,7 @@ type ServiceSpec = {
 export type Definition = {name:string; services:ServiceSpec[]; resources:{name:string;kind:string}[]; connections:Edge[]}
 export type SavedDefinition = {reference:VersionRef; definition:Definition}
 export const versionRoute = (v:VersionRef) => 'version-'+v.id+'-'+v.version
+export const deployRoute = (v:VersionRef) => 'deploy-'+v.id+'-'+v.version
 export const versionPath = (v:VersionRef) => '/definitions/'+v.id+'/'+v.version
 
 // Build the request from an allowlist. Secrets, volume names and existing launches stay in this tab.

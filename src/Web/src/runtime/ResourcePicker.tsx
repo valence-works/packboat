@@ -84,6 +84,6 @@ export function AssignResource({row,items,change,root,saved,environmentId}:{
     {row.resource && <BootstrapFields name={row.service} setName={service=>change({service})}
       password={row.resource.password} setPassword={password=>change({resource:{kind:row.resourceKind!,password}})}/>}
     {row.launchId && saved ? <AllocationPicker key={environmentId} {...{row,change,root,saved,environmentId}}/> :
-      <small>Each consumer gets a private database by default. Save a version to use a read-only grant.</small>}
+      <small>Each consumer gets a private database by default.{!saved && ' Save a version to use a read-only grant.'}</small>}
   </>
 }

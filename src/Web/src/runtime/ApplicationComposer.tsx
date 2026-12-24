@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { request } from '../api'
 import { EntityIcon, Panel } from '../design/Primitives'
 import type { ContainerService, RuntimeSources } from './registryImage'
-import { address, blank, connections, imageInput, message, post, type Application, type Client, type Draft,
+import { address, blank, compositionSize, connections, imageInput, message, post, type Application, type Client, type Draft,
   type DatabaseGrant, type Edge, type Observation, type Member, type SecretOption, type Receipt, type Review, type Target } from './application'
 import { assignments, describe, restore, versionPath, type SavedDefinition } from './definitions'
 import { AssignResource, ResourcePicker } from './ResourcePicker'
@@ -57,7 +57,7 @@ export function ReviewPlan({app, target, readiness}: {app: Application; target:s
   const retained = app.members.flatMap(m=>m.databaseGrant ? [m.databaseGrant.host] : [])
   return <div className="pc-fields">
     <h2>Review {app.name}</h2>
-    <p>{target} · {app.definition && <>Version {app.definition.version} · </>}{app.members.length} service{app.members.length !== 1 && 's'} in startup order. Existing containers stay running.</p>
+    <p>{target} · {app.definition && <>Version {app.definition.version} · </>}{compositionSize(app.members)} in startup order. Existing containers stay running.</p>
     {readiness && <section aria-label="Deployment readiness" className="pc-readiness">
       <h3>Deployment readiness</h3>
       <ul>
@@ -95,8 +95,8 @@ export function ReviewPlan({app, target, readiness}: {app: Application; target:s
   </div>
 }
 
-type Props = { owner?:boolean; saved?:SavedDefinition; onSaved?:(saved:SavedDefinition)=>void; items:Observation[]; client:Client; sources:RuntimeSources; base?:Application; quick:boolean; select:(id?:string) => void }
-export function ApplicationComposer({client, items, owner, sources:access, base, quick, select, saved, onSaved, targets=[]}: Props & {targets?:Target[]}) {
+type Props = { onSetup?:(ref:SavedDefinition['reference'])=>void; deploymentOnly?:boolean; owner?:boolean; saved?:SavedDefinition; onSaved?:(saved:SavedDefinition)=>void; items:Observation[]; client:Client; sources:RuntimeSources; base?:Application; quick:boolean; select:(id?:string) => void }
+export function ApplicationComposer({client, deploymentOnly, onSetup, items, owner, sources:access, base, quick, select, saved, onSaved, targets=[]}: Props & {targets?:Target[]}) {
   const [target,setTarget] = useState('local-docker')
   const cluster = target === 'kubernetes'
   const managed = cluster && targets.find(t=>t.id===target)?.managed
@@ -123,6 +123,8 @@ export function ApplicationComposer({client, items, owner, sources:access, base,
   const [resourceConsumer,setResourceConsumer] = useState('')
   const [editing,setEditing] = useState<Edge>()
   const [review,setReview] = useState<Review>()
+  // The same version can move between editing and focused setup without losing in-tab assignments.
+  useEffect(()=>{setReview(undefined)},[deploymentOnly])
   const [busy,setBusy] = useState(false)
   const [saving,setSaving] = useState(false)
   const [inspecting,setInspecting] = useState(false)
@@ -135,7 +137,7 @@ export function ApplicationComposer({client, items, owner, sources:access, base,
   const missing = services.flatMap(d => [
     ...d.variables.filter(v => v.secret && !v.value && !v.grant).map(v => ({key:d.key,label:d.service+' · '+v.name})),
     ...(d.mount && !d.volume ? [{key:d.key,label:d.service+' · volume'}] : []),
-    ...(d.resourceKind && !d.launchId && (!d.resource || !d.service || !d.resource.password) ?
+    ...(d.resourceKind && !d.launchId && (!d.resource || !d.service.trim() || d.resource.password.length < 12) ?
       [{key:d.key,label:(d.requirement ?? d.service)+' · server'}] : [])
   ])
   const [error,setError] = useState('')
@@ -180,7 +182,6 @@ export function ApplicationComposer({client, items, owner, sources:access, base,
   const reusable = !base && ordinary.length === candidates.length
   const unbound = candidates.filter(s => !edges.some(e => e.binding && e.consumer === s.key))
   const available = existing?.filter(s => s.status === 'Running' && !s.managedResource && !services.some(d => d.service === s.serviceName))
-  const resources = services.length - ordinary.length
   const catalog = base ? [] : sources.composer ?? []
   const needs = requirements(services,edges,catalog)
   const activeNeed = needs.find(r=>needKey(r)===selected)
@@ -211,15 +212,16 @@ export function ApplicationComposer({client, items, owner, sources:access, base,
   })
   useEffect(() => {
     const controller = new AbortController()
+    if (deploymentOnly) return
     request<ContainerService[]>(client.root+'/services',{signal:controller.signal}).then(setExisting)
       .catch(reason => { if (!controller.signal.aborted) setError(message(reason)) })
     return () => controller.abort()
-  },[client.root])
+  },[client.root,deploymentOnly])
   function choose(key:string) {
     setSelected(key); askRemoval(false); setError(''); setEditing(undefined)
   }
-  function change(patch:Partial<Draft>) {
-    setServices(all => all.map(d => d.key === selected ? {...d,...patch} : d))
+  function change(patch:Partial<Draft>, key=selected) {
+    setServices(all => all.map(d => d.key === key ? {...d,...patch} : d))
     setError('')
   }
   function add(row:Draft) {
@@ -344,22 +346,17 @@ export function ApplicationComposer({client, items, owner, sources:access, base,
   }
   const cancel = () => select(base?.id)
   const actions = <div className="pa-actions">
-    <button className="primary" type="button" disabled={busy || !!confirmRecovery && !keepRunning || selected === 'resource' || !!editing || !!base && services.length === base.members.length}
+    <button className="primary" type="button" disabled={busy || !!deploymentOnly && !review && (!!missing.length || needs.some(pending)) || !!confirmRecovery && !keepRunning || selected === 'resource' || !!editing || !!base && services.length === base.members.length}
       onClick={submit}>{busy ? review ? 'Deploying…' : 'Reviewing…' : review ? 'Deploy application' : 'Review deployment'}</button>
-    {reusable && !review && <button className="secondary" type="button" disabled={saving || busy || selected === 'resource' || !!editing || !!saved && !changed}
+    {reusable && !deploymentOnly && !review && <button className="secondary" type="button" disabled={saving || busy || selected === 'resource' || !!editing || !!saved && !changed}
       onClick={save}>{saving ? 'Saving…' : saved ? 'Save new version' : 'Save version'}</button>}
-    {review && <button className="secondary" type="button" disabled={busy} onClick={() => {setReview(undefined);setError('')}}>Back to editing</button>}
+    {review && <button className="secondary" type="button" disabled={busy} onClick={() => {setReview(undefined);setError('')}}>{deploymentOnly?'Back to inputs':'Back to editing'}</button>}
     <button className="secondary" type="button" disabled={busy} onClick={cancel}>Cancel</button>
   </div>
   if (review) return <Panel className="pc-review"><ReviewPlan app={review.application} target={review.target ?? sources.target} readiness={review.readiness}/>
     {error && <p role="alert" className="notice">{error}</p>}{actions}</Panel>
   if (!sources.sources.length) return <Panel title="No authorized image sources"><p>Connect an image registry for this workspace.</p><button className="secondary" onClick={cancel}>Back</button></Panel>
-  const editor = current && <ServiceEditor metadata={match(current,sources.composer??[])?.metadata} key={current.key} grants={grants} cluster={cluster} sources={sources.sources} draft={current} client={client} change={change}
-    locked={!!fixed} remove={!fixed && services.length>1 ? () => askRemoval(true) : undefined}
-    connect={ordinary.length>1 && !current.launchId ? connect : undefined}/>
-  return <fieldset className="pc-compose" disabled={busy || saving || inspecting}>
-    <div className="pa-row pc-top">
-      <label>Application name<input className="field" placeholder={services[0]?.service || 'Defaults to service name'} disabled={!!base} value={name} onChange={e => setName(e.target.value)}/></label>
+  const targetFields = <>
       {saved && targets.length > 1 ? <label>Deployment target<select className="field" value={target} onChange={e=>changeDestination(e.target.value,'')}>{targets.map(t=><option key={t.id} value={t.id}
         disabled={t.id==='kubernetes' && services.some(d=>d.mount)}>{t.name}</option>)}</select></label>
         : <span className="pc-target"><EntityIcon kind="target" size={24}/>{sources.target}</span>}
@@ -370,9 +367,8 @@ export function ApplicationComposer({client, items, owner, sources:access, base,
           {e.name}{!e.compatible ? ' · different engine' : !owner && !e.assigned ? ' · owner setup required' : ''}
         </option>)}
       </select></label>}
-      {canvas && actions}
-    </div>
-    {reusable && <div className="pc-version">
+  </>
+  const targetNotes = <>
       {saved && (targets.length>1 || environments.length>0) && <small>Changing the destination clears deployment secrets, storage and server choices.</small>}
       {environment && <small>Services share a private network in {environment.name}. {environment.assigned ? '' : 'Review the first Docker association before deploying.'}</small>}
       {saved && targets.length>1 && services.some(d=>d.mount) && <small>Kubernetes is unavailable for versions with storage mounts.</small>}
@@ -381,9 +377,60 @@ export function ApplicationComposer({client, items, owner, sources:access, base,
         onChange={e=>setKeepRunning(e.target.checked)}/> Keep services running on Kubernetes
         <small>Required for this target. Replace lost Pods and restart stopped services for this deployment only. Saved restart settings stay unchanged.</small>
       </label>}
+  </>
+  if (deploymentOnly && saved) {
+    const inputs=services.filter(d=>d.resourceKind || d.mount || d.variables.some(v=>v.secret))
+    return <fieldset className="pa-setup" disabled={busy}>
+      <div className="pc-fields">
+        <Panel title="Destination" className="pc-fields">
+          <div className="pc-two">{targetFields}</div>
+          {targetNotes}
+        </Panel>
+        {inputs.length>0 && <Panel className="pc-fields" title="Deployment inputs">
+          <small>These choices stay with this deployment. The saved version stays unchanged.</small>
+          {inputs.map(row=>{
+            const update=(patch:Partial<Draft>)=>change(patch,row.key)
+            return row.resourceKind ? <section key={row.key} className="pc-fields pa-input-group">
+              {cluster ? <ClusterDatabase row={row} choices={databases} requirement={needs.find(r=>r.provider===row)} change={update}/>
+                : <AssignResource row={row} environmentId={environmentId} root={client.root} saved={saved} items={scopedItems} change={update}/>}
+            </section> : <ServiceEditor key={row.key} deploymentOnly grants={grants} sources={sources.sources} client={client}
+              draft={row} metadata={match(row,catalog)?.metadata} change={update}/>
+          })}
+        </Panel>}
+        {error && <p role="alert" className="notice">{error}</p>}
+        {actions}
+      </div>
+      <Panel className="pc-fields pa-pin">
+        <div className="pa-version-title"><EntityIcon kind="blueprint" size={38}/>
+          <div><h2>{saved.definition.name}</h2><small>Saved version {saved.reference.version}</small></div>
+        </div>
+        <div>{compositionSize(services)} · {pairs} connection{pairs===1?'':'s'}</div>
+        <details><summary>Services and images</summary>
+          {saved.definition.services.map(s=><div className="pa-pinned" key={s.name}><strong>{s.name}</strong>
+            <code>{s.image.registry}/{s.image.repository}@{s.image.digest}</code></div>)}
+        </details>
+        <div className="pa-preflight" role="status">{needs.some(pending) ? 'Open the design to resolve missing connections before deployment.' : missing.length ? <>
+          <strong>Still needed</strong>{missing.map(m=><div key={m.label}>{m.label}</div>)}
+        </> : confirmRecovery && !keepRunning ? 'Confirm the restart policy to continue.' : 'Inputs complete. Review before deploying.'}</div>
+      </Panel>
+    </fieldset>
+  }
+  const editor = current && <ServiceEditor metadata={match(current,sources.composer??[])?.metadata} key={current.key} grants={grants} cluster={cluster} sources={sources.sources} draft={current} client={client} change={change}
+    locked={!!fixed} remove={!fixed && services.length>1 ? () => askRemoval(true) : undefined}
+    connect={ordinary.length>1 && !current.launchId ? connect : undefined}/>
+  return <fieldset className="pc-compose" disabled={busy || saving || inspecting}>
+    <div className="pa-row pc-top">
+      <label>Application name<input className="field" placeholder={services[0]?.service || 'Defaults to service name'} disabled={!!base} value={name} onChange={e => setName(e.target.value)}/></label>
+      {targetFields}
+      {canvas && actions}
+    </div>
+    {reusable && <div className="pc-version">
+      {targetNotes}
       {saved && <strong role="status">{changed ? 'Editing version ' : 'Saved version '}{saved.reference.version}</strong>}
       <small>{changed ? 'Save a new version to review your changes. Running deployments stay unchanged.' :
         'Versions include ordinary settings. Secret values, servers and volume names stay with this deployment.'}</small>
+      {saved && !changed && onSetup && <button className="pc-text" type="button" disabled={selected==='resource' || !!editing}
+        onClick={()=>{setError('');onSetup(saved.reference)}}>Set up deployment</button>}
       {saved && !!missing.length && <div className="pa-actions"><small>Still needed</small>
         {missing.map(item => <button type="button" key={item.label} className="pc-text" onClick={()=>choose(item.key)}>{item.label}</button>)}
       </div>}
@@ -396,7 +443,7 @@ export function ApplicationComposer({client, items, owner, sources:access, base,
           onClick={() => {setResourceConsumer(current && unbound.includes(current) ? current.key : unbound[0].key);choose('resource')}}>Add resource</button>}
         {!saved && <button type="button" className="secondary" onClick={() => choose('existing')}>Use existing</button>}
         <button type="button" className="secondary" onClick={connect} disabled={ordinary.length<2 || !candidates.length}>Connect</button>
-        <small>{ordinary.length} service{ordinary.length !== 1 && 's'}{resources > 0 && <> · {resources} resource{resources !== 1 && 's'}</>} · {pairs} connection{pairs !== 1 && 's'}</small>
+        <small>{compositionSize(services)} · {pairs} connection{pairs !== 1 && 's'}</small>
       </div>
       {!base && !editing && sources.composerRevision &&
         <Shelf catalog={catalog} checking={inspecting} open={()=>showLibrary(true)} add={d=>addChoice(d)}/>}

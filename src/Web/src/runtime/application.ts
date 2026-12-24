@@ -37,6 +37,13 @@ export type Draft = {
   endpoint: 'none'|'http'|'tcp'; port: string; path: string; check: string; user: string
   volume: string; mount: string; restart: string; variables: Variable[]
 }
+export function compositionSize(rows: {resourceKind?:string | null}[]) {
+  const resources = rows.filter(row => row.resourceKind).length
+  const services = rows.length - resources
+  return services + (services === 1 ? ' service' : ' services') +
+    (resources ? ' · ' + resources + (resources === 1 ? ' resource' : ' resources') : '')
+}
+
 export function blank(sourceId: string): Draft {
   return {key:crypto.randomUUID(), service:'', image:'', sourceId, endpoint:'none', port:'', path:'/', check:'',
     user:'', volume:'', mount:'', restart:'no', variables:[]}

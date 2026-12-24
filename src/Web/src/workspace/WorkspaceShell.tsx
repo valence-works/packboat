@@ -1,4 +1,4 @@
-import type { MouseEvent, ReactNode } from 'react'
+import { useState, type MouseEvent, type ReactNode } from 'react'
 import { Brand, EntityIcon } from '../design/Primitives'
 import { AppearanceControl } from '../AppearanceControl'
 import type { Organization, Project, Session } from '../api'
@@ -36,6 +36,7 @@ export function WorkspaceShell({ session, organization, organizations, project, 
   session: Session; organization?: Organization; organizations: Organization[]; project?: Project;
   route: WorkspaceLocation; navigate: (next: WorkspaceLocation) => void; children: ReactNode
 }) {
+  const [menuOpen,setMenuOpen] = useState(false)
   const inProject = route.view === 'profile' || isProjectView(route.view) || route.view === 'workshop' || route.view === 'releases'
   const activeSection = inProject ? 'projects' : route.view === 'deployment-preview' ? 'deployments' : route.view
   const sceneLabels: Partial<Record<WorkspaceView, string>> = { 'deployment-preview': 'Monitoring change', 'harbor-change-preview': 'Harbor construction preview', profile: 'Build plan', 'project-images':'Published images', 'project-runtime':'Local runtime', 'business-map': 'Business map', 'system-configuration': 'Environments and services', blueprint: 'Blueprint', marketplace: 'Application templates', 'hosted-deployment': 'Hosted deployment', access: 'Organization access' }
@@ -57,6 +58,7 @@ export function WorkspaceShell({ session, organization, organizations, project, 
   }
 
   function followSection(next: WorkspaceLocation) {
+    setMenuOpen(false)
     if (next.view !== route.view || next.organization !== route.organization) {
       document.getElementById('workspace-main')?.focus({ preventScroll: true })
     }
@@ -79,6 +81,8 @@ export function WorkspaceShell({ session, organization, organizations, project, 
     </header>
     <div className="pb-layout">
       <nav className="pb-rail" aria-label="Workspace">
+        {route.view==='applications' && <button className="pb-menu-toggle" aria-expanded={menuOpen}
+          onClick={()=>setMenuOpen(open=>!open)}><span aria-hidden="true">{menuOpen?'×':'☰'}</span> Workspace menu</button>}
         {organization && sections.map(item => <WorkspaceLink key={item.view} className="pb-rail-link" route={navigateTo(item.view)}
           navigate={followSection} current={activeSection === item.view}><EntityIcon kind={sectionIcons[item.view]} size={28}/><span>{item.label}</span></WorkspaceLink>)}
         {canManageAccess && <WorkspaceLink className="pb-rail-link" route={navigateTo('access')} navigate={followSection}

@@ -5,8 +5,8 @@ import type { RegistrySource } from './registryImage'
 
 const sensitive = (name:string) => /password|secret|token|key|credential/i.test(name)
 
-export function ServiceEditor({metadata, client, sources, draft, change, remove, locked, connect, cluster, grants=[]}: {
-  metadata?:ServiceMetadata; grants?:SecretOption[]
+export function ServiceEditor({metadata, client, sources, draft, change, remove, locked, connect, cluster, deploymentOnly, grants=[]}: {
+  deploymentOnly?:boolean; metadata?:ServiceMetadata; grants?:SecretOption[]
   cluster?: boolean
   client: Client; sources: RegistrySource[]; draft: Draft; change: (patch:Partial<Draft>) => void
   remove?: () => void; locked?: boolean; connect?: () => void
@@ -83,6 +83,23 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
         </>}
     </div>
   }
+  if (deploymentOnly) return <section className="pc-fields pa-input-group">
+    <h3>{draft.service}</h3>
+    {draft.variables.map((v,i)=>{
+      if (!v.secret) return null
+      const setting=declared.find(s=>s.name===v.name && s.secret)
+      return <div key={v.name} className="pc-fields">
+        {secretSource(v,i)}
+        {!v.grant && <label>{setting?.title ?? v.name}
+          <input className="field" placeholder="Enter secret" aria-label={setting?.title ?? v.name} type="password" autoComplete="new-password"
+            value={v.value} onChange={e=>edit(i,{value:e.target.value})}/>
+          {setting && <small>{v.name}{setting.description && ' · '+setting.description}</small>}
+        </label>}
+      </div>
+    })}
+    {draft.mount && <label>Volume name<input className="field" aria-label="Volume name" value={draft.volume} onChange={e=>change({volume:e.target.value})}/>
+      <small>Mounted at {draft.mount}. The volume remains after removal.</small></label>}
+  </section>
   return <section className="pc-fields">
     <div className="pa-row"><h3>{draft.launchId ? 'Existing service' : 'Container image'}</h3>
       {remove && <button type="button" className="pc-text" onClick={remove}>Remove service</button>}</div>
@@ -149,7 +166,7 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
       {draft.mount && !draft.volume && <small role="status">Choose a volume for {draft.mount} before deployment.</small>}
       <details className="pc-divider"><summary>Persistent storage{draft.volume && ' · '+draft.volume}</summary>
         <div className="pc-fields"><small>Mount a named volume. It survives removal of the application.</small>
-          <label>Volume name<input className="field" value={draft.volume} placeholder="app-data" onChange={e => change({volume:e.target.value})}/></label>
+          <label>Volume name<input className="field" aria-label="Volume name" value={draft.volume} placeholder="app-data" onChange={e => change({volume:e.target.value})}/></label>
           <label>Mount path<input className="field" value={draft.mount} placeholder="/data" onChange={e => change({mount:e.target.value})}/></label>
           {!!info?.volumes.length && <div className="pc-tags">{info.volumes.map(path => <button type="button" key={path} onClick={() => change({mount:path,volume:draft.volume || draft.service+'-data'})}>{path}</button>)}</div>}
         </div>

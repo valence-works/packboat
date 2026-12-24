@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { request, type Organization } from '../api'
-import { EmptyState, EntityIcon, Panel, StatusBadge } from '../design/Primitives'
+import { EmptyState, Panel } from '../design/Primitives'
 import { useSignalMotion } from '../design/HealthSignals'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
@@ -8,7 +8,8 @@ import type { RuntimeSources } from './registryImage'
 import './applications.css'
 
 import { ApplicationImport } from './ApplicationImport'
-import { SavedApplications, VersionEditor } from './SavedApplications'
+import { ApplicationTasks, badge, isTask } from './ApplicationTasks'
+import { VersionEditor } from './SavedApplications'
 import { EnvironmentSecrets } from './EnvironmentSecrets'
 import { EnvironmentSettings } from './EnvironmentSettings'
 import { versionRoute } from './definitions'
@@ -21,30 +22,28 @@ import { address, connections, post, message, type Observation, type Client, typ
 type Navigation = { navigate: (next: WorkspaceLocation) => void; organization: Organization }
 type Action = 'remove' | 'ungroup' | 'recover'
 
-function badge(status: string) {
-  const tone = ['Ready', 'Running'].includes(status) ? 'success' : status === 'Failed' ? 'error'
-    : ['Degraded', 'Stopped', 'Missing', 'Replaced', 'Exited', 'Access changed'].includes(status) ? 'warning' : 'neutral'
-  return <StatusBadge tone={tone}>{status}</StatusBadge>
-}
-
 export default function Applications({ organization, route, token, navigate }: Navigation & { route: WorkspaceLocation; token: string }) {
   const root = '/api/orgs/' + organization.id + '/runtime'
   const [sources, setSources] = useState<RuntimeSources>()
   const [all, setItems] = useState<Observation[]>()
   const [targets,setTargets] = useState<Target[]>([])
   const [targetError,setTargetError] = useState('')
-  const items = all?.filter(o => !o.receipt.application.resourceOnly)
   const [error, setError] = useState('')
   const [refresh, setRefresh] = useState(0)
   const [removing, setRemoving] = useState<string>()
-  const id = route.runtimeApplication
+  const task = isTask(route.runtimeApplication) ? route.runtimeApplication : 'design'
+  const id = isTask(route.runtimeApplication) ? undefined : route.runtimeApplication
+  const library = route.view === 'applications' && !id && task !== 'operate'
+  const items = library && sources?.canManage ? [] : all?.filter(o => !o.receipt.application.resourceOnly)
+  const deploying = !!id?.startsWith('deploy-')
   const editing = id?.startsWith('extend-') ? id.slice(7) : undefined
-  const version = id?.startsWith('version-')
+  const version = deploying || !!id?.startsWith('version-')
   const secrets = id?.startsWith('secrets-')
   const settings = id?.startsWith('settings-')
   const creating = id === 'requirements' || secrets || settings || version || id === 'new' || id === 'image' || id === 'compose' || !!editing
   const location = (runtimeApplication?: string): WorkspaceLocation => ({ view:'applications', organization:organization.id, runtimeApplication })
-  const select = (value?: string) => { setItems(undefined); navigate(location(value)); setRefresh(x => x + 1) }
+  const parent = deploying || id==='image' || id==='requirements' ? 'deploy' : secrets || settings || !creating ? 'operate' : 'design'
+  const select = (value?: string) => { setItems(undefined); navigate(location(value ?? parent)); setRefresh(x => x + 1) }
 
   useEffect(() => {
     const controller = new AbortController()
@@ -53,10 +52,12 @@ export default function Applications({ organization, route, token, navigate }: N
     async function read() {
       try {
         const access = await request<RuntimeSources>(root + '/sources', { signal })
-        const groups = access.enabled ? await request<Observation[]>(root + '/applications', { signal }) : []
+        // Design and Deploy list saved versions. Only the runtime views need live observations.
+        const observe = access.enabled && !(library && access.canManage)
+        const groups = observe ? await request<Observation[]>(root + '/applications', { signal }) : []
         let available:Target[] = []
         let warning = ''
-        if (access.enabled && (route.view === 'applications' || route.view === 'resources')) {
+        if (observe && (route.view === 'applications' || route.view === 'resources')) {
           try {
             available = (await request<Target[]>(root+'/applications/targets',{signal})).filter(t=>t.enabled)
             if (!creating || version) for (const env of available.find(t=>t.id==='local-docker')?.environments ?? []) {
@@ -76,9 +77,9 @@ export default function Applications({ organization, route, token, navigate }: N
         setTargets(available)
         setTargetError(warning)
         setSources(access)
-        setItems(groups)
+        setItems(library && access.canManage ? undefined : groups)
         setError('')
-        if (access.enabled && !creating)
+        if (observe && !creating)
           timer = setTimeout(read, groups.some(g => ['Deploying', 'Removing', 'Changing'].includes(g.status)) ? 1200 : 5000)
       } catch (reason) {
         if (!signal.aborted) setError(message(reason))
@@ -86,16 +87,16 @@ export default function Applications({ organization, route, token, navigate }: N
     }
     void read()
     return () => { controller.abort(); clearTimeout(timer) }
-  }, [root, refresh, creating, version, route.view])
+  }, [root, refresh, creating, version, route.view, library])
 
   useEffect(() => {
     if (removing && items && !items.some(o => o.receipt.application.id === removing)) {
       setRemoving(undefined)
-      if (id === removing) navigate({view:'applications', organization:organization.id})
+      if (id === removing) navigate({view:'applications', organization:organization.id, runtimeApplication:'operate'})
     }
   }, [removing, items, id, navigate, organization.id])
 
-  const selected = id ? items?.find(item => item.receipt.application.id === (editing ?? id)) : items?.[0]
+  const selected = id ? items?.find(item => item.receipt.application.id === (editing ?? id)) : undefined
   const environments = targets.find(t=>t.id==='local-docker')?.environments?.filter(e=>e.assigned && e.compatible) ?? []
   const destination = selected?.receipt.application.environment?.id ?? environments[0]?.id
   if (route.view === 'resources') return <Resources organization={organization.id} navigate={navigate} client={{root,token}}
@@ -103,13 +104,13 @@ export default function Applications({ organization, route, token, navigate }: N
     sources={sources} items={all} error={error || targetError} refresh={() => setRefresh(x => x+1)}/>
   return <section className="pb-applications" aria-label="Applications">
     <header className="pa-row pc-heading"><div>
-      {creating && <WorkspaceLink route={location(editing)} navigate={navigate} className="pc-text">← Applications</WorkspaceLink>}
+      {creating && <WorkspaceLink route={location(editing ?? parent)} navigate={navigate} className="pc-text">← {editing ? 'Application' : parent==='design' ? 'Design' : parent==='deploy' ? 'Deploy' : 'Operate'}</WorkspaceLink>}
       <h1>{id === 'requirements' ? 'Import requirements' : secrets ? 'Shared secrets' : settings ? 'Shared settings' : editing ? 'Extend '+(selected?.receipt.application.name ?? 'application') : id === 'image' ? 'Deploy an image' :
-        version ? 'Saved application' : id === 'compose' ? 'Compose application' : creating ? 'Create application' : 'Applications'}</h1>
+        deploying ? 'Deploy a version' : version ? 'Saved application' : id === 'compose' ? 'Compose application' : creating ? 'Create application' : 'Applications'}</h1>
     </div>
       {!creating && id && <div className="pa-actions">
-        <WorkspaceLink route={location()} navigate={navigate} className="pc-text">All applications</WorkspaceLink>
-        {sources?.canManage && organization.role==='Owner' && destination && <>
+        <WorkspaceLink route={location('operate')} navigate={navigate} className="pc-text">All applications</WorkspaceLink>
+        {sources?.canManage && organization.role==='Owner' && selected?.receipt.application.environment && destination && <>
           <WorkspaceLink className="secondary" route={location('secrets-'+destination)} navigate={navigate}>Shared secrets</WorkspaceLink>
           <WorkspaceLink className="secondary" route={location('settings-'+destination)} navigate={navigate}>Shared settings</WorkspaceLink>
         </>}
@@ -120,6 +121,8 @@ export default function Applications({ organization, route, token, navigate }: N
       : !sources || !items ? <p role="status">Loading applications…</p>
       : !sources.enabled ? <EmptyState icon="target" title="Local Docker is unavailable">Connect a local runner to manage applications.</EmptyState>
       : creating && !sources.canManage ? <EmptyState title="Deployment access required">Ask a workspace owner to deploy an application.</EmptyState>
+      : !id ? <ApplicationTasks task={sources.canManage ? task : 'operate'} root={root} sources={sources} items={items}
+          destination={organization.role==='Owner' && sources.canManage ? destination : undefined} location={location} navigate={navigate}/>
       : id === 'requirements' ? <ApplicationImport owner={organization.role==='Owner'} client={{root,token}} sources={sources}
           status={placement=>navigate({view:'deployments',organization:organization.id,runtimePlacement:placement})}/>
       : secrets ? organization.role === 'Owner' && environments.some(e=>e.id===id!.slice(8))
@@ -132,47 +135,9 @@ export default function Applications({ organization, route, token, navigate }: N
         : <EmptyState title="Shared settings unavailable">A workspace owner can manage settings for a connected Docker environment.</EmptyState>
       : editing && !selected ? <EmptyState title="Application unavailable"/>
       : id === 'new' ? <CreateApplication client={{root,token}} sources={sources} items={items} select={select}/>
-      : creating ? <VersionEditor owner={organization.role==='Owner'} route={id!} location={location} navigate={navigate} targets={targets} items={all!} client={{root,token}} sources={sources} quick={id === 'image'} base={editing ? selected?.receipt.application : undefined} select={select}/>
+      : creating ? <VersionEditor owner={organization.role==='Owner'} route={deploying ? id.replace(/^deploy-/,'version-') : id} deploymentOnly={deploying} location={location} navigate={navigate} targets={targets} items={all!} client={{root,token}} sources={sources} quick={id === 'image'} base={editing ? selected?.receipt.application : undefined} select={select}/>
       : <>
-        {sources.canManage && !id && <nav className="pa-tasks" aria-label="Application tasks">
-          <section>
-            <h2><EntityIcon kind="blueprint"/>Design</h2>
-            <p>Connect services and save a reusable version.</p>
-            <div className="pa-actions">
-              <WorkspaceLink className="secondary" route={location('compose')} navigate={navigate}>Compose application</WorkspaceLink>
-              <WorkspaceLink className="pc-text" route={location('new')} navigate={navigate}>Group services or use an example</WorkspaceLink>
-            </div>
-          </section>
-          <section>
-            <h2><EntityIcon kind="deployment"/>Deploy</h2>
-            <p>Start from an image or a verified build.</p>
-            <div className="pa-actions">
-              <WorkspaceLink className="primary" route={location('image')} navigate={navigate}>Deploy an image</WorkspaceLink>
-              <WorkspaceLink className="pc-text" route={location('requirements')} navigate={navigate}>Import requirements</WorkspaceLink>
-            </div>
-          </section>
-          <section>
-            <h2><EntityIcon kind="target"/>Operate</h2>
-            <p>Check deployments and manage shared inputs.</p>
-            <div className="pa-actions">
-              <WorkspaceLink className="secondary" route={{view:'deployments',organization:organization.id}} navigate={navigate}>View deployments</WorkspaceLink>
-              {organization.role==='Owner' && destination && <>
-                <WorkspaceLink className="pc-text" route={location('secrets-'+destination)} navigate={navigate}>Shared secrets</WorkspaceLink>
-                <WorkspaceLink className="pc-text" route={location('settings-'+destination)} navigate={navigate}>Shared settings</WorkspaceLink>
-              </>}
-            </div>
-          </section>
-        </nav>}
-        {sources.canManage && !id && <SavedApplications root={root} location={location} navigate={navigate}/>}
-        {!id && !!sources.connections?.length && <Panel title="Application placements">
-          <div className="pa-actions">{sources.connections.map(p=><WorkspaceLink key={p.id} className="secondary"
-            route={{view:'deployments',organization:organization.id,runtimePlacement:p.id}} navigate={navigate}>
-            {p.application} · {p.environment}
-          </WorkspaceLink>)}</div>
-        </Panel>}
-        {(!!items.length || !!id) && <div className="pa-row pc-subhead"><strong>{items.length} {items.length === 1 ? 'deployment' : 'deployments'}
-          {selected && <> · Viewing {selected.target?.name ?? sources.target}</>}</strong>
-          {sources.canManage && id && <WorkspaceLink className="pc-text" route={location('new')} navigate={navigate}>Group services or use an example</WorkspaceLink>}</div>}
+        {selected && <div className="pc-subhead">Viewing {selected.target?.name ?? sources.target}</div>}
         {items.length > 1 && <nav aria-label="Your applications" className="pa-actions">
           {items.map(({receipt:{application:app},status,target}) =>
             <WorkspaceLink key={app.id} route={location(app.id)} navigate={navigate} current={selected?.receipt.application.id === app.id} className="secondary">
@@ -185,8 +150,7 @@ export default function Applications({ organization, route, token, navigate }: N
             if (phase === 'Removed') select()
             else { if (phase === 'Removing') setRemoving(selected.receipt.application.id); setRefresh(x => x+1) }
           }}/>
-          : id ? <EmptyState title="Application unavailable"/>
-          : !sources.connections?.length && <EmptyState title="No deployments yet" icon="blueprint">Start with an image from a registry. You can add services to it later.</EmptyState>}
+          : <EmptyState title="Application unavailable">Check the destination or return to the deployment list.</EmptyState>}
       </>}
   </section>
 }
