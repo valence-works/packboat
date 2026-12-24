@@ -236,8 +236,19 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
           <label>Package archive<input ref={archiveInput} type="file" accept=".nupkg" onChange={e => setFile(e.target.files?.[0])}/></label>
           <button className="secondary justify-self-start" disabled={busy || !file} onClick={() => void upload()}>Import archive into project library{file && ' · ' + file.name}</button></div></details>
       </section>}
-      {(section === 'features' || section === 'configuration') && (runtime ? <div className="notice" role="alert">{runtime.issue}
-        <button className="secondary" onClick={() => changeSettings(runtime.cleaned, undefined, protectRemembered(draft.remembered, groups ?? []))}>Remove runtime inputs from draft</button></div>
+      {(section === 'features' || section === 'configuration') && (runtime ? <form className="notice grid gap-2" onSubmit={event => {
+        event.preventDefault()
+        let cleaned: string
+        try { cleaned = runtime.replaceShared(new FormData(event.currentTarget)) }
+        catch { setError('Use a JSON string in double quotes, a number, true or false for each replacement.'); return }
+        changeSettings(cleaned, undefined, protectRemembered(draft.remembered, groups ?? []))
+      }}>
+        <p role="alert">{runtime.issue}</p>
+        {runtime.shared.length > 0 && <p>Other settings use these values too. Enter non-sensitive replacements as JSON.
+          Reloading before you finish will discard your changes.</p>}
+        {runtime.shared.map((label, index) => <label className="grid min-w-0 max-w-md gap-1 wrap-anywhere" key={label}>Replacement for {label}
+          <input className="field min-w-0" type="text" required autoComplete="off" name={String(index)} placeholder='"Public label"' /></label>)}
+        <button className="secondary justify-self-start" type="submit">Remove runtime inputs from draft</button></form>
         : groups ? <FeatureSettings groups={groups} settings={draft.shellSettings}
         configuration={section === 'configuration'} pickedShell={context.shell} pickShell={shell => changeContext({ ...context, shell })}
         pickedFeature={context.feature} pickFeature={feature => changeContext({ ...context, feature })}
@@ -257,6 +268,12 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
 function saveSnapshot(key: string, saved: Saved, groups: PackageFeatures[]) {
   if (groups.some(group => group.error)) return
   const runtime = runtimeInputs(saved.draft.shellSettings, groups)
+  if (runtime?.shared.length) {
+    // The previous package selection may already have saved the sensitive value.
+    // Never persist it or a broken reference while waiting for the replacement.
+    try { sessionStorage.removeItem(key) } catch { /* Tab storage can be disabled. */ }
+    return
+  }
   const draft = { ...saved.draft, shellSettings: runtime?.cleaned ?? saved.draft.shellSettings,
     fieldEdits: protectFieldEdits(saved.draft.fieldEdits, groups),
     remembered: protectRemembered(saved.draft.remembered, groups) }

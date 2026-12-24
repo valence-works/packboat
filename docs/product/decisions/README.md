@@ -9,7 +9,8 @@
 | [0005 · Inspect a recorded connected system](0005-connected-service-observations.md) | Architecture reviewed for #51 | Provenance, tenant-scoped immutable observations and three inspection surfaces |
 | [0006 · Explain severity at an observed instant](0006-observed-severity-and-impact.md) | Architecture reviewed for #52 | Server-owned event assessment, expected stops, corroboration and dependency impact |
 | [0007 · Reuse a capability across independently released portals](0007-two-business-portals.md) | Architecture reviewed for #54 | Shared packages, portal-owned configuration, independent release and storage evidence |
-| [0008 · Image build providers](0008-image-build-providers.md) | Owner-approved, first SDK provider implemented locally | Build provider boundary and independent image deployment |
+| [0008 · Build and verify with Rivetline](0008-rivetline-runner.md) | Owner approved for #123 | Stock host, reviewed package inputs, offline verification and a clean start |
+| [0008 (pilot) · Image build providers](0008-image-build-providers.md) | Superseded for stock projects by the Rivetline runner | Build provider boundary and independent image deployment |
 | [0009 · Reusable application definitions](0009-application-definitions.md) | Owner-approved direction | Editable compositions, immutable versions and deployment inputs |
 | [0010 · Kubernetes in the runner](0010-kubernetes-runner.md) | Owner-approved execution boundary | Optional local target, single namespace, private service network |
 | [0011 · Read-only access to an existing database](0011-allocation-grants.md) | Owner-approved grant lifetime | One saved version, service, requirement and environment |

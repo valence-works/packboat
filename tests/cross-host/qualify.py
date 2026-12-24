@@ -62,6 +62,7 @@ def pack(work, env, *, business_pilot=False):
         projects.append("persistence/Aster.Persistence.SqlServerJson")
     for project in projects:
         run("dotnet", "pack", checkout / "src" / project, "-c", "Release", "-o", feed,
+            f"-p:CustomAfterMicrosoftCommonTargets={Path(__file__).with_name('Aster.Elsa.targets').resolve()}",
             f"-p:RestoreConfigFile={work / 'public.config'}", f"-p:Version={VERSION}", "-p:ContinuousIntegrationBuild=true", env=env)
     config(work / "consumer.config", feed)
     package = feed / f"Aster.Core.{VERSION}.nupkg"
@@ -81,6 +82,8 @@ def build_base(work, name, registry, platform, env, images, *, business_pilot=Fa
         f"-p:BusinessPilot={str(business_pilot).lower()}", env=env)
     graph = json.loads((output / (assembly + ".deps.json")).read_text())["libraries"]
     assert f"Aster.Core/{VERSION}" in graph and f"Aster.Persistence.SqliteJson/{VERSION}" in graph
+    for package_id in ("CShells", "CShells.Abstractions", "CShells.AspNetCore", "CShells.AspNetCore.Abstractions"):
+        assert f"{package_id}/0.0.36" in graph
     if name == "Custom":
         assert not any(key.startswith(("Elsa/", "Elsa.", "Aster.Elsa/")) for key in graph)
     else:
@@ -124,19 +127,27 @@ def build_profile(work, reference, platform, package, sha512, profile, env, imag
             if record.exists():
                 raise RuntimeError(record.read_text()) from error
             raise
+    reviewed = json.loads((area / "jobs" / plan.hex / "context" / "shells.json").read_text())
+    assert reviewed == profile
     lock = json.loads((area / "jobs" / plan.hex / "recipe.lock.json").read_text())
-    root = next(entry for entry in lock["packages"] if entry["id"].lower() == "aster.core")
+    root = next(entry for entry in lock["targets"][0]["packages"] if entry["id"].lower() == "aster.core")
     assert root["version"] == VERSION and root["sha512"] == sha512
     built = json.loads((area / "jobs" / build.hex / "result.json").read_text())["result"]["image"]
     assert json.loads(run("docker", "inspect", candidate))[0]["Id"] == built
+    archive = area / "jobs" / build.hex / "verified-image.tar"
+    run("docker", "image", "rm", candidate)
+    run("docker", "load", "--input", archive)
+    assert json.loads(run("docker", "inspect", candidate))[0]["Id"] == built
     return {"image": built, "candidate": candidate, "base": reference, "package": root,
             "planId": str(plan), "buildId": str(build), "projectId": str(project),
-            "archive": area / "jobs" / build.hex / "verified-image.tar"}
+            "archive": archive}
 
 
 def shell_profile(tenant, channel, path, **configuration):
-    shell = {"Features": {"Capability": True}, "Configuration": {"WebRouting": {"Path": path},
-             "Capability": {"Tenant": tenant, "Channel": channel}, **configuration}}
+    # The HTTP checks use the literal path, so the built host must resolve the reviewed reference.
+    shell = {"Values": {"Route": path}, "Features": {"Capability": True},
+             "Configuration": {"WebRouting": {"Path": "$value:Route"},
+                               "Capability": {"Tenant": tenant, "Channel": channel}, **configuration}}
     return {"CShells": {"Shells": {"Consumer": shell}}}
 
 

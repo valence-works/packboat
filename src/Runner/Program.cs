@@ -21,7 +21,7 @@ builder.Services.AddSingleton(storage);
 builder.Services.AddDataProtection();
 builder.Services.AddSingleton<IEnvironmentSecretStore, LocalEnvironmentSecretStore>();
 builder.Services.AddSingleton<IImageBuildProvider, RivetlineBuildProvider>();
-builder.Services.AddSingleton(services => new ImageOperations(storage, registry, services.GetRequiredService<IImageBuildProvider>()));
+builder.Services.AddSingleton(new ImageOperations(storage, registry));
 builder.Services.AddSingleton<IResourceProvider, MongoDatabase>();
 builder.Services.AddSingleton<LocalBerths>(services => new(storage, registry, builder.Configuration,
     services.GetRequiredService<IHostApplicationLifetime>(), services.GetRequiredService<ILogger<LocalBerths>>(), services.GetServices<IResourceProvider>(), services.GetRequiredService<IEnvironmentSecretStore>()));

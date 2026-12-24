@@ -63,11 +63,33 @@ For a project with an authorized Azure Container App, select a published candida
 
 Select **Open Blueprint** on a published image or hosted deployment to see the root package, frozen shell settings, reviewed manifest, verified build and publication together. From the diagram you can reopen the exact source manifest or return to the same candidate or deployment receipt. The sample package declares `GET /hello`; a reviewed shell with path prefix `demo` exposes the declaration as `GET /demo/hello`. Earlier publications retain their build history even when they have no route declarations. [Blueprint walkthrough](docs/discovery/logical-blueprint.md)
 
+### Reuse a setting within a shell
+
+For a compatible host, open **Shell settings JSON** in the build plan. Define a non-sensitive string, number or boolean once in the shell's `Values` and reference it from individual settings.
+
+```json
+{
+  "CShells": {
+    "Shells": {
+      "shop": {
+        "Values": { "RetryLimit": 3 },
+        "Features": {
+          "Orders": { "MaxRetries": "$value:RetryLimit" },
+          "Inventory": { "MaxRetries": "$value:RetryLimit" }
+        }
+      }
+    }
+  }
+}
+```
+
+Review checks the effective values against the selected packages and preserves the references in the plan. A shell without `Values` treats these strings literally. Final verification depends on the target host and its features. Keep credentials and other runtime inputs out of build settings, including `Values`.
+
 ## Run locally
 
 For the optional [Elsa Core + Scheduling preset pilot](docs/reviews/preset-authoring/README.md), install the qualified Keelchart inputs before starting the local runner. Open **Workbench → hello-host → Build plan**. Package-based builds remain available.
 
-Prerequisites are .NET 10, Node.js 22, Docker, and Docker Buildx. For custom builds, select a builder with OCI export support. The runner includes the Rivetline SDK. You can deploy an existing registry image without running a build.
+Install .NET 10, Node.js 22, Docker, Docker Buildx with an OCI exporter, and Skopeo. Use a Docker engine with the containerd image store or a Docker Container builder.
 
 ```sh
 npm --prefix src/Web ci
@@ -130,7 +152,17 @@ After accepting an owner invitation, use **Base images**, **Package feeds**, **C
 
 Project changes require a fresh plan for the next build. An existing build keeps its reviewed inputs and publishing destination.
 
-Plans resolve each dependency from the assigned project feed when it provides that package ID, with NuGet.org used for other package IDs. The downloadable inputs include the locked graph, package archives, and source and checksum for each archive. The build restores from those reviewed archives.
+Plans resolve each dependency from the assigned project feed when it provides that package ID, with NuGet.org used for other package IDs. The downloadable inputs include the locked graph, package archives, and source and checksum for each archive. The build restores from those reviewed archives. Rivetline checks which packages the selected host already supplies and omits those transitive archives from the image. The runner starts the candidate with networking disabled. Only a healthy image can be published.
+
+To reproduce the assembly, extract **Download build inputs** into an empty directory and run the following commands there. The pinned base must be accessible in its registry. Package restore uses the included feed.
+
+```sh
+dotnet new tool-manifest
+dotnet tool install ValenceWorks.Rivetline.Cli --version 1.4.0 --source https://api.nuget.org/v3/index.json
+dotnet tool run rivetline -- build --recipe recipe.json --lock recipe.lock.json --locked --output ./replay
+```
+
+The authored settings are in `context/shells.json`. The lock records the shared packages and the complete NuGet graph. Packboat also verifies the loaded image before it saves the publication archive.
 
 In **Workbench**, choose **Build a new version** or **Edit profile** to open the plan's selected packages. **Find packages** opens discovery. You can also enter discovery from the Supply Depot or from an empty Cargo Yard search. New searches show stable releases. Turn on **Include prerelease versions** to browse previews. Changing filters keeps the versions already selected. Pick a source and exact release, then add it to the plan. Discovery stays open for more packages. The project library and archive import are available under **Packages**. Feeds without keyword search support exact-ID lookup.
 
@@ -140,7 +172,7 @@ Open **Releases** to compare any published candidate in the current repository w
 
 Automatic builds are off by default. In the project, enable **Automatic builds** and watch the root package of a verified explicit build. Enter an allowed NuGet version range and choose whether to admit prereleases. The portal uses the newest eligible feed version and the pinned base image, shell settings, and dependency archives of the last verified explicit build. **Live work** shows the automatic candidate or the dependency changes that need an explicit build. Verify a fresh explicit build after changing the project settings. Candidate publication and promotion still require their existing actions.
 
-Automatic builds need a baseline with archived dependency checksums. Verify a fresh explicit build if the baseline predates dependency archives. If an automatic attempt fails, open it in **Live work** and choose **Review explicit build** to try the same package version with the current project settings.
+If an automatic attempt fails, open it in **Live work** and choose **Review explicit build** to try the same package version with the current project settings.
 
 Aspire runs the React and Tailwind UI, the ASP.NET Core and CShells API, the Wolverine worker, and the image runner. Keycloak handles sign-in. EF Core uses SQLite by default, and local data and build artifacts live under `.artifacts/dev`. The local registry is unauthenticated and listens on loopback. The local runner shares your Docker daemon and is intended for trusted development inputs.
 

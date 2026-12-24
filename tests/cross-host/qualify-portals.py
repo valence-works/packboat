@@ -122,7 +122,7 @@ def qualify(work, env, containers, images, platform, export, run_local):
     assert all(item["package"]["sha512"] == package_hash for item in releases)
     shared = graphs["beacon"] & graphs["linden"]
     assert {f"aster.core/{VERSION}", f"aster.persistence.sqlitejson/{VERSION}",
-            f"aster.persistence.sqlserverjson/{VERSION}", "cshells.aspnetcore/0.0.31"} <= shared
+            f"aster.persistence.sqlserverjson/{VERSION}", "cshells.aspnetcore/0.0.36"} <= shared
     receipt = {"source": UPSTREAM, "platform": platform, "asterCore": {"version": VERSION, "archiveSha512": package_hash},
                "sharedDependencies": sorted(shared),
                "portals": {key: {"totalDependencyIdentities": len(graphs[key]),

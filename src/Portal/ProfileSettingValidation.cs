@@ -1,18 +1,25 @@
 using System.ComponentModel;
 using System.Text;
 using System.Text.Json;
-using CShells.Lifecycle.Blueprints;
+using CShells.Configuration;
+using CShells.Features;
 
 namespace Nuplane.Portal;
 
 internal static class ProfileSettingValidation
 {
-    internal static async Task<string?> CheckAsync(JsonElement document, IEnumerable<PackageFeatures.Feature> features, CancellationToken ct)
+    internal static string? Check(JsonElement document, IEnumerable<PackageFeatures.Feature> features, CancellationToken ct)
     {
         var catalog = PackageFeatures.Combine(features);
         var byId = catalog.ToDictionary(f => f.Id, StringComparer.OrdinalIgnoreCase);
         foreach (var feature in catalog)
             if (feature.ManifestId is { } id) byId.TryAdd(id, feature);
+        // Archives describe only part of the target host. Normalize manifest IDs before CShells walks the graph.
+        var descriptors = catalog.Select(feature => new ShellFeatureDescriptor(feature.Id)
+        {
+            Dependencies = feature.Dependencies.Where(d => !d.Optional)
+                .Select(d => byId.GetValueOrDefault(d.FeatureId)?.Id ?? d.FeatureId).ToArray()
+        }).ToArray();
         using var json = new MemoryStream(Encoding.UTF8.GetBytes(document.GetRawText()));
         try
         {
@@ -27,24 +34,28 @@ internal static class ProfileSettingValidation
 
             foreach (var shell in configuration.GetSection("CShells:Shells").GetChildren())
             {
-                var settings = await new ConfigurationShellBlueprint(shell.Key, shell).ComposeAsync(ct);
-                var entries = FeatureEntries(shell);
-                var active = settings.EnabledFeatures.ToHashSet(StringComparer.OrdinalIgnoreCase);
-                // Include dependencies declared by the selected archives. The host resolves the final catalog.
-                var pending = new Queue<string>(active);
-                while (pending.TryDequeue(out var name))
+                ct.ThrowIfCancellationRequested();
+                var builder = new ShellBuilder(shell.Key).FromConfiguration(shell);
+                // Only the submitted document may supply fallback sections. Never inspect the portal's own configuration.
+                var inspection = ShellConfigurationInspector.Inspect(builder, descriptors, hostConfiguration: configuration);
+                foreach (var problem in inspection.Diagnostics.Where(d => !d.IsConditional))
                 {
-                    if (!byId.TryGetValue(name, out var feature)) continue;
-                    foreach (var dependency in feature.Dependencies.Where(d => !d.Optional))
-                        if (byId.TryGetValue(dependency.FeatureId, out var target) && active.Add(target.Id)) pending.Enqueue(target.Id);
+                    if (problem.Code == "MissingValue")
+                        return $"Shell '{shell.Key}' · {problem.Path} refers to a missing named value.";
+                    if (problem.Code == "DependencyCycle")
+                        return $"Shell '{shell.Key}' · {problem.Path} has a circular feature dependency.";
                 }
+                var resets = builder.Build().FeatureSettingResets;
+                var entries = FeatureEntries(shell);
+                var active = inspection.EnabledFeatures.ToHashSet(StringComparer.OrdinalIgnoreCase);
 
                 foreach (var feature in catalog)
                 {
                     entries.TryGetValue(feature.Id, out var entry);
                     var prefix = $"{feature.Id}:";
-                    var shellOwnsFeatureSection = settings.ConfigurationData.Keys.Any(key => key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
-                    var reset = settings.FeatureSettingResets.Contains(feature.Id, StringComparer.OrdinalIgnoreCase);
+                    var shellOwnsFeatureSection = inspection.Settings.Keys.Any(key => key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+                    var reset = resets.Contains(feature.Id, StringComparer.OrdinalIgnoreCase) ||
+                        inspection.DisabledFeatures.Contains(feature.Id, StringComparer.OrdinalIgnoreCase);
                     foreach (var setting in feature.Settings)
                     {
                         var path = prefix + setting.Name;
@@ -56,8 +67,27 @@ internal static class ProfileSettingValidation
                             continue;
                         }
                         if (!active.Contains(feature.Id)) continue;
-                        var value = Present(inline) ? inline : !reset && Present(shellValue) ? shellValue
-                            : shellOwnsFeatureSection ? default : authored.GetValueOrDefault(path);
+                        // CShells selects the winning scalar. Its text alone cannot distinguish e.g. 42 from "42".
+                        var binding = inspection.BindingPreview.GetValueOrDefault(path);
+                        var value = binding?.Source switch
+                        {
+                            ShellSettingSource.Feature => inline,
+                            _ when Present(inline) => inline, // Authored nulls and empty containers can disappear in IConfiguration.
+                            ShellSettingSource.Configuration => shellValue,
+                            _ when !reset && Present(shellValue) => shellValue,
+                            ShellSettingSource.Host => authored.GetValueOrDefault(path),
+                            _ => shellOwnsFeatureSection ? default : authored.GetValueOrDefault(path)
+                        };
+                        if (value.ValueKind == JsonValueKind.String && binding is not null)
+                        {
+                            if (binding.Reference is { } alias)
+                            {
+                                if (binding.IsConditional && binding.GetValue() is null) continue;
+                                value = authored.GetValueOrDefault($"{shell.Path}:Values:{alias}");
+                            }
+                            else if (binding.GetValue() is { } literal && literal != value.GetString())
+                                value = JsonSerializer.SerializeToElement(literal);
+                        }
                         var label = $"Shell '{shell.Key}' · {feature.DisplayName ?? feature.Id} · {setting.DisplayName ?? setting.Name}";
                         if (!Present(value) && setting.Required)
                             return $"{label} requires an authored value.";
@@ -72,7 +102,7 @@ internal static class ProfileSettingValidation
         }
         catch (Exception error) when (error is FormatException or InvalidOperationException)
         {
-            return "Check shell settings JSON for duplicate keys or invalid Features syntax. Use named features or a feature list.";
+            return "Check shell settings JSON for duplicate keys, invalid Features syntax or invalid Values. Named values must be scalars.";
         }
         return null;
     }

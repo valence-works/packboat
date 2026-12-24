@@ -4,7 +4,6 @@
     <InternalsVisibleTo Include="Packboat.RequirementsPilot" />
     <ProjectReference Include="../Persistence/Persistence.csproj" />
     <PackageReference Include="NuGet.Packaging" />
-    <PackageReference Include="Nuplane.ImageBuilder" />
     <PackageReference Include="ValenceWorks.Rivetline" />
   </ItemGroup>
 </Project>
