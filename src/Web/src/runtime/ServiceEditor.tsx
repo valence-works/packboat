@@ -1,11 +1,12 @@
 import { useState } from 'react'
+import { ServiceInputs, type ServiceMetadata, type Setting } from './ServiceInputs'
 import { imageInput, message, post, suggestedName, type Client, type Draft, type ImageInfo, type SecretOption, type Variable } from './application'
 import type { RegistrySource } from './registryImage'
 
 const sensitive = (name:string) => /password|secret|token|key|credential/i.test(name)
 
-export function ServiceEditor({client, sources, draft, change, remove, locked, connect, cluster, grants=[]}: {
-  grants?:SecretOption[]
+export function ServiceEditor({metadata, client, sources, draft, change, remove, locked, connect, cluster, grants=[]}: {
+  metadata?:ServiceMetadata; grants?:SecretOption[]
   cluster?: boolean
   client: Client; sources: RegistrySource[]; draft: Draft; change: (patch:Partial<Draft>) => void
   remove?: () => void; locked?: boolean; connect?: () => void
@@ -15,7 +16,8 @@ export function ServiceEditor({client, sources, draft, change, remove, locked, c
   const [cleared,setCleared] = useState(false)
   const source = sources.find(s => s.id === draft.sourceId)
   const info = draft.info
-  const suggestions = info?.variables.filter(name => !draft.variables.some(v => v.name === name)) ?? []
+  const declared = metadata?.settings ?? []
+  const suggestions = info?.variables.filter(name => !declared.some(s=>s.name===name) && !draft.variables.some(v => v.name === name)) ?? []
   function imageChanged(image:string, sourceId = draft.sourceId) {
     setError('')
     if (draft.variables.some(v => v.secret && v.value)) setCleared(true)
@@ -38,12 +40,63 @@ export function ServiceEditor({client, sources, draft, change, remove, locked, c
   function variable(name = '') {
     change({variables:[...draft.variables,{name,value:'',secret:sensitive(name)}]})
   }
+  function secretSource(v:Variable,i:number) {
+    return v.secret && (v.grant || grants.some(g=>g.service===draft.service && g.variable===v.name)) &&
+            <label>Secret source for {v.name}<select className="field" value={v.grant ? v.grant+':'+(v.pin ?? 'follow'):''}
+              onChange={e=>{
+                const [grant,version]=e.target.value.split(':')
+                edit(i,{grant:grant || undefined,pin:version && version!=='follow'?Number(version):undefined,value:''})
+              }}>
+              <option value="">Enter once</option>
+              {grants.filter(g=>g.service===draft.service && g.variable===v.name).flatMap(g=>[
+                g.following && <option key={g.id} value={g.id+':follow'}>Follow {g.name} · v{g.current}</option>,
+                ...g.versions.map(n=><option key={g.id+n} value={g.id+':'+n}>Pin {g.name} · v{n}</option>)])}
+              {v.grant && !grants.some(g=>g.id===v.grant && g.service===draft.service && g.variable===v.name) &&
+                <option disabled value={v.grant+':'+(v.pin ?? 'follow')}>Unavailable · choose again</option>}
+            </select></label>
+  }
+  function settingInput(s:Setting) {
+    const index=draft.variables.findIndex(v=>v.name===s.name)
+    const v=draft.variables[index]
+    const conflict=v && v.secret!==!!s.secret
+    const reset=()=>change({variables:draft.variables.filter((_,i)=>i!==index)})
+    const set=(value:string)=>v ? edit(index,{value}) :
+      change({variables:[...draft.variables,{name:s.name,secret:!!s.secret,value}]})
+    const fallback=s.default==null?'Use image default':'Image default · '+JSON.stringify(s.default)
+    return <div key={s.name} className="pc-setting">
+      <div className="pa-row"><strong>{s.title}</strong>
+        {v && <button type="button" className="pc-text" aria-label={'Reset '+s.title} onClick={reset}>Reset</button>}</div>
+      {s.description && <span>{s.description}</span>}
+      <small>{[s.name,s.secret?'Secret':s.type,s.required?'Required':'Optional',v && 'Override'].filter(Boolean).join(' · ')}</small>
+      {conflict ? <p role="alert">This input’s protection changed. Reset it and enter a new value.</p>
+        : <>
+          {v && secretSource(v,index)}
+          {!v?.grant && (s.type==='boolean' ? <select className="field" aria-label={s.title} value={v?.value??''}
+            onChange={e=>e.target.value?set(e.target.value):reset()}>
+            <option value="">{s.required?'Choose a value':fallback}</option>
+            <option value="true">True</option><option value="false">False</option>
+          </select> : <input className="field" type={s.secret?'password':s.type==='integer'?'number':'text'}
+            autoComplete="new-password" aria-label={s.title} placeholder={s.required ? 'Required' : fallback}
+            value={v?.value??''} onChange={e=>set(e.target.value)}/>)}
+          {s.secret && !v && <button type="button" className="pc-text" onClick={()=>set('')}>Supply {s.title} at deployment</button>}
+          {v && !s.secret && v.value==='' && <small>Empty override. Reset to omit this variable.</small>}
+        </>}
+    </div>
+  }
   return <section className="pc-fields">
     <div className="pa-row"><h3>{draft.launchId ? 'Existing service' : 'Container image'}</h3>
       {remove && <button type="button" className="pc-text" onClick={remove}>Remove service</button>}</div>
     {draft.launchId ? <><strong>{draft.service}</strong><code>{draft.image}</code>
       <p>{locked ? 'This service keeps its current settings and ownership.' : 'This service stays running and shared. Removing the application will leave it in place.'}</p></> : <>
+      {metadata && <details className="pc-description">
+        <summary>{metadata.name} · {metadata.origin}</summary>
+        <ServiceInputs metadata={metadata}/>
+      </details>}
+      {declared.length>0 && <section className="pc-fields pc-divider" aria-label="Application settings">
+        <h3>Settings</h3>{declared.map(settingInput)}
+      </section>}
       <fieldset disabled={loading} className="pc-fields">
+        {declared.length>0 && <h3>Image and access</h3>}
         <label>Registry<select className="field" value={draft.sourceId} onChange={e => imageChanged('',e.target.value)}>
           {!source && <option value="">Choose an authorized registry</option>}
           {sources.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
@@ -51,7 +104,7 @@ export function ServiceEditor({client, sources, draft, change, remove, locked, c
           onChange={e => imageChanged(e.target.value)}
           onKeyDown={e => {if (e.key === 'Enter' && draft.image) {e.preventDefault(); void inspect()}}}/></label>
           <button type="button" className="secondary" disabled={!draft.image.trim()} onClick={inspect}>{loading ? 'Checking…' : 'Inspect'}</button></div>
-        {!draft.pin && <small>{source?.registry}{source?.namespace && '/'+source.namespace} · Defaults to latest. Inspect to discover settings.</small>}
+        {!draft.pin && !info && <small>{source?.registry}{source?.namespace && '/'+source.namespace} · Defaults to latest. Inspect to discover settings.</small>}
         {error && <div role="alert" className="notice">{error}</div>}
         {cleared && <small role="status">Changing the image cleared secret values. Re-enter them for this image.</small>}
         {draft.pin && !info && <details><summary>Pinned image · {draft.pin.digest.slice(7,19)}</summary>
@@ -79,21 +132,13 @@ export function ServiceEditor({client, sources, draft, change, remove, locked, c
         {!!suggestions.length && <details><summary>Image variables ({suggestions.length})</summary>
           <div className="pc-tags">{suggestions.map(key => <button key={key} type="button" onClick={() => variable(key)}>+ {key}</button>)}</div>
         </details>}
-        {draft.variables.map((v,i) => <div className="pc-variable" key={i}>
-          <input className="field" aria-label={'Variable name '+(i+1)} placeholder="NAME" value={v.name} onChange={e => edit(i,{name:e.target.value,secret:v.secret || sensitive(e.target.value)})}/>
-          {v.secret && (v.grant || grants.some(g=>g.service===draft.service && g.variable===v.name)) &&
-            <label>Secret source for {v.name}<select className="field" value={v.grant ? v.grant+':'+(v.pin ?? 'follow'):''}
-              onChange={e=>{
-                const [grant,version]=e.target.value.split(':')
-                edit(i,{grant:grant || undefined,pin:version && version!=='follow'?Number(version):undefined,value:''})
-              }}>
-              <option value="">Enter once</option>
-              {grants.filter(g=>g.service===draft.service && g.variable===v.name).flatMap(g=>[
-                g.following && <option key={g.id} value={g.id+':follow'}>Follow {g.name} · v{g.current}</option>,
-                ...g.versions.map(n=><option key={g.id+n} value={g.id+':'+n}>Pin {g.name} · v{n}</option>)])}
-              {v.grant && !grants.some(g=>g.id===v.grant && g.service===draft.service && g.variable===v.name) &&
-                <option disabled value={v.grant+':'+(v.pin ?? 'follow')}>Unavailable · choose again</option>}
-            </select></label>}
+        {draft.variables.map((v,i) => !declared.some(s=>s.name===v.name) && <div className="pc-variable" key={i}>
+          <input className="field" aria-label={'Variable name '+(i+1)} placeholder="NAME" value={v.name} onChange={e => {
+            const name=e.target.value
+            if (declared.some(s=>s.name===name)) {setError('Use the declared setting for '+name+'.');return}
+            setError(''); edit(i,{name,secret:v.secret || sensitive(name)})
+          }}/>
+          {secretSource(v,i)}
           {!v.grant && <input className="field" aria-label={'Variable value '+(i+1)} placeholder={v.secret ? 'Secret' : 'Value'} autoComplete="new-password" type={v.secret ? 'password' : 'text'}
             value={v.value} onChange={e => edit(i,{value:e.target.value})}/>}
           <label className="pa-check"><input type="checkbox" checked={v.secret} onChange={e => edit(i,{secret:e.target.checked})}/>Secret</label>

@@ -331,7 +331,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     Identity__Authority: issuer, Identity__ClientSecret: 'nuplane-local-development', AutomaticBuilds__PollSeconds: '1',
     Feed__ServiceIndex: feedOrigin + '/v3/index.json', Feed__ReadToken: feedToken, Feed__AllowLoopback: 'true',
     Workspace__CredentialKey: workspaceKey, Workspace__DevelopmentRegistry: repositoryHost,
-    ...(guidedPilot && { Composer__Directory: directory }),
+    ...((guidedPilot || process.argv.includes('--application-composer')) && { Composer__Directory: directory }),
     ...(process.argv.includes('--docker-hub') && { Oci__LocalExample: 'harbor-notes' }),
     Berth__Endpoint: observationGate.url, Berth__Token: token, Berth__RequirementsPilot:String(connectionChange),
     Portal__Seed: 'true', Identity__OperatorSubjects__0: '33333333-3333-4333-8333-333333333333', ASPNETCORE_WEBROOT: resolve(root, 'src/Web/dist'),
@@ -550,7 +550,11 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
       docker('network','create','--driver','bridge','--label','io.packboat.services=' + org,
         '--subnet',process.env.PACKBOAT_PILOT_SUBNET_SERVICES,'packboat-services-' + org.replaceAll('-',''))
     serviceNetworks.push(org)
-    await guidedComposer({owner,kubernetes,org,portalUrl,directory,docker,containers,localImages,volumes,until,login})
+    const preview=()=>guidedComposer({owner,kubernetes,org,portalUrl,directory,docker,containers,localImages,volumes,until,login})
+    if (requirementsImport && process.argv.includes('--keep-preview') && !kubernetes) {
+      const { proveConnectionChange } = await import('./requirements-import.mjs')
+      await proveConnectionChange({ owner, portalUrl, root, directory, authority:workbenchAuthority, token:common.Runner__Token, preview })
+    } else await preview()
     break qualification
   }
   if (process.argv.includes('--application-composer') || process.argv.includes('--application-definitions')) {

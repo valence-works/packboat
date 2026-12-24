@@ -5,7 +5,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 
-export async function proveConnectionChange({ owner, reader, other, portalUrl, root, directory, authority, token }) {
+export async function proveConnectionChange({ owner, reader, other, portalUrl, root, directory, authority, token, preview }) {
   const { ACS, RIVETLINE_REQUIREMENTS:file } = process.env
   assert.ok(ACS && file, 'Supply absolute ACS and RIVETLINE_REQUIREMENTS paths')
   const manifest = await readFile(file, 'utf8')
@@ -43,6 +43,10 @@ export async function proveConnectionChange({ owner, reader, other, portalUrl, r
   let code
   try {
     await step('ready')
+    if (preview) {
+      await preview()
+      return
+    }
     for (const {name,placement} of destinations) {
       const endpoint = scope + '/runtime/placements/' + placement + '/connection-change'
       const input = page.getByLabel('Requirements file')
@@ -51,6 +55,9 @@ export async function proveConnectionChange({ owner, reader, other, portalUrl, r
         await button('Review deployment').click()
         const result = await (await response).json()
         assert.equal(result.state,'preview')
+        assert.equal(result.metadata.origin,'ACS')
+        assert.equal(result.metadata.requirements.length,2)
+        assert.equal(result.metadata.planDigest,JSON.parse(manifest).planDigest)
         assert.equal(result.imageDigest, JSON.parse(manifest).targets[0].imageDigest)
         assert.deepEqual(result.consumers.map(c => [c.consumer,c.logical,c.proposed]), ['decisions','workflows'].map(c =>
           ['example/'+c,'primary',name.toLowerCase()+'_approval']))
@@ -93,15 +100,47 @@ export async function proveConnectionChange({ owner, reader, other, portalUrl, r
         await button('Deploy application').click()
         await page.getByText('The review is out of date', {exact:false}).waitFor()
       }
-      await input.setInputFiles(file)
+      if (name==='Staging') {
+        const applications=portalUrl+'/?'+new URLSearchParams({view:'applications',organization:org})
+        await page.goto(applications)
+        await page.getByRole('navigation',{name:'Application tasks'}).waitFor()
+        await page.getByRole('link',{name:'Purchase approvals · Development',exact:true}).waitFor()
+        await snapshot('application-tasks')
+        await page.setViewportSize({width:360,height:800})
+        await snapshot('tasks-mobile')
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth))
+        await page.setViewportSize({width:1440,height:900})
+        await page.getByRole('link',{name:'Import requirements'}).press('Enter')
+        const inspect=async path=>{
+          const response=page.waitForResponse(r=>r.url().endsWith('/applications/requirements'))
+          await input.setInputFiles(path)
+          return (await response).json()
+        }
+        const {metadata:split}=await inspect(resolve(root,'docs/reviews/requirements-import/split-requirements.json'))
+        assert.deepEqual(split.requirements.map(x=>[x.connection,x.source]),[['secondary','explicit'],['primary','default']])
+        await page.getByText('secondary',{exact:true}).waitFor()
+        const bad={...JSON.parse(manifest),shellCommand:'unsupported'}
+        const invalid=await inspect({name:'invalid.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(bad))})
+        assert.match(invalid.error,/unsupported/)
+        const {metadata:shared,placements}=await inspect(file)
+        assert.deepEqual(placements,[placement])
+        assert.equal(shared.imageDigest,split.imageDigest)
+        assert.notEqual(shared.manifestDigest,split.manifestDigest)
+        await page.getByText('Source and settings').click()
+        await snapshot('input-inspection')
+        await button('Purchase approvals · Staging').press('Enter')
+      } else await input.setInputFiles(file)
       const ticket = await review()
+      // The import route must carry the review layout on a cold load, before visiting Deployments.
+      assert.equal(await page.locator('.placement-deployment-facts').evaluate(el=>getComputedStyle(el).display),'grid')
       await snapshot('import-' + name)
       const applied = page.waitForResponse(r => r.url() === endpoint + '/apply', {timeout:140000})
       await button('Deploy application').click()
       const result = await (await applied).json()
       assert.equal(result.state,'deployed')
       assert.equal((await (await api.post(endpoint + '/apply',{headers,data:{manifest,review:ticket}})).json()).state,'stale')
-      await page.reload()
+      if (name==='Staging') await button('Check status').click()
+      else await page.reload()
       await page.getByText('Packboat verified application readiness at deployment.').waitFor()
       await snapshot('receipt-' + name)
       console.log('Verified signed-in import in', name)

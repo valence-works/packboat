@@ -21,6 +21,12 @@ export async function proveCatalog({reference,page,source,read,post,submit,scree
   const section = name => dialog.getByRole('group',{name,exact:true})
   const file = (obj) => control('Descriptor file').setInputFiles({name:'image.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(obj))})
   const attempt = (image,replace=false,rev=revision)=>post('/descriptors',{sourceId:source.id,revision:rev,replace,image})
+  for (const setting of [
+    {name:'MONGO_USER',title:'Collision',type:'string'},
+    {name:'LIMIT',title:'Limit',type:'integer',default:'2.5'},
+    {name:'TOKEN',title:'Token',type:'string',secret:true,default:'forbidden'},
+    {name:'LIMIT',title:'Limit',type:'unsupported'}
+  ]) assert.equal((await attempt({...desk,settings:[setting]})).status(),400)
   assert.equal((await attempt({...desk,command:'unsupported'})).status(),400)
   assert.equal((await attempt({...desk,offers:[desk.offers[0],desk.offers[0]]})).status(),400)
   assert.equal((await attempt({...desk,needs:[desk.needs[1],desk.needs[1]]})).status(),400)
@@ -56,6 +62,15 @@ export async function proveCatalog({reference,page,source,read,post,submit,scree
     await control('Protocol',area).fill(o.protocol)
     await control('Internal port',area).fill(String(o.port))
     await control('Supported roles',area).fill(o.roles.join(', '))
+  }
+  for(const [i,s] of desk.settings.entries()) {
+    await action('Add setting').press('Enter')
+    const area=section('Setting '+(i+1))
+    await control('Label',area).fill(s.title)
+    await control('Environment variable',area).fill(s.name)
+    await area.getByRole('combobox',{name:'Type',exact:true}).selectOption(s.type)
+    await control('Description',area).fill(s.description)
+    await area.getByPlaceholder('Optional',{exact:true}).fill(s.default)
   }
   await dialog.evaluate(el=>el.scrollTop=0)
   await page.screenshot({path:resolve(directory,'catalog-author.png')})
@@ -95,6 +110,12 @@ export async function proveCatalog({reference,page,source,read,post,submit,scree
   const db=diagramButton('order-desk needs Order database')
   const events=diagramButton('order-desk needs Order events')
   await db.waitFor()
+  await button('Back to service').click()
+  await field('Time zone').fill('Europe/Amsterdam')
+  await button('Reset Time zone').press('Enter')
+  assert.equal(await field('Time zone').inputValue(),'')
+  await field('Worker threads').fill('2')
+  await screen('typed-settings')
   await button('Dispatch Board').click()
   await diagramButton('dispatch-board needs Order events').waitFor()
   await button('MongoDB').click()
@@ -123,6 +144,11 @@ export async function proveCatalog({reference,page,source,read,post,submit,scree
   await page.setViewportSize({width:1480,height:1040})
   const savedApp=await submit('Save version','/definitions')
   assert.equal(savedApp.definition.services.length,3)
+  const workload=savedApp.definition.services.find(s=>s.name==='order-desk')
+  assert.deepEqual(workload.settings.map(s=>[s.name,s.value]),[['UV_THREADPOOL_SIZE','2']])
+  const forged=structuredClone(savedApp.definition)
+  forged.services.find(s=>s.name==='order-desk').settings[0].value='abc'
+  assert.equal((await post('/definitions',{definition:forged})).status(),400)
   assert.equal(savedApp.definition.resources.length,1)
   assert.equal(savedApp.definition.connections.length,5)
   await page.getByText('Saved version 1',{exact:true}).waitFor()

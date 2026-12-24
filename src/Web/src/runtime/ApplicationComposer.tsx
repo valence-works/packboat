@@ -45,6 +45,8 @@ export function MemberFacts({member}: {member:Member}) {
     {volume && <span>Volume {volume.name} at <code>{volume.mountPath}</code>{member.create && ' · ' + volume.state + ' at review'}</span>}
     {settings?.variables && <span>Variables · {settings.variables}</span>}
     {settings?.secrets && <span>Secrets · {settings.secrets} (hidden)</span>}
+    {member.descriptor && <details><summary>{member.descriptor.origin} · {member.descriptor.name}</summary>
+      <code>{member.descriptor.digest}</code></details>}
     <details><summary>Image digest and runtime</summary><code>{source.digest}</code>
       <p>Restart · {settings?.restart} · User · {settings?.user || 'Image default'}</p></details>
   </div>
@@ -352,7 +354,7 @@ export function ApplicationComposer({client, items, owner, sources:access, base,
   if (review) return <Panel className="pc-review"><ReviewPlan app={review.application} target={review.target ?? sources.target} readiness={review.readiness}/>
     {error && <p role="alert" className="notice">{error}</p>}{actions}</Panel>
   if (!sources.sources.length) return <Panel title="No authorized image sources"><p>Connect an image registry for this workspace.</p><button className="secondary" onClick={cancel}>Back</button></Panel>
-  const editor = current && <ServiceEditor key={current.key} grants={grants} cluster={cluster} sources={sources.sources} draft={current} client={client} change={change}
+  const editor = current && <ServiceEditor metadata={match(current,sources.composer??[])?.metadata} key={current.key} grants={grants} cluster={cluster} sources={sources.sources} draft={current} client={client} change={change}
     locked={!!fixed} remove={!fixed && services.length>1 ? () => askRemoval(true) : undefined}
     connect={ordinary.length>1 && !current.launchId ? connect : undefined}/>
   return <fieldset className="pc-compose" disabled={busy || saving || inspecting}>

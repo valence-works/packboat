@@ -1,8 +1,12 @@
 namespace Nuplane.Portal.Persistence;
 
+public sealed record DescriptorReference(string Origin, string Name, string Digest);
+
 // A member pins one launch. Neither values nor registry credentials belong in the receipt.
 public sealed record ApplicationMember(BerthLaunch Launch, bool Owned, bool Create, string? ReadinessPath = null, string? ResourceKind = null)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DescriptorReference? Descriptor { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? NetworkName { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

@@ -118,3 +118,24 @@
 .pc-version .pc-recovery {display:grid;grid-template-columns:auto 1fr;gap:.22rem .6rem;width:100%;cursor:pointer;font-weight:600}
 .pc-version .pc-recovery input {width:1rem;height:1rem;margin:0;accent-color:var(--pb-teal)}
 .pc-recovery small {grid-column:2;font-weight:400}
+
+.pc-import {padding:1.3rem;max-width:48rem}
+.pc-import input {display:block;width:100%;margin-top:.4rem}
+
+.pc-setting {display:grid;gap:.3rem;grid-template-columns:minmax(0,1fr)}
+.pc-setting>span {font-size:.9rem}
+.pc-setting>.pc-text {justify-self:start}
+
+.pc-description summary {color:var(--pb-teal);cursor:pointer;font-size:.9rem;font-weight:600}
+.pc-description>.pc-inputs {margin-top:.6rem}
+
+.pa-tasks {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid var(--pb-line);border-radius:var(--pb-radius);background:var(--pb-panel)}
+.pa-tasks section {display:flex;flex-direction:column;gap:.65rem;min-width:0;padding:1.15rem}
+.pa-tasks section+section {border-left:1px solid var(--pb-line)}
+.pa-tasks h2 {display:flex;align-items:center;gap:.55rem;font-size:1.2rem;margin:0}
+.pa-tasks p {color:var(--pb-muted);font-size:.92rem}
+.pa-tasks .pa-actions {font-size:.88rem}
+@container (max-width:850px) {
+  .pa-tasks {grid-template-columns:minmax(0,1fr)}
+  .pa-tasks section+section {border-left:none;border-top:1px solid var(--pb-line)}
+}

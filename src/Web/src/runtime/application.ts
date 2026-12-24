@@ -6,6 +6,7 @@ export type DatabaseGrant = {
   id:string; consumer:string; requirement:string; host:string; allocation:string; binding:{prefix:string}; access:'read'|'readWrite'
 }
 export type Member = {
+  descriptor?:{name:string;origin:string;digest:string}
   databaseGrant?:DatabaseGrant
   networkName?: string
   resourceKind?: string | null; service: string; owned: boolean; create: boolean; readinessPath?: string | null

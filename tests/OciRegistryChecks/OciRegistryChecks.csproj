@@ -4,6 +4,7 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
+    <None Include="../../docs/reviews/requirements-import/application-requirements.json;../../docs/reviews/requirements-import/split-requirements.json" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../../src/Portal/Portal.csproj" />
   </ItemGroup>

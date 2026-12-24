@@ -305,6 +305,58 @@ CMD ["node","/relay.mjs"]
     await submit('Confirm removal','/'+id+'/remove')
     await observe(id,'Removed')
     console.log('Composer: one image, hidden secret, extension to three running services, both peer reads, outage, recovery and removal passed.')
+    // Give the very same relay a third-party, settings-only description. No image or registry changes.
+    const pin=first.application.members[0].launch.source
+    const metadata={name:'Message relay',service:'relay',registry:pin.registry,repository:pin.repository,digest:pin.sourceDigest,
+      needs:[],offers:[],settings:[
+        {name:'MESSAGE',title:'Greeting',type:'string',default:'default-message'},
+        {name:'LOG_EVENTS',title:'Log events',type:'boolean',default:'true'},
+        {name:'SERVICE_TOKEN',title:'Access token',type:'string',secret:true,required:true}
+      ]}
+    const descriptor=await post('/applications/descriptors',{image:metadata,sourceId:source.id,
+      revision:(await read('/sources')).composerRevision,replace:false})
+    assert.equal(descriptor.status(),200)
+    const {descriptorDigest}=(await descriptor.json()).composer[0].metadata
+    const forged=service('forged')
+    forged.image.container.variables=[{name:'SERVICE_TOKEN',value:'text',secret:false}]
+    assert.equal((await post('/applications/review',{name:'Invalid',services:[forged],connections:[]})).status(),400)
+    await page.goto(portalUrl+'/?view=applications&application=image&organization='+org)
+    await page.getByRole('combobox',{name:'Registry',exact:true}).selectOption('local')
+    await field('Image').fill('relay:1')
+    await submit('Inspect','/inspect')
+    await field('Greeting').fill('From descriptor')
+    await page.getByRole('combobox',{name:'Log events'}).selectOption('false')
+    await page.getByRole('combobox',{name:'Access',exact:true}).selectOption('http')
+    await field('Readiness path').fill('/')
+    assert.equal(await field('Access token').getAttribute('type'),'password')
+    const value=key+'x'.repeat(12)
+    await field('Access token').fill(value)
+    const payload=page.waitForRequest(r=>r.url()===root+'/applications/definitions' && r.method()==='POST')
+    const saved=await submit('Save version','/definitions')
+    assert.ok(!(await payload).postData().includes(key))
+    assert.deepEqual(saved.definition.services[0].settings.map(s=>[s.name,s.secret,s.value??null]),
+      [['MESSAGE',false,'From descriptor'],['LOG_EVENTS',false,'false'],['SERVICE_TOKEN',true,null]])
+    await page.getByText('Saved version 1',{exact:true}).waitFor()
+    await page.reload()
+    assert.equal(await field('Access token').inputValue(),'')
+    assert.equal(await field('Greeting').inputValue(),'From descriptor')
+    await field('Access token').fill(value)
+    const typed=await submit('Review deployment','/definitions/'+saved.reference.id+'/1/review')
+    assert.equal(typed.application.members[0].descriptor.digest,descriptorDigest)
+    assert.equal(typed.application.members[0].launch.source.sourceDigest,pin.sourceDigest)
+    const deployed=await submit('Deploy application','')
+    const observed=await observe(deployed.application.id,'Ready')
+    assert.equal(observed.receipt.application.members[0].descriptor.digest,descriptorDigest)
+    const relay=await current('relay')
+    containers.push(relay.containerId)
+    const url='http://127.0.0.1:'+relay.hostPort
+    assert.equal((await (await fetch(url)).json()).message,'From descriptor')
+    assert.equal((await fetch(url+'/authorized',{headers:{authorization:'Bearer '+value}})).status,204)
+    await button('Remove application').click()
+    await submit('Confirm removal','/'+deployed.application.id+'/remove')
+    await observe(deployed.application.id,'Removed')
+    console.log('Same relay digest · declared inputs, protected token, explicit false, saved version and runtime readback passed.')
+
   } catch (reason) {
     await page.screenshot({path:resolve(directory,'composer-error.png'),fullPage:true})
     console.log((await page.locator('main').innerText()).replaceAll(key,'[redacted]').slice(0,600))

@@ -5,6 +5,7 @@ import { StatusBadge } from '../design/Primitives'
 import { PlacementDeploymentHeader } from './PlacementDeploymentHeader'
 
 export type Change = {
+  metadata?:import('./ServiceInputs').ServiceMetadata
   state: 'available' | 'review' | 'stale' | 'blocked' | 'unknown' | 'recovered' | 'current' | 'applied' | 'import' | 'preview' | 'invalid' | 'deployed' | 'download-failed'
   consumers?: { consumer: string; current: string; proposed: string; logical?: string }[]
   imageDigest?: string

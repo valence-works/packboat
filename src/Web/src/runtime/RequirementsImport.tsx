@@ -1,13 +1,15 @@
+import { ServiceInputs, type ServiceMetadata } from './ServiceInputs'
 import { useState } from 'react'
 import { request } from '../api'
 import type { Change } from './ConnectionReview'
 import { PlacementDeploymentHeader } from './PlacementDeploymentHeader'
 
-export function RequirementsImport({ initial, path, owner, token, name, reload }: {
+export function RequirementsImport({ initial, path, owner, token, name, reload, selection, status }: {
+  selection?:{metadata:ServiceMetadata;file:File}; status?:()=>void
   initial: Change; path: string; owner: boolean; token: string; name: string; reload: () => void
 }) {
   const [change, setChange] = useState(initial)
-  const [file, setFile] = useState<File>()
+  const [file, setFile] = useState<File | undefined>(selection?.file)
   const options = initial.options
   const [build, setBuild] = useState(options?.builds[0]?.id ?? '')
   const [database, setDatabase] = useState(options?.databases[0]?.id ?? '')
@@ -62,7 +64,7 @@ export function RequirementsImport({ initial, path, owner, token, name, reload }
               </label>}
           </div>
           <p className="mb-3">Workflows and Decisions will share the selected database. Packboat checks that it’s empty during review.</p>
-        </> : <>
+        </> : selection ? <p>Selected file · {selection.file.name}</p> : <>
           <p>Choose <strong className="break-all">application-requirements.json</strong> from a verified Rivetline build. Packboat resolves the connections for this environment.</p>
           <label>Requirements file <input className="max-w-full" type="file" accept=".json,application/json" disabled={busy}
           onChange={event => { setFile(event.target.files?.[0]); setChange(initial) }}/></label>
@@ -72,6 +74,7 @@ export function RequirementsImport({ initial, path, owner, token, name, reload }
         {change.state === 'download-failed' && <p role="alert">The image could not be verified and loaded. Check Studio and Docker, then review again.</p>}
         {change.state === 'stale' && <p role="alert">The review is out of date. Check the assignments and review again.</p>}
       </>}
+    {(change.metadata || selection) && <ServiceInputs metadata={change.metadata ?? selection!.metadata}/>}
     {change.build && <p>Rivetline build <code>{change.build.slice(0,8)}</code></p>}
     {change.consumers && <div className="placement-deployment-facts">{change.consumers.map(row => {
       const label = row.consumer.split('/').pop()!
@@ -87,7 +90,7 @@ export function RequirementsImport({ initial, path, owner, token, name, reload }
       <dl className="harbor-facts">{change.build && <><dt>Build ID</dt><dd><code>{change.build}</code></dd></>}<dt>Image digest</dt><dd><code>{change.imageDigest}</code></dd></dl>
     </details>}
     <div className="flex flex-wrap gap-2">
-      {deployed || uncertain ? <button className="secondary" onClick={reload}>{change.build ? 'Check readiness' : 'Check status'}</button>
+      {deployed || uncertain ? <button className="secondary" onClick={status ?? reload}>{change.build ? 'Check readiness' : 'Check status'}</button>
         : owner && <>
           <button className="primary" disabled={busy || !selected} onClick={submit}>
             {preview ? 'Deploy application' : 'Review deployment'}

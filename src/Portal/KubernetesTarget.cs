@@ -119,10 +119,11 @@ internal sealed class KubernetesTarget(LocalBerthClient runner, OciRegistry regi
         }
         var app = new ContainerApplication(appId, draft.Name, members.ToArray(), Connections: draft.Connections,
             Revision: Guid.NewGuid()) { Definition = saved.Reference };
+        var catalog = ComposerCatalog.Read(config, org);
+        app = catalog.Stamp(app);
         var plan = new KubernetesPlan(target, new(app, starts.ToArray()));
         if (!plan.Valid(sources)) return Results.BadRequest(new { error = "Check numeric user IDs, service connections and settings." });
-        var catalog = ComposerCatalog.Read(config, org);
-        if (catalog.Check(app) is { } problem) return Results.BadRequest(new { error = problem });
+        if (catalog.Check(app, starts) is { } problem) return Results.BadRequest(new { error = problem });
         var ticket = Reviews(org, http, catalog.Revision).Protect(PortalJson.Encode(plan), TimeSpan.FromMinutes(15));
         if (ticket.Length > 512000) return Results.BadRequest(new { error = "The application exceeds the local review size limit." });
         var readiness = target.Managed is { } profile ? new {

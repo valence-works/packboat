@@ -71,8 +71,9 @@ internal sealed partial class LocalDockerTarget
     {
         SettingReview? review = null;
         var actor = (Membership)http.Items[typeof(Membership)]!;
+        var descriptions = ComposerCatalog.Read(config, org);
         var protector = Tickets(org, http, protection).CreateProtector(
-            $"environment-settings.v1.{actor.Id:N}.{actor.OwnerGeneration}.{actor.Revision}").ToTimeLimitedDataProtector();
+            $"environment-settings.v2.{actor.Id:N}.{actor.OwnerGeneration}.{actor.Revision}.{descriptions.Revision}").ToTimeLimitedDataProtector();
         if (apply is not null)
         {
             if (apply.Ticket is not { Length: >0 and <=512000 }) return Results.BadRequest();
@@ -92,6 +93,7 @@ internal sealed partial class LocalDockerTarget
         var connection = server is { } key ? ConnectionEndpoint.From(snapshot, key) : null;
         if (server.HasValue && connection is null) return SettingsChanged();
         var fields = new List<SettingField>();
+        var declared = new Dictionary<SettingSlot, DeclaredSetting>();
         if (connection is not null) fields.AddRange(connection.Fields);
         else foreach (var receipt in snapshot.Deployments.OrderBy(a => a.Application.Name))
         {
@@ -106,7 +108,13 @@ internal sealed partial class LocalDockerTarget
                 foreach (var input in service.Settings.Where(s => !s.Secret))
                 {
                     if (!container.Variables.Split(", ").Contains(input.Name)) return SettingsChanged();
-                    fields.Add(new(new(app.Id, service.Name, input.Name), app.Name, input.Value!, member.Launch.Id,
+                    var slot = new SettingSlot(app.Id, service.Name, input.Name);
+                    if (descriptions.Find(service.Image)?.Settings?.FirstOrDefault(s => s.Name == input.Name) is { } setting)
+                    {
+                        if (setting.Secret) return SettingsChanged();
+                        declared.Add(slot, setting);
+                    }
+                    fields.Add(new(slot, app.Name, input.Value!, member.Launch.Id,
                         member.Launch.Source.Digest, receipt.Phase == "Active" && SettingChanges.Supports(app, member)));
                 }
             }
@@ -119,6 +127,9 @@ internal sealed partial class LocalDockerTarget
         if (plan is null) return Invalid(connection is null
             ? "Check the setting name, non-empty value, selected service inputs, overrides and pinned revisions."
             : "Select verified endpoints and eligible bindings on this server.");
+        foreach (var impact in plan.Impact)
+            if (declared.TryGetValue(impact.Slot, out var setting) && !setting.Accepts(impact.After))
+                return Invalid($"{impact.Slot.Service} needs a valid {setting.Type} for {setting.Title}.");
         if (apply is null)
         {
             var ticket = plan.Changed ? protector.Protect(PortalJson.Encode(

@@ -82,21 +82,13 @@ internal static partial class ApplicationReleases
 
     internal static ReleaseRequirements ReadBinding(JsonElement manifest, string digest, ApplicationRelease release)
     {
-        static string Value(JsonElement element, string key) => element.GetProperty(key).GetString() ?? throw new InvalidDataException();
-        var target = manifest.GetProperty("targets").EnumerateArray().Single();
-        var image = release.Images.Single();
-        var connection = manifest.GetProperty("connections").EnumerateArray().Single();
-        var name = Value(connection, "id");
-        var requirements = manifest.GetProperty("requirements").EnumerateArray().ToArray();
-        if (Value(manifest, "schema") != "acs/application-requirements/pilot-1" || Value(manifest, "application") != (release.Application ?? release.Preset) ||
-            Value(target, "id") != image.Id || Value(target, "platform") != image.Platform ||
-            image.Reference != release.Repository + "@" + Value(target, "imageDigest") ||
-            Value(connection, "type") != "relational" || Value(connection, "provider") != "postgresql" ||
-            connection.GetProperty("roles").EnumerateArray().Single().GetString() != "read-write" || requirements.Length == 0 ||
-            requirements.Any(r => Value(r, "target") != image.Id || Value(r, "connection") != name ||
-                Value(r, "stage") != "deployment" || Value(r, "role") != "read-write" || Value(r, "provider") != "postgresql" ||
-                Value(r, "type") != "relational" || Value(r, "category") != "persistence"))
+        var metadata = ApplicationRequirements.FromRegistry(manifest, digest);
+        // This release adapter can bind exactly one database. The placement adapter also supports split plans.
+        if (release.Images is not [var image] || metadata.Name != (release.Application ?? release.Preset) ||
+            metadata.Target != image.Id || metadata.Platform != image.Platform ||
+            image.Reference != release.Repository + "@" + metadata.ImageDigest ||
+            metadata.Requirements.Select(r => r.Connection).Distinct().Count() != 1)
             throw new InvalidDataException();
-        return new(digest, name, requirements.Select(r => Value(r, "consumer")).ToArray());
+        return new(digest, metadata.Requirements[0].Connection, metadata.Requirements.Select(r => r.Consumer).ToArray());
     }
 }

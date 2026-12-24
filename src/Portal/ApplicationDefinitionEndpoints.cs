@@ -17,6 +17,8 @@ internal sealed record DeploymentInputs(SecretInput[] Secrets, StorageInput[] St
 
 internal static partial class OciRuntimeEndpoints
 {
+    private sealed record InspectRequirements(string Manifest);
+
     private static void MapDefinitions(RouteGroupBuilder applications, RouteGroupBuilder operations)
     {
         // Definitions belong to the organization. Reading or saving one does not select a target.
@@ -30,6 +32,27 @@ internal static partial class OciRuntimeEndpoints
         library.MapGet("/{id:guid}/{version:int}", async (Guid org, Guid id, int version, PortalDb db, CancellationToken ct) =>
             await LoadDefinition(org, id, version, db, ct) is { } saved ? Results.Ok(saved) : Results.NotFound());
         library.MapPost("/", SaveVersionAsync);
+        // Reading a declaration does not authorize an image, a placement or a connection.
+        applications.MapPost("/requirements", async (Guid org, HttpContext http, InspectRequirements input,
+            LocalBerthClient runner, IConfiguration config, PortalDb db, CancellationToken ct) =>
+        {
+            if (!BerthEndpoints.CanManage(http)) return Results.StatusCode(403);
+            if (input.Manifest is not { Length: > 0 and <= 16384 })
+                return Results.BadRequest(new { error = "Choose a requirements file up to 16 KiB." });
+            ServiceMetadata metadata;
+            try { metadata = ApplicationRequirements.Import(System.Text.Encoding.UTF8.GetBytes(input.Manifest)); }
+            catch (InvalidDataException ex) { return Results.BadRequest(new { error = ex.Message }); }
+            var placements = new List<Guid>();
+            if (http.Items[typeof(Membership)] is Membership { Role: MembershipRole.Owner } &&
+                runner.Enabled && config.GetValue<bool>("Berth:RequirementsPilot"))
+            {
+                var path = "connection-placements?image=" + Uri.EscapeDataString(metadata.ImageDigest);
+                foreach (var id in await runner.ReadAsync<Guid[]>(org, Slot, path, ct) ?? [])
+                    if (await ReadPlacementAsync(db, org, id, ct) is { CanReview: true, Placement.LocalLaunchId: null })
+                        placements.Add(id);
+            }
+            return Results.Ok(new { metadata, placements });
+        });
         operations.MapGet("/definitions/{id:guid}/{version:int}/grants", async (Guid org, Guid id, int version,
             PortalDb db, HttpContext http, CancellationToken ct) =>
         {
@@ -60,6 +83,10 @@ internal static partial class OciRuntimeEndpoints
     {
         if (input.Definition is not { } definition) return Results.BadRequest();
         if (definition.Validate() is { } error) return Results.BadRequest(new { error });
+        var catalog = ComposerCatalog.Read(config, org);
+        foreach (var service in definition.Services)
+            if (catalog.CheckSettings(service.Image, service.Settings) is { } problem)
+                return Results.BadRequest(new { error = $"{service.Name} · {problem}" });
         var document = PortalJson.Encode(definition);
         if (document.Length > 256000) return Results.BadRequest(new { error = "This application exceeds the definition size limit." });
         var sources = await GrantedSourcesAsync(org, db, config, ct);

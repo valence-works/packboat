@@ -172,7 +172,8 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
             return Invalid("Connect each resource to a consumer or remove it from this application.");
         if (!app.IsOrdered()) return Invalid("Check service names, unique storage volumes, readiness paths and dependency order.");
         var catalog = ComposerCatalog.Read(config, org);
-        if (catalog.Check(app) is { } error) return Invalid(error);
+        app = catalog.Stamp(app);
+        if (catalog.Check(app, starts) is { } error) return Invalid(error);
         var ticket = Reviews(org, http, catalog.Revision).Protect(PortalJson.Encode(new ApplicationRequest(app, starts.ToArray(), draft.Revision)), TimeSpan.FromMinutes(15));
         if (ticket.Length > 512000) return Invalid("This application exceeds the local review size limit.");
         return Results.Ok(new { application = app, ticket, target = placement is null ? null : $"Local Docker · {placement.Name}" });

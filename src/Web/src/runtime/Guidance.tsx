@@ -5,10 +5,10 @@ export type Need = { name:string; protocol:string; role:string; features:string[
 export type Offer = { protocol:string; roles:string[]; features:string[]; port:number }
 export type Descriptor = {
   name:string; service:string; registry:string; repository:string; digest:string; httpPort?:number; resource?:string
-  needs:Need[]; offers:Offer[]
+  needs:Need[]; offers:Offer[]; settings?:import('./ServiceInputs').Setting[]
 }
 type Choice = {host:string;service:string;port:number;reason?:string}
-export type Description = {sourceId:string;image:Descriptor;workspace:boolean;choices:Choice[]}
+export type Description = {metadata:import('./ServiceInputs').ServiceMetadata;sourceId:string;image:Descriptor;workspace:boolean;choices:Choice[]}
 export type Requirement = {
   row:Draft; need:Need; description:Description; provider?:Draft; reason?:string; port?:number
   shared?:{row:Draft;port:number}

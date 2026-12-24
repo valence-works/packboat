@@ -15,20 +15,25 @@ internal sealed record ComposerCatalog(string Revision, ComposerCatalog.Image[] 
         public IEnumerable<string> Keys() => Prefix is null ? [Host, Port!] :
             [Prefix + "HOST", Prefix + "USER", Prefix + "PASSWORD", Prefix + "DATABASE"];
     }
-    internal sealed record Offer(string Protocol, string[] Roles, string[] Features, int Port);
     internal sealed record Image(string Name, string Service, string Registry, string Repository, string Digest,
-        Need[] Needs, Offer[] Offers, int? HttpPort = null, string? Resource = null)
+        Need[] Needs, ProvidedInterface[] Offers, int? HttpPort = null, string? Resource = null, DeclaredSetting[]? Settings = null)
     {
         static bool Text(string? text) => text is { Length: > 0 and <= 100 } && text == text.Trim() && !text.Any(char.IsControl);
         static bool List(string[]? items) => items is { Length: <= 16 } && items.All(Text) && items.Distinct().Count() == items.Length;
+        public string Fingerprint() => "sha256:" + Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(this, Format)));
+
+        public ServiceMetadata Describe(bool workspace) => new(workspace ? "Workspace descriptor" : "Operator descriptor",
+            Name, Digest, Needs.Select(n => new InputRequirement(n.Shared ?? n.Name, n.Protocol, n.Role,
+                n.Features, Service, n.Name, n.Shared is null ? "declared" : "shared")).ToArray(), Offers, Settings ?? [], DescriptorDigest: Fingerprint());
+
         public string? Error()
         {
             if (!Text(Name) || !ContainerSettings.ValidService(Service) || !Text(Registry) ||
                 string.IsNullOrEmpty(Repository) || !WorkspaceAddresses.IsRepository(Repository) ||
                 !ContainerRegistryReleases.IsDigest(Digest) || HttpPort is < 1 or > 65535)
                 return "Check the name, service identifier, pinned image and optional HTTP port.";
-            if (Needs is not { Length: <= 12 } || Offers is not { Length: <= 12 } || Needs.Length + Offers.Length == 0)
-                return "Describe at least one requirement or offer, up to 12 of each.";
+            if (Needs is not { Length: <= 12 } || Offers is not { Length: <= 12 } || Needs.Length + Offers.Length + (Settings?.Length ?? 0) == 0)
+                return "Describe at least one setting, requirement or offer. Use up to 12 requirements and 12 offers.";
             var keys = new HashSet<string>();
             foreach (var n in Needs)
             {
@@ -40,6 +45,9 @@ internal sealed record ComposerCatalog(string Revision, ComposerCatalog.Image[] 
                 if (n.Keys().Any(k => !ContainerSettings.ValidKey(k) || !keys.Add(k)) || keys.Count > 24)
                     return "Use distinct environment names across requirements, up to 24 inputs.";
             }
+            if (Settings is { } settings && (settings.Length > 24 || settings.Any(s =>
+                s is null || !s.Valid() || !keys.Add(s.Name)) || keys.Count > 24 || Resource is not null))
+                return "Check setting types, distinct variable names and image defaults. Required and secret settings cannot have defaults.";
             if (Needs.Count(n => n.Prefix is not null) > 1)
                 return "A service supports one managed database along with its other connections.";
             if (Offers.Any(o => o is null || !Text(o.Protocol) || o.Port is < 1 or > 65535 ||
@@ -54,16 +62,16 @@ internal sealed record ComposerCatalog(string Revision, ComposerCatalog.Image[] 
 
     // Accept the original single-interface pilot operator files.
     private sealed record Seed(string Name, string Service, string Registry, string Repository, string Digest,
-        Need? Need = null, Offer? Offer = null, int? HttpPort = null, string? Resource = null,
-        Need[]? Needs = null, Offer[]? Offers = null)
+        Need? Need = null, ProvidedInterface? Offer = null, int? HttpPort = null, string? Resource = null,
+        Need[]? Needs = null, ProvidedInterface[]? Offers = null, DeclaredSetting[]? Settings = null)
     {
         public Image Normalize() => new(Name, Service, Registry, Repository, Digest,
             Need is null ? Needs ?? [] : [Need, .. Needs ?? []],
-            Offer is null ? Offers ?? [] : [Offer, .. Offers ?? []], HttpPort, Resource);
+            Offer is null ? Offers ?? [] : [Offer, .. Offers ?? []], HttpPort, Resource, Settings);
     }
 
     internal static readonly JsonSerializerOptions Format = new(JsonSerializerDefaults.Web)
-        { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+        { AllowDuplicateProperties = false, PropertyNameCaseInsensitive = false, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
     private static string LocalFile(string folder, Guid org) => Path.Combine(folder, $"{org:N}.descriptors.json");
     private static byte[] ReadFile(string path)
     {
@@ -100,13 +108,13 @@ internal sealed record ComposerCatalog(string Revision, ComposerCatalog.Image[] 
             .Where(x => x.source is not null).ToArray();
         return visible.Select(x => (object)new
         {
-            x.image, SourceId = x.source!.Id, Workspace = x.index >= OperatorCount,
+            x.image, Metadata = x.image.Describe(x.index >= OperatorCount), SourceId = x.source!.Id, Workspace = x.index >= OperatorCount,
             Choices = from need in x.image.Needs from p in visible from offer in p.image.Offers
                       select new { need.Host, p.image.Service, offer.Port, Reason = Mismatch(need, p.image, offer) }
         }).ToArray();
     }
 
-    private static string? Mismatch(Need need, Image provider, Offer offer)
+    private static string? Mismatch(Need need, Image provider, ProvidedInterface offer)
     {
         if (offer.Protocol != need.Protocol) return $"Offers {offer.Protocol}. Requires {need.Protocol}.";
         if ((need.Prefix is null) != (provider.Resource is null)) return "Different connection inputs.";
@@ -133,9 +141,48 @@ internal sealed record ComposerCatalog(string Revision, ComposerCatalog.Image[] 
         return database is null || DatabaseMismatch(database, grant) is null;
     }
 
-    // Recheck resolved launches, including versions saved before a description was added.
-    public string? Check(ContainerApplication app)
+    public Image? Find(ImageIdentity pin) => Images.FirstOrDefault(i =>
+        i.Registry == pin.Registry && i.Repository == pin.Repository && i.Digest == pin.Digest);
+
+    public ContainerApplication Stamp(ContainerApplication app) => app with
     {
+        Members = app.Members.Select(member =>
+        {
+            if (!member.Create || member.Launch.Source is not { } source ||
+                Find(new(source.Registry, source.Repository, source.SourceDigest)) is not { } image) return member;
+            var metadata = image.Describe(Array.IndexOf(Images, image) >= OperatorCount);
+            return member with { Descriptor = new(metadata.Origin, metadata.Name, metadata.DescriptorDigest!) };
+        }).ToArray()
+    };
+
+    public string? CheckSettings(ImageIdentity pin, SettingSpec[] supplied)
+    {
+        var image = Find(pin);
+        foreach (var setting in image?.Settings ?? [])
+        {
+            var input = supplied.FirstOrDefault(v => v.Name == setting.Name);
+            if (input is null)
+            {
+                if (setting.Required) return $"Provide {setting.Title} ({setting.Name}).";
+                continue;
+            }
+            if (setting.Secret != input.Secret) return $"Check the secret designation for {setting.Name}.";
+            if (!input.Secret && (input.Value is null || !setting.Accepts(input.Value)))
+                return $"Enter a valid {setting.Type} for {setting.Title} ({setting.Name}).";
+        }
+        return null;
+    }
+
+    // Recheck resolved launches, including versions saved before a description was added.
+    public string? Check(ContainerApplication app, IEnumerable<BerthRequest> starts)
+    {
+        foreach (var start in starts)
+        {
+            var source = start.Launch.Source!;
+            var values = (start.Variables ?? []).Select(v => new SettingSpec(v.Name, v.Secret, v.Value)).ToArray();
+            if (CheckSettings(new(source.Registry, source.Repository, source.SourceDigest), values) is { } problem)
+                return $"{start.Launch.Name} · {problem}";
+        }
         Image? Describe(ApplicationMember member) => Images.FirstOrDefault(i =>
             member.Launch.Source is { } s && i.Registry == s.Registry && i.Repository == s.Repository &&
             i.Digest == s.SourceDigest && i.Resource == member.ResourceKind);

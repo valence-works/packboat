@@ -13,13 +13,16 @@ internal static class ConnectionChanges
             config["Runner:RequirementsPilot:Assembly"] is not { Length: > 0 } assembly ||
             !Path.IsPathFullyQualified(root) || !Path.IsPathFullyQualified(assembly)) return;
 
-        berths.MapGet("/connection-placements", (Guid org, Guid project) =>
+        berths.MapGet("/connection-placements", (Guid org, Guid project, string? image) =>
         {
             if (project != Guid.Empty) return Results.NotFound();
             var folder = Path.Combine(root, org.ToString("N"));
             var ids = Directory.Exists(folder) ? Directory.EnumerateDirectories(folder)
                 .Where(path => Guid.TryParseExact(Path.GetFileName(path), "N", out _) &&
                     (File.Exists(Path.Combine(path, "current.json")) || File.Exists(Path.Combine(path, "import-image"))))
+                .Where(path => image is null ||
+                    !File.Exists(Path.Combine(path, "current.json")) && !File.Exists(Path.Combine(path, "applying")) &&
+                    !File.Exists(Path.Combine(path, "studio.json")) && File.ReadAllText(Path.Combine(path, "import-image")).Trim() == image)
                 .Select(path => Guid.Parse(Path.GetFileName(path))).ToArray() : Array.Empty<Guid>();
             return Results.Ok(ids);
         });
@@ -48,12 +51,12 @@ internal static class ConnectionChanges
         });
     }
 
-    private static ConsumerChange[] Bindings(JsonElement requirements, JsonElement databases) =>
-        requirements.EnumerateArray().Select(row =>
+    private static ConsumerChange[] Bindings(ServiceMetadata metadata, JsonElement databases) =>
+        metadata.Requirements.Select(row =>
         {
-            var logical = row.GetProperty("connection").GetString()!;
+            var logical = row.Connection;
             var index = logical switch { "primary" => 0, "secondary" => 1, _ => throw new InvalidOperationException() };
-            return new ConsumerChange(row.GetProperty("consumer").GetString()!, "", databases[index].GetString()!, logical);
+            return new ConsumerChange(row.Consumer, "", databases[index].GetString()!, logical);
         }).ToArray();
 
     private static async Task<ConnectionChange> ExecuteAsync(string folder, string assembly, Guid org,
@@ -95,11 +98,11 @@ internal static class ConnectionChanges
                 if (command.Action != "status") return new("stale");
                 var bytes = File.ReadAllBytes(installed);
                 if (WorkbenchProjection.Sha256(bytes) != current.GetProperty("manifestSha256").GetString()) return new("unknown");
-                var imported = JsonSerializer.Deserialize<JsonElement>(bytes);
+                var imported = ApplicationRequirements.Import(bytes);
                 var build = current.TryGetProperty("studioBuild", out var buildId) ? buildId.GetGuid() : (Guid?)null;
                 bool? ready = build is null ? null : (await RunAsync("probe")).Exit == 0;
-                return new("deployed", digest, Bindings(imported.GetProperty("requirements"), current.GetProperty("databases")),
-                    Build: build, Ready: ready);
+                return new("deployed", digest, Bindings(imported, current.GetProperty("databases")),
+                    Build: build, Ready: ready, Metadata: imported);
             }
         }
         async Task<(int Exit, string Output)> RunAsync(string action)
@@ -139,6 +142,13 @@ internal static class ConnectionChanges
                 }
             }
             else if (importing) File.WriteAllText(manifest, command.Manifest);
+            ServiceMetadata? metadata = null;
+            if (importing)
+            {
+                try { metadata = ApplicationRequirements.Import(File.ReadAllBytes(manifest)); }
+                catch (InvalidDataException) { return new(applying ? "stale" : "invalid"); }
+                if (metadata.ImageDigest != digest) return new(applying ? "stale" : "invalid");
+            }
             if ((await RunAsync(importing ? "review" : "review-change")).Exit != 0)
                 return new(applying ? "stale" : importing ? "invalid" : "blocked");
             var bytes = File.ReadAllBytes(file);
@@ -146,7 +156,7 @@ internal static class ConnectionChanges
             if (importing)
             {
                 if (review.GetProperty("target").GetProperty("imageDigest").GetString() != digest) return new("invalid");
-                var bindings = Bindings(review.GetProperty("requirementsList"), review.GetProperty("databases"));
+                var bindings = Bindings(metadata!, review.GetProperty("databases"));
                 var hash = WorkbenchProjection.Sha256(bytes);
                 var approval = hash;
                 if (studio is not null)
@@ -155,7 +165,7 @@ internal static class ConnectionChanges
                     if (resolved.GetProperty("id").GetGuid() != selection!.Database) return new("stale");
                     approval = WorkbenchProjection.Sha256(JsonSerializer.SerializeToUtf8Bytes(new { studio, selection, archive, hash }));
                 }
-                if (!applying) return new("preview", digest, bindings, approval, Build: selection?.Build);
+                if (!applying) return new("preview", digest, bindings, approval, Build: selection?.Build, Metadata: metadata);
                 if (command.Review != approval) return new("stale");
                 if (studio is not null)
                 {
@@ -185,7 +195,7 @@ internal static class ConnectionChanges
                 File.WriteAllText(statePath + ".tmp", output);
                 File.Move(statePath + ".tmp", statePath);
                 File.Delete(pending);
-                return new("deployed", digest, bindings, Build: selection?.Build, Ready: selection is null ? null : true);
+                return new("deployed", digest, bindings, Build: selection?.Build, Ready: selection is null ? null : true, Metadata: metadata);
             }
             var active = review.GetProperty("active");
             var old = current.GetProperty("databases");

@@ -3,6 +3,7 @@ import { EntityIcon } from '../design/Primitives'
 import { blank, imageInput, message, post, suggestedName, type Client, type ImageInfo } from './application'
 import type { Description, Descriptor, Need, Offer } from './Guidance'
 import type { RuntimeSources } from './registryImage'
+import type { Setting } from './ServiceInputs'
 import './catalog.css'
 
 export const imageDrag = 'application/x-packboat-catalog-image'
@@ -10,13 +11,14 @@ export type Catalog = {composer:Description[]; composerRevision:string}
 
 const includes = (entry:Description,q:string) => {
   const d=entry.image
-  return [d.name,d.service,d.repository,...d.needs.map(n=>n.name+' '+n.protocol),...d.offers.map(o=>o.protocol)]
+  return [d.name,d.service,d.repository,...d.needs.map(n=>n.name+' '+n.protocol),...d.offers.map(o=>o.protocol),...(d.settings??[]).map(s=>s.title+' '+s.name)]
     .join(' ').toLowerCase().includes(q.trim().toLowerCase())
 }
 const filtered = (entries:Description[],query:string) => entries.filter(d=>includes(d,query))
   .sort((a,b)=>Number(b.workspace)-Number(a.workspace))
 const detail = (d:Descriptor) => [
   d.needs.length ? 'Needs '+d.needs.map(n=>n.protocol).join(', ') : '',
+  d.settings?.length ? d.settings.length+' settings' : '',
   d.offers.length ? 'Offers '+[...new Set(d.offers.map(o=>o.protocol))].join(', ') : ''
 ].filter(Boolean).join(' · ')
 const same = (a:Descriptor,b:Descriptor)=>a.registry===b.registry && a.repository===b.repository && a.digest===b.digest
@@ -46,10 +48,15 @@ const strings = (value:unknown)=>Array.isArray(value) && value.every(text)
 const fields = (value:unknown,names:string[])=>!!value && typeof value==='object' && Object.keys(value).every(k=>names.includes(k))
 function parseDescriptor(raw:string):Descriptor {
   const d=JSON.parse(raw)
-  if (!fields(d,['name','service','registry','repository','digest','httpPort','needs','offers']) ||
+  if (!fields(d,['name','service','registry','repository','digest','httpPort','needs','offers','settings']) ||
     ![d.name,d.service,d.registry,d.repository,d.digest].every(text) || !/^sha256:[0-9a-f]{64}$/.test(d.digest) ||
     d.httpPort!=null && !Number.isInteger(d.httpPort) ||
     !Array.isArray(d.needs) || !Array.isArray(d.offers) || d.needs.length>12 || d.offers.length>12 ||
+    d.settings!=null && (!Array.isArray(d.settings) || d.settings.length>24 || d.settings.some((s:Setting)=>
+      !fields(s,['name','title','type','description','default','required','secret']) || ![s.name,s.title].every(text) ||
+      !['integer','string','boolean'].includes(s.type) || s.description!=null&&!text(s.description) ||
+      [s.secret,s.required].some(flag=>flag!=null&&typeof flag!=='boolean') ||
+      s.default!=null&&(!text(s.default)||s.secret||s.required) || s.secret&&s.type!=='string')) ||
     d.needs.some((n:Need)=>!fields(n,['name','protocol','role','features','host','prefix','shared','port']) ||
       ![n.name,n.protocol,n.role,n.host].every(text) || !strings(n.features) || [n.port,n.prefix,n.shared].some(v=>v!=null&&!text(v))) ||
     d.offers.some((o:Offer)=>!fields(o,['protocol','roles','features','port']) || !text(o.protocol) ||
@@ -71,7 +78,8 @@ function Tags({label,values,update}:{label:string;values:string[];update:(v:stri
 }
 
 function Interfaces({draft,update,info}:{draft:Descriptor;update:(value:Descriptor)=>void;info:ImageInfo}) {
-  const {needs,offers}=draft
+  const {needs,offers,settings=[]}=draft
+  const setting=(index:number,patch:Partial<Setting>)=>update({...draft,settings:settings.map((s,i)=>i===index?{...s,...patch}:s)})
   const [generation,reset]=useState(0)
   const changeNeed=(i:number,patch:Partial<Need>)=>update({...draft,needs:needs.map((n,j)=>j===i?{...n,...patch}:n)})
   const changeOffer=(i:number,patch:Partial<Offer>)=>update({...draft,offers:offers.map((o,j)=>j===i?{...o,...patch}:o)})
@@ -116,7 +124,30 @@ function Interfaces({draft,update,info}:{draft:Descriptor;update:(value:Descript
       </div>
       <button type="button" className="pc-text" onClick={()=>{reset(generation+1);update({...draft,offers:offers.filter((_,j)=>i!==j)})}}>Remove offer</button>
     </fieldset>)}
+    {settings.map((s,i)=><fieldset key={i} className="pc-fields pc-interface">
+      <legend>Setting {i+1}</legend>
+      <div className="pc-two">
+        <label>Label<input className="field" value={s.title} maxLength={100} onChange={e=>setting(i,{title:e.target.value})}/></label>
+        <label>Environment variable<input className="field" list="catalog-variables" value={s.name} onChange={e=>setting(i,{name:e.target.value})}/></label>
+        <label>Type<select className="field" value={s.secret?'secret':s.type} onChange={e=>{
+          const secret=e.target.value==='secret'
+          setting(i,{type:secret?'string':e.target.value as Setting['type'],secret,default:undefined})
+        }}>
+          <option value="string">Text</option><option value="integer">Integer</option>
+          <option value="boolean">Boolean</option><option value="secret">Secret</option>
+        </select></label>
+        <label className="pa-check"><input type="checkbox" checked={!!s.required}
+          onChange={e=>setting(i,{required:e.target.checked,default:undefined})}/>Required</label>
+      </div>
+      <label>Description<input className="field" maxLength={320} value={s.description??''} onChange={e=>setting(i,{description:e.target.value})}/></label>
+      {!s.secret && !s.required && <label>Image default<input className="field" placeholder={s.type==='boolean'?'true or false':'Optional'}
+        value={s.default??''} onChange={e=>setting(i,{default:e.target.value||undefined})}/>
+        <small>Document the image’s own default. Packboat sends a value only when overridden.</small></label>}
+      <button type="button" className="pc-text" onClick={()=>update({...draft,settings:settings.filter((_,idx)=>idx!==i)})}>Remove setting</button>
+    </fieldset>)}
     <div className="pa-actions">
+      <button type="button" className="secondary" disabled={settings.length>=24}
+        onClick={()=>update({...draft,settings:[...settings,{name:'',title:'',type:'string'}]})}>Add setting</button>
       <button type="button" className="secondary" disabled={needs.length>=12}
         onClick={()=>update({...draft,needs:[...needs,{name:'',protocol:'',role:'',host:'',port:'',features:[]}]})}>Add requirement</button>
       <button type="button" className="secondary" disabled={offers.length>=12}
@@ -202,6 +233,7 @@ export function ImageCatalog({sources,client,owner,close,changed,add}:{
           <small>{detail(d.image)}</small>
           <details><summary>Image and interfaces</summary>
             <code>{d.image.registry}/{d.image.repository}@{d.image.digest}</code>
+            {d.metadata.settings.map(s=><p key={s.name}>{s.title} · {s.name} · {s.secret?'Secret':s.type}{s.required && ' · Required'}</p>)}
             {d.image.needs.map(n=><p key={n.host}>Needs {n.name} · {[n.protocol,n.role,...n.features].join(' · ')} · {n.prefix!=null?n.prefix+'*':n.host+' + '+n.port}</p>)}
             {d.image.offers.map(o=><p key={o.port}>Offers {[o.protocol,o.port,...o.roles,...o.features].join(' · ')}</p>)}
           </details>
@@ -224,7 +256,7 @@ export function ImageCatalog({sources,client,owner,close,changed,add}:{
             <small>{info.source.platform} · Ports {info.ports.join(', ')||'none declared'} · Variables {info.variables.join(', ')||'none declared'}</small></div>
           <Interfaces draft={draft} update={update} info={info}/>
           {current && <small>This replaces {current.image.name} in this workspace. Review open deployment plans again.</small>}
-          <button type="button" className="primary" disabled={!draft.needs.length&&!draft.offers.length} onClick={save}>
+          <button type="button" className="primary" disabled={!draft.needs.length&&!draft.offers.length&&!draft.settings?.length} onClick={save}>
             {busy?'Saving…':current?'Replace descriptor':'Save descriptor'}</button>
         </>}
         <button type="button" className="pc-text" onClick={()=>{edit(false);fail('')}}>Cancel</button>
