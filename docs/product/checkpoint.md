@@ -1,5 +1,11 @@
 # Implementation checkpoint
 
+## Application inputs and task navigation · local pilot
+
+[Walkthrough, screenshots and verification](../reviews/application-composer/metadata.md). Local product commit `368f8ef` combines the application pilot with the Rivetline runner and CShells profile work from `e660185`. Applications now groups the first actions under Design, Deploy and Operate. The ACS importer and independent image catalog use the same input summary. The selected requirements file and each image description keep their own identity. Owners can describe typed settings on an existing image, reset overrides and supply secrets at deployment.
+
+The signed-in SQLite checks exercised the shared PostgreSQL import in two isolated Docker environments, a manual and described relay, MongoDB and two MQTT providers. The split assignment was inspected in the browser and reconfigured with the headless pilot. Harbor Supply ran from one version on Docker and disposable Kubernetes. The ACS path still uses authorized placements and the existing pilot adapter. The canvas remains the entry point for authoring reusable image compositions. No cloud rollout or release is included.
+
 ## Rivetline runner · [#123](https://github.com/valence-works/packboat/issues/123)
 
 [Decision 0008](decisions/0008-rivetline-runner.md) replaces the image builder and starts with fresh pre-release application data. The runner now prepares and replays a Rivetline lock, checks the running image without network access and saves the verified archive for publication.
