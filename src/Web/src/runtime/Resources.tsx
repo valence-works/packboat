@@ -8,6 +8,7 @@ import { message, post, type Application, type Client, type DockerEnvironment, t
 import type { RuntimeSources } from './registryImage'
 
 type Props = {
+  initialProvider?:string
   organization:string; navigate:(next:WorkspaceLocation) => void; client:Client; sources?:RuntimeSources
   items?:Observation[]; error:string; refresh:() => void
 }
@@ -28,7 +29,8 @@ export function Resources({environments,owner,...props}:Props & {environments:Do
   const [id,select] = useState('')
   const env = environments.find(e=>e.id===id)
   const items = props.items?.filter(o=>(o.receipt.application.environment?.id ?? '')===id && (!o.target || o.target.id==='local-docker'))
-  return <ScopedResources key={id} {...props} items={items} client={{...props.client,environmentId:id}}
+  if (props.initialProvider && !props.sources && !props.error) return <p role="status">Loading resources…</p>
+  return <ScopedResources key={id+(props.initialProvider??'')} {...props} items={items} client={{...props.client,environmentId:id}}
     environment={env} selector={environments.length>0 && <label>Environment<select className="field" value={id} onChange={e=>select(e.target.value)}>
       <option value="">Local · workspace default</option>
       {environments.map(e=><option key={e.id} value={e.id} disabled={!e.compatible || !owner && !e.assigned}>
@@ -37,12 +39,13 @@ export function Resources({environments,owner,...props}:Props & {environments:Do
     </select></label>}/>
 }
 
-function ScopedResources({organization,navigate,client,sources,items,error,refresh,environment,selector}:Props & {
+function ScopedResources({initialProvider,organization,navigate,client,sources,items,error,refresh,environment,selector}:Props & {
   environment?:DockerEnvironment;selector:React.ReactNode
 }) {
   const [connection,editConnection] = useState<string>()
-  const [creating,create] = useState(false)
-  const [kind,pick] = useState('')
+  const initial=sources?.databaseProviders.find(p=>p.id===initialProvider)
+  const [creating,create] = useState(!!initial)
+  const [kind,pick] = useState(initial?.id ?? '')
   const [name,setName] = useState('')
   const [password,setPassword] = useState('')
   const [review,setReview] = useState<Review>()

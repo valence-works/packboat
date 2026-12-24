@@ -48,6 +48,19 @@ internal static class ServiceMetadataChecks
         var count = new DeclaredSetting("COUNT", "Count", "integer", Default:"0");
         var image = new ComposerCatalog.Image("Example", "example", pin.Registry, pin.Repository, pin.Digest,
             [], [], Settings:[secret, enabled, count]);
+        var small = new ComposerCatalog.LaunchProfile("Small", new() { ["COUNT"]="2" });
+        var listing = new ComposerCatalog.Listing("1.0.0", "Private service", [small]);
+        var listed = image with { Gallery = listing };
+        Check(listed.Error() is null && listed.Fingerprint() != image.Fingerprint());
+        Check((listed with { Gallery = listing with { Version = "1.0.1" } }).Fingerprint() != listed.Fingerprint());
+        foreach (var bad in new ComposerCatalog.Listing[]
+        {
+            listing with { Profiles = [] }, listing with { Profiles = [small,small] },
+            listing with { Profiles = [small with { Values = new() { ["DB_PASSWORD"]="leak" } }] },
+            listing with { Profiles = [small with { Values = new() { ["COUNT"]="NaN" } }] },
+            listing with { Profiles = [small with { Include = ["example"] }] },
+            listing with { PasswordInputs = new() { ["UNDECLARED"]="DB_PASSWORD" } }
+        }) Check((listed with { Gallery = bad }).Error() is not null);
         var catalog = new ComposerCatalog("revision", [image], 0);
         Check(image.Error() is null && image.Describe(true) is { Origin:"Workspace descriptor", Settings.Length:3 });
         Check((secret with { Default="leak" }).Valid() == false && !(secret with { Type="integer" }).Valid());

@@ -37,7 +37,8 @@ const provider = process.argv[2] ?? 'Sqlite'
 assert.ok(['Sqlite', 'SqlServer'].includes(provider))
 const managedPilot = process.argv.includes('--managed-kubernetes')
 if (managedPilot) assert.ok(process.argv.includes('--local-kubernetes') && process.argv.includes('--catalog-composer'))
-const guidedPilot = process.argv.includes('--guided-composer') || process.argv.includes('--catalog-composer')
+const galleryPilot = process.argv.includes('--service-gallery')
+const guidedPilot = galleryPilot || process.argv.includes('--guided-composer') || process.argv.includes('--catalog-composer')
 const profileSettings = process.argv.includes('--profile-settings')
 const projectOnboarding = process.argv.includes('--project-onboarding')
 const requirementsImport = process.argv.includes('--requirements-import')
@@ -357,7 +358,10 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     ? monitoringEnv : cloud || profileSettings || projectOnboarding ? workerEnv : { ...workerEnv, Testing__PauseDispatchFile: marker })
   await checkHttp(`http://127.0.0.1:${workerPort}/health`)
 
-  browser = await chromium.launch({ executablePath: process.env.PORTAL_BROWSER_EXECUTABLE || undefined })
+  // Let the gallery preview's signal handler return through the fixture cleanup.
+  const interactiveGallery = galleryPilot && process.argv.includes('--keep-preview')
+  browser = await chromium.launch({ executablePath: process.env.PORTAL_BROWSER_EXECUTABLE || undefined,
+    handleSIGINT: !interactiveGallery, handleSIGTERM: !interactiveGallery })
   const invitationContext = await browser.newContext()
   try {
     const page = await invitationContext.newPage()
@@ -1744,7 +1748,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await browser?.close()
   for (const child of services) await stop(child, 'SIGKILL')
   if (kubernetes) await kubernetes.cleanup()
-  for (const containerId of containers) run(['docker', 'rm', '-f', ...(managedPilot ? ['-v'] : []), containerId], false)
+  for (const containerId of containers) run(['docker', 'rm', '-f', ...(managedPilot || galleryPilot ? ['-v'] : []), containerId], false)
   for (const org of serviceNetworks) {
     const name = 'packboat-services-' + org.replaceAll('-','')
     const label = run(['docker','network','inspect','--format','{{index .Labels "io.packboat.services"}}',name], false)

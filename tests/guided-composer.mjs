@@ -37,10 +37,13 @@ export async function guidedComposer({owner,kubernetes,org,portalUrl,directory,d
   const read = async path => (await page.request.get(root+path)).json()
   const post = (path,data) => page.request.post(root+'/applications'+path,{data,headers:{'X-CSRF':owner.csrfToken}})
   const source = (await read('/sources')).sources.find(s=>s.id==='local')
-  const {file,descriptions,reference} = await prepare(source,org,directory,docker,localImages)
+  const gallery=process.argv.includes('--service-gallery')
+  const {file,descriptions,reference} = gallery
+    ? await (await import('../samples/orders/install.mjs')).install({source,org,directory,docker,localImages})
+    : await prepare(source,org,directory,docker,localImages)
   const compose = portalUrl+'/?view=applications&application=compose&organization='+org
   const catalog = (await read('/sources')).composer
-  assert.equal(catalog.length,6)
+  assert.equal(catalog.length,gallery?5:6)
   const button = name => page.getByRole('button',{name,exact:true})
   const field = name => page.getByLabel(name,{exact:true})
   const password = randomBytes(18).toString('hex')
@@ -75,6 +78,19 @@ export async function guidedComposer({owner,kubernetes,org,portalUrl,directory,d
   }
   page.setDefaultTimeout(15000)
   try {
+    if (gallery) {
+      const url=compose.replace('application=compose','application=gallery')
+      await page.goto(url)
+      await page.getByRole('heading',{name:'Orders API'}).waitFor()
+      if (process.argv.includes('--keep-preview')) {
+        await screen('gallery-preview')
+        console.log('Packboat preview',url,'Logs',directory)
+        await new Promise(resolve=>{process.once('SIGINT',resolve);process.once('SIGTERM',resolve)})
+        return
+      }
+      const { proveGallery } = await import('./service-gallery.mjs')
+      return await proveGallery({page,org,url,read,post,submit,screen,current,deploy,button,field,password,directory,kubernetes,until,docker})
+    }
     await page.goto(compose)
     await button('Harbor Notes').waitFor()
     if (reference.length) {

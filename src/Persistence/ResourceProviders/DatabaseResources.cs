@@ -20,7 +20,10 @@ public static class DatabaseProviders
     public static readonly DatabaseProvider Mongo = new("mongodb", "MongoDB 8.0.40", "library/mongo",
         "sha256:409c6c0c62512e19f2b24460e17d5114ed147d555ef4b782d72c902cb816c81c",
         27017, "mongodb", "/data/db", "MONGO_INITDB_ROOT_USERNAME", "MONGO_INITDB_ROOT_PASSWORD", "MONGO_");
-    public static readonly DatabaseProvider[] All = [Mongo];
+    public static readonly DatabaseProvider Postgres = new("postgresql", "PostgreSQL 17.12", "library/postgres",
+        "sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325",
+        5432, "postgres", "/var/lib/postgresql/data", "POSTGRES_USER", "POSTGRES_PASSWORD", "PG_");
+    public static readonly DatabaseProvider[] All = [Mongo, Postgres];
     public static DatabaseProvider? Find(string? id) => Array.Find(All, p => p.Id == id);
 }
 

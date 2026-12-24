@@ -141,6 +141,7 @@ function App() {
     mapLayer: view === 'business-map' || isConnectedView(view) ? locationState.mapLayer : undefined,
     environment: locationState.environment, business: locationState.business, deployment: view === 'blueprint' ? locationState.deployment : undefined, catalog: locationState.catalog, template: locationState.template,
     runtimePlacement: view === 'deployments' ? locationState.runtimePlacement : undefined,
+    resourceProvider: view === 'resources' ? locationState.resourceProvider : undefined,
     runtimeApplication: view === 'applications' ? locationState.runtimeApplication : undefined,
     runtimeService: view === 'deployments' ? locationState.runtimeService : undefined,
     registryImage: view === 'deployments' && locationState.registryImage,

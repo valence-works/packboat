@@ -45,7 +45,8 @@ export function ApplicationTasks({task,root,sources,items,destination,location,n
         <h2>Design an application</h2>
         <p>Connect images, databases and services. Save a version to deploy it in different environments.</p>
         <div className="pa-actions">
-          <WorkspaceLink className="primary" route={location('compose')} navigate={navigate}>Compose application</WorkspaceLink>
+          <WorkspaceLink className="primary" route={location('gallery')} navigate={navigate}>Service gallery</WorkspaceLink>
+          <WorkspaceLink className="secondary" route={location('compose')} navigate={navigate}>Compose application</WorkspaceLink>
           <WorkspaceLink className="secondary" route={location('new')} navigate={navigate}>Group services or use an example</WorkspaceLink>
         </div>
       </div>

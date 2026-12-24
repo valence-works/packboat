@@ -18,7 +18,7 @@ internal static partial class OciRuntimeEndpoints
         try { image = draft.Image.ValueKind == JsonValueKind.Object
             ? draft.Image.Deserialize<ComposerCatalog.Image>(ComposerCatalog.Format) : null; }
         catch (JsonException) { image = null; }
-        if (image is null || image.Resource is not null)
+        if (image is null || image.Resource is not null || image.Gallery is not null)
             return Results.BadRequest(new { error = "Choose an ordinary image descriptor without credentials or runtime instructions." });
         if (image.Error() is { } problem) return Results.BadRequest(new { error = problem });
 

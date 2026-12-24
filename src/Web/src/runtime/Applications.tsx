@@ -40,7 +40,7 @@ export default function Applications({ organization, route, token, navigate }: N
   const version = deploying || !!id?.startsWith('version-')
   const secrets = id?.startsWith('secrets-')
   const settings = id?.startsWith('settings-')
-  const creating = id === 'requirements' || secrets || settings || version || id === 'new' || id === 'image' || id === 'compose' || !!editing
+  const creating = id === 'gallery' || id === 'requirements' || secrets || settings || version || id === 'new' || id === 'image' || id === 'compose' || !!editing
   const location = (runtimeApplication?: string): WorkspaceLocation => ({ view:'applications', organization:organization.id, runtimeApplication })
   const parent = deploying || id==='image' || id==='requirements' ? 'deploy' : secrets || settings || !creating ? 'operate' : 'design'
   const select = (value?: string) => { setItems(undefined); navigate(location(value ?? parent)); setRefresh(x => x + 1) }
@@ -99,14 +99,14 @@ export default function Applications({ organization, route, token, navigate }: N
   const selected = id ? items?.find(item => item.receipt.application.id === (editing ?? id)) : undefined
   const environments = targets.find(t=>t.id==='local-docker')?.environments?.filter(e=>e.assigned && e.compatible) ?? []
   const destination = selected?.receipt.application.environment?.id ?? environments[0]?.id
-  if (route.view === 'resources') return <Resources organization={organization.id} navigate={navigate} client={{root,token}}
+  if (route.view === 'resources') return <Resources initialProvider={route.resourceProvider} organization={organization.id} navigate={navigate} client={{root,token}}
     environments={targets.find(t=>t.id==='local-docker')?.environments ?? []} owner={organization.role==='Owner'}
     sources={sources} items={all} error={error || targetError} refresh={() => setRefresh(x => x+1)}/>
   return <section className="pb-applications" aria-label="Applications">
     <header className="pa-row pc-heading"><div>
       {creating && <WorkspaceLink route={location(editing ?? parent)} navigate={navigate} className="pc-text">← {editing ? 'Application' : parent==='design' ? 'Design' : parent==='deploy' ? 'Deploy' : 'Operate'}</WorkspaceLink>}
       <h1>{id === 'requirements' ? 'Import requirements' : secrets ? 'Shared secrets' : settings ? 'Shared settings' : editing ? 'Extend '+(selected?.receipt.application.name ?? 'application') : id === 'image' ? 'Deploy an image' :
-        deploying ? 'Deploy a version' : version ? 'Saved application' : id === 'compose' ? 'Compose application' : creating ? 'Create application' : 'Applications'}</h1>
+        deploying ? 'Deploy a version' : version ? 'Saved application' : id === 'gallery' || id === 'compose' ? 'Compose application' : creating ? 'Create application' : 'Applications'}</h1>
     </div>
       {!creating && id && <div className="pa-actions">
         <WorkspaceLink route={location('operate')} navigate={navigate} className="pc-text">All applications</WorkspaceLink>
@@ -135,7 +135,7 @@ export default function Applications({ organization, route, token, navigate }: N
         : <EmptyState title="Shared settings unavailable">A workspace owner can manage settings for a connected Docker environment.</EmptyState>
       : editing && !selected ? <EmptyState title="Application unavailable"/>
       : id === 'new' ? <CreateApplication client={{root,token}} sources={sources} items={items} select={select}/>
-      : creating ? <VersionEditor owner={organization.role==='Owner'} route={deploying ? id.replace(/^deploy-/,'version-') : id} deploymentOnly={deploying} location={location} navigate={navigate} targets={targets} items={all!} client={{root,token}} sources={sources} quick={id === 'image'} base={editing ? selected?.receipt.application : undefined} select={select}/>
+      : creating ? <VersionEditor owner={organization.role==='Owner'} route={deploying ? id.replace(/^deploy-/,'version-') : id} deploymentOnly={deploying} location={location} navigate={navigate} targets={targets} items={all!} client={{root,token}} sources={sources} gallery={id==='gallery'} openResource={provider=>navigate({view:'resources',organization:organization.id,resourceProvider:provider})} quick={id === 'image'} base={editing ? selected?.receipt.application : undefined} select={select}/>
       : <>
         {selected && <div className="pc-subhead">Viewing {selected.target?.name ?? sources.target}</div>}
         {items.length > 1 && <nav aria-label="Your applications" className="pa-actions">

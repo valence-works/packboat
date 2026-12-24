@@ -23,6 +23,7 @@ builder.Services.AddSingleton<IEnvironmentSecretStore, LocalEnvironmentSecretSto
 builder.Services.AddSingleton<IImageBuildProvider, RivetlineBuildProvider>();
 builder.Services.AddSingleton(new ImageOperations(storage, registry));
 builder.Services.AddSingleton<IResourceProvider, MongoDatabase>();
+builder.Services.AddSingleton<IResourceProvider, PostgresDatabase>();
 builder.Services.AddSingleton<LocalBerths>(services => new(storage, registry, builder.Configuration,
     services.GetRequiredService<IHostApplicationLifetime>(), services.GetRequiredService<ILogger<LocalBerths>>(), services.GetServices<IResourceProvider>(), services.GetRequiredService<IEnvironmentSecretStore>()));
 builder.Services.AddSingleton<LocalMonitoring>();

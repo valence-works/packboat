@@ -10,6 +10,7 @@ import { ServiceEditor } from './ServiceEditor'
 import { ImageCatalog, Shelf, type Catalog } from './ImageCatalog'
 import { bindings, createsCycle, inspectChoice, match, mismatch, needKey, Needs, pending, ProviderPicker, requirements,
   type Description, type Offer, type Requirement } from './Guidance'
+import { Gallery, PasswordSetup, expandProfile, type Profile } from './Gallery'
 import { ServiceGraph } from './ServiceGraph'
 
 export const accessLabel = (grant:DatabaseGrant) => grant.access === 'read' ? 'Read only' : 'Read and write'
@@ -95,8 +96,8 @@ export function ReviewPlan({app, target, readiness}: {app: Application; target:s
   </div>
 }
 
-type Props = { onSetup?:(ref:SavedDefinition['reference'])=>void; deploymentOnly?:boolean; owner?:boolean; saved?:SavedDefinition; onSaved?:(saved:SavedDefinition)=>void; items:Observation[]; client:Client; sources:RuntimeSources; base?:Application; quick:boolean; select:(id?:string) => void }
-export function ApplicationComposer({client, deploymentOnly, onSetup, items, owner, sources:access, base, quick, select, saved, onSaved, targets=[]}: Props & {targets?:Target[]}) {
+type Props = { gallery?:boolean; openResource?:(provider:string)=>void; onSetup?:(ref:SavedDefinition['reference'])=>void; deploymentOnly?:boolean; owner?:boolean; saved?:SavedDefinition; onSaved?:(saved:SavedDefinition)=>void; items:Observation[]; client:Client; sources:RuntimeSources; base?:Application; quick:boolean; select:(id?:string) => void }
+export function ApplicationComposer({client, gallery, openResource, deploymentOnly, onSetup, items, owner, sources:access, base, quick, select, saved, onSaved, targets=[]}: Props & {targets?:Target[]}) {
   const [target,setTarget] = useState('local-docker')
   const cluster = target === 'kubernetes'
   const managed = cluster && targets.find(t=>t.id===target)?.managed
@@ -107,6 +108,7 @@ export function ApplicationComposer({client, deploymentOnly, onSetup, items, own
   const environment = environments.find(e=>e.id===environmentId)
   const scopedItems = items.filter(o=>(o.receipt.application.environment?.id ?? '')===environmentId && (!o.target || o.target.id==='local-docker'))
   const destination = {...client,target:target === 'local-docker' ? undefined : target,environmentId}
+  const [browsing,browse] = useState(!!gallery)
   const [library,showLibrary] = useState(false)
   const [changes,setCatalog] = useState<Catalog>()
   const sources = changes ? {...access,...changes} : access
@@ -233,9 +235,7 @@ export function ApplicationComposer({client, deploymentOnly, onSetup, items, own
       const row = existing ?? await inspectChoice(client,sources,entry,services)
       const extra = req && offer ? bindings(req,row,entry,offer,edges) : []
       if (!existing) {
-        const empty = services.find(d=>!d.image && !d.service && !d.variables.length && !d.mount && !d.volume &&
-          !d.user && !d.port && d.endpoint==='none' && d.path==='/' && !d.check && d.restart==='no' &&
-          !edges.some(e=>e.provider===d.key || e.consumer===d.key))
+        const empty = services.find(pristine)
         setServices(empty ? services.map(d=>d===empty ? row : d) : [...services,row])
       }
       setEdges([...edges,...extra])
@@ -243,6 +243,21 @@ export function ApplicationComposer({client, deploymentOnly, onSetup, items, own
       if (entry.image.needs.length && !existing) choose(needKey({row,need:entry.image.needs[0]}))
       else if (req && !row.resourceKind) choose(needKey(next ?? req))
       else choose(row.key)
+    } catch (reason) {setError(message(reason))}
+    finally {setInspecting(false)}
+  }
+  const pristine = (d:Draft) => !d.image && !d.service && !d.variables.length && !d.mount && !d.volume &&
+    !d.user && !d.port && d.endpoint==='none' && d.path==='/' && !d.check && d.restart==='no' &&
+    !edges.some(e=>e.provider===d.key || e.consumer===d.key)
+  async function addProfile(entry:Description,profile?:Profile,quickStart=false) {
+    setInspecting(true);setError('')
+    try {
+      const currentRows=services.filter(d=>!pristine(d))
+      const {members,edges:links}=await expandProfile(client,sources,currentRows,entry,profile)
+      if (members.length+currentRows.length>32) throw Error('A design can contain up to 32 services and resources.')
+      setServices([...currentRows,...members]);setEdges([...edges,...links])
+      setCanvas(!quickStart);browse(false)
+      choose(members[0].key)
     } catch (reason) {setError(message(reason))}
     finally {setInspecting(false)}
   }
@@ -378,6 +393,8 @@ export function ApplicationComposer({client, deploymentOnly, onSetup, items, own
         <small>Required for this target. Replace lost Pods and restart stopped services for this deployment only. Saved restart settings stay unchanged.</small>
       </label>}
   </>
+  if (browsing && !deploymentOnly) return <Gallery catalog={catalog} busy={inspecting} empty={!saved && services.every(pristine)}
+    error={error} close={()=>{browse(false);setError('')}} add={addProfile} resource={openResource}/>
   if (deploymentOnly && saved) {
     const inputs=services.filter(d=>d.resourceKind || d.mount || d.variables.some(v=>v.secret))
     return <fieldset className="pa-setup" disabled={busy}>
@@ -388,6 +405,7 @@ export function ApplicationComposer({client, deploymentOnly, onSetup, items, own
         </Panel>
         {inputs.length>0 && <Panel className="pc-fields" title="Deployment inputs">
           <small>These choices stay with this deployment. The saved version stays unchanged.</small>
+          <PasswordSetup rows={services} edges={edges} catalog={catalog} update={setServices}/>
           {inputs.map(row=>{
             const update=(patch:Partial<Draft>)=>change(patch,row.key)
             return row.resourceKind ? <section key={row.key} className="pc-fields pa-input-group">
@@ -438,6 +456,7 @@ export function ApplicationComposer({client, deploymentOnly, onSetup, items, own
     {error && !(canvas && activeNeed) && <p role="alert" className="notice">{error}</p>}
     {canvas ? <div className="pc-flex">
       <div className="pc-board"><div className="pa-actions pc-tools">
+        {!base && !editing && <button type="button" className="secondary" onClick={()=>{browse(true);setError('')}}>Service gallery</button>}
         <button type="button" className="secondary" onClick={() => add(fresh())}>+ Add image</button>
         {!cluster && !!sources.databaseProviders?.length && <button type="button" className="secondary" disabled={!unbound.length}
           onClick={() => {setResourceConsumer(current && unbound.includes(current) ? current.key : unbound[0].key);choose('resource')}}>Add resource</button>}
@@ -459,6 +478,7 @@ export function ApplicationComposer({client, deploymentOnly, onSetup, items, own
           const entry=catalog.find(d=>d.image.service===key)
           if (entry && !editing && !busy && !saving && !inspecting) void addChoice(entry)
         }}/>
+      <PasswordSetup rows={services} edges={edges} catalog={catalog} update={setServices}/>
       <Needs items={needs} choose={choose}/>
       <small className="pc-help">{catalog.length ? 'Drag a requirement to an offer, or select each in turn. Select a service to edit settings.' :
         'Select a service to configure it. Connect sends an address to a consumer through an environment variable.'}</small>

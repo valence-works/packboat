@@ -4,6 +4,7 @@ import type { RuntimeSources } from './registryImage'
 export type Need = { name:string; protocol:string; role:string; features:string[]; host:string; port?:string; prefix?:string; shared?:string }
 export type Offer = { protocol:string; roles:string[]; features:string[]; port:number }
 export type Descriptor = {
+  gallery?:import('./Gallery').Listing
   name:string; service:string; registry:string; repository:string; digest:string; httpPort?:number; resource?:string
   needs:Need[]; offers:Offer[]; settings?:import('./ServiceInputs').Setting[]
 }
@@ -80,7 +81,7 @@ export function Needs({items,choose}:{items:Requirement[];choose:(id:string)=>vo
   </section>
 }
 
-export async function inspectChoice(client:Client,sources:RuntimeSources,description:Description,rows:Draft[]) {
+export async function inspectChoice(client:Client,sources:RuntimeSources,description:Description,rows:Draft[],profile=description.image.gallery?.profiles[0]) {
   const {image,sourceId} = description
   let service = image.service
   for (let i=2;rows.some(d=>d.service===service || d.requirement===service);i++) service=image.service.slice(0,43)+'-'+i
@@ -90,6 +91,13 @@ export async function inspectChoice(client:Client,sources:RuntimeSources,descrip
   if (image.resource) return {...row,resourceKind:image.resource,requirement:service,image:image.name}
   row.info = await post<ImageInfo>(client,'/inspect',imageInput(row,sources.sources))
   if (match(row,[description])!==description) throw Error('The image does not match its approved description. Refresh the catalog.')
+  if (profile) {
+    row.variables=Object.entries(profile.values).map(([name,value])=>({name,value,secret:false}))
+    for (const setting of image.settings??[]) {
+      if (setting.secret && setting.required) row.variables.push({name:setting.name,value:'',secret:true})
+    }
+    row.restart='unless-stopped'
+  }
   if (image.httpPort) {row.endpoint='http';row.port=String(image.httpPort);row.check='/'}
   return row
 }

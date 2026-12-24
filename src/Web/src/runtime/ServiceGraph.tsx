@@ -51,6 +51,7 @@ export function ServiceGraph({nodes, edges, selection, select, chooseEdge,active
     let y=(height-heights[x])/2+18
     return col.map(node=>{const pos={node,x:18+x*296,y};y+=size(node);return pos})
   })
+  const labels:{x:number;y:number}[]=[]
   const lines=wires.flatMap(({edge,i})=>{
     const a=positions.find(n=>n.node.name===edge.consumer), b=positions.find(n=>n.node.name===edge.provider)
     if (!a || !b) return []
@@ -60,7 +61,14 @@ export function ServiceGraph({nodes, edges, selection, select, chooseEdge,active
     const t=b.y+(output<0?49:114+32*((b.node.sockets?.length??0)+output))
     const focus=selection==='link-'+i || selection===a.node.id || selection===b.node.id
     const d='M'+x+' '+y+' C'+(x+58)+' '+y+' '+(b.x-58)+' '+t+' '+(b.x-2)+' '+t
-    return [{edge,i,d,focus,x:x+53,y:(y+t)/2}]
+    // A crossing can put two port buttons on the same spot. Slide along the curve.
+    const options=[.5,.3,.7].map(u=>{
+      const v=1-u
+      return {x:x+3*v*v*u*58+3*v*u*u*(b.x-58-x)+u*u*u*(b.x-2-x),y:y+(t-y)*u*u*(3-2*u)}
+    })
+    const label=options.find(p=>labels.every(l=>Math.abs(p.x-l.x)>70 || Math.abs(p.y-l.y)>34)) ?? options[0]
+    labels.push(label)
+    return [{edge,i,d,focus,...label}]
   })
   const links=<div className="pc-links">{edges.map((edge,i) => <button type="button" key={i}
       aria-pressed={selection === 'link-'+i} onClick={() => chooseEdge(i)}>{edge.consumer} → {edge.provider}{edge.variable && ' · '+edge.variable}</button>)}</div>
