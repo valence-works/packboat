@@ -7,7 +7,7 @@ import { deployRoute, versionPath, versionRoute, type SavedDefinition, type Vers
 
 type Routes = {location:(id?:string)=>WorkspaceLocation; navigate:(next:WorkspaceLocation, replace?:boolean)=>void}
 // Keep transient fields in the current editor on save. Reloading a saved URL restores only the definition.
-export function VersionEditor({route,location,navigate,added,...props}:Routes & ComponentProps<typeof ApplicationComposer> & {route:string;added:(row:VersionSummary)=>void}) {
+export function VersionEditor({route,location,navigate,added,...props}:Routes & ComponentProps<typeof ApplicationComposer> & {route:string;added:(row:VersionSummary,here:boolean)=>void}) {
   const [state,setState] = useState<{route:string;key:string;saved?:SavedDefinition}>(() =>
     ({route:route.startsWith('version-') ? '' : route,key:route}))
   const [error,setError] = useState('')
@@ -28,7 +28,7 @@ export function VersionEditor({route,location,navigate,added,...props}:Routes & 
   return <ApplicationComposer key={state.key} {...props} saved={state.saved}
     onSetup={ref=>navigate(location(deployRoute(ref)))} onSaved={(saved,here) => {
     const next = versionRoute(saved.reference)
-    added({...saved.reference,name:saved.definition.name,createdUtc:new Date().toISOString()})
+    added({...saved.reference,name:saved.definition.name,createdUtc:new Date().toISOString()},here)
     // The version is saved, but don't pull someone back who has left.
     if (!here) return
     setState({route:next,key:state.key,saved})
