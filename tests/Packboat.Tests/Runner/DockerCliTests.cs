@@ -5,8 +5,10 @@ namespace Packboat.Tests.Runner;
 
 /// <summary>
 /// Puts a script named docker first on PATH. It records its arguments and the files it was given,
-/// so these tests need no Docker engine.
+/// so these tests need no Docker engine. Every test in the process sees that PATH, so nothing else runs meanwhile.
 /// </summary>
+[Collection(nameof(DockerCliTests))]
+[CollectionDefinition(nameof(DockerCliTests), DisableParallelization = true)]
 public sealed class DockerCliTests : IDisposable
 {
     private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory();
