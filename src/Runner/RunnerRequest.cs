@@ -22,7 +22,6 @@ internal static class RunnerRequest
     private static bool ValidFeedAccess(OperationInput input)
     {
         if (input.Kind != OperationKind.Plan || input.DependencyFeedId is null) return input.FeedAccess is null;
-        return input.FeedAccess is { Endpoint.IsAbsoluteUri: true, Endpoint.UserInfo.Length: 0, Grant.Length: >= 66 and <= 80 } access &&
-            (access.Endpoint.Scheme == "https" || access.Endpoint.Scheme == "http" && access.Endpoint.IsLoopback);
+        return input.FeedAccess is { Grant.Length: >= 66 and <= 80 } access && InternalAddress.Accepts(access.Endpoint);
     }
 }

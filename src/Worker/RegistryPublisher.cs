@@ -6,7 +6,7 @@ using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal.Worker;
 
-internal sealed partial class AzurePublisher(HttpClient http, ArtifactStore artifacts, IConfiguration configuration,
+internal sealed partial class RegistryPublisher(HttpClient http, ArtifactStore artifacts, IConfiguration configuration,
     PortalDb db, WorkspaceCredentials credentials, CloudConnections cloud, AzureCloudAuthentication azure)
 {
     private const string EntraUser = "00000000-0000-0000-0000-000000000000";
@@ -21,7 +21,7 @@ internal sealed partial class AzurePublisher(HttpClient http, ArtifactStore arti
             return previous?.ExecutionId == execution ? previous : throw new InvalidDataException("Unexpected publication identity.");
         }
 
-        var directory = Directory.CreateTempSubdirectory("nuplane-publish-");
+        var directory = Directory.CreateTempSubdirectory("packboat-publish-");
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(directory.FullName, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         try
         {
@@ -48,7 +48,7 @@ internal sealed partial class AzurePublisher(HttpClient http, ArtifactStore arti
             }
             await RequireSkopeoAsync(["copy", "--dest-authfile", authFile, "--digestfile", digestFile, "docker-archive:" + archive, tag], null, token);
             var digest = (await File.ReadAllTextAsync(digestFile, token)).Trim();
-            if (!DigestPattern().IsMatch(digest)) throw new InvalidDataException("ACR returned an invalid manifest digest.");
+            if (!DigestPattern().IsMatch(digest)) throw new InvalidDataException("The registry returned an invalid manifest digest.");
             var reply = new RunnerReply(execution, "Succeeded", new OperationResult(Image: repository + "@" + digest, Digest: digest),
                 Stage: ExecutionStage.PublishingImage);
             await artifacts.StorePublicationResultAsync(input.OrganizationId, input.ProjectId, input.OperationId, reply, ct);
@@ -66,7 +66,7 @@ internal sealed partial class AzurePublisher(HttpClient http, ArtifactStore arti
             var tenant = configuration["Azure:TenantId"] ?? throw new InvalidOperationException("Set Azure:TenantId.");
             var identity = AzureArtifactStore.ManagedIdentity(configuration, "Azure:PublisherIdentityClientId");
             var refresh = await ManagedRegistry.ExchangeAsync(http, host, tenant, identity, ct);
-            return (host, $"{host}/nuplane/builds/{input.OrganizationId:N}/{input.ProjectId:N}", new(EntraUser, refresh));
+            return (host, $"{host}/{InstallationNamespace.Of(configuration)}/builds/{input.OrganizationId:N}/{input.ProjectId:N}", new(EntraUser, refresh));
         }
 
         if (!WorkspaceAddresses.IsRegistry(destination.Host) || !WorkspaceAddresses.IsRepository(destination.Repository))
@@ -77,7 +77,7 @@ internal sealed partial class AzurePublisher(HttpClient http, ArtifactStore arti
         if (resource?.Credential is not null)
             account = credentials.Read(resource);
         else if (resource?.CloudConnectionId is { } id && cloud.Find(input.OrganizationId, id) is { } connection &&
-            ManagedRegistry.IsRepository(destination.Repository))
+            ManagedRegistry.IsRepository(configuration, destination.Repository))
             account = new(EntraUser, await ManagedRegistry.ExchangeAsync(http, destination.Host, connection.AzureScope().TenantId,
                 azure.RegistryCredential(connection, write: true), ct));
         else throw new InvalidDataException("The planned registry credentials are unavailable.");

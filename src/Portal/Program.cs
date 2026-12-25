@@ -15,6 +15,8 @@ var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = BuildEndpoints.UploadLimit);
 var local = builder.Environment.IsDevelopment();
 var authority = builder.Configuration["Identity:Authority"] ?? throw new InvalidOperationException("Set Identity:Authority.");
+if (!local && !authority.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+    throw new InvalidOperationException("Identity:Authority must be an HTTPS address.");
 builder.AddPortalInfrastructure();
 builder.Services.AddCShellsAspNetCore(shells => shells
     .WithAssemblies(typeof(PortalFeature).Assembly)
@@ -50,7 +52,7 @@ builder.Services.AddAntiforgery(options => options.HeaderName = "X-CSRF");
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
     {
-        options.Cookie.Name = "nuplane.session";
+        options.Cookie.Name = InstallationNamespace.Of(builder.Configuration) + ".session";
         options.Cookie.HttpOnly = true;
         options.Cookie.SecurePolicy = local ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
         options.Events.OnRedirectToLogin = context =>
@@ -71,6 +73,13 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         options.ClientSecret = builder.Configuration["Identity:ClientSecret"]
             ?? throw new InvalidOperationException("Set Identity:ClientSecret.");
         options.RequireHttpsMetadata = !(local && new Uri(authority).IsLoopback);
+        if (builder.Configuration["Identity:MetadataAddress"] is { Length: > 0 })
+        {
+            // On one server the portal reads the keys and exchanges codes inside the machine. The browser and the issuer keep the public address.
+            var metadata = InternalAddress.Require(builder.Configuration, "Identity:MetadataAddress");
+            options.MetadataAddress = metadata.AbsoluteUri;
+            options.RequireHttpsMetadata = metadata.Scheme == Uri.UriSchemeHttps;
+        }
         options.ResponseType = "code";
         options.UsePkce = true;
         options.MapInboundClaims = false;

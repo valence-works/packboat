@@ -1,0 +1,40 @@
+# 0023 · Packboat on one server
+
+25 December 2026. Owner approved the [design](https://claude.ai/artifact/NaEqteeD9sTHcoSXJY7z7o) and its order. It includes Packboat's own backup and restore.
+
+## Decision
+
+A team installs its own Packboat on one Linux server (Ubuntu 24.04, x64) with a small .NET command, `packboat`. The command runs on the server, writes a readable Docker Compose file and manages the installation: install, update, back up, restore. It never manages applications. Those run in Azure, and people compose and deploy them in the browser.
+
+- **One address.** Caddy serves Packboat and its sign-in service, Keycloak, on one HTTPS address. Keycloak lives under `/identity`, because the portal owns `/auth`.
+- **SQLite** for Packboat, shared by the portal and the worker. Keycloak has its own PostgreSQL.
+- **The runner only builds.** Outside Development it plans and builds images. It has no registry, no registry credentials and no routes that run an application.
+- **The worker publishes** to every registry that Packboat supports, both the ones it made and the ones registered with a token. It holds the credentials.
+- **An encrypted backup elsewhere**, every hour and before every update.
+
+It is built in six pull requests: production mode, the first release, backup and restore, Azure, updates, then the installation page with the final proof.
+
+## Settings for one server
+
+| Setting | Program | Meaning |
+| --- | --- | --- |
+| `Identity:MetadataAddress` | Portal | Where the portal itself reaches Keycloak, such as `http://keycloak:8080/identity/realms/packboat/.well-known/openid-configuration`. `Identity:Authority` stays the public address, and people are recognized by it. |
+| `Runner:PortalEndpoint` | Worker | Where the runner reaches the portal, such as `http://portal:8080/`. |
+| `Runner:Endpoint` | Worker | Where the worker reaches the runner, such as `http://runner:8080/`. |
+| `Portal:Namespace` | All three | `packboat` for a new installation. See below. |
+
+`Identity:Authority` must be HTTPS. The three internal addresses may use HTTP only when the host is a container name without a dot, or this machine. Such a name doesn't exist on the internet. Anything else needs HTTPS, because tokens travel over it.
+
+## Names
+
+An installation puts its name in front of repositories in registries, in Azure's access rules, in Pulumi state and in the session cookie. `Portal:Namespace` is `packboat` for new installations. An installation that sets nothing keeps `nuplane`, so its images, access rules and state still match. Never change the setting afterwards.
+
+The code still uses Nuplane for namespaces, program files and the names of internal messages. Renaming those is a [separate item](../roadmap.md).
+
+## Not included
+
+Invitation mail. It needs a mail server, and the code that sends it expects Keycloak without `/identity` in its address. People get their account from `packboat user add`.
+
+## Evidence
+
+`dotnet test --project tests/Packboat.Tests` starts the runner in production mode and covers the internal addresses, the names in registries, access rules and Pulumi projects, and who publishes. Sending an image to a registry is not part of it. Before the design was approved, a throwaway setup ran all programs in production mode behind Caddy: signing in, backing up, deleting everything, restoring and signing in again worked. Building an image in that setup is part of the first release.

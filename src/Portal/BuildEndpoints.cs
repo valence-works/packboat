@@ -367,7 +367,7 @@ public static partial class BuildEndpoints
         var operation = await FindAsync(id, http, db, ct);
         if (operation is not { Kind: OperationKind.Plan, Status: OperationStatus.Succeeded }) return Results.NotFound();
         var input = await artifacts.OpenAsync(operation.OrganizationId, operation.ProjectId, id, "inputs.zip", ct);
-        return input is null ? Results.NotFound() : Results.Stream(input, "application/zip", "nuplane-build-inputs.zip");
+        return input is null ? Results.NotFound() : Results.Stream(input, "application/zip", "packboat-build-inputs.zip");
     }
 
     private static IResult Accepted(Operation op) =>

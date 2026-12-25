@@ -5,6 +5,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Nuplane.Portal.Persistence;
 using Nuplane.Portal.Worker;
+using Packboat.Tests.Support;
 
 namespace Packboat.Tests.Hosting;
 
@@ -22,10 +23,10 @@ public abstract class AzureProof : IDisposable
         if (string.IsNullOrEmpty(file)) Assert.Skip("Set PACKBOAT_AZURE_PROOF to run this test.");
         configuration = new ConfigurationBuilder().AddJsonFile(file!).Build();
         var id = Guid.Parse(configuration.GetSection("Cloud:Connections").GetChildren().Single().Key);
-        Connection = new CloudConnections(configuration, [new AzureCloudConnectionDefinition()])
+        Connection = new CloudConnections(configuration, [new AzureCloudConnectionDefinition(configuration)])
             .Find(Guid.Parse(configuration[$"Cloud:Connections:{id}:OrganizationId"]!), id)!;
         Input = new(configuration["Environment:Name"]!, Guid.Parse(configuration["Environment:Id"]!), configuration.GetValue<bool>("Environment:Postgres"));
-        Authentication = new(configuration, new Development());
+        Authentication = new(configuration, new HostEnvironment(Environments.Development));
         Provider = new(http, Authentication, new(configuration));
     }
 
@@ -40,14 +41,6 @@ public abstract class AzureProof : IDisposable
     {
         http.Dispose();
         GC.SuppressFinalize(this);
-    }
-
-    private sealed class Development : IHostEnvironment
-    {
-        public string EnvironmentName { get; set; } = Environments.Development;
-        public string ApplicationName { get; set; } = "Packboat.Tests";
-        public string ContentRootPath { get; set; } = "";
-        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = null!;
     }
 }
 

@@ -10,7 +10,7 @@ using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal.Runner;
 
-public sealed partial class ImageOperations(ArtifactPaths paths, string? registry)
+public sealed partial class ImageOperations(ArtifactPaths paths, string? registry, string registryNamespace = InstallationNamespace.Original)
 {
     private const string ShellSettings = "context/shells.json";
     private static readonly string[] RecipeFiles = ["recipe.json", "recipe.lock.json", ShellSettings, "NuGet.Config"];
@@ -324,7 +324,7 @@ public sealed partial class ImageOperations(ArtifactPaths paths, string? registr
         var buildId = input.ParentId!.Value;
         var archive = Path.Combine(Parent(input), "verified-image.tar");
         await DockerAsync(directory, ["load", "--input", archive], ct);
-        var repository = registryHost + "/nuplane/" + input.OrganizationId.ToString("N") + "/" + input.ProjectId.ToString("N");
+        var repository = registryHost + "/" + registryNamespace + "/" + input.OrganizationId.ToString("N") + "/" + input.ProjectId.ToString("N");
         if (input.Destination is { } destination)
         {
             if (!string.Equals(destination.Host, registryHost, StringComparison.OrdinalIgnoreCase) ||
