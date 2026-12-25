@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Nuplane.Portal.Persistence;
@@ -53,7 +54,8 @@ internal sealed class AzureFolders(AzureManagement azure, AzureCloudScope scope,
         foreach (var old in mine.Skip(Kept))
         {
             using var removed = await azure.SendAsync(HttpMethod.Delete, AzureManagement.Url($"{Shares}/{share}", Storage), null, ct, ("x-ms-snapshot", old));
-            await AzureManagement.RequireAsync(removed, "remove an old snapshot", ct);
+            // A repeated request finds nothing when the answer to the first one got lost.
+            if (removed.StatusCode != HttpStatusCode.NotFound) await AzureManagement.RequireAsync(removed, "remove an old snapshot", ct);
         }
     }
 }

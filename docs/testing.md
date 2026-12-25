@@ -10,7 +10,7 @@ One test creates an environment in a real subscription, stops the worker halfway
 
 `Packboat.Tests.Hosting.AzureApplicationProof` uses the same file and deploys three connected services to that environment. It updates them, tries a broken version, rolls back and removes them, while a visitor keeps requesting the site. It leaves its test secret and one file share in the environment. Set `Environment:Postgres` to `true` to add a PostgreSQL server to the environment and a fourth service that uses it.
 
-`Packboat.Tests.Hosting.AzureSnapshotProof` takes about a minute. It makes more snapshots of a share in that environment than Packboat keeps, and checks that only the oldest one goes.
+`Packboat.Tests.Hosting.AzureSnapshotProof` takes about a minute. It makes more snapshots of a share in that environment than Packboat keeps, and checks that only the oldest one goes. The share `proof-snapshots` stays for the next run.
 
 Another test runs only on request because it reads the published Orchard Core image from Docker Hub: `dotnet test --project tests/Packboat.Tests --explicit only --filter-class Packboat.Tests.Registry.OciRegistryTests`.
 
