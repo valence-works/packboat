@@ -1,8 +1,8 @@
+import { screenText } from './browser.mjs'
 import assert from 'node:assert/strict'
 import {randomBytes,randomUUID} from 'node:crypto'
 import {readFile,writeFile} from 'node:fs/promises'
 import {resolve} from 'node:path'
-import { screenText } from './browser.mjs'
 
 // The namespace operator supplies a disposable Postgres service and a scoped grant.
 // The runner gets no database administrator credentials or cluster-wide access.

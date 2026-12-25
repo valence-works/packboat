@@ -13,6 +13,7 @@ import { ApplicationTasks, badge, isTask } from './ApplicationTasks'
 import { VersionEditor } from './SavedApplications'
 import { EnvironmentSecrets } from './EnvironmentSecrets'
 import { EnvironmentSettings } from './EnvironmentSettings'
+import { EnvironmentValues } from './EnvironmentValues'
 import { versionRoute } from './definitions'
 import { accessLabel, MemberFacts } from './ApplicationComposer'
 import { Resources, BindingInspector } from './Resources'
@@ -35,16 +36,18 @@ export default function Applications({ organization, route, token, navigate, web
   const [removing, setRemoving] = useState<string>()
   const task = isTask(route.runtimeApplication) ? route.runtimeApplication : 'design'
   const id = isTask(route.runtimeApplication) ? undefined : route.runtimeApplication
-  const library = route.view === 'applications' && !id && task !== 'operate'
+  const values = !!id?.startsWith('values-')
+  // Design, Deploy and environment values work with saved versions. Only the runtime views need live observations.
+  const library = route.view === 'applications' && (values || !id && task !== 'operate')
   const items = library && sources?.canManage ? [] : all?.filter(o => !o.receipt.application.resourceOnly)
   const deploying = !!id?.startsWith('deploy-')
   const editing = id?.startsWith('extend-') ? id.slice(7) : undefined
   const version = deploying || !!id?.startsWith('version-')
   const secrets = id?.startsWith('secrets-')
   const settings = id?.startsWith('settings-')
-  const creating = id === 'gallery' || id === 'requirements' || secrets || settings || version || id === 'new' || id === 'image' || id === 'compose' || !!editing
+  const creating = id === 'gallery' || id === 'requirements' || secrets || settings || values || version || id === 'new' || id === 'image' || id === 'compose' || !!editing
   // Composing and saving need only a registry. Everything else on this page needs a deployment target.
-  const designing = id === 'gallery' || id === 'compose' || version && !deploying
+  const designing = id === 'gallery' || id === 'compose' || values || version && !deploying
   const location = (runtimeApplication?: string): WorkspaceLocation => ({ view:'applications', organization:organization.id, runtimeApplication })
   const parent = deploying || id==='image' || id==='requirements' ? 'deploy' : secrets || settings || !creating ? 'operate' : 'design'
   const select = (value?: string) => { setItems(undefined); navigate(location(value ?? parent)); setRefresh(x => x + 1) }
@@ -56,7 +59,6 @@ export default function Applications({ organization, route, token, navigate, web
     async function read() {
       try {
         const access = await request<RuntimeSources>(root + '/sources', { signal })
-        // Design and Deploy list saved versions. Only the runtime views need live observations.
         const observe = access.enabled && !(library && access.canManage)
         const groups = observe ? await request<Observation[]>(root + '/applications', { signal }) : []
         let available:Target[] = []
@@ -115,7 +117,7 @@ export default function Applications({ organization, route, token, navigate, web
   return <section className="pb-applications" aria-label="Applications">
     <header className="pa-row pc-heading"><div>
       {creating && <WorkspaceLink route={location(editing ?? parent)} navigate={navigate} className="pc-text">← {editing ? 'Application' : parent==='design' ? 'Design' : parent==='deploy' ? 'Deploy' : 'Operate'}</WorkspaceLink>}
-      <h1>{id === 'requirements' ? 'Import requirements' : secrets ? 'Shared secrets' : settings ? 'Shared settings' : editing ? 'Extend '+(selected?.receipt.application.name ?? 'application') : id === 'image' ? 'Deploy an image' :
+      <h1>{id === 'requirements' ? 'Import requirements' : values ? 'Environment values' : secrets ? 'Shared secrets' : settings ? 'Shared settings' : editing ? 'Extend '+(selected?.receipt.application.name ?? 'application') : id === 'image' ? 'Deploy an image' :
         deploying ? 'Deploy a version' : version ? 'Saved application' : id === 'gallery' || id === 'compose' ? 'Compose application' : creating ? 'Create application' : 'Applications'}</h1>
     </div>
       {webServers && !id && <WorkspaceLink route={location('server')} navigate={navigate} className="secondary">Web server</WorkspaceLink>}
@@ -141,6 +143,7 @@ export default function Applications({ organization, route, token, navigate, web
           destination={organization.role==='Owner' && sources.canManage ? destination : undefined} location={location} navigate={navigate}/>
       : id === 'requirements' ? <ApplicationImport owner={organization.role==='Owner'} client={{root,token}} sources={sources}
           status={placement=>navigate({view:'deployments',organization:organization.id,runtimePlacement:placement})}/>
+      : values ? <EnvironmentValues key={id} client={{root,token}} id={id!.slice(7)} organization={organization.id} navigate={navigate}/>
       : secrets ? organization.role === 'Owner' && environments.some(e=>e.id===id!.slice(8))
         ? <EnvironmentSecrets key={id} client={{root,token,environmentId:id!.slice(8)}} environments={environments}
             change={next=>select('secrets-'+next)} close={()=>select()}/>
@@ -244,6 +247,7 @@ function ApplicationDetail({item, items, web, client, organization, navigate, ca
         <div className="pa-actions">
           {app.definition && canManage && <WorkspaceLink className="pc-text" route={{view:'applications',organization:organization.id,
             runtimeApplication:versionRoute(app.definition)}} navigate={navigate}>From version {app.definition.version}</WorkspaceLink>}
+          {app.settingsVersion && <small>{app.environment?.name} values v{app.settingsVersion}</small>}
           {open >= 0 && <a className="secondary" href={'http://127.0.0.1:'+ports[open]+app.members[open].launch.appPath} target="_blank" rel="noreferrer">Open app ↗</a>}
           {canManage && !item.target && item.receipt.phase === 'Active' && states.every(s => s === 'Running') &&
             <WorkspaceLink className="secondary" route={{view:'applications',organization:organization.id,runtimeApplication:'extend-'+app.id}} navigate={navigate}>Add services</WorkspaceLink>}

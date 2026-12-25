@@ -1,3 +1,4 @@
+import {screenText} from './browser.mjs'
 import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
 import {randomBytes,createHash,X509Certificate} from 'node:crypto'
@@ -6,7 +7,6 @@ import {readFile,mkdir} from 'node:fs/promises'
 import {get} from 'node:https'
 import {resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import { screenText } from './browser.mjs'
 
 export async function startGateway({directory,runnerEnv,runnerPort,services,until,port}) {
   const storage=resolve(directory,'tls')

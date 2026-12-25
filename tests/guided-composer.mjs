@@ -1,8 +1,8 @@
+import { screenText } from './browser.mjs'
 import assert from 'node:assert/strict'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { screenText } from './browser.mjs'
 
 async function prepare(source,org,directory,docker,localImages) {
   assert.match(source.registry,/^127\.0\.0\.1:\d+$/)

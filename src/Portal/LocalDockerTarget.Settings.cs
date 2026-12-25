@@ -35,6 +35,9 @@ internal sealed partial class LocalDockerTarget
     private static IResult SettingsChanged() => Results.Conflict(new { error =
         "The environment, services or approved settings changed. Refresh and review again." });
 
+    private static IResult StartingValuesLost(string application) => Results.Conflict(new { error =
+        $"Packboat can’t find the values that {application} was deployed with. Remove it and deploy it again to use shared settings here." });
+
     private RolloutApproval Approval(HttpContext http)
     {
         var actor = (Membership)http.Items[typeof(Membership)]!;
@@ -101,7 +104,17 @@ internal sealed partial class LocalDockerTarget
             if (app.ResourceOnly) continue;
             if (app.Definition is not { } version || await LoadDefinition(org, version.Id, version.Version, db, ct) is not { } saved)
                 return SettingsChanged();
-            foreach (var service in saved.Definition.Services)
+            // Compare with what this deployment started with, not with values saved for the environment since.
+            var values = ApplicationSettings.Empty;
+            if (app.SettingsVersion is { } number)
+            {
+                if (app.Environment is not { } place || await LoadSettings(org, version.Id, place.Id, number, db, ct) is not { } used)
+                    return StartingValuesLost(app.Name);
+                values = used.Settings;
+            }
+            // A deployment always starts with every value. Without them the record of what it used is incomplete.
+            if (values.Resolve(saved.Definition) is not { Missing.Length: 0 } resolved) return StartingValuesLost(app.Name);
+            foreach (var service in resolved.Definition.Services)
             {
                 var member = app.Members.SingleOrDefault(m => m.Service == service.Name);
                 if (member?.Launch.Source?.Container is not { } container) return SettingsChanged();

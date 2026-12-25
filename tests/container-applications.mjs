@@ -1,7 +1,7 @@
+import { screenText } from './browser.mjs'
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { screenText } from './browser.mjs'
 
 export async function proveApplications({ owner, other, directory, root, read, password, mongo, notes, containers, volumes, docker }) {
   const org = owner.project.organizationId

@@ -92,6 +92,10 @@ export async function proveServer({owner,other,org,portalUrl,directory,docker,re
   if(!keep) {
     const unsuitable=await save('Needs storage',cafe,undefined,{mount:'/data'})
     assert.equal((await post('/server/review',edit('disk',unsuitable))).status(),409)
+    const unset=await save('Needs a value',cafe,undefined,{settings:[{name:'CURRENCY',value:null,secret:false}]})
+    const missing=await post('/server/review',edit('unset',unset))
+    assert.equal(missing.status(),409)
+    assert.match(await missing.text(),/CURRENCY/)
     const outside=await save('Outside allowed scope',{...cafe,repository:namespace+'-other/cafe'})
     assert.equal((await post('/server/review',edit('outside',outside))).status(),409)
   }

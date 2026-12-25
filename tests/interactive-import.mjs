@@ -1,7 +1,7 @@
+import { screenText } from './browser.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { screenText } from './browser.mjs'
 
 export async function exercise(url, info, {page, headers}) {
   const {org, placements} = JSON.parse(await readFile(info, 'utf8'))

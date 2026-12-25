@@ -5,7 +5,7 @@ import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
 import { ApplicationComposer } from './ApplicationComposer'
 import { message } from './application'
-import { deployRoute, versionPath, versionRoute, type SavedDefinition, type VersionRef } from './definitions'
+import { deployRoute, valuesRoute, versionPath, versionRoute, type SavedDefinition, type VersionRef } from './definitions'
 
 type Routes = {location:(id?:string)=>WorkspaceLocation; navigate:(next:WorkspaceLocation, replace?:boolean)=>void}
 type Summary = VersionRef & {name:string;createdUtc:string}
@@ -42,6 +42,7 @@ export function SavedApplications({root,location,navigate,deploy,deployable=true
             </div></div>
             <div className="pa-actions">
               {!deploy && <WorkspaceLink route={location(versionRoute(latest))} navigate={navigate} className="secondary">Open version</WorkspaceLink>}
+              {!deploy && <WorkspaceLink route={location(valuesRoute(latest.id))} navigate={navigate} className="secondary">Environment values</WorkspaceLink>}
               {deployable && <WorkspaceLink route={location(deployRoute(latest))} navigate={navigate} className={deploy?'primary':'pc-text'}>Deploy version</WorkspaceLink>}
             </div>
           </div>

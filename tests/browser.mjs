@@ -15,5 +15,6 @@ export async function launchBrowser(options = {}) {
     env: { ...process.env, PACKBOAT_TEST_BROWSER: browser } })
 }
 
-/** The text on the page for a failure report. Empty if it can't be read, so that the failure itself is kept. */
-export const screenText = (page, selector = 'main') => page.locator(selector).innerText({ timeout: 1500 }).catch(() => '')
+// For failure output only: never let a missing screen hide the original error.
+export const screenText = (page, part = 'main') => page.locator(part).innerText({ timeout: 2000 })
+  .catch(() => 'No screen to read at ' + page.url())

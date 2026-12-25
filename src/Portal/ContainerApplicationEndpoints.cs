@@ -20,7 +20,7 @@ internal interface IApplicationTarget
     Task<IResult> ListAsync(Guid org, CancellationToken ct);
     Task<IResult> InspectAsync(Guid org, SelectImage image, HttpContext http, CancellationToken ct);
     Task<IResult> ReviewAsync(Guid org, ApplicationDraft draft, HttpContext http, CancellationToken ct);
-    Task<IResult> ReviewDefinitionAsync(Guid org, SavedDefinition saved, DeploymentInputs input, HttpContext http, CancellationToken ct);
+    Task<IResult> ReviewDefinitionAsync(Guid org, DeployableDefinition version, DeploymentInputs input, HttpContext http, CancellationToken ct);
     Task<IResult> ApplyAsync(Guid org, ApplyApplication input, HttpContext http, CancellationToken ct);
     Task<IResult> ReviewBindingAsync(Guid org, Guid id, ReviewBinding input, HttpContext http, CancellationToken ct);
     Task<IResult> ApplyBindingAsync(Guid org, Guid id, ApplyApplication input, HttpContext http, CancellationToken ct);
