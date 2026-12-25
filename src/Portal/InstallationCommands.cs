@@ -29,6 +29,9 @@ internal static class InstallationCommands
     {
         switch (command)
         {
+            case "require-unused":
+                await InstallationData.RequireUnusedAsync(db, CancellationToken.None);
+                return 0;
             case "create-organization":
                 await InstallationData.CreateOrganizationAsync(db, issuer, PortalJson.Decode<FirstOwner>(await input.ReadToEndAsync()), CancellationToken.None);
                 return 0;

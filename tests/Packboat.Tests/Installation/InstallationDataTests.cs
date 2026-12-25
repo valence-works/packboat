@@ -37,6 +37,7 @@ public sealed class InstallationDataTests : IAsyncLifetime
     {
         FirstOwner owner = new("Acme", "subject-1", "Ann", "ann@example.com");
         await InstallationData.CreateOrganizationAsync(db, Address, owner, Stop);
+        db.ChangeTracker.Clear();
         await InstallationData.CreateOrganizationAsync(db, Address, owner, Stop);
         Assert.Equal((1, 1), (await db.Organizations.CountAsync(Stop), await db.Memberships.CountAsync(Stop)));
     }
@@ -53,17 +54,35 @@ public sealed class InstallationDataTests : IAsyncLifetime
         Assert.Equal((Address, "subject-2", "ann@example.com"), await db.Memberships.Select(row => ValueTuple.Create(row.Issuer, row.Subject, row.Email)).SingleAsync(Stop));
     }
 
-    [Fact]
-    public async Task An_organization_that_is_in_use_is_never_taken_over()
+    [Theory]
+    [InlineData("member")]
+    [InlineData("invitation")]
+    [InlineData("application")]
+    [InlineData("environment")]
+    public async Task An_organization_that_is_in_use_is_never_taken_over(string use)
     {
         await InstallationData.CreateOrganizationAsync(db, Address, new("Acme", "subject-1", "Ann", "ann@example.com"), Stop);
         var organization = (await db.Organizations.SingleAsync(Stop)).Id;
-        db.Memberships.Add(new Membership { OrganizationId = organization, Issuer = Address, Subject = "subject-2", Role = MembershipRole.Developer });
+        db.Add(use switch
+        {
+            "member" => new Membership { OrganizationId = organization, Issuer = Address, Subject = "subject-2", Role = MembershipRole.Developer },
+            "invitation" => new OrganizationInvitation { Id = Guid.NewGuid(), OrganizationId = organization, Email = "bo@example.com", TokenHash = "hash",
+                InvitedByIssuer = Address, InvitedBySubject = "subject-1", CreatedUtc = DateTime.UtcNow, ExpiresUtc = DateTime.UtcNow.AddDays(1) },
+            "application" => new ApplicationVersion { OrganizationId = organization, DefinitionId = Guid.NewGuid(), Version = 1, Name = "Shop", Document = "{}" },
+            _ => (object)new ServiceEnvironment { OrganizationId = organization, Id = Guid.NewGuid(), Name = "Test", NameKey = "TEST" }
+        });
         await db.SaveChangesAsync(Stop);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             InstallationData.CreateOrganizationAsync(db, Address, new("Acme", "subject-3", "Eve", "eve@example.com"), Stop));
-        Assert.Equal(2, await db.Memberships.CountAsync(Stop));
+        Assert.Equal(use == "member" ? 2 : 1, await db.Memberships.CountAsync(row => row.Subject != "subject-3", Stop));
+    }
+
+    [Fact]
+    public async Task An_installation_that_stopped_before_its_database_was_ready_can_be_repeated()
+    {
+        await db.Database.EnsureDeletedAsync(Stop);
+        await InstallationData.RequireUnusedAsync(db, Stop);
     }
 
     [Fact]

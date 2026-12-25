@@ -21,6 +21,13 @@ internal static class InstallCommand
         // After an attempt that didn't finish, Packboat itself uses the ports.
         await CheckAsync(installation.Started ? [] : https == HttpsFrom.Caddy ? [80, 443] : [8080, 8443], installation, ct);
 
+        if (installation.Started && File.Exists(Path.Combine(installation.Data("database"), "portal.db")))
+            try { await new Compose(installation).ChangeDatabaseAsync("require-unused", null, ct); }
+            catch (CommandException error)
+            {
+                throw new CommandException($"{error.Message}\nNothing was changed. If this Packboat worked before, add the line PACKBOAT_INSTALLED=yes to {installation.Folder}/.env.");
+            }
+
         Console.WriteLine($"\nInstalling Packboat {Installation.Version} in {installation.Folder}");
         await installation.WriteAsync(address, await Machine.DockerGroupAsync(ct), ct);
         await installation.ProtectDataAsync(ct);
@@ -38,8 +45,9 @@ internal static class InstallCommand
 
         installation.Settings["PACKBOAT_INSTALLED"] = "yes";
         installation.Save();
-        await Front.ReportAsync(address, ct);
+        // Waiting for the certificate can take minutes, and nobody sees the password again.
         UserCommands.ShowPassword(address, email, password);
+        await Front.ReportAsync(address, ct);
     }
 
     private static HttpsFrom AskHttps() => Questions.Ask(null, "--https", "Can people open this server from the internet? (yes/no)", value => value.Trim().ToLowerInvariant() switch

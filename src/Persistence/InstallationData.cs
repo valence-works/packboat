@@ -9,21 +9,30 @@ public sealed record FirstOwner(string Organization, string Subject, string Name
 /// <summary>What the packboat command changes in the database of an installation on one server. Every step can be repeated.</summary>
 public static class InstallationData
 {
-    /// <summary>
-    /// One server holds one organization. When an installation is repeated, the last answers count, so the organization of an earlier attempt goes.
-    /// </summary>
+    /// <summary>Refuses when people already work with this Packboat. Until then, an installation can be repeated.</summary>
+    public static async Task RequireUnusedAsync(PortalDb db, CancellationToken ct)
+    {
+        // An installation can also stop before the database has any tables.
+        if (!(await db.Database.GetAppliedMigrationsAsync(ct)).Any()) return;
+        if (await db.Memberships.CountAsync(ct) > 1 || await db.Invitations.AnyAsync(ct) || await db.Projects.AnyAsync(ct) ||
+            await db.Resources.AnyAsync(ct) || await db.ServiceEnvironments.AnyAsync(ct) || await db.ApplicationVersions.AnyAsync(ct) ||
+            await db.CloudOperations.AnyAsync(ct))
+            throw new InvalidOperationException("This Packboat is already in use, so it can't be installed again.");
+    }
+
+    /// <summary>One server holds one organization. When an installation is repeated, the last answers count.</summary>
     public static async Task CreateOrganizationAsync(PortalDb db, string issuer, FirstOwner owner, CancellationToken ct)
     {
-        if (await db.Memberships.CountAsync(ct) > 1 || await db.Projects.AnyAsync(ct))
-            throw new InvalidOperationException("This Packboat is already in use, so its organization stays as it is.");
+        await RequireUnusedAsync(db, ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var (name, slug) = (owner.Organization, Slug(owner.Organization));
+        var organization = await db.Organizations.Select(row => (Guid?)row.Id).SingleOrDefaultAsync(ct);
+        if (organization is null) db.Organizations.Add(new() { Id = (organization = Guid.NewGuid()).Value, Name = name, Slug = slug });
+        else await db.Organizations.ExecuteUpdateAsync(set => set.SetProperty(row => row.Name, name).SetProperty(row => row.Slug, slug), ct);
         await db.Memberships.ExecuteDeleteAsync(ct);
-        await db.Organizations.ExecuteDeleteAsync(ct);
-        var organization = new Organization { Id = Guid.NewGuid(), Name = owner.Organization, Slug = Slug(owner.Organization) };
-        db.Organizations.Add(organization);
         db.Memberships.Add(new Membership
         {
-            OrganizationId = organization.Id, Issuer = issuer, Subject = owner.Subject, Role = MembershipRole.Owner,
+            OrganizationId = organization.Value, Issuer = issuer, Subject = owner.Subject, Role = MembershipRole.Owner,
             DisplayName = owner.Name, Email = owner.Email
         });
         await db.SaveChangesAsync(ct);
