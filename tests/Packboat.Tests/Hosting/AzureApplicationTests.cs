@@ -269,7 +269,16 @@ public sealed class AzureApplicationRolloutTests
 
         // A failed attempt from an Azure registry doesn't look like somebody else's change either.
         await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, FromAzure(Release("broken")), second));
-        await RunAsync(AzureApplicationAction.Deploy, Release(), second);
+        var third = Release();
+        await RunAsync(AzureApplicationAction.Deploy, third, second);
+        Assert.Empty(Registries());
+
+        // A rollback sends no template, so the app still names the image of the failed attempt.
+        await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, FromAzure(Release("broken")), third));
+        await RunAsync(AzureApplicationAction.Rollback, second, third);
+        Assert.Equal("shop.azurecr.io", (string?)Assert.Single(Registries())!["server"]);
+
+        JsonArray Registries() => azure.Apps["orders-web"]["properties"]!["configuration"]!["registries"]!.AsArray();
 
         static AzureRelease FromAzure(AzureRelease release) =>
             release with { Services = [.. release.Services.Select(service => service with { Image = service.Image.Replace("docker.io", "shop.azurecr.io") })] };
