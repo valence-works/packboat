@@ -83,6 +83,8 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
                     foreach (var (field, content) in fields) known[field] = content?.DeepClone();
                 else current[key] = value?.DeepClone();
             if (Active(name).SelectMany(revision => needs[revision]).Except(Secrets(name)).Any()) throw new InvalidOperationException("A running revision lost its secret.");
+            if (change is null && body["properties"]!["template"] is null && References(app["properties"]!["template"]!["containers"]![0]!).Except(Secrets(name)).Any())
+                throw new InvalidOperationException("The last template lost its secret.");
             if (body["properties"]!["template"] is { } template)
             {
                 app["properties"]!["template"] = template.DeepClone();
@@ -170,7 +172,7 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
         var container = properties["template"]!["containers"]![0]!;
         images[revision] = (string)container["image"]!;
         volumes[revision] = container["volumeMounts"] is null ? null : (string)properties["template"]!["volumes"]![0]!["storageName"]!;
-        needs[revision] = [.. container["env"]!.AsArray().Select(row => (string?)row!["secretRef"]).OfType<string>()];
+        needs[revision] = [.. References(container)];
         properties["latestRevisionName"] = revision;
     }
 
@@ -194,6 +196,9 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
             }
         };
     }
+
+    private static IEnumerable<string> References(JsonNode container) =>
+        container["env"]!.AsArray().Select(row => (string?)row!["secretRef"]).OfType<string>();
 
     private IEnumerable<string> Secrets(string app) =>
         apps[app]["properties"]!["configuration"]!["secrets"]!.AsArray().Select(secret => (string)secret!["name"]!);

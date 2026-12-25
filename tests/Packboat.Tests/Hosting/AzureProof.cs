@@ -92,6 +92,8 @@ public sealed class AzureApplicationProof(ITestOutputHelper output) : AzureProof
         Assert.Empty(summary.NewResources!);
         environment = await Provider.ProvisionEnvironmentAsync(Connection, Input, Guid.NewGuid(), plan, Stop);
         var (first, second) = (await ReleaseAsync("first"), await ReleaseAsync("second"));
+        using var visiting = CancellationTokenSource.CreateLinkedTokenSource(Stop);
+        Task<(int Visits, List<string> Failures)>? visitors = null;
         try
         {
             // A first version that fails opens nothing and is no reason to refuse the next one.
@@ -113,8 +115,7 @@ public sealed class AzureApplicationProof(ITestOutputHelper output) : AzureProof
             kept = "store/" + (string?)(await stored.Content.ReadFromJsonAsync<JsonObject>(Stop))?["hash"];
 
             // Visitors must not notice an update or a failure.
-            using var visiting = CancellationTokenSource.CreateLinkedTokenSource(Stop);
-            var visitors = VisitAsync(address, visiting.Token);
+            visitors = VisitAsync(address, visiting.Token);
             await RunAsync(AzureApplicationAction.Deploy, second, first);
             await ExpectAsync(address, "second");
             var broken = Broken(await ReleaseAsync("broken"));
@@ -126,14 +127,17 @@ public sealed class AzureApplicationProof(ITestOutputHelper output) : AzureProof
             await ExpectAsync(address, "first");
             Assert.Equal("kept", await Http.GetStringAsync(address + kept, Stop));
             await visiting.CancelAsync();
-            var (visits, failures) = await visitors;
-            output.WriteLine($"{visits} visits, failed: {string.Join(", ", failures)}");
-            Assert.Empty(failures);
+            Assert.Empty((await visitors).Failures);
 
             var (_, again) = await Provider.PreviewEnvironmentAsync(Connection, Input, Stop);
             Assert.Equal(["Same"], again.Changes.Keys);
         }
-        finally { await RunAsync(AzureApplicationAction.Remove, null, first); }
+        finally
+        {
+            await visiting.CancelAsync();
+            if (visitors is not null) await visitors;
+            await RunAsync(AzureApplicationAction.Remove, null, first);
+        }
         // The files are still there for a new deployment.
         try
         {
@@ -206,6 +210,7 @@ public sealed class AzureApplicationProof(ITestOutputHelper output) : AzureProof
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
             catch (HttpRequestException error) { failures.Add(error.Message); }
         }
+        output.WriteLine($"{visits} visits, failed: {string.Join(", ", failures)}");
         return (visits, failures);
     }
 }
