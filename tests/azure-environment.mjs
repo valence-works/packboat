@@ -120,7 +120,7 @@ export async function proveAzureEnvironment({ owner, outsider, org, portalUrl, d
   await button('Discard').click()
   await add()
   await button('Approve and create').click()
-  await row('Production').getByText('It has a PostgreSQL server.', { exact: false }).waitFor()
+  await row('Production').getByText('It has a PostgreSQL server and file storage.', { exact: false }).waitFor()
   assert.equal(await button('Add PostgreSQL').count(), 0, 'Staging stands for the environments that can not get one')
   assert.match((await (await post(owner, `/${created.id}/postgres`)).json()).error, /created before Packboat had databases/)
   assert.equal((await post(owner, `/${(await read()).operations[0].id}/postgres`)).status(), 409)

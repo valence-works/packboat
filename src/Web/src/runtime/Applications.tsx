@@ -15,7 +15,7 @@ import { ApplicationList, badge, NotRunning } from './ApplicationList'
 import { VersionEditor } from './VersionEditor'
 import { EnvironmentSecrets } from './EnvironmentSecrets'
 import { EnvironmentSettings } from './EnvironmentSettings'
-import { azurePlace, azureStatus, useAzure } from './azurePlaces'
+import { azurePlace, azureStatus, azureVersion, useAzure } from './azurePlaces'
 import { EnvironmentValues } from './EnvironmentValues'
 import { azureRoute, deployRoute, versionPath, versionRoute, type Coverage, type SavedDefinition, type VersionRef, type VersionSummary } from './definitions'
 import { accessLabel, MemberFacts } from './ApplicationComposer'
@@ -258,7 +258,7 @@ export default function Applications({ organization, route, token, navigate, web
               {target?.name ?? sources.target}{app.definition && ' · v'+app.definition.version}{' '}{badge(status)}
             </WorkspaceLink>)}
           {inAzure.map(row => <WorkspaceLink key={row.environmentId} route={location(azureRoute())} navigate={navigate} className="secondary">
-            {azurePlace(row)}{row.current && ' · v'+row.current.version.version}{' '}{badge(azureStatus(row))}</WorkspaceLink>)}
+            {azurePlace(row)}{azureVersion(row) && ' · v'+azureVersion(row)}{' '}{badge(azureStatus(row))}</WorkspaceLink>)}
         </nav>}
         {selected ? <ApplicationDetail key={selected.receipt.application.id + selected.receipt.application.revision} item={selected} items={items} web={web} history={history} place={selected.target?.name ?? sources.target} client={{root,token,target:selected.receipt.application.environment ? undefined : selected.target?.id,
           environmentId:selected.receipt.application.environment?.id}} organization={organization}
