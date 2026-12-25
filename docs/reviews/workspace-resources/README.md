@@ -54,7 +54,7 @@ Two independently deployed applications can share the cost and maintenance of on
 ## Try it locally
 
 1. Open **Workbench → Resources → Create resource**. Enter a new network name such as `team-data`, set a unique administrator password and keep it for the retained volume. Review the image and storage, then deploy. Wait for **Running**.
-2. Open **Applications → Compose application**. In the local pilot select **Local development registry**, enter `harbor-notes:bindings` and choose **Inspect**. Give the service a unique name such as `notes-a`. Select **Local HTTP**, port `8080` and readiness path `/notes`. That path reads the database.
+2. Open **Applications → New application**. In the local pilot select **Local development registry**, enter `harbor-notes:bindings` and choose **Inspect**. Give the service a unique name such as `notes-a`. Select **Local HTTP**, port `8080` and readiness path `/notes`. That path reads the database.
 3. Choose **Add resource**, select `team-data`, enter `notes` for the database name and keep the `MONGO_` prefix. Choose **Connect resource → Review deployment → Deploy application**. For a dedicated server, select the new provider option instead.
 4. Repeat with `notes-b` and the same workspace resource. Open both apps and write different notes. **Resources** lists both connections. Expand each database label for its full identifier. Use the application links to inspect each consumer.
 5. On the first application's connection choose **Change binding** and enter `archive`. Check the impact, apply and reopen the app at its current address. **Restore previous database** reconnects the original data after review. Keeping the same name rotates credentials. No data is copied.

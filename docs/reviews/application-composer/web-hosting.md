@@ -2,14 +2,14 @@
 
 A deployment manager wants two unrelated web applications to have stable addresses on this computer. The operator enables a loopback-only gateway once. Each application stays off the gateway until someone reviews and confirms a hostname. A hostname belongs to the local deployment environment and stays out of images and portable application definitions.
 
-    Applications → Operate → Local websites
+    Applications → Local websites
         Connect website → choose a subdomain and running HTTP service → review → confirm
         Open website → check the app and release in the browser
         Switch deployment → review → switch → check the previous deployment is retained
         Roll back → review → restore the prior destination
         Disconnect → review → remove the deployment independently
 
-Operate shows both destinations side by side. A deployment's detail view links back to the same controls. Viewers can inspect the routes. Managers can change them. Back preserves an edit, Cancel discards it and a failed review leaves the form open.
+Applications shows both destinations side by side. A deployment's detail view links back to the same controls. Viewers can inspect the routes. Managers can change them. Back preserves an edit, Cancel discards it and a failed review leaves the form open.
 
 ## Try it locally
 
@@ -23,7 +23,7 @@ npm --prefix src/Web run test:e2e -- Sqlite --web-hosting --keep-preview --show-
 
 The preview builds the [sample images](../../../samples/web-hosting/Dockerfile) in Docker, pushes to a disposable registry on loopback and deploys three independent applications through Packboat. It opens an isolated browser with a ready-to-use local workspace and two sites. Only the first two deployments have website addresses. Ports vary per run. Use the printed links for this run.
 
-1. In **Applications → Operate**, open **North Pier Café** and **Wheelhouse Cycles** via their hostname links. Check the almond croissant and use the bicycle repair calculator.
+1. In **Applications**, open **North Pier Café** and **Wheelhouse Cycles** via their hostname links. Check the almond croissant and use the bicycle repair calculator.
 2. On the café card choose **Switch deployment** and select **North Pier Café v2**. Review the current and replacement services, then confirm. Refresh the same café URL to see pistachio brioche. Check the bike shop independently.
 3. Choose **Roll back** to return to the first menu. **Release previous** frees the spare deployment for removal. Both operations require review.
 4. **Disconnect** removes the address and releases the deployments. It leaves containers and data in place. To connect again, choose **Connect website**, enter just `cafe`, select the first café deployment, review and confirm. To remove an unused deployment open it under **Application deployments**.

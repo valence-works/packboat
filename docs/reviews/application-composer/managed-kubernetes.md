@@ -17,7 +17,7 @@ PACKBOAT_TEST_KIND_SUBNET=10.228.221.0/24 PACKBOAT_PILOT_SUBNET_SERVICES=10.239.
 
 Open the printed **Harbor Supply preview** link in a private window. Use the local pilot owner account. The preview has already deployed v1 twice.
 
-1. Choose **Kubernetes** under **Deployment target**. Select **documents** on the canvas and choose **primary-store · Read and write**. Check **Keep services running on Kubernetes**. This affects this deployment only. Use it for long-running services that can safely restart.
+1. Choose **Deploy…**, then **Kubernetes**. Under **documents**, choose **primary-store · Read and write**. Check **Keep services running on Kubernetes**. This affects this deployment only. Use it for long-running services that can safely restart.
 2. Select **Review deployment**. Check the namespace, CPU and memory, the three images, their pull method, and which database will be retained. Choose **Back to editing** to leave the existing deployment alone. **Deploy application** creates another deployment, which can use the same database.
 3. In **Applications**, switch between deployments. Open the two URLs printed for one target, Order Desk first and Dispatch Board second. Place an order. Refresh the desk and find the same ID on the board. The other target should have its own history.
 4. Stop the preview with Ctrl+C. Operator port forwards are loopback-only and temporary. Omitting `--keep-preview` runs the full removal and redeployment checks, saves evidence under `.artifacts/tests` and tears down the disposable cluster. Retention covers application removal within the namespace. Deleting the test cluster also deletes its test data.

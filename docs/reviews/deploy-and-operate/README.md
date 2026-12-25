@@ -1,0 +1,47 @@
+# Deploy and Operate
+
+**User:** a developer who has designed an application and wants it running, and later wants to know whether it still is.
+
+**Journey:** open the application, choose **Deploy…**, answer where it should run, supply what is missing, review and deploy. The running copy then opens on the same canvas, with its place, health and address beside it.
+
+**Layout:** Applications shows one list with every application, its latest version and where it runs. Inside an application, **Design**, **Deploy** and **Operate** are three views of the same thing. Deploy asks the question on the left and shows what will be created on the right. Operate shows the canvas on the left and the details on the right. Both stack on narrow screens.
+
+This replaces the three task pages described in [Applications by task](../application-composer/tasks.md). They made people choose a task before they chose an application.
+
+## Decisions
+
+- **One button deploys.** **Deploy…** saves the design first when it changed, so a deployment always comes from a known version.
+- **Where comes before what.** Docker, a named environment and Kubernetes are one list of places. Changing the place clears secrets, storage and server choices.
+- **Reviewing stays a separate step.** Nothing starts until **Deploy application**.
+- **Less common ways to start** stay as links below the list: templates, a single image, imported requirements, examples.
+
+## States
+
+- A saved application that runs nowhere shows **Not running**. It shows **Status unknown** when the runner can't be reached, and the list and designs stay usable.
+- Without a local runner, Deploy explains what is missing and links to the web server when there is one.
+- Viewers can open running applications but don't see designs or deployment controls.
+- Several running copies of one application get links to each other.
+- Old Design, Deploy and Operate bookmarks open the list.
+
+## Acceptance criteria
+
+- An unsaved design can be deployed without choosing **Save version** first.
+- The review names the exact version, place, images and connections.
+- A running application links to the version it came from and to the other versions.
+- The pages work by keyboard and fit at 320 px.
+
+## Limits
+
+- Deploying another version creates a second copy beside the running one. Replacing a running copy in place isn't supported yet.
+- A single image, templates and extending a running application skip the version and go straight to the review.
+- Linux web servers keep their own page.
+
+## Signed-in evidence
+
+The Applications journeys in [README](../../../README.md#exercise-the-first-slice) cover these screens on SQLite with Docker. The Kubernetes journeys and the requirements import were updated to match but not run.
+
+![Choosing where an application runs](deploy.png)
+
+![A running application](operate.png)
+
+![The same application at 320 px](operate-mobile.png)

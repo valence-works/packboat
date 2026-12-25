@@ -93,7 +93,7 @@ CMD ["node","/relay.mjs"]
     await button('Apply connection').press('Enter')
   }
   // A saved version opens with nothing selected.
-  const openBlock = name => page.getByRole('group',{name:'Application diagram'}).getByRole('button',{name:new RegExp('^'+name+' ')}).click()
+  const openBlock = name => page.getByRole('group',{name:'Application diagram'}).getByRole('button',{name:new RegExp('^'+name+' (?!→)')}).click()
   const screen = async name => {
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth))
     await page.screenshot({path:resolve(directory,name+'.png'),fullPage:true})

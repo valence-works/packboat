@@ -4,15 +4,21 @@ Everything on this page is on `main`. Unless a section says otherwise, it merged
 
 Keep only the current work here. When a delivery is no longer current, move its section to the top of the [delivery history](history.md).
 
+## Deploy and Operate
+
+**Applications** is now one list of designs with the places they run. Inside an application, Design, Deploy and Operate are views of the same thing. **Deploy…** saves a changed design first, then asks where it should run. Running applications open on the same canvas, with status, address and versions beside it. This replaces the three separate task pages. No API or stored data changed.
+
+Deploying another version still creates a second copy. Replacing a running copy in place is not supported. The Kubernetes journeys were updated but not run. [Design, evidence and limits](../reviews/deploy-and-operate/README.md)
+
 ## Application canvas
 
-**Compose application** now opens on the canvas. A list on the left holds services built here, apps, databases and message brokers. Select or drag one to add it, drag a block's handle to connect it, and move blocks freely. The inspector opens only for the selected service and keeps image details under **Advanced**. Each kind of service has its own icon. Removing a service can be undone.
+**New application** opens on the canvas. A list on the left holds services built here, apps, databases and message brokers. Select or drag one to add it, drag a block's handle to connect it, and move blocks freely. The inspector opens only for the selected service and keeps image details under **Advanced**. Each kind of service has its own icon. Removing a service can be undone.
 
 Positions are saved beside the version in `ApplicationVersions.Layout`, keyed by service name. They are not part of the version's document, so moving a block changes neither the version nor a deployment. On a local development registry, images published from **Build** are now an authorized source (`built`), so they can be composed and deployed without a grant. [Design, evidence and limits](../reviews/application-canvas/README.md)
 
 ## Shorter menu
 
-The header now has four areas: Build, Applications, Environments and Settings. They replace nine side-menu links and three header links. This was the first of three steps towards a canvas-first composer. New Deploy and Operate screens follow the canvas. [Design and evidence](../reviews/shorter-menu/README.md)
+The header now has four areas: Build, Applications, Environments and Settings. They replace nine side-menu links and three header links. This was the first of three steps towards a canvas-first composer. [Design and evidence](../reviews/shorter-menu/README.md)
 
 ## Composing without a local runner
 
@@ -47,12 +53,6 @@ The [walkthrough and signed-in checks](../reviews/application-composer/web-hosti
 [Try the gallery and inspect the local evidence](../reviews/application-composer/service-gallery.md). Product revision `35e401e` adds a searchable gallery to Design and the existing composer. Operator profiles expand into ordinary saved services, settings and connections. Deployment credentials stay outside the version. The local sample includes an ASP.NET Core API and worker, a managed PostgreSQL resource, a RabbitMQ broker and a Redis cache.
 
 One saved Orders version processed real orders independently on Docker and local Kubernetes. The checks cover incompatible wiring, database reads after cache loss, and processing a new order after restart. The operator supplied the namespace database. Public routing, domain automation, a vendor marketplace and production operations remain separate. No publishing or staging changes.
-
-## Design, Deploy and Operate · local Applications pilot
-
-[Try the three tasks and review the local checks](../reviews/application-composer/tasks.md#try-it-locally). Product commit `a13c912` separates the Applications home into three bookmarkable views. Design opens the composer and saved versions. Deploy asks for a destination and outstanding inputs for an exact version, with direct image and ACS import paths. Operate lists deployments by target and health, links back to their source versions and keeps imported placements accessible. The workspace menu collapses on small Applications screens.
-
-The saved design, deployment review, target adapters and lifecycle actions keep their existing contracts. The combined editor remains available. The separate Deployments page still handles placement receipts and advanced standalone operations. This is local work with no publication or cloud rollout.
 
 ## Application inputs and task navigation · local pilot
 

@@ -1,11 +1,11 @@
 # Reusing a Packboat application
 
-A version saves the design without deploying it. You can also deploy directly without saving. The [architecture decision](../../product/decisions/0009-application-definitions.md) describes how this relates to Score and ACS.
+A version saves the design without deploying it. **Deploy…** saves it first when it changed. The [architecture decision](../../product/decisions/0009-application-definitions.md) describes how this relates to Score and ACS.
 
-1. Open **Applications → Deploy an image** or **Compose application**. Inspect the image for each service. Choose the ports, settings, connections and mount paths you need. Mark sensitive settings **Secret**. Anyone with workspace deployment access can read ordinary saved settings.
+1. Open **Applications → Deploy an image** or **New application**. Inspect the image for each service. Choose the ports, settings, connections and mount paths you need. Mark sensitive settings **Secret**. Anyone with workspace deployment access can read ordinary saved settings.
 2. For a database, choose **Add resource**, then **Choose the server at deployment** and a provider. Name the requirement, for example `documents`. You can also start with a server selected. The actual server and its credentials stay out of the saved version.
-3. Choose **Save version**. You can keep editing and review directly. Returning to **Applications** shows the newest saved version and a list of earlier versions.
-4. Choose **Open version**. Under **Still needed**, choose a secret, volume or server to configure it. A MongoDB requirement can use a compatible running workspace server or a dedicated server. Review the resolved images, startup order, resources and settings before deploying.
+3. Choose **Save version**. You can keep editing. **Applications** shows the newest saved version, with older ones under **Earlier versions**.
+4. Open the application and choose **Deploy…**. Pick where it should run and supply each secret, volume and server listed under **Still needed**. A MongoDB requirement can use a compatible running workspace server or a dedicated server. Review the resolved images, startup order, resources and settings before deploying.
 5. Saving structural edits appends a version. If someone else has already saved a newer version, your current edits stay on screen. Only the latest version accepts another revision. An earlier version can still be reviewed and deployed with its original image pins.
 
 ![A named database requirement waiting for a deployment assignment](version-resource.png)

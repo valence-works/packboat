@@ -14,7 +14,7 @@ Check with the two real shared and split exports, an independent descriptor, a m
 
 [Applications](inputs-applications.png) · [Service settings](inputs-typed.png) · [PostgreSQL review](inputs-review.png)
 
-* **Design → Compose application**. Select **Order Desk**. If the inspector asks for a provider, choose **Back to service**. Expand the workspace descriptor to inspect its requirements and offers. Change **Worker threads** to 2, then reset it. Add a description for another image through **Image catalog**.
+* **Applications → New application**. Select **Order Desk**. If the inspector asks for a provider, choose **Back to service**. Expand the workspace descriptor to inspect its requirements and offers. Change **Worker threads** to 2, then reset it. Add a description for another image through **Image catalog**.
 * **Deploy → Import requirements**. Compare the [shared file](../requirements-import/application-requirements.json) and the [split file](../requirements-import/split-requirements.json). Both name the same image. Only the latter assigns Decisions to a second logical connection. Select the shared file, choose an open local placement and review the physical assignment. Cancel preserves the selection. Only **Deploy application** starts the workload.
 * **Operate → View deployments**. Inspect the result or revisit the placement from Applications. The combined preview authorizes the shared example. The split example needs an additional operator assignment for deployment.
 

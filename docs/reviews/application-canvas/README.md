@@ -2,7 +2,7 @@
 
 **User:** a .NET developer who wants to run a service they built together with the database, broker or other services it needs.
 
-**Journey:** open **Compose application**, add your own service, add what it needs, connect them, and save a version or review the deployment. The first two steps need no image reference, port or digest.
+**Journey:** open **New application**, add your own service, add what it needs, connect them, and save a version or review the deployment. The first two steps need no image reference, port or digest.
 
 **Layout:** services to add on the left, the canvas in the middle, and an inspector on the right only while something is selected. Below 890 px these stack. Below 530 px the blocks become a list, because there is no room to place them.
 
