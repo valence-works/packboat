@@ -1,15 +1,23 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Nuplane.Portal.Persistence;
 using Pulumi.Automation;
+using Pulumi.Automation.Commands.Exceptions;
+using Pulumi.Automation.Events;
 
 namespace Nuplane.Portal.Worker;
 
 /// <summary>One Pulumi stack for one approved resource. The project and stack names locate saved state, so they must never change.</summary>
 internal sealed record PulumiStack(string Project, string Name, string Subject, PulumiFn Program, Dictionary<string, string?> ProviderEnvironment)
 {
-    /// <summary>Turns a logical resource name into what a reviewer reads. Resources without a description stay in the totals only.</summary>
-    public Func<string, (string Kind, string Name)?>? Describe { get; init; }
+    /// <summary>What each logical resource is in the cloud. Resources that are not listed stay in the preview's totals only.</summary>
+    public IReadOnlyDictionary<string, PulumiResource>? Resources { get; init; }
 }
+
+/// <param name="Id">The provider's ID. It is known in advance, so an interrupted run can find what it already created.</param>
+internal sealed record PulumiResource(string Kind, string Name, string Id);
 
 /// <summary>Previews a stack, then applies exactly the plan that was previewed.</summary>
 internal sealed class PulumiStacks(IConfiguration configuration)
@@ -20,23 +28,26 @@ internal sealed class PulumiStacks(IConfiguration configuration)
         try
         {
             using var stack = await StackAsync(definition, directory.FullName, ct);
+            // An interrupted run leaves creations behind that Pulumi started but never saw finish.
+            if (Pending(await ExportAsync(stack, ct)).Length > 0) await RefreshAsync(definition, stack, ct);
             var planPath = Path.Combine(directory.FullName, "preview.json");
             var resources = new List<CloudPreviewResource>();
-            var preview = await stack.PreviewAsync(new PreviewOptions
+            var preview = await RunAsync(definition, report => stack.PreviewAsync(new PreviewOptions
             {
                 Plan = planPath, Refresh = true,
                 OnEvent = change =>
                 {
-                    if (change.ResourcePreEvent?.Metadata is { Op: OperationType.Create } step && definition.Describe?.Invoke(step.Urn[(step.Urn.LastIndexOf("::", StringComparison.Ordinal) + 2)..]) is { } resource)
+                    report(change);
+                    if (change.ResourcePreEvent?.Metadata is { Op: OperationType.Create } step && Resource(definition, step.Urn) is { } resource)
                         resources.Add(new(resource.Kind, resource.Name));
                 }
-            }, ct);
+            }, ct));
             if (preview.ChangeSummary.Keys.Any(change => change is not (OperationType.Create or OperationType.Same or OperationType.Read)))
                 throw new CloudOperationException($"The preview would change existing infrastructure. Review the {definition.Subject} stack with your administrator.");
             var settings = await stack.Workspace.GetStackSettingsAsync(stack.Name, ct);
             var approval = new PulumiApproval(await File.ReadAllTextAsync(planPath, ct), settings);
             return (PortalJson.Encode(approval), new(preview.ChangeSummary.ToDictionary(change => change.Key.ToString(), change => change.Value),
-                definition.Describe is null ? null : resources));
+                definition.Resources is null ? null : resources));
         }
         finally { directory.Delete(recursive: true); }
     }
@@ -60,12 +71,88 @@ internal sealed class PulumiStacks(IConfiguration configuration)
                 if (approval.Settings is not null) await stack.Workspace.SaveStackSettingsAsync(stack.Name, approval.Settings, ct);
                 var planPath = Path.Combine(directory.FullName, "approved.json");
                 await File.WriteAllTextAsync(planPath, approval.Plan, ct);
-                outputs = (await stack.UpAsync(new UpOptions { Plan = planPath, Message = message, ShowSecrets = false }, ct)).Outputs;
+                // The preview compared the plan with what really exists, so compare the same way here.
+                await RefreshAsync(definition, stack, ct);
+                outputs = (await RunAsync(definition, report => stack.UpAsync(new UpOptions
+                {
+                    Plan = planPath, Message = message, ShowSecrets = false, OnEvent = report
+                }, ct))).Outputs;
             }
             return name => outputs.TryGetValue(name, out var output) && output is { IsSecret: false, Value: string value } ? value :
                 throw new InvalidDataException($"The Pulumi stack did not produce {name}.");
         }
         finally { directory.Delete(recursive: true); }
+    }
+
+    /// <summary>Updates the saved state to what exists, including what an interrupted run was still creating.</summary>
+    private static async Task RefreshAsync(PulumiStack definition, WorkspaceStack stack, CancellationToken ct)
+    {
+        try { await RefreshAsync(); }
+        catch (ConcurrentUpdateException)
+        {
+            // The database lets one worker at a time work on a stack, so this lock belongs to a run that was interrupted.
+            await stack.CancelAsync(ct);
+            await RefreshAsync();
+        }
+
+        async Task RefreshAsync()
+        {
+            await AdoptPendingAsync(definition, stack, ct);
+            await RunAsync(definition, report => stack.RefreshAsync(new RefreshOptions { ShowSecrets = false, OnEvent = report }, ct));
+        }
+    }
+
+    /// <summary>
+    /// Records what an interrupted run was creating as if it exists. The refresh that follows reads it from the cloud, and
+    /// drops it when it isn't there. Pulumi's own option for this (ImportPendingCreates) forgets the resource in version 3.278.
+    /// </summary>
+    private static async Task AdoptPendingAsync(PulumiStack definition, WorkspaceStack stack, CancellationToken ct)
+    {
+        var state = await ExportAsync(stack, ct);
+        var pending = Pending(state);
+        if (pending.Length == 0) return;
+        var deployment = state["deployment"]!;
+        foreach (var operation in pending)
+        {
+            var resource = operation["resource"]!.DeepClone().AsObject();
+            if (Resource(definition, (string)resource["urn"]!) is not { } known) continue;
+            resource["id"] = known.Id;
+            deployment["resources"]!.AsArray().Add(resource);
+        }
+        deployment["pending_operations"] = null;
+        await stack.ImportStackAsync(StackDeployment.FromJsonString(state.ToJsonString()), ct);
+    }
+
+    private static async Task<JsonNode> ExportAsync(WorkspaceStack stack, CancellationToken ct) =>
+        JsonNode.Parse((await stack.ExportStackAsync(ct)).Json.GetRawText())!;
+
+    private static JsonNode[] Pending(JsonNode state) => state["deployment"]?["pending_operations"] is not JsonArray pending ? [] :
+        pending.OfType<JsonNode>().Where(item => (string?)item["type"] == "creating").ToArray();
+
+    private static PulumiResource? Resource(PulumiStack definition, string urn) =>
+        definition.Resources?.GetValueOrDefault(urn[(urn.LastIndexOf("::", StringComparison.Ordinal) + 2)..]);
+
+    /// <summary>Runs a Pulumi command and turns the first error about a resource into a reason that an owner can act on.</summary>
+    private static async Task<T> RunAsync<T>(PulumiStack definition, Func<Action<EngineEvent>, Task<T>> run)
+    {
+        var errors = new ConcurrentQueue<DiagnosticEvent>();
+        try
+        {
+            return await run(change =>
+            {
+                if (change.DiagnosticEvent is { Severity: "error" } error) errors.Enqueue(error);
+            });
+        }
+        catch (Exception error) when (error is not (OperationCanceledException or ConcurrentUpdateException))
+        {
+            var messages = errors.Where(item => item.Urn is { Length: > 0 } urn && !urn.Contains("::pulumi:pulumi:Stack::", StringComparison.Ordinal))
+                .Select(item => (item.Urn, Text: Regex.Replace(item.Message, @"<\{%.*?%\}>|\s+", match => match.Value[0] == '<' ? "" : " ").Trim())).ToArray();
+            if (messages.Any(item => item.Text.Contains("not allowed by the plan", StringComparison.Ordinal)))
+                throw new CloudOperationException($"The infrastructure of this {definition.Subject} changed after the plan was made. Request a new plan.");
+            // The engine also complains about everything that depended on the failed resource.
+            if (messages.FirstOrDefault(item => !item.Text.StartsWith("expected resource operations", StringComparison.Ordinal)) is not { Urn: { } failed } first) throw;
+            throw new CloudOperationException($"{Resource(definition, failed)?.Kind ?? "A resource"} could not be created. {first.Text}");
+        }
     }
 
     private sealed record PulumiApproval(string Plan, StackSettings? Settings);

@@ -30,5 +30,5 @@ public sealed record CloudPreviewResource(string Kind, string Name);
 public sealed record RegistryProvisionResult(string Host, string ResourceId);
 public sealed record DeploymentInput(Guid ProjectId, Guid PublicationId, Guid RegistryId, string Image, string Digest, string? PreviousVersion = null, string? PreviousRevision = null);
 public sealed record DeploymentResult(string Revision, string Image);
-// EnvironmentId is fixed when the preview is requested, so a repeated attempt continues with the same Azure resources.
+// Both are fixed at the first request, so a repeated attempt continues with the same Azure resources, also after a rename.
 public sealed record EnvironmentProvisionInput(string Name, Guid EnvironmentId);

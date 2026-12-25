@@ -13,6 +13,7 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
     private const string WriterRole = "2a1e307c-b015-4ebd-883e-5b7698a07328";
     private const string ReaderRole = "b93aa761-3e63-49ed-ac28-beffa264f7ac";
     private readonly AzureContainerApp app = new(http);
+    private readonly AzureEnvironmentState environments = new(http, TimeSpan.FromSeconds(10));
 
     public async Task<(string Plan, CloudPreview Summary)> PreviewRegistryAsync(CloudConnection connection, RegistryProvisionInput input, CancellationToken ct)
     {
@@ -36,17 +37,25 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
         return result;
     }
 
-    public async Task<(string Plan, CloudPreview Summary)> PreviewEnvironmentAsync(CloudConnection connection, EnvironmentProvisionInput input, CancellationToken ct) =>
-        await stacks.PreviewAsync(await EnvironmentStackAsync(connection, input, ct), ct);
+    public async Task<(string Plan, CloudPreview Summary)> PreviewEnvironmentAsync(CloudConnection connection, EnvironmentProvisionInput input, CancellationToken ct)
+    {
+        await SettleAsync(connection, input, ct);
+        return await stacks.PreviewAsync(await EnvironmentStackAsync(connection, input, ct), ct);
+    }
 
     public async Task<AzureEnvironment> ProvisionEnvironmentAsync(CloudConnection connection, EnvironmentProvisionInput input,
         Guid operation, string plan, CancellationToken ct)
     {
+        await SettleAsync(connection, input, ct);
         var result = AzureEnvironmentStack.Read(await stacks.ApplyAsync(await EnvironmentStackAsync(connection, input, ct), operation, plan, ct));
-        if (!result.EnvironmentId.Equals(connection.Scope.EnvironmentTarget(input.Name, input.EnvironmentId).Id, StringComparison.OrdinalIgnoreCase))
+        if (!result.EnvironmentId.Equals(connection.Scope.EnvironmentTarget(input.Name, input.EnvironmentId).Id, StringComparison.OrdinalIgnoreCase) ||
+            !await SettleAsync(connection, input, ct))
             throw new InvalidDataException("The Pulumi outputs do not match the approved environment.");
         return result;
     }
+
+    private Task<bool> SettleAsync(CloudConnection connection, EnvironmentProvisionInput input, CancellationToken ct) =>
+        environments.SettleAsync(connection.Scope.EnvironmentTarget(input.Name, input.EnvironmentId).Id, authentication.Credential(connection), ct);
 
     private async Task<PulumiStack> EnvironmentStackAsync(CloudConnection connection, EnvironmentProvisionInput input, CancellationToken ct) =>
         AzureEnvironmentStack.For(connection, input, await authentication.PrincipalAsync(connection, ct), authentication.PulumiEnvironment(connection));

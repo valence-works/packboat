@@ -14,8 +14,8 @@ using Microsoft.Extensions.Logging;
 namespace Packboat.Tests.Support;
 
 /// <summary>
-/// Just enough of Azure Resource Manager for the real Pulumi provider: sign-in, a resource store, and slow creation of
-/// Container Apps environments. It accepts any well-formed resource, so it can't prove that Azure would accept it too.
+/// Just enough of Azure Resource Manager for the real Pulumi provider: sign-in, a resource store, and Container Apps
+/// environments that are accepted first and finished later. It accepts any well-formed resource, so it can't prove that Azure would accept it too.
 /// </summary>
 internal sealed class SimulatedAzure : IAsyncDisposable
 {
@@ -29,6 +29,11 @@ internal sealed class SimulatedAzure : IAsyncDisposable
     public ConcurrentQueue<string> Writes { get; } = new();
     /// <summary>Refuses to create resources whose ID contains this text.</summary>
     public string? Refuse { get; set; }
+    /// <summary>How creating a Container Apps environment ends: InProgress, Succeeded or Failed.</summary>
+    public string Creation { get; set; } = "Succeeded";
+    /// <summary>Completes when the provider first asks how far the creation is.</summary>
+    public Task CreationStarted => creationStarted.Task;
+    private readonly TaskCompletionSource creationStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public string Host { get; }
     public string CertificateFile { get; }
 
@@ -87,7 +92,14 @@ internal sealed class SimulatedAzure : IAsyncDisposable
             await context.Response.WriteAsJsonAsync(new { token_type = "Bearer", expires_in = 3600, ext_expires_in = 3600, access_token = "simulated" });
             return;
         }
-        if (path == "/creation") { await context.Response.WriteAsJsonAsync(new { status = "Succeeded" }); return; }
+        if (path == "/creation")
+        {
+            creationStarted.TrySetResult();
+            foreach (var environment in Resources.Where(row => IsEnvironment(row.Key))) environment.Value["properties"]!["provisioningState"] = Creation;
+            context.Response.Headers.RetryAfter = "1";
+            await context.Response.WriteAsJsonAsync(new { status = Creation, error = Creation == "Failed" ? new { code = "SimulatedFailure", message = "The simulated Azure ran out of capacity." } : null });
+            return;
+        }
 
         switch (context.Request.Method)
         {
@@ -104,7 +116,12 @@ internal sealed class SimulatedAzure : IAsyncDisposable
                 context.Response.StatusCode = Resources.ContainsKey(path) ? 200 : 201;
                 Resources[path] = resource;
                 Writes.Enqueue(path);
-                if (type[^2] == "managedEnvironments") context.Response.Headers["Azure-AsyncOperation"] = origin + "/creation";
+                if (IsEnvironment(path))
+                {
+                    resource["properties"]!["provisioningState"] = "InProgress";
+                    context.Response.Headers["Azure-AsyncOperation"] = origin + "/creation";
+                    context.Response.Headers.RetryAfter = "1";
+                }
                 await context.Response.WriteAsJsonAsync(resource);
                 return;
             case "GET" when Resources.TryGetValue(path, out var stored):
@@ -119,6 +136,8 @@ internal sealed class SimulatedAzure : IAsyncDisposable
                 return;
         }
     }
+
+    private static bool IsEnvironment(string id) => id.Split('/')[^2] == "managedEnvironments";
 
     // Values that Azure fills in and that the program reads back.
     private static void Complete(string type, JsonObject resource)

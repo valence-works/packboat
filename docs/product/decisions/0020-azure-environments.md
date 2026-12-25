@@ -21,8 +21,11 @@ New stacks use the Azure Native provider. Registry stacks stay on Azure Classic,
       Approve and create | Discard
       Creating → Ready, with the domain for apps
                  Failed → reason → Try again, which continues with what exists
+                                   → Stop trying, which frees the environment and leaves Azure's resources
 
 Only an owner sees this. Nothing is created before approval, and only the previewed plan can be applied. A changed connection invalidates the plan. The environment keeps the identity of a named environment that isn't in use yet, so its settings and history stay together. A plan that would change or delete existing infrastructure is refused.
+
+Creating takes minutes, and a worker can stop halfway. Packboat therefore saves the environment before it touches Azure, so nobody else can take its name or connect it to another target. A repeated attempt waits until Azure is done, adds what the stopped run was still creating to Pulumi's state, and compares that state with Azure before it applies the plan. When Azure itself failed to create the Container Apps environment, an administrator deletes that one resource first. Packboat never deletes it, because it can't tell a failed creation from a failed change to a running environment.
 
 ## Consequences
 
@@ -30,8 +33,9 @@ Only an owner sees this. Nothing is created before approval, and only the previe
 - Logs go through Azure Monitor, so no workspace key ends up in the plan or in Pulumi's state.
 - Apps get one shared identity that can read secrets in this environment's Key Vault. Applications that must not read each other's secrets need separate environments.
 - The Azure resource names contain the environment's first name and never change. Renaming an environment changes only what Packboat shows.
+- Creating an environment has its own queue, so registries and deployments don't wait for it.
 - Removing an environment is not part of Packboat yet. Its network, Container Apps environment, Key Vault and identity are protected against deletion by Pulumi.
 
 ## Evidence
 
-`tests/Packboat.Tests/Hosting/AzureEnvironmentTests.cs` runs the real Pulumi engine and Azure Native provider against a simulated Azure Resource Manager. It covers the plan, the apply, a repeated request, a run after an image update, and a failure halfway. `--azure-environment` runs the owner's journey in the browser with a fixture provider. The simulation accepts any well-formed resource. Creating an environment in a real subscription is still to be proven.
+`tests/Packboat.Tests/Hosting/AzureEnvironmentTests.cs` runs the real Pulumi engine and Azure Native provider against a simulated Azure Resource Manager. It covers the plan, the apply, a repeated request, a run after an image update, a refused resource, an environment that fails after Azure accepted it, a worker that stops halfway, and resources that were deleted outside Packboat. `--azure-environment` runs the owner's journey in the browser with a fixture provider. The simulation accepts any well-formed resource. Creating an environment in a real subscription is still to be proven.

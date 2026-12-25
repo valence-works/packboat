@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json.Nodes;
+using Azure.Core;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Nuplane.Portal.Persistence;
 using Nuplane.Portal.Worker;
 using Packboat.Tests.Support;
@@ -37,6 +39,43 @@ public sealed class AzureEnvironmentNamesTests
     public void The_access_token_tells_who_the_connection_is(string claims, bool user) =>
         Assert.Equal(new(Guid.Parse("11111111-1111-1111-1111-111111111111"), user),
             AzurePrincipal.FromToken($"e30.{Convert.ToBase64String(Encoding.UTF8.GetBytes(claims)).TrimEnd('=').Replace('+', '-').Replace('/', '_')}.signature"));
+}
+
+public sealed class AzureEnvironmentStateTests
+{
+    private const string Id = "/subscriptions/s/resourceGroups/g/providers/Microsoft.App/managedEnvironments/pb-staging";
+
+    [Fact]
+    public async Task It_waits_until_Azure_is_done()
+    {
+        var states = new Queue<string>(["InProgress", "Waiting", "Succeeded"]);
+        Assert.True(await State(() => states.Dequeue()).SettleAsync(Id, new Credential(), TestContext.Current.CancellationToken));
+        Assert.Empty(states);
+        Assert.False(await State(() => null).SettleAsync(Id, new Credential(), TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task It_tells_what_to_do_with_a_failed_environment()
+    {
+        var error = await Assert.ThrowsAsync<CloudOperationException>(() =>
+            State(() => "Failed").SettleAsync(Id, new Credential(), TestContext.Current.CancellationToken));
+        Assert.Contains("pb-staging. Delete it in the Azure portal", error.Message);
+        Assert.EndsWith("Azure says: No capacity.", error.Message);
+    }
+
+    private static AzureEnvironmentState State(Func<string?> next) => new(new(new RoutingHandler(request =>
+    {
+        Assert.Equal(Id, request.RequestUri!.AbsolutePath);
+        return next() is { } state
+            ? new(System.Net.HttpStatusCode.OK) { Content = System.Net.Http.Json.JsonContent.Create(new { id = Id, properties = new { provisioningState = state, deploymentErrors = "No capacity." } }) }
+            : new(System.Net.HttpStatusCode.NotFound);
+    })), TimeSpan.Zero);
+
+    private sealed class Credential : TokenCredential
+    {
+        public override AccessToken GetToken(TokenRequestContext context, CancellationToken ct) => new("simulated", DateTimeOffset.MaxValue);
+        public override ValueTask<AccessToken> GetTokenAsync(TokenRequestContext context, CancellationToken ct) => new(GetToken(context, ct));
+    }
 }
 
 /// <summary>
@@ -116,22 +155,81 @@ public sealed class AzureEnvironmentStackTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_failed_attempt_continues_with_what_exists()
+    public async Task A_refused_resource_gives_a_reason_and_the_next_attempt_continues()
     {
         var ct = TestContext.Current.CancellationToken;
         azure.Refuse = "/managedEnvironments/";
         var (plan, first) = await stacks.PreviewAsync(Stack(), ct);
-        await Assert.ThrowsAnyAsync<Exception>(() => stacks.ApplyAsync(Stack(), Guid.NewGuid(), plan, ct));
+        var error = await Assert.ThrowsAsync<CloudOperationException>(() => stacks.ApplyAsync(Stack(), Guid.NewGuid(), plan, ct));
+        Assert.StartsWith("Container Apps environment could not be created.", error.Message);
+        Assert.Contains("The simulated Azure refused this resource.", error.Message);
         var created = azure.Resources.Count;
         Assert.InRange(created, 1, first.NewResources!.Count - 1);
 
         azure.Refuse = null;
         azure.Writes.Clear();
-        var (next, second) = await stacks.PreviewAsync(Stack(), ct);
+        var second = await RunAsync(ct);
         Assert.Equal(first.NewResources.Count - created, second.NewResources!.Count);
-        await stacks.ApplyAsync(Stack(), Guid.NewGuid(), next, ct);
         Assert.Equal(second.NewResources.Count, azure.Writes.Count);
         Assert.Equal(first.NewResources.Count, azure.Resources.Count);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_stopped_worker_leaves_a_run_that_can_continue(bool samePlan)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        azure.Creation = "InProgress";
+        var operation = Guid.NewGuid();
+        var (plan, summary) = await stacks.PreviewAsync(Stack(), ct);
+        using var worker = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var run = stacks.ApplyAsync(Stack(), operation, plan, worker.Token);
+        Assert.Same(azure.CreationStarted, await Task.WhenAny(azure.CreationStarted, run));
+        await worker.CancelAsync();
+        await Assert.ThrowsAnyAsync<Exception>(() => run);
+
+        // Azure finishes without the worker.
+        foreach (var row in azure.Resources.Values.Where(row => (string?)row["properties"]?["provisioningState"] == "InProgress"))
+            row["properties"]!["provisioningState"] = "Succeeded";
+        azure.Creation = "Succeeded";
+        if (samePlan) await stacks.ApplyAsync(Stack(), operation, plan, ct);
+        else await RunAsync(ct);
+        Assert.Equal(summary.NewResources!.Count, azure.Resources.Count);
+        Assert.Equal(azure.Writes.Distinct().Count(), azure.Writes.Count);
+        var (_, again) = await stacks.PreviewAsync(Stack(), ct);
+        Assert.Equal(["Same"], again.Changes.Keys);
+    }
+
+    [Fact]
+    public async Task An_environment_that_Azure_failed_to_create_can_be_deleted_and_created_again()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        azure.Creation = "Failed";
+        var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(ct));
+        Assert.Contains("ran out of capacity", error.Message);
+        Assert.True(azure.Resources.Remove(azure.Resources.Keys.Single(id => id.Split('/')[^2] == "managedEnvironments"), out _));
+
+        azure.Creation = "Succeeded";
+        Assert.Equal(["Container Apps environment", "Log forwarding"], (await RunAsync(ct)).NewResources!.Select(row => row.Kind).Order());
+    }
+
+    [Fact]
+    public async Task Resources_deleted_outside_Packboat_are_created_again()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        azure.Refuse = "/managedEnvironments/";
+        await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(ct));
+        azure.Refuse = null;
+        azure.Resources.Clear();
+        Assert.Equal((await RunAsync(ct)).NewResources!.Count, azure.Resources.Count);
+    }
+
+    private async Task<CloudPreview> RunAsync(CancellationToken ct)
+    {
+        var (plan, summary) = await stacks.PreviewAsync(Stack(), ct);
+        await stacks.ApplyAsync(Stack(), Guid.NewGuid(), plan, ct);
+        return summary;
     }
 
     private PulumiStack Stack() => AzureEnvironmentStack.For(connection, input, new(Deployer, IsUser: false), new()
@@ -157,5 +255,52 @@ public sealed class AzureEnvironmentStackTests : IAsyncLifetime
     {
         if (azure is not null) await azure.DisposeAsync();
         directory.Delete(recursive: true);
+    }
+}
+
+/// <summary>
+/// Creates an environment in a real subscription, stops the worker halfway and lets it continue. It costs money and leaves the
+/// environment in place, so it runs only on request. PACKBOAT_AZURE_PROOF names a JSON file: see docs/testing.md.
+/// </summary>
+public sealed class AzureEnvironmentProof(ITestOutputHelper output)
+{
+    [Fact(Explicit = true)]
+    public async Task A_real_subscription_gets_one_environment_after_an_interruption()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var file = Environment.GetEnvironmentVariable("PACKBOAT_AZURE_PROOF") ?? throw new InvalidOperationException("Set PACKBOAT_AZURE_PROOF.");
+        var configuration = new ConfigurationBuilder().AddJsonFile(file).Build();
+        var id = Guid.Parse(configuration.GetSection("Cloud:Connections").GetChildren().Single().Key);
+        var connection = new CloudConnections(configuration, [new AzureCloudConnectionDefinition()])
+            .Find(Guid.Parse(configuration[$"Cloud:Connections:{id}:OrganizationId"]!), id)!;
+        var input = new EnvironmentProvisionInput(configuration["Environment:Name"]!, Guid.Parse(configuration["Environment:Id"]!));
+        using var http = new HttpClient();
+        var authentication = new AzureCloudAuthentication(configuration, new Development());
+        var provider = new AzureCloudProvider(http, authentication, new(configuration));
+        var state = new AzureEnvironmentState(http, TimeSpan.FromSeconds(10));
+        var target = connection.Scope.EnvironmentTarget(input.Name, input.EnvironmentId).Id;
+
+        var (plan, summary) = await provider.PreviewEnvironmentAsync(connection, input, ct);
+        output.WriteLine(string.Join("\n", summary.NewResources!));
+        var operation = Guid.NewGuid();
+        if (summary.NewResources!.Any(row => row.Kind == "Container Apps environment"))
+        {
+            using var worker = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var run = provider.ProvisionEnvironmentAsync(connection, input, operation, plan, worker.Token);
+            while (!run.IsCompleted && !await state.ExistsAsync(target, authentication.Credential(connection), ct)) await Task.Delay(1000, ct);
+            await worker.CancelAsync();
+            output.WriteLine("Stopped: " + (await Assert.ThrowsAnyAsync<Exception>(() => run)).Message);
+        }
+        output.WriteLine((await provider.ProvisionEnvironmentAsync(connection, input, operation, plan, ct)).ToString());
+        var (_, again) = await provider.PreviewEnvironmentAsync(connection, input, ct);
+        Assert.Equal(["Same"], again.Changes.Keys);
+    }
+
+    private sealed class Development : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = Environments.Development;
+        public string ApplicationName { get; set; } = "Packboat.Tests";
+        public string ContentRootPath { get; set; } = "";
+        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = null!;
     }
 }

@@ -4,7 +4,7 @@ import { StatusBadge } from '../design/Primitives'
 
 type Connection = { id: string; name: string; account: string; group: string; region: string }
 type Setup = {
-  id: string; environmentId: string; name: string; status: 'PreviewQueued' | 'ReadyToApply' | 'ApplyQueued' | 'Succeeded' | 'Failed' | 'Discarded'
+  id: string; environmentId: string; name: string; status: 'PreviewQueued' | 'ReadyToApply' | 'ApplyQueued' | 'Succeeded' | 'Failed'
   connectionId: string; scopeChanged: boolean; description?: string; error?: string; domain?: string
   resources?: { kind: string; name: string }[]
 }
@@ -12,7 +12,7 @@ type State = { connections: Connection[]; unassigned: string[]; operations: Setu
 
 const badges = {
   PreviewQueued: ['neutral', 'Preparing the plan'], ReadyToApply: ['warning', 'Waiting for your approval'], ApplyQueued: ['neutral', 'Creating in Azure'],
-  Succeeded: ['success', 'Ready'], Failed: ['error', 'Failed'], Discarded: ['neutral', 'Discarded'],
+  Succeeded: ['success', 'Ready'], Failed: ['error', 'Failed'],
 } as const
 const busy = (setup: Setup) => setup.status === 'PreviewQueued' || setup.status === 'ApplyQueued'
 
@@ -20,11 +20,13 @@ const busy = (setup: Setup) => setup.status === 'PreviewQueued' || setup.status 
 export function AzureEnvironments({ organization, token, onReady }: { organization: Organization; token: string; onReady: () => void }) {
   const url = `/api/orgs/${organization.id}/workspace/environment-provisioning`
   const [state, setState] = useState<State>()
+  const [readError, setReadError] = useState('')
   const [error, setError] = useState('')
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState(false)
   const [connectionId, setConnectionId] = useState('')
   const [refresh, setRefresh] = useState(0)
+  const heading = useRef<HTMLHeadingElement>(null)
   const ready = useRef(onReady)
   ready.current = onReady
 
@@ -40,11 +42,11 @@ export function AzureEnvironments({ organization, token, onReady }: { organizati
           ready.current()
         previous = value.operations
         setState(value)
-        setError('')
+        setReadError('')
         if (value.operations.some(busy)) timer = setTimeout(() => void read(), 2500)
       } catch (reason) {
         if (abort.signal.aborted) return
-        setError(reason instanceof Error ? reason.message : 'The Azure environments could not be read.')
+        setReadError(reason instanceof Error ? reason.message : 'The Azure environments could not be read.')
         // Creation continues on the server, so keep following it through a short interruption.
         if (previous?.some(busy)) timer = setTimeout(() => void read(), 5000)
       }
@@ -59,6 +61,8 @@ export function AzureEnvironments({ organization, token, onReady }: { organizati
     try {
       await request(url + path, { method: 'POST', headers: { 'X-CSRF': token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       setOpen(false)
+      // The button that was used disappears, so keep the keyboard position here.
+      heading.current?.focus()
       setRefresh(count => count + 1)
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'The request failed.') }
     finally { setPending(false) }
@@ -72,22 +76,22 @@ export function AzureEnvironments({ organization, token, onReady }: { organizati
   const connection = state?.connections.find(row => row.id === connectionId) ?? state?.connections[0]
   // One row per environment: the newest request that still says something.
   const setups = (state?.operations ?? []).filter((row, index, all) =>
-    row.status !== 'Discarded' && all.findIndex(other => other.environmentId === row.environmentId && other.status !== 'Discarded') === index)
-  if (!connection && !setups.length && !error) return null
+    all.findIndex(other => other.environmentId === row.environmentId) === index)
+  if (!connection && !setups.length && !readError) return null
 
   return <section className="panel grid min-w-0 gap-4" aria-labelledby="azure-environments">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <h2 id="azure-environments">Azure</h2>
+      <h2 id="azure-environments" ref={heading} tabIndex={-1}>Azure</h2>
       {connection && <button type="button" className="secondary" aria-expanded={open} onClick={() => setOpen(value => !value)}>
         {open ? 'Close' : 'Create in Azure'}</button>}
     </div>
-    {error && <p className="notice" role="alert">{error}</p>}
+    {[error, readError].filter(Boolean).map(message => <p className="notice" role="alert" key={message}>{message}</p>)}
     {open && connection && <form className="grid gap-3" aria-label="Create an environment in Azure" onSubmit={submit}>
       {state!.connections.length > 1 && <label className="grid gap-1">Azure connection<select value={connection.id} onChange={event => setConnectionId(event.target.value)}>
         {state!.connections.map(row => <option value={row.id} key={row.id}>{row.name}</option>)}
       </select></label>}
       <p className="text-sm text-muted wrap-anywhere">{connection.name}: resource group {connection.group}, {connection.region}, subscription {connection.account}</p>
-      <label className="grid gap-1">Environment name<input className="field" name="name" required maxLength={60} pattern=".*\S.*" autoFocus
+      <label className="grid gap-1">Environment name<input className="field" name="name" required maxLength={120} pattern=".*\S.*" autoFocus
         list="unassigned-environments" placeholder="staging" /></label>
       <datalist id="unassigned-environments">{state!.unassigned.map(name => <option key={name} value={name} />)}</datalist>
       <button className="primary justify-self-start" disabled={pending}>Show the plan</button>
@@ -117,9 +121,11 @@ export function AzureEnvironments({ organization, token, onReady }: { organizati
         </>}
         {row.status === 'Failed' && <>
           <p className="notice">{row.error}</p>
-          <p className="text-sm text-muted">Trying again continues with what Azure already created. Request ID <code>{row.id}</code></p>
-          {place && <button type="button" className="secondary justify-self-start" disabled={pending}
-            onClick={() => void send('', { connectionId: place.id, name: row.name })}>Try again</button>}
+          <p className="text-sm text-muted">Trying again continues with what Azure already created. If you stop, those resources stay in your resource group. Request ID <code>{row.id}</code></p>
+          <div className="flex flex-wrap gap-2">
+            {place && <button type="button" className="secondary" disabled={pending} onClick={() => void send(`/${row.id}/retry`)}>Try again</button>}
+            <button type="button" className="secondary" disabled={pending} onClick={() => void send(`/${row.id}/abandon`)}>Stop trying</button>
+          </div>
         </>}
       </li>
       })}

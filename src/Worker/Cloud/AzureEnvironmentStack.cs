@@ -25,6 +25,9 @@ internal static class AzureEnvironmentStack
 {
     private const string SecretsUser = "4633458b-17de-408a-b874-0445c86b69e6";
     private const string SecretsOfficer = "b86a8fe4-44ce-4948-aee5-eccb2c155cd7";
+    private const string ReadGrant = "apps-read-secrets";
+    private const string WriteGrant = "deployer-writes-secrets";
+    private const string LogForwarding = "packboat";
 
     /// <param name="deployer">The identity behind the cloud connection. It writes secret values during a deployment.</param>
     public static PulumiStack For(CloudConnection connection, EnvironmentProvisionInput input, AzurePrincipal deployer,
@@ -34,22 +37,34 @@ internal static class AzureEnvironmentStack
         var names = AzureEnvironmentNames.For(input.Name, input.EnvironmentId);
         return new("packboat-environments", $"{connection.Provider}-{connection.Id:N}-{input.EnvironmentId:N}", "environment",
             PulumiFn.Create(() => Program(scope, names, input.EnvironmentId, deployer)), providerEnvironment)
-        { Describe = resource => Describe(resource, names) };
+        { Resources = Resources(scope, names, input.EnvironmentId) };
     }
 
-    private static (string Kind, string Name)? Describe(string resource, AzureEnvironmentNames names) => resource switch
+    private static Dictionary<string, PulumiResource> Resources(AzureCloudScope scope, AzureEnvironmentNames names, Guid environment)
     {
-        "network" => ("Private network", names.Network),
-        "apps-subnet" => ("Subnet for apps", AzureEnvironmentNames.AppsSubnet),
-        "logs" => ("Log storage", names.Logs),
-        "environment" => ("Container Apps environment", names.Environment),
-        "environment-logs" => ("Log forwarding", names.Logs),
-        "vault" => ("Key Vault for secrets", names.Vault),
-        "apps-identity" => ("Identity for apps", names.AppsIdentity),
-        "apps-read-secrets" => ("Permission", "Apps may read secrets in this Key Vault"),
-        "deployer-writes-secrets" => ("Permission", "This cloud connection may write secrets in this Key Vault"),
-        _ => null
-    };
+        var group = $"{scope.SubscriptionPath}/resourceGroups/{scope.ResourceGroup}/providers";
+        var network = $"{group}/Microsoft.Network/virtualNetworks/{names.Network}";
+        var vault = $"{group}/Microsoft.KeyVault/vaults/{names.Vault}";
+        return new()
+        {
+            ["network"] = new("Private network", names.Network, network),
+            ["apps-subnet"] = new("Subnet for apps", AzureEnvironmentNames.AppsSubnet, $"{network}/subnets/{AzureEnvironmentNames.AppsSubnet}"),
+            ["logs"] = new("Log storage", names.Logs, $"{group}/Microsoft.OperationalInsights/workspaces/{names.Logs}"),
+            ["environment"] = new("Container Apps environment", names.Environment, names.EnvironmentId(scope)),
+            ["environment-logs"] = new("Log forwarding", names.Logs,
+                $"{names.EnvironmentId(scope)}/providers/Microsoft.Insights/diagnosticSettings/{LogForwarding}"),
+            ["vault"] = new("Key Vault for secrets", names.Vault, vault),
+            ["apps-identity"] = new("Identity for apps", names.AppsIdentity, $"{group}/Microsoft.ManagedIdentity/userAssignedIdentities/{names.AppsIdentity}"),
+            [ReadGrant] = new("Permission", "Apps may read secrets in this Key Vault", Grant(ReadGrant)),
+            [WriteGrant] = new("Permission", "This cloud connection may write secrets in this Key Vault", Grant(WriteGrant))
+        };
+
+        string Grant(string name) => $"{vault}/providers/Microsoft.Authorization/roleAssignments/{AssignmentName(environment, name)}";
+    }
+
+    // Azure names an assignment with a GUID. A fixed one keeps the approved plan and a repeated run identical.
+    private static string AssignmentName(Guid environment, string name) =>
+        new Guid(SHA256.HashData(Encoding.UTF8.GetBytes($"{environment:N}/{name}")).AsSpan(0, 16)).ToString();
 
     internal static Dictionary<string, object?> Program(AzureCloudScope scope, AzureEnvironmentNames names, Guid environmentId, AzurePrincipal deployer)
     {
@@ -84,7 +99,7 @@ internal static class AzureEnvironmentStack
         }, keep);
         _ = new DiagnosticSetting("environment-logs", new()
         {
-            Name = "packboat", ResourceUri = environment.Id, WorkspaceId = logs.Id,
+            Name = LogForwarding, ResourceUri = environment.Id, WorkspaceId = logs.Id,
             Logs =
             {
                 new MonitorInputs.DiagnosticsLogSettingsArgs { Category = "ContainerAppConsoleLogs", Enabled = true },
@@ -105,8 +120,8 @@ internal static class AzureEnvironmentStack
         {
             ResourceName = names.AppsIdentity, ResourceGroupName = scope.ResourceGroup, Location = scope.Location, Tags = tags
         }, keep);
-        Grant("apps-read-secrets", identity.PrincipalId, "ServicePrincipal", SecretsUser);
-        Grant("deployer-writes-secrets", deployer.Id.ToString(), deployer.IsUser ? "User" : "ServicePrincipal", SecretsOfficer);
+        Grant(ReadGrant, identity.PrincipalId, "ServicePrincipal", SecretsUser);
+        Grant(WriteGrant, deployer.Id.ToString(), deployer.IsUser ? "User" : "ServicePrincipal", SecretsOfficer);
 
         return new()
         {
@@ -118,8 +133,7 @@ internal static class AzureEnvironmentStack
 
         void Grant(string name, Input<string> principal, string type, string role) => _ = new RoleAssignment(name, new()
         {
-            // Azure names an assignment with a GUID. A fixed one keeps the approved plan and a repeated run identical.
-            RoleAssignmentName = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes($"{environmentId:N}/{name}")).AsSpan(0, 16)).ToString(),
+            RoleAssignmentName = AssignmentName(environmentId, name),
             Scope = vault.Id, PrincipalId = principal, PrincipalType = type,
             RoleDefinitionId = $"{scope.SubscriptionPath}/providers/Microsoft.Authorization/roleDefinitions/{role}"
         });

@@ -29,7 +29,7 @@ export async function proveAzureEnvironment({ owner, outsider, org, portalUrl, d
   assert.equal((await post(outsider, '', { connectionId, name: 'Staging' })).status(), 404)
   assert.equal((await context.request.post(api, { data: { connectionId, name: 'Staging' } })).status(), 400)
   assert.equal((await post(owner, '', { connectionId: crypto.randomUUID(), name: 'Staging' })).status(), 404)
-  for (const name of ['', '   ', 'x'.repeat(61), 'line\nbreak']) assert.equal((await post(owner, '', { connectionId, name })).status(), 400)
+  for (const name of ['', '   ', 'x'.repeat(121), 'line\nbreak']) assert.equal((await post(owner, '', { connectionId, name })).status(), 400)
 
   // Preview, by keyboard. Nothing is created yet.
   await overview()
@@ -72,10 +72,11 @@ export async function proveAzureEnvironment({ owner, outsider, org, portalUrl, d
   await page.getByRole('list', { name: 'Configured environments' }).getByRole('heading', { name: 'Staging', exact: true }).waitFor()
   await screen('ready')
   const staging = (await environments()).find(item => item.name === 'Staging')
-  const [created, discarded] = (await read()).operations
-  assert.deepEqual([created.status, discarded.status], ['Succeeded', 'Discarded'])
+  const { operations } = await read()
+  assert.deepEqual(operations.map(item => item.status), ['Succeeded'], 'A discarded plan needs no attention')
+  const [created] = operations
   assert.equal(created.environmentId, staging.id)
-  assert.equal(discarded.environmentId, staging.id, 'Trying again must address the same Azure resources')
+  assert.equal(reviewed.environmentId, staging.id, 'Asking again must address the same Azure resources')
   assert.equal((await post(owner, `/${created.id}/apply`)).status(), 409)
   assert.equal((await post(owner, '', { connectionId, name: 'Staging' })).status(), 409)
 
@@ -90,11 +91,36 @@ export async function proveAzureEnvironment({ owner, outsider, org, portalUrl, d
   await button('Approve and create').click()
   await row('Interrupted').getByText('Fixture stopped halfway', { exact: false }).waitFor()
   await screen('failed')
-  await button('Try again').click()
+  // The failed attempt already took the environment, so nobody else can use it or its name.
+  assert.equal((await post(owner, '', { connectionId, name: 'Interrupted' })).status(), 409)
+  const [failed] = (await read()).operations
+  // A new name must not lead to a second set of Azure resources.
+  const { revision } = (await environments()).find(item => item.id === production)
+  assert.equal((await context.request.put(`${system}/environments/${production}`, { data: { name: 'Production', expectedRevision: revision },
+    headers: { 'X-CSRF': csrfToken } })).status(), 200)
+  await overview()
+  await row('Production').getByRole('button', { name: 'Try again', exact: true }).click()
   await button('Approve and create').click()
-  await row('Interrupted').getByText('Ready', { exact: true }).waitFor()
-  assert.ok((await read()).operations.filter(item => item.name === 'Interrupted').every(item => item.environmentId === production))
+  await row('Production').getByText('Ready', { exact: true }).waitFor()
+  assert.deepEqual((await calls()).slice(-2), ['preview environment Interrupted', 'apply environment Interrupted'], 'The Azure names stay')
+  assert.equal((await read()).operations.filter(item => item.environmentId === production).length, 2)
   assert.equal((await environments()).length, 2)
+  for (const action of ['retry', 'abandon']) assert.equal((await post(owner, `/${failed.id}/${action}`)).status(), 409)
+  assert.equal((await post(outsider, `/${failed.id}/retry`)).status(), 404)
+
+  // Stopping after a failure frees the environment. A request error stays readable while the page keeps polling.
+  await button('Create in Azure').click()
+  await name.fill('Refused')
+  await button('Show the plan').click()
+  await row('Refused').getByText('Fixture rejected', { exact: false }).waitFor()
+  await button('Create in Azure').click()
+  await name.fill('Production')
+  await button('Show the plan').click()
+  await page.getByRole('alert').getByText('already runs somewhere', { exact: false }).waitFor()
+  await button('Close').click()
+  await row('Refused').getByRole('button', { name: 'Stop trying', exact: true }).click()
+  await row('Refused').waitFor({ state: 'detached' })
+  assert.ok(await page.getByRole('heading', { name: 'Azure', exact: true }).evaluate(item => item === document.activeElement), 'The keyboard position was lost')
 
   // Renaming releases the name, and a new environment must not reuse the old one's resources.
   assert.equal((await context.request.put(`${system}/environments/${staging.id}`, { data: { name: 'Acceptance', expectedRevision: staging.revision },
