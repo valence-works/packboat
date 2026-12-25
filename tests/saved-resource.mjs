@@ -9,6 +9,7 @@ export async function proveSavedResource({page,org,root,portalUrl,resource,direc
   const combo = name => page.getByRole('combobox',{name,exact:true})
   await page.goto(portalUrl+'/?view=applications&application=compose&organization='+org)
   await field('Application name').fill('Harbor Notes')
+  await button('+ Add image').click()
   await combo('Registry').selectOption('local')
   await field('Image').fill('harbor-notes:bindings')
   await field('Service name').fill('notes-web')

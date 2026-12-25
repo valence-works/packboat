@@ -34,7 +34,13 @@ A saved application can have settings without a default. **Applications → Envi
 
 ## Shorter menu
 
-The header now has four areas: Build, Applications, Environments and Settings. They replace nine side-menu links and three header links. This is the first of three steps towards a [canvas-first composer](../reviews/shorter-menu/README.md). Service icons with the new canvas, and new Deploy and Operate screens, come next.
+The header now has four areas: Build, Applications, Environments and Settings. They replace nine side-menu links and three header links. This was the first of three steps towards a canvas-first composer. New Deploy and Operate screens follow the canvas. [Design and evidence](../reviews/shorter-menu/README.md)
+
+## Application canvas
+
+**Compose application** now opens on the canvas. A list on the left holds services built here, apps, databases and message brokers. Select or drag one to add it, drag a block's handle to connect it, and move blocks freely. The inspector opens only for the selected service and keeps image details under **Advanced**. Each kind of service has its own icon. Removing a service can be undone.
+
+Positions are saved beside the version in `ApplicationVersions.Layout`, keyed by service name. They are not part of the version's document, so moving a block changes neither the version nor a deployment. On a local development registry, images published from **Build** are now an authorized source (`built`), so they can be composed and deployed without a grant. [Design, evidence and limits](../reviews/application-canvas/README.md)
 
 ## Composing without a local runner
 

@@ -330,6 +330,8 @@ public sealed partial class ImageOperations(ArtifactPaths paths, string? registr
             if (!string.Equals(destination.Host, registryHost, StringComparison.OrdinalIgnoreCase) ||
                 !WorkspaceAddresses.IsRepository(destination.Repository))
                 throw new InvalidDataException("The destination is outside the configured development registry.");
+            if (OciSources.BelongsToAnother(input.OrganizationId, destination.Repository))
+                throw new InvalidDataException("The repository belongs to another workspace.");
             repository = $"{registryHost}/{destination.Repository}";
         }
         var tag = repository + ":candidate-" + buildId.ToString("N");

@@ -23,6 +23,7 @@ export async function proveValues({page,owner,other,org,portalUrl,root,post,imag
 
   await view('version-'+id+'-1')
   await page.getByText('Saved version 1',{exact:true}).waitFor()
+  await page.locator('.pc-node',{hasText:'api'}).click()
   await button('+ Add variable').click()
   await field('Variable name 3').fill('MERCHANT')
   await field('Set per environment').nth(1).check()
@@ -32,6 +33,7 @@ export async function proveValues({page,owner,other,org,portalUrl,root,post,imag
   await page.getByText('Saved version 2',{exact:true}).waitFor()
   await page.reload()
   await page.getByText('Saved version 2',{exact:true}).waitFor()
+  await page.locator('.pc-node',{hasText:'api'}).click()
   assert.ok(await field('Set per environment').nth(1).isChecked())
 
   await page.getByRole('link',{name:'← Design'}).click()

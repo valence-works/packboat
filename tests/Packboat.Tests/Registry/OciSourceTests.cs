@@ -31,6 +31,18 @@ public sealed class OciSourceTests
     }
 
     [Fact]
+    public void Local_namespaces_belong_to_one_organization()
+    {
+        var other = Guid.NewGuid();
+        foreach (var source in OciSources.For(other, "127.0.0.1:5000", Settings()).Where(s => s.Id is "local" or "built"))
+        {
+            Check(OciSources.BelongsToAnother(Org, source.Namespace) && OciSources.BelongsToAnother(Org, source.Namespace + "/app"));
+            Check(!OciSources.BelongsToAnother(other, source.Namespace + "/app"));
+        }
+        Check(!OciSources.BelongsToAnother(Org, "nuplane/hello") && !OciSources.BelongsToAnother(Org, "team/api"));
+    }
+
+    [Fact]
     public void Configured_source_is_limited_to_its_organization_and_namespace()
     {
         var config = PrivateRegistry();
