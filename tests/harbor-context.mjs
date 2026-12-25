@@ -26,7 +26,7 @@ export async function proveHarborContext({ owner, outsider, login, portalUrl, pu
   const forbidden = await outsider.context.newPage()
   try {
     await forbidden.goto(harborUrl.href)
-    await forbidden.getByText('This project is unavailable.', { exact: true }).waitFor()
+    await forbidden.getByText('This service is unavailable.', { exact: true }).waitFor()
     assert.equal(await forbidden.getByRole('region', { name: 'Published images' }).count(), 0)
   } finally { await forbidden.close() }
 
@@ -34,7 +34,7 @@ export async function proveHarborContext({ owner, outsider, login, portalUrl, pu
   const { page } = actor
   try {
     await page.setViewportSize({ width: 1440, height: 1000 })
-    const harbor = page.getByRole('region', { name: 'Project delivery', exact: true })
+    const harbor = page.getByRole('region', { name: 'Service delivery', exact: true })
     const cargo = harbor.getByRole('region', { name: 'Published images', exact: true })
     const available = cargo.getByRole('status').getByText('Available in registry', { exact: true })
     const exact = cargo.getByText('docker pull ' + image, { exact: true })
@@ -67,7 +67,7 @@ export async function proveHarborContext({ owner, outsider, login, portalUrl, pu
     const unavailable = new URL(harborUrl)
     unavailable.searchParams.set('digest', 'sha256:' + 'f'.repeat(64))
     await page.goto(unavailable.href)
-    await cargo.getByText('This image is unavailable in this project’s published inventory.').waitFor()
+    await cargo.getByText('This image is unavailable among this service’s published inventory.').waitFor()
     assert.equal(await cargo.getByRole('button', { name: 'Launch container' }).count(), 0)
 
     // Exercise paging and exact selection on an enlarged response in this browser only.

@@ -1,3 +1,4 @@
+import { openArea } from './navigation.mjs'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
@@ -58,7 +59,7 @@ export async function proveHarborLaunchHistory({ developer, outsider, portalUrl,
     await history.getByText(launch.containerPort + '/tcp', { exact: true }).waitFor()
     await history.getByText(launch.appPath, { exact: true }).waitFor()
     await history.getByText('No container recorded', { exact: true }).waitFor()
-    await page.getByRole('navigation', { name: 'Packboat' }).getByRole('link', { name: 'Workbench' }).click()
+    await openArea(page, 'Build')
     await page.goBack()
     await history.getByText(denied.error, { exact: true }).waitFor()
     await inspector.getByRole('button', { name: 'Overview', exact: true }).click()
@@ -117,7 +118,7 @@ export async function proveHarborLaunchHistory({ developer, outsider, portalUrl,
     const foreign = await outsider.context.newPage()
     try {
       await foreign.goto(detailUrl)
-      await foreign.getByText('This project is unavailable.').waitFor()
+      await foreign.getByText('This service is unavailable.').waitFor()
       assert.equal(await foreign.getByText(launch.id, { exact: true }).count(), 0)
       assert.equal((await outsider.context.request.get(base + '/launches/' + launch.id)).status(), 404)
       assert.equal((await fetch(base + '/launches/' + launch.id)).status, 401)

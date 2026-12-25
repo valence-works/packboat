@@ -218,7 +218,7 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
               onClick={() => void run('Plan', () => post(`/plans/${pkg.id}`))}
               aria-label={`Plan from package ${pkg.title}, version ${pkg.version}`}>Plan from package</button>}
           </li>)}
-        </ul> : <EmptyState title="No packages in this project yet." icon="package"/> : <p className="mt-2" role="status">Loading packages…</p>}
+        </ul> : <EmptyState title="No packages for this service yet." icon="package"/> : <p className="mt-2" role="status">Loading packages…</p>}
     </section>
   </div>
 
@@ -229,7 +229,7 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
     Build: 'No image builds yet. Builds appear here after a plan is submitted for building.',
     Publish: 'No candidates yet. Publish a verified image build to create one.',
   }
-  const loadingMessage = connection === 'unavailable' ? 'Live updates are unavailable.' : 'Loading project work…'
+  const loadingMessage = connection === 'unavailable' ? 'Live updates are unavailable.' : 'Loading builds…'
   const canStartBuild = operation?.kind === 'Plan' && operation.status === 'Succeeded' && plan && canBuild && !operation.automaticBaselineId
   const canStartPublication = operation?.kind === 'Build' && operation.status === 'Succeeded' && canPublish
   const reviewingPublication = canStartPublication && operation.publicationDeferred && publicationReview
@@ -252,7 +252,7 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
     </header>
     {project.needsBaseImage && <div className="notice flex flex-wrap items-center gap-2" role="status">
       <span>Choose a base image before reviewing a build plan.</span>
-      {configureProject ? configureProject() : <span>Ask an organization owner to configure this project.</span>}
+      {configureProject ? configureProject() : <span>Ask an organization owner to configure this service.</span>}
       {canAddPackages && packageAction(false)}
     </div>}
     {inWorkshop && <ReleaseWorkshop project={project} subject={subject} base={base} token={token} releaseAction={releaseAction}
@@ -324,7 +324,7 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
             <button type="button" className="secondary justify-self-start" disabled={busy}
               onClick={() => void run('Plan', () => post(`/plans/${operation.packageId}`))}>Review a new plan</button>}
           {plan && id && <>
-            {stalePlan && <p className="notice">Project settings changed. Review a new plan before building.</p>}
+            {stalePlan && <p className="notice">Service settings changed. Review a new plan before building.</p>}
             <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold">Image ingredients</h3>
               {canBuild && editBuildPlan(id)}</div>
             <ul className="project-ingredients">

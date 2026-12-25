@@ -86,7 +86,7 @@ export async function verifyEnvironmentOverview({owner, developer, outsider, por
   }
   try {
     await page.goto(href('projects'))
-    await pressLink(rail.getByRole('link',{name:'Environments',exact:true}))
+    await pressLink(page.getByRole('navigation',{name:'Packboat'}).getByRole('link',{name:'Environments',exact:true}))
     await screen.getByRole('heading',{name:'Environments',exact:true}).waitFor()
     await cards.getByRole('link',{name:'Open environment Empty sandbox',exact:true}).waitFor()
     assert.equal(await screen.getByRole('link',{name:'Configure environments and services'}).count(),0)

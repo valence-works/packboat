@@ -1,3 +1,4 @@
+import { openArea } from './navigation.mjs'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -82,7 +83,6 @@ export async function verifyOperationsInspector({owner, developer, outsider, por
   const realization = inspector.getByRole('region',{name:'Environment placement'})
   const environments = page.getByRole('combobox',{name:'Environment',exact:true})
   const surfaces = page.getByRole('navigation',{name:'Resource views'})
-  const top = page.getByRole('navigation',{name:'Packboat'})
   async function expectPlacement(placement) {
     await inspector.getByRole('heading',{name:service.name,exact:true}).waitFor()
     await realization.getByText(placement.id,{exact:true}).waitFor()
@@ -95,7 +95,7 @@ export async function verifyOperationsInspector({owner, developer, outsider, por
     await page.goto(url('business-map'))
     await expectPlacement(staging)
     await screenshot('business-map')
-    await top.getByRole('link',{name:'Workbench',exact:true}).click()
+    await surfaces.getByRole('link',{name:'Releases',exact:true}).click()
     await expectPlacement(staging)
     await page.getByRole('heading',{name:'Releases',exact:true}).waitFor()
     await environments.focus()
@@ -108,7 +108,6 @@ export async function verifyOperationsInspector({owner, developer, outsider, por
     await expectPlacement(staging)
     await page.goForward()
     await expectPlacement(production)
-    assert.equal(await top.getByRole('link',{name:'Harbor',exact:true}).count(),0)
     await page.goto(url('harbor-review',production))
     await expectPlacement(production)
     await page.getByRole('heading',{name:'Releases',exact:true}).waitFor()
@@ -158,7 +157,7 @@ export async function verifyOperationsInspector({owner, developer, outsider, por
     await page.screenshot({path:join(directory,'operations-compact-recorded-workbench.png'),animations:'disabled'})
     await page.reload()
     await expectHistoricalSelection('connected-services')
-    await top.getByRole('link',{name:'Business map',exact:true}).click()
+    await openArea(page,'Environments')
     await expectHistoricalSelection('business-connected-services')
     await page.goBack()
     await expectHistoricalSelection('connected-services')
@@ -180,18 +179,18 @@ export async function verifyOperationsInspector({owner, developer, outsider, por
     await inspector.getByRole('heading',{name:service.name,exact:true}).waitFor()
     await realization.getByText('No placement is configured for this service in this environment.').waitFor()
     assert.equal(new URL(page.url()).searchParams.get('mapNode'),node)
-    await surfaces.getByRole('link',{name:'Workbench Releases',exact:true}).focus()
+    await surfaces.getByRole('link',{name:'Releases',exact:true}).focus()
     await page.keyboard.press('Enter')
-    await page.getByText('There is no image project to open for this service in the selected environment.').waitFor()
+    await page.getByText('Nothing in Build matches this service in the selected environment.').waitFor()
     assert.equal(await page.evaluate(()=>document.activeElement?.id),'workspace-main')
     assert.equal(await page.getByRole('heading',{name:'Releases',exact:true}).count(),0)
     await environments.selectOption(staging.environmentId)
     await expectPlacement(staging)
 
     await page.goto(url('harbor-review',staging,{project:production.projectId}))
-    await page.getByRole('link',{name:'Open selected image project'}).waitFor()
+    await page.getByRole('link',{name:'Open it in Build'}).waitFor()
     assert.equal(await page.getByRole('heading',{name:'Releases',exact:true}).count(),0)
-    await page.getByRole('link',{name:'Open selected image project'}).click()
+    await page.getByRole('link',{name:'Open it in Build'}).click()
     await expectPlacement(staging)
     await page.goto(url('releases',staging,{mapNode:'service:'+randomUUID()}))
     await page.getByRole('heading',{name:'Resource unavailable'}).waitFor()
@@ -210,7 +209,7 @@ export async function verifyOperationsInspector({owner, developer, outsider, por
     const otherPage = await outsider.context.newPage()
     try {
       await otherPage.goto(url('harbor-review'))
-      await otherPage.getByText('This project is unavailable.').waitFor()
+      await otherPage.getByText('This service is unavailable.').waitFor()
       assert.equal(await otherPage.getByText(service.id,{exact:true}).count(),0)
     } finally { await otherPage.close() }
     assert.deepEqual(writes,[])

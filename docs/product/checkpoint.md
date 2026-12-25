@@ -2,13 +2,19 @@
 
 Everything on this page is on `main`. Unless a section says otherwise, it merged in [PR 125](https://github.com/valence-works/packboat/pull/125) on 25 December 2026. "Local revision" and "local branch" name the commit that was tested before the merge.
 
+The [roadmap](roadmap.md) decides what comes next. A next step named in a section below belongs to that pilot and is not scheduled unless the roadmap says so.
+
 Keep only the current work here. When a delivery is no longer current, move its section to the top of the [delivery history](history.md).
 
 ## Azure environments · step 1 of 4 for composed applications on Azure
 
 An organization owner can create an environment in Azure from **Environments → Create in Azure**. Pulumi shows what it will create, the owner approves that plan, and Packboat records the environment under its name. A failed attempt can be repeated and continues with what exists. Nothing can be deployed to an Azure environment yet. That is the next step, followed by PostgreSQL and a first real application. [Decision 0020](decisions/0020-azure-environments.md) records who owns what.
 
-The .NET tests run the real Pulumi program against a simulated Azure. `npm --prefix src/Web run test:e2e -- Sqlite --azure-environment` runs the owner's journey. It has not run in a real subscription yet.
+The .NET tests run the real Pulumi program against a simulated Azure. `npm --prefix src/Web run test:e2e -- Sqlite --azure-environment` runs the owner's journey. On 25 December 2026 an environment was created in a real subscription, stopped halfway and finished, and a second run changed nothing. Azure bills a load balancer and a public IP address for it.
+
+## Shorter menu
+
+The header now has four areas: Build, Applications, Environments and Settings. They replace nine side-menu links and three header links. This is the first of three steps towards a [canvas-first composer](../reviews/shorter-menu/README.md). Service icons with the new canvas, and new Deploy and Operate screens, come next.
 
 ## Composing without a local runner
 
