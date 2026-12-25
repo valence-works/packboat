@@ -95,6 +95,21 @@ export async function proveCanvas({page,other,csrf,org,project,portalUrl,directo
   await block('store').press('ArrowRight')
   assert.equal((await write).status(),204)
   assert.equal(await page.getByText('The new positions were not saved.').count(),0)
+  // A slow save never lands after a newer one.
+  const order=[]
+  await page.route('**'+path+'/layout',async route=>{
+    order.push('start')
+    if (order.length===1) await new Promise(done=>setTimeout(done,900))
+    await route.continue()
+    order.push('sent')
+  })
+  await block('store').press('ArrowRight')
+  await page.waitForTimeout(450)
+  write=page.waitForResponse(r=>r.url()===root+path+'/layout' && order.length===4)
+  await block('store').press('ArrowLeft')
+  assert.equal((await write).status(),204)
+  assert.deepEqual(order,['start','sent','start','sent'])
+  await page.unroute('**'+path+'/layout')
   // Leaving at once still saves the last move.
   await block('store').press('ArrowDown')
   const moved=await box('store')
@@ -119,6 +134,15 @@ export async function proveCanvas({page,other,csrf,org,project,portalUrl,directo
   assert.equal((await put(layout,{'X-CSRF':other.csrfToken},other.context.request)).status(),404)
   assert.equal((await put({...layout,unknown:{x:0,y:0}})).status(),204)
   assert.deepEqual((await read(path)).layout,layout)
+  // A block at the edge stays where the server accepts it.
+  assert.equal((await put({...layout,store:{x:20000,y:0}})).status(),204)
+  await page.reload()
+  const edge=await box('store')
+  await block('store').press('ArrowRight')
+  assert.deepEqual(await box('store'),edge)
+  assert.equal((await put(layout)).status(),204)
+  await page.reload()
+  await block('store').waitFor()
 
   await page.setViewportSize({width:320,height:740})
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'The canvas overflows at 320 px')

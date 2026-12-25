@@ -22,7 +22,7 @@ public static partial class OciSources
         if (Local(localRegistry))
         {
             yield return new("local", "Local development registry", localRegistry!, $"packboat/external/{organization:N}");
-            // Services published here run without a separate grant. The namespace belongs to this organization.
+            // Services published here run without a separate grant. Publishing refuses the namespace of another organization.
             yield return new("built", "Built in Packboat", localRegistry!, $"nuplane/{organization:N}");
         }
         foreach (var section in grants)
@@ -43,10 +43,15 @@ public static partial class OciSources
         }
     }
 
+    /// <summary>Whether a repository lies in a namespace that <see cref="For"/> gives to a different organization.</summary>
+    public static bool BelongsToAnother(Guid organization, string repository) =>
+        LocalNamespace().Match(repository) is { Success: true } match && match.Groups[1].Value != organization.ToString("N");
+
     internal static bool IsRegistryHost(string host) => PublicHost().IsMatch(host);
     public static bool Local(string? value) => value is not null && Uri.TryCreate("http://" + value, UriKind.Absolute, out var host) &&
         host.IsLoopback && host.Authority == value && host.UserInfo.Length == 0;
     public static bool Reference(string? value) => value is not null && (TagPattern().IsMatch(value) || ContainerRegistryReleases.IsDigest(value));
+    [GeneratedRegex(@"\A(?:nuplane|packboat/external)/([0-9a-f]{32})(?:/|\z)")] private static partial Regex LocalNamespace();
     [GeneratedRegex(@"\A[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}\z")] private static partial Regex TagPattern();
     [GeneratedRegex(@"\A[a-z0-9][a-z0-9-]{0,62}\z")] private static partial Regex KeyPattern();
     [GeneratedRegex(@"\A(?:[a-z0-9]+(?:-[a-z0-9]+)*\.)+[a-z][a-z0-9-]*\z")] private static partial Regex PublicHost();

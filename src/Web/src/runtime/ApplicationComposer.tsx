@@ -254,7 +254,8 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
   const [stored,setStored] = useState(placed)
   const [unplaced,setUnplaced] = useState(false)
   const [attempt,retry] = useState(0)
-  const unsent = useRef<()=>void>(undefined)
+  const unsent = useRef<(leaving?:boolean)=>void>(undefined)
+  const sending = useRef<Promise<unknown>>(Promise.resolve())
   useEffect(() => {
     // Positions belong to the canvas. Moving a block doesn't make a new version.
     // An edit starts a new version. The last move still belongs to this one.
@@ -262,11 +263,13 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
     unsent.current = undefined
     if (placed===stored) setUnplaced(false)
     if (!saved || changed || placed===stored) return
-    const send = () => {
+    const send = (leaving=false) => {
       unsent.current = undefined
       setUnplaced(false)
-      request<void>(client.root+'/applications'+versionPath(saved.reference)+'/layout',{method:'PUT',keepalive:true,
+      const put = () => request<void>(client.root+'/applications'+versionPath(saved.reference)+'/layout',{method:'PUT',keepalive:true,
         headers:{'X-CSRF':client.token,'Content-Type':'application/json'},body:placed})
+      // One at a time, so an older position never lands after a newer one. A closing page can't wait.
+      sending.current = (leaving ? put() : sending.current.then(put))
         .then(()=>setStored(placed)).catch(()=>{unsent.current ??= send;setUnplaced(true)})
     }
     unsent.current = send
@@ -276,8 +279,9 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
   useEffect(() => {
     // Leaving right after a move still saves it.
     const flush = () => unsent.current?.()
-    window.addEventListener('pagehide',flush)
-    return () => {window.removeEventListener('pagehide',flush);flush()}
+    const close = () => unsent.current?.(true)
+    window.addEventListener('pagehide',close)
+    return () => {window.removeEventListener('pagehide',close);flush()}
   },[])
   function choose(key:string) {
     setSelected(key); setError(''); setEditing(undefined)
