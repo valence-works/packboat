@@ -15,6 +15,7 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
 }) {
   const [loading,setLoading] = useState(false)
   const [error,setError] = useState('')
+  const [nameError,setNameError] = useState('')
   const [cleared,setCleared] = useState(false)
   // Ask for an image only when there is none yet. Afterwards it is a detail.
   const [manual] = useState(!draft.info && !draft.pin)
@@ -165,8 +166,8 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
         {draft.variables.map((v,i) => !declared.some(s=>s.name===v.name) && <div className="pc-variable" key={i}>
           <input className="field" aria-label={'Variable name '+(i+1)} placeholder="NAME" value={v.name} onChange={e => {
             const name=e.target.value
-            if (declared.some(s=>s.name===name)) {setError('Use the declared setting for '+name+'.');return}
-            setError(''); edit(i,{name,...(!v.secret && sensitive(name) ? {secret:true,perEnvironment:undefined} : {})})
+            if (declared.some(s=>s.name===name)) {setNameError('Use the declared setting for '+name+'.');return}
+            setNameError(''); edit(i,{name,...(!v.secret && sensitive(name) ? {secret:true,perEnvironment:undefined} : {})})
           }}/>
           {secretSource(v,i)}
           {v.perEnvironment ? <small>Each environment supplies a value</small> : designOnly && v.secret ? <small>Supply at deployment</small> : !v.grant && <input className="field" aria-label={'Variable value '+(i+1)} placeholder={v.secret ? 'Secret' : 'Value'} autoComplete="new-password" type={v.secret ? 'password' : 'text'}
@@ -174,8 +175,9 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
           <label className="pa-check"><input type="checkbox" checked={v.secret} onChange={e => edit(i,{secret:e.target.checked,perEnvironment:undefined})}/>Secret</label>
           {!v.secret && (savable || v.perEnvironment) && <label className="pa-check"><input type="checkbox" checked={!!v.perEnvironment}
             onChange={e => edit(i,{value:'',perEnvironment:e.target.checked || undefined})}/>Set per environment</label>}
-          <button type="button" className="pc-text" onClick={() => change({variables:draft.variables.filter((_,idx) => i !== idx)})}>Remove variable</button>
+          <button type="button" className="pc-text" onClick={() => {setNameError('');change({variables:draft.variables.filter((_,idx) => i !== idx)})}}>Remove variable</button>
         </div>)}
+        {nameError && <div role="alert" className="notice">{nameError}</div>}
         {connect && <button type="button" className="secondary" onClick={connect}>Connect to a service</button>}
       </section>
       <h3 className="pc-divider">Advanced</h3>

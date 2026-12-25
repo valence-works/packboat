@@ -277,30 +277,43 @@ export function ApplicationComposer({onDraft, client, gallery, openResource, dep
   const [stored,setStored] = useState(placed)
   const [unplaced,setUnplaced] = useState(false)
   const [attempt,retry] = useState(0)
-  const unsent = useRef<()=>void>(undefined)
+  const unsent = useRef<(leaving?:boolean)=>void>(undefined)
+  const latest = useRef<(leaving?:boolean)=>void>(undefined)
+  const sending = useRef<Promise<unknown>>(Promise.resolve())
   useEffect(() => {
     // Positions belong to the canvas. Moving a block doesn't make a new version.
-    // An edit starts a new version. The last move still belongs to this one.
-    if (changed) unsent.current?.()
-    unsent.current = undefined
     if (placed===stored) setUnplaced(false)
-    if (!saved || changed || placed===stored) return
-    const send = () => {
+    // An edit starts a new version. The last move still belongs to this one.
+    if (changed) {unsent.current?.();return}
+    unsent.current = latest.current = undefined
+    if (!saved || placed===stored) return
+    const put = () => request<void>(client.root+'/applications'+versionPath(saved.reference)+'/layout',{method:'PUT',keepalive:true,
+      headers:{'X-CSRF':client.token,'Content-Type':'application/json'},body:placed})
+    const start = async () => {
+      // A newer move took over, or this one has already gone out.
+      if (unsent.current!==send) return
       unsent.current = undefined
-      setUnplaced(false)
-      request<void>(client.root+'/applications'+versionPath(saved.reference)+'/layout',{method:'PUT',keepalive:true,
-        headers:{'X-CSRF':client.token,'Content-Type':'application/json'},body:placed})
-        .then(()=>setStored(placed)).catch(()=>{unsent.current ??= send;setUnplaced(true)})
+      await put()
+      setStored(placed)
     }
-    unsent.current = send
+    const send = (leaving=false) => {
+      setUnplaced(false)
+      // One at a time, so an older position never lands after a newer one. A closing page can't wait.
+      sending.current = (leaving ? start() : sending.current.then(start)).catch(()=>{
+        // Only the newest position is worth another try.
+        if (latest.current===send) {unsent.current = send;setUnplaced(true)}
+      })
+    }
+    unsent.current = latest.current = send
     const timer = setTimeout(send,400)
     return () => clearTimeout(timer)
   },[client.root,client.token,saved,changed,placed,stored,attempt])
   useEffect(() => {
     // Leaving right after a move still saves it.
     const flush = () => unsent.current?.()
-    window.addEventListener('pagehide',flush)
-    return () => {window.removeEventListener('pagehide',flush);flush()}
+    const close = () => unsent.current?.(true)
+    window.addEventListener('pagehide',close)
+    return () => {window.removeEventListener('pagehide',close);flush()}
   },[])
   function choose(key:string) {
     setSelected(key); setError(''); setEditing(undefined)

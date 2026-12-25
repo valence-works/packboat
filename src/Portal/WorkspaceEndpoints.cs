@@ -218,6 +218,9 @@ internal static class WorkspaceEndpoints
         if (registry?.CloudConnectionId is not null && !ManagedRegistry.IsRepository(repository))
             return Bad("Choose a repository under nuplane/ for a provisioned registry.");
 
+        if (OciSources.Local(registry?.Address) && OciSources.BelongsToAnother(project.OrganizationId, repository))
+            return Bad("That repository belongs to another workspace.");
+
         project.Name = name;
         if (baseImage is not null) project.BaseImage = baseImage.Address;
         project.BaseImageId = baseImage?.Id;
