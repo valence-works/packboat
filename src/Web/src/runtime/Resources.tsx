@@ -153,7 +153,7 @@ function ScopedResources({initialProvider,organization,navigate,client,sources,i
           {app.resourceOnly && granted && <small>Revoke read-only access before removing this resource.</small>}
           {app.resourceOnly && <div className="pa-actions">
             {!client.environmentId && state === 'Running' && sources.canManage && <WorkspaceLink className="secondary" navigate={navigate}
-              route={{view:'applications',organization,runtimeApplication:'compose'}}>Compose application</WorkspaceLink>}
+              route={{view:'applications',organization,runtimeApplication:'compose'}}>New application</WorkspaceLink>}
             {sources.canManage && !['Deploying','Removing'].includes(state) && (removing === app.id ? <>
               <span>Remove {member.service} and keep its volume?</span>
               <button className="secondary" disabled={busy || granted || !!consumers.length} onClick={() => submit(app.id)}>Confirm removal</button>

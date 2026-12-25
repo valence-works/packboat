@@ -13,16 +13,16 @@ export function badge(status: string) {
 }
 
 type Props = {
-  websites?:React.ReactNode; webServers?:boolean; sources:RuntimeSources; items?:Observation[]; versions?:VersionSummary[]; destination?:string
+  websites?:React.ReactNode; webServers?:boolean; sources:RuntimeSources; items:Observation[]; complete:boolean; versions?:VersionSummary[]; destination?:string
   location:(id?:string)=>WorkspaceLocation; navigate:(next:WorkspaceLocation)=>void
 }
 
 // Designs and what runs from them share one list. Deployments that no saved application describes follow below.
-export function ApplicationList({websites,webServers,sources,items,versions=[],destination,location,navigate}:Props) {
+export function ApplicationList({websites,webServers,sources,items,complete,versions=[],destination,location,navigate}:Props) {
   const organization=location().organization
   const {canManage,enabled}=sources
   const [query,search]=useState('')
-  const places=(items ?? []).map(({receipt:{application:app},target,status})=>({app,status,place:target?.name ?? sources.target}))
+  const places=items.map(({receipt:{application:app},target,status})=>({app,status,place:target?.name ?? sources.target}))
   const groups=new Map<string,VersionSummary[]>()
   for (const row of versions) groups.set(row.id,[...groups.get(row.id) ?? [],row].sort((a,b)=>b.version-a.version))
   const rows=[
@@ -47,14 +47,14 @@ export function ApplicationList({websites,webServers,sources,items,versions=[],d
           </div></div>
           <div className="pa-running">
             {running.map(({app,place,status})=><WorkspaceLink key={app.id} route={location(app.id)} navigate={navigate} className="pa-place">
-              <span>{place}{app.definition && ' · v'+app.definition.version}</span>{badge(status)}</WorkspaceLink>)}
-            {latest && enabled && !running.length && <small>{items ? 'Not running' : 'Status unknown'}</small>}
+              <span><span className="sr-only">{name} on </span>{place}{app.definition && ' · v'+app.definition.version}</span>{badge(status)}</WorkspaceLink>)}
+            {latest && enabled && !running.length && <small>{complete ? 'Not running' : 'Status unknown'}</small>}
           </div>
         </div>
         {!!older.length && <details><summary>Earlier versions</summary>
           {older.map(row=><div key={row.version} className="pa-row">
             {link(versionRoute(row),row.name+' · v'+row.version)}
-            {enabled && link(deployRoute(row),'Deploy v'+row.version)}
+            {enabled && <WorkspaceLink className="pc-text" route={location(deployRoute(row))} navigate={navigate}>Deploy v{row.version}<span className="sr-only"> of {row.name}</span></WorkspaceLink>}
           </div>)}</details>}
       </li>)}
     </ul></Panel>}
@@ -77,14 +77,16 @@ export function ApplicationList({websites,webServers,sources,items,versions=[],d
 }
 
 // A saved application without a deployment, or a workspace that has nowhere to run one.
-export function NotRunning({version,enabled,webServers,location,navigate}:{
-  version?:VersionSummary;enabled:boolean;webServers?:boolean;location:Props['location'];navigate:Props['navigate']
+export function NotRunning({version,enabled,known,webServers,location,navigate}:{
+  version?:VersionSummary;enabled:boolean;known:boolean;webServers?:boolean;location:Props['location'];navigate:Props['navigate']
 }) {
   if (!enabled && webServers) return <EmptyState title="Runs on your web server" icon="target"
     action={<WorkspaceLink className="primary" route={location('server')} navigate={navigate}>Open web server</WorkspaceLink>}>
     Choose this version there and give it an HTTPS address.</EmptyState>
   if (!enabled) return <EmptyState title="No deployment target connected" icon="target">
     Saved versions stay in Design until this workspace has somewhere to run them.</EmptyState>
+  if (!known) return <EmptyState title="Status unknown" icon="target">
+    Not every place could be checked. This application may still be running there.</EmptyState>
   return <EmptyState title="Not running yet" icon="target"
     action={version && <WorkspaceLink className="primary" route={location(deployRoute(version))} navigate={navigate}>Deploy</WorkspaceLink>}>
     Deploy it to see its health, open it or inspect its services.</EmptyState>

@@ -12,6 +12,8 @@ export type SavedDefinition = {reference:VersionRef; definition:Definition; layo
 export const versionRoute = (v:VersionRef) => 'version-'+v.id+'-'+v.version
 export const deployRoute = (v:VersionRef) => 'deploy-'+v.id+'-'+v.version
 export const operateRoute = (id:string) => 'operate-'+id
+// What the last read covered. Editor pages skip most places, and a place may not answer.
+export type Coverage = 'editor'|'partial'|'complete'
 export type VersionSummary = VersionRef & {name:string;createdUtc:string}
 export const versionPath = (v:VersionRef) => '/definitions/'+v.id+'/'+v.version
 

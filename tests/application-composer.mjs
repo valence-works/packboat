@@ -4,6 +4,64 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
+// What an application page says when a place can't be reached, and what happens to unsaved work.
+async function proveDrafts({page,portalUrl,org,id,saved,field,link,button}) {
+  const open=view=>page.goto(portalUrl+'/?view=applications&organization='+org+(view ? '&application='+view : ''))
+  const fail=route=>route.abort()
+  const targets='**/runtime/applications/targets', versions='**/runtime/applications/definitions'
+  await page.route(targets,fail)
+  await open()
+  await page.getByText('Status unknown',{exact:true}).waitFor()
+  await open('operate-'+id)
+  await page.getByRole('heading',{name:'Status unknown',exact:true}).waitFor()
+  await page.unroute(targets,fail)
+  await page.reload()
+  await page.getByRole('heading',{name:'Not running yet',exact:true}).waitFor()
+  await open('operate-00000000-0000-4000-8000-000000000000')
+  await page.getByText('Application unavailable',{exact:true}).waitFor()
+
+  await open('version-'+id+'-2')
+  await field('Application name').fill('Unsaved relay')
+  await page.route(versions,fail)
+  await link('Deploy').click()
+  await button('Save and continue').waitFor()
+  assert.equal(await button('Review deployment').count(),0)
+  await link('Operate').click()
+  await page.getByRole('alertdialog').waitFor()
+  assert.equal(await page.evaluate(()=>document.activeElement.textContent),'Keep editing')
+  await button('Keep editing').press('Enter')
+  await link('Design').click()
+  assert.equal(await field('Application name').inputValue(),'Unsaved relay')
+  await page.unroute(versions,fail)
+
+  // Someone who leaves while a version is being saved stays where they went.
+  let finish
+  const held=new Promise(done=>{finish=done})
+  const hold=async route=>{
+    if(route.request().method()!=='POST') return route.continue()
+    await held
+    await route.fulfill({json:{...saved,reference:{id,version:3}}})
+  }
+  await page.route(versions,hold)
+  const answered=page.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/definitions'))
+  await button('Deploy…').click()
+  await link('← Applications').click()
+  await button('Leave').click()
+  await link('New application').waitFor()
+  finish()
+  await answered
+  await page.waitForTimeout(200)
+  assert.ok(!page.url().includes('application='))
+  await page.unroute(versions,hold)
+  await page.route(versions,fail)
+  await page.reload()
+  await page.getByRole('alert').getByRole('button',{name:'Retry'}).waitFor()
+  await page.unroute(versions,fail)
+  await page.getByRole('alert').getByRole('button',{name:'Retry'}).click()
+  await link('Portable relay').waitFor()
+  console.log('Applications: unreachable places say so, and unsaved work survives switching, failed reads and a late save.')
+}
+
 export async function proveComposer({ owner, other, org, portalUrl, directory, docker, containers, localImages, kubernetes, restartRunner, newBuilder }) {
   const page = await owner.context.newPage()
   const root = portalUrl+'/api/orgs/'+org+'/runtime'
@@ -159,8 +217,10 @@ CMD ["node","/relay.mjs"]
       await link('Portable relay · v1').press('Enter')
       await page.getByText('Saved version 1',{exact:true}).waitFor()
       await page.goBack()
+      await proveDrafts({page,portalUrl,org,id,saved:second,field,link,button})
+      await page.goto(portalUrl+'/?view=applications&organization='+org)
       await page.getByText('Earlier versions',{exact:true}).click()
-      await link('Deploy v1').press('Enter')
+      await link('Deploy v1 of Portable relay').press('Enter')
       await field('API_SECRET').fill(key)
       const plan = await submit('Review deployment',path+'/review')
       assert.deepEqual(plan.application.definition,first.reference)

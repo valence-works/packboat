@@ -17,13 +17,14 @@ internal sealed class KubernetesTarget(LocalBerthClient runner, OciRegistry regi
     public async Task<TargetInfo?> DiscoverAsync(Guid org, CancellationToken ct)
     {
         // An unavailable namespace must not prevent use of other deployment targets.
+        // It stays listed as disabled, so its applications aren't mistaken for removed ones.
         try
         {
             return runner.Enabled && await Placement(org, ct) is { } target
                 ? Info with { Name = $"Kubernetes · {target.Namespace}", Managed = target.Managed is not null } : null;
         }
-        catch (HttpRequestException) { return null; }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; }
+        catch (HttpRequestException) { return Info with { Enabled = false }; }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return Info with { Enabled = false }; }
     }
 
     private ITimeLimitedDataProtector Reviews(Guid org, HttpContext http, string catalogRevision) =>

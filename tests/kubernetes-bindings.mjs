@@ -89,7 +89,7 @@ export async function proveKubernetesBindings({kubernetes:k,page,open,screen,sub
   const active=[write,report,isolated]
   publish([write,write])
   const targets=await read('/applications/targets')
-  assert.ok(targets.some(t=>t.id==='local-docker') && !targets.some(t=>t.id==='kubernetes'))
+  assert.ok(targets.some(t=>t.id==='local-docker') && !targets.some(t=>t.id==='kubernetes' && t.enabled))
   publish(active)
   const v2={reference:{...savedWriter.reference,version:2}}
   assert.deepEqual(await choices(v2),[])

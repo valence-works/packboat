@@ -14,7 +14,7 @@ import { ApplicationList, badge, NotRunning } from './ApplicationList'
 import { VersionEditor } from './VersionEditor'
 import { EnvironmentSecrets } from './EnvironmentSecrets'
 import { EnvironmentSettings } from './EnvironmentSettings'
-import { deployRoute, versionPath, versionRoute, type SavedDefinition, type VersionRef, type VersionSummary } from './definitions'
+import { deployRoute, versionPath, versionRoute, type Coverage, type SavedDefinition, type VersionRef, type VersionSummary } from './definitions'
 import { accessLabel, MemberFacts } from './ApplicationComposer'
 import { Resources, BindingInspector } from './Resources'
 import { ServiceGraph, type Layout } from './ServiceGraph'
@@ -36,7 +36,10 @@ export default function Applications({ organization, route, token, navigate, web
   const [refresh, setRefresh] = useState(0)
   const [removing, setRemoving] = useState<string>()
   const [versions,setVersions] = useState<VersionSummary[]>()
-  const [unreachable,setUnreachable] = useState(false)
+  const [versionsError,setVersionsError] = useState('')
+  const [coverage,setCoverage] = useState<Coverage>()
+  const [draft,setDraft] = useState(false)
+  const [leaving,setLeaving] = useState<WorkspaceLocation>()
   // Older links name a list for each task. They all open the one list.
   const id = ['design','deploy','operate'].includes(route.runtimeApplication ?? '') ? undefined : route.runtimeApplication
   const library = route.view === 'applications' && !id
@@ -53,6 +56,8 @@ export default function Applications({ organization, route, token, navigate, web
   // Composing and saving need only a registry. Everything else on this page needs a deployment target.
   const designing = id === 'gallery' || id === 'compose' || version || !!operating
   const location = (runtimeApplication?: string): WorkspaceLocation => ({ view:'applications', organization:organization.id, runtimeApplication })
+  // Leaving the editor drops what was typed there, so ask first.
+  const leave = (next:WorkspaceLocation) => draft ? setLeaving(next) : navigate(next)
   const select = (value?: string) => { setItems(undefined); navigate(location(value)); setRefresh(x => x + 1) }
 
   useEffect(() => {
@@ -66,28 +71,39 @@ export default function Applications({ organization, route, token, navigate, web
         let available:Target[] = []
         let warning = ''
         let lost = false
+        let partial = false
         const groups = observe ? await request<Observation[]>(root + '/applications', { signal }).catch(reason => {
-          // Saved applications stay available while the runner can't be reached.
-          if (!library || !access.canManage) throw reason
+          // Designs stay available while the runner can't be reached.
+          if (!(library || designing) || !access.canManage) throw reason
           lost = true
           warning = 'Running applications could not be checked. Their status is unknown.'
           return []
         }) : []
         if (observe && !lost && (route.view === 'applications' || route.view === 'resources')) {
           try {
-            available = (await request<Target[]>(root+'/applications/targets',{signal})).filter(t=>t.enabled)
+            const known = await request<Target[]>(root+'/applications/targets',{signal})
+            available = known.filter(t=>t.enabled)
+            if (available.length<known.length) {
+              partial = true
+              if (!creating) warning = 'Some deployment targets could not be reached. Their applications are not listed.'
+            }
             if (!creating || version) for (const env of available.find(t=>t.id==='local-docker')?.environments ?? []) {
-              if (!env.assigned || !env.compatible) continue
+              if (!env.assigned) continue
+              if (!env.compatible) {
+                partial = true
+                if (!creating) warning = env.name+' is connected to a different Docker engine. Its applications are not listed.'
+                continue
+              }
               try {
                 const rows = await request<Observation[]>(root+'/applications?environmentId='+env.id,{signal})
                 groups.push(...rows.map(row=>({...row,target:{id:'local-docker',name:env.name+' · Local Docker',enabled:true}})))
-              } catch {warning='Some environment deployments could not be checked. Their status is unknown.'}
+              } catch {partial=true;warning='Some environment deployments could not be checked. Their status is unknown.'}
             }
             if (!creating && route.view === 'applications') for (const target of available.filter(t=>t.id !== 'local-docker')) {
               const rows = await request<Observation[]>(root+'/applications?target='+encodeURIComponent(target.id),{signal})
               groups.push(...rows.map(row=>({...row,target})))
             }
-          } catch { warning = 'Some deployment targets could not be checked. Their status is unknown.' }
+          } catch { partial = true; warning = 'Some deployment targets could not be checked. Their status is unknown.' }
         }
         let directory:Directory|undefined
         if (observe && !lost && route.view==='applications' && !creating) {
@@ -99,7 +115,7 @@ export default function Applications({ organization, route, token, navigate, web
         setTargets(available)
         setTargetError(warning)
         setSources(access)
-        setUnreachable(lost)
+        setCoverage(creating ? 'editor' : lost || partial ? 'partial' : 'complete')
         setItems(groups)
         setError('')
         if (observe && !creating)
@@ -110,13 +126,14 @@ export default function Applications({ organization, route, token, navigate, web
     }
     void read()
     return () => { controller.abort(); clearTimeout(timer) }
-  }, [root, refresh, creating, version, route.view, library])
+  }, [root, refresh, creating, designing, version, route.view, library])
 
   useEffect(() => {
     if (!sources?.canManage || route.view !== 'applications') return
     const controller = new AbortController()
-    request<VersionSummary[]>(root+'/applications/definitions',{signal:controller.signal}).then(setVersions)
-      .catch(reason => {if (!controller.signal.aborted) setError(message(reason))})
+    request<VersionSummary[]>(root+'/applications/definitions',{signal:controller.signal})
+      .then(rows => {setVersions(rows);setVersionsError('')})
+      .catch(reason => {if (!controller.signal.aborted) setVersionsError(message(reason))})
     return () => controller.abort()
   },[root,sources?.canManage,route.view,id,refresh])
 
@@ -127,19 +144,22 @@ export default function Applications({ organization, route, token, navigate, web
     }
   }, [removing, items, id, navigate, organization.id])
 
+  useEffect(() => setLeaving(undefined),[id,route.view])
+
   const running = operating ? items?.filter(item => item.receipt.application.definition?.id === operating) : undefined
   const selected = running ? running[0] : id ? items?.find(item => item.receipt.application.id === (editing ?? id)) : undefined
   const definition = reference?.id ?? operating ?? selected?.receipt.application.definition?.id
   const history = versions?.filter(v=>v.id===definition).sort((a,b)=>b.version-a.version) ?? []
   const siblings = items?.filter(item => definition && item.receipt.application.definition?.id === definition) ?? []
-  const named = !!reference || !!operating || !creating && !!id
+  const named = version || !!operating || !creating && !!id
+  const missing = version && !reference || !!operating && !selected && !!versions && !history.length
   const environments = targets.find(t=>t.id==='local-docker')?.environments?.filter(e=>e.assigned && e.compatible) ?? []
   const destination = selected?.receipt.application.environment?.id ?? environments[0]?.id
   if (route.view === 'resources') return <Resources initialProvider={route.resourceProvider} organization={organization.id} navigate={navigate} client={{root,token}}
     environments={targets.find(t=>t.id==='local-docker')?.environments ?? []} owner={organization.role==='Owner'}
     sources={sources} items={all} error={error || targetError} refresh={() => setRefresh(x => x+1)}/>
   return <section className="pb-applications" aria-label="Applications">
-    {named ? <ApplicationHeader view={deploying ? 'deploy' : version ? 'design' : 'operate'} location={location} navigate={navigate}
+    {named ? <ApplicationHeader view={deploying ? 'deploy' : version ? 'design' : 'operate'} location={location} navigate={navigate} leave={leave} editable={!!sources?.enabled}
       canManage={!!sources?.canManage} version={reference ?? history[0] ?? selected?.receipt.application.definition}
       name={history.find(v=>v.version===reference?.version)?.name ?? selected?.receipt.application.name ?? history[0]?.name ?? 'Application'}>
         {!version && sources?.canManage && organization.role==='Owner' && selected?.receipt.application.environment && destination && <div className="pa-actions">
@@ -148,27 +168,34 @@ export default function Applications({ organization, route, token, navigate, web
         </div>}
       </ApplicationHeader>
     : <header className="pa-row pc-heading"><div>
-      {creating && <WorkspaceLink route={location(editing)} navigate={navigate} className="pc-text">← {editing ? 'Application' : 'Applications'}</WorkspaceLink>}
+      {creating && <WorkspaceLink route={location(editing)} navigate={leave} className="pc-text">← {editing ? 'Application' : 'Applications'}</WorkspaceLink>}
       <h1>{id === 'requirements' ? 'Import requirements' : secrets ? 'Shared secrets' : settings ? 'Shared settings' : editing ? 'Extend '+(selected?.receipt.application.name ?? 'application') : id === 'image' ? 'Deploy an image' :
         id === 'new' ? 'Create application' : creating ? 'New application' : 'Applications'}</h1>
       {!id && <p>Services that run together. Open one to design, deploy or check on it.</p>}
     </div>
       {!id && sources?.canManage && <WorkspaceLink route={location('compose')} navigate={navigate} className="primary">New application</WorkspaceLink>}
     </header>}
+    {leaving && <div role="alertdialog" aria-labelledby="leave-design" className="notice pa-row">
+      <span id="leave-design">Leave without saving? What you entered here will be lost.</span>
+      <span className="pa-actions"><button autoFocus className="secondary" onClick={()=>setLeaving(undefined)}>Keep editing</button>
+        <button className="secondary" onClick={()=>navigate(leaving)}>Leave</button></span></div>}
     {targetError && <p className="notice" role="status">{targetError}</p>}
     {error ? <div role="alert" className="notice">{error} <button className="secondary" onClick={() => setRefresh(x => x+1)}>Retry</button></div>
-      : !sources || !items ? <p role="status">Loading applications…</p>
+      : !sources || !items || !creating && coverage==='editor' ? <p role="status">Loading applications…</p>
       : !sources.enabled && !(sources.canManage && (!id || designing))
         ? <EmptyState icon="target" title="Local Docker is unavailable">
           {sources.canManage ? 'This page needs a local runner. You can still design applications and save versions.' : 'Connect a local runner to manage applications.'}
         </EmptyState>
       : creating && !sources.canManage ? <EmptyState title="Deployment access required">Ask a workspace owner to deploy an application.</EmptyState>
-      : !id ? !versions && sources.canManage ? <p role="status">Loading applications…</p>
-        : <ApplicationList webServers={webServers} sources={sources} items={unreachable ? undefined : items} versions={versions}
+      : !id ? !versions && sources.canManage ? versionsError
+          ? <div role="alert" className="notice">{versionsError} <button className="secondary" onClick={() => setRefresh(x => x+1)}>Retry</button></div>
+          : <p role="status">Loading applications…</p>
+        : <ApplicationList webServers={webServers} sources={sources} items={items} complete={coverage==='complete'} versions={versions}
           websites={web && <LocalWebsites key={root} directory={web} client={{root,token}} items={items} manage={sources.canManage}
             refresh={updated=>{if(updated) setWeb(updated); setRefresh(x=>x+1)}}/>}
           destination={organization.role==='Owner' && sources.canManage ? destination : undefined} location={location} navigate={navigate}/>
-      : (operating && !selected) || (deploying && !sources.enabled) ? <NotRunning version={history[0]} enabled={sources.enabled} webServers={webServers} location={location} navigate={navigate}/>
+      : missing ? <EmptyState title="Application unavailable">Check the link or return to the list.</EmptyState>
+      : (operating && !selected) || (deploying && !sources.enabled) ? <NotRunning version={history[0]} enabled={sources.enabled} known={coverage==='complete' || !sources.enabled} webServers={webServers} location={location} navigate={navigate}/>
       : id === 'requirements' ? <ApplicationImport owner={organization.role==='Owner'} client={{root,token}} sources={sources}
           status={placement=>navigate({view:'deployments',organization:organization.id,runtimePlacement:placement})}/>
       : secrets ? organization.role === 'Owner' && environments.some(e=>e.id===id!.slice(8))
@@ -181,7 +208,7 @@ export default function Applications({ organization, route, token, navigate, web
         : <EmptyState title="Shared settings unavailable">A workspace owner can manage settings for a connected Docker environment.</EmptyState>
       : editing && !selected ? <EmptyState title="Application unavailable"/>
       : id === 'new' ? <CreateApplication client={{root,token}} sources={sources} items={items} select={select}/>
-      : creating ? <VersionEditor owner={organization.role==='Owner'} route={deploying ? id.replace(/^deploy-/,'version-') : id} deploymentOnly={deploying} location={location} navigate={navigate} targets={targets} items={all!} client={{root,token}} sources={sources} gallery={id==='gallery'} openResource={provider=>navigate({view:'resources',organization:organization.id,resourceProvider:provider})} quick={id === 'image'} base={editing ? selected?.receipt.application : undefined} select={select}/>
+      : creating ? <VersionEditor onDraft={setDraft} added={row=>setVersions(rows=>[...rows ?? [],row])} owner={organization.role==='Owner'} route={deploying ? id.replace(/^deploy-/,'version-') : id} deploymentOnly={deploying} location={location} navigate={navigate} targets={targets} items={all!} client={{root,token}} sources={sources} gallery={id==='gallery'} openResource={provider=>navigate({view:'resources',organization:organization.id,resourceProvider:provider})} quick={id === 'image'} base={editing ? selected?.receipt.application : undefined} select={select}/>
       : <>
         {siblings.length > 1 && <nav aria-label="Deployments of this application" className="pa-actions">
           {siblings.map(({receipt:{application:app},status,target}) =>
@@ -235,7 +262,13 @@ function ApplicationDetail({item, items, web, history, place, client, organizati
     const controller = new AbortController()
     // Show services where the design put them. Without positions the diagram arranges itself.
     request<SavedDefinition>(client.root+'/applications'+design,{signal:controller.signal})
-      .then(saved=>setLayout(saved.layout ?? undefined)).catch(()=>{})
+      .then(({layout:saved})=>{
+        if (!saved) return
+        // The design places a database by its requirement. Here it goes by its server or grant.
+        setLayout(Object.fromEntries([...Object.entries(saved),
+          ...edges.flatMap(e=>e.binding?.requirement && saved[e.binding.requirement] ? [[e.provider,saved[e.binding.requirement]]] : []),
+          ...grants.flatMap(g=>saved[g.requirement] ? [['grant:'+g.id,saved[g.requirement]]] : [])]))
+      }).catch(()=>{})
     return () => controller.abort()
   },[client.root,design])
   const owned = app.members.filter(m => m.owned).map(m => m.service)

@@ -17,9 +17,10 @@ This replaces the three task pages described in [Applications by task](../applic
 
 ## States
 
-- A saved application that runs nowhere shows **Not running**. It shows **Status unknown** when the runner can't be reached, and the list and designs stay usable.
+- A saved application that runs nowhere shows **Not running**. It shows **Status unknown** when a place it could run in didn't answer. The list and designs stay usable, but deploying waits for the runner.
 - Without a local runner, Deploy explains what is missing and links to the web server when there is one.
 - Viewers can open running applications but don't see designs or deployment controls.
+- Design and Deploy share one draft. Deploy asks to save changes first. Leaving for another page asks before dropping them.
 - Several running copies of one application get links to each other.
 - Old Design, Deploy and Operate bookmarks open the list.
 
@@ -34,6 +35,7 @@ This replaces the three task pages described in [Applications by task](../applic
 
 - Deploying another version creates a second copy beside the running one. Replacing a running copy in place isn't supported yet.
 - A single image, templates and extending a running application skip the version and go straight to the review.
+- Closing the browser tab drops an unsaved design without asking.
 - Linux web servers keep their own page.
 
 ## Signed-in evidence

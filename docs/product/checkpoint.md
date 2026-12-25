@@ -6,7 +6,7 @@ Keep only the current work here. When a delivery is no longer current, move its 
 
 ## Deploy and Operate
 
-**Applications** is now one list of designs with the places they run. Inside an application, Design, Deploy and Operate are views of the same thing. **Deploy…** saves a changed design first, then asks where it should run. Running applications open on the same canvas, with status, address and versions beside it. This replaces the three separate task pages. No API or stored data changed.
+**Applications** is now one list of designs with the places they run. Inside an application, Design, Deploy and Operate are views of the same thing. **Deploy…** saves a changed design first, then asks where it should run. Running applications open on the same canvas, with status, address and versions beside it. This replaces the three separate task pages. No stored data changed. A Kubernetes target that can't be reached is now listed as disabled instead of left out, so its applications aren't reported as not running.
 
 Deploying another version still creates a second copy. Replacing a running copy in place is not supported. The Kubernetes journeys were updated but not run. [Design, evidence and limits](../reviews/deploy-and-operate/README.md)
 
