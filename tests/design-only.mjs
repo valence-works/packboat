@@ -132,6 +132,8 @@ COPY Dockerfile /
   await proveCanvas({page,other,csrf:owner.csrfToken,org,project:owner.project,portalUrl,directory,docker,localImages,publish,
     registry:source.registry,image:source.registry+'/'+source.namespace+'/notes:amd64'})
   await page.setViewportSize({width:1366,height:900})
+  const {proveFile}=await import('./application-file.mjs')
+  await proveFile({page,other,org,portalUrl,root,post,directory,image:registry+'/'+repository+':amd64',digest,screen})
   const {proveValues}=await import('./environment-values.mjs')
   await proveValues({page,owner,other,org,portalUrl,root,post,image:{registry,repository,digest},screen})
   await page.setViewportSize({width:1366,height:844})
