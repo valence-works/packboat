@@ -31,4 +31,5 @@ public sealed record RegistryProvisionResult(string Host, string ResourceId);
 public sealed record DeploymentInput(Guid ProjectId, Guid PublicationId, Guid RegistryId, string Image, string Digest, string? PreviousVersion = null, string? PreviousRevision = null);
 public sealed record DeploymentResult(string Revision, string Image);
 // Both are fixed at the first request, so a repeated attempt continues with the same Azure resources, also after a rename.
-public sealed record EnvironmentProvisionInput(string Name, Guid EnvironmentId);
+/// <param name="Postgres">Whether the environment gets a PostgreSQL server. It can also be added later.</param>
+public sealed record EnvironmentProvisionInput(string Name, Guid EnvironmentId, bool Postgres = false);

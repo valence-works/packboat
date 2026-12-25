@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
@@ -23,7 +24,7 @@ public abstract class AzureProof : IDisposable
         var id = Guid.Parse(configuration.GetSection("Cloud:Connections").GetChildren().Single().Key);
         Connection = new CloudConnections(configuration, [new AzureCloudConnectionDefinition()])
             .Find(Guid.Parse(configuration[$"Cloud:Connections:{id}:OrganizationId"]!), id)!;
-        Input = new(configuration["Environment:Name"]!, Guid.Parse(configuration["Environment:Id"]!));
+        Input = new(configuration["Environment:Name"]!, Guid.Parse(configuration["Environment:Id"]!), configuration.GetValue<bool>("Environment:Postgres"));
         Authentication = new(configuration, new Development());
         Provider = new(http, Authentication, new(configuration));
     }
@@ -75,20 +76,48 @@ public sealed class AzureEnvironmentProof(ITestOutputHelper output) : AzureProof
     }
 }
 
+/// <summary>Makes more snapshots of a share than Packboat keeps. The share stays in the environment, and the next run uses it again.</summary>
+public sealed class AzureSnapshotProof : AzureProof
+{
+    [Fact(Explicit = true)]
+    public async Task A_real_share_keeps_the_newest_twenty_snapshots()
+    {
+        const string share = "proof-snapshots";
+        var scope = (AzureCloudScope)Connection.Scope;
+        var place = new AzureEnvironment(scope.EnvironmentTarget(Input.Name, Input.EnvironmentId).Id, "", "", "", "", "", Guid.Empty,
+            AzureEnvironmentNames.For(Input.Name, Input.EnvironmentId).Files);
+        var shares = $"{scope.SubscriptionPath}/resourceGroups/{scope.ResourceGroup}/providers/Microsoft.Storage/storageAccounts/{place.StorageAccount}/fileServices/default/shares";
+        var azure = new AzureManagement(Http, Authentication.Credential(Connection), TimeSpan.FromSeconds(3));
+        var folders = new AzureFolders(azure, scope, place);
+        async Task<string[]> TimesAsync() => [.. (await azure.PagesAsync(shares, "2023-05-01", Stop, "&$expand=snapshots")).Where(row => (string?)row["name"] == share).Select(row => (string?)row["properties"]?["snapshotTime"]).OfType<string>().Order(StringComparer.Ordinal)];
+        await folders.PrepareAsync(share, Stop);
+        while ((await TimesAsync()).Length < 20) await folders.SnapshotAsync(share, Stop);
+        var before = await TimesAsync();
+        await folders.SnapshotAsync(share, Stop);
+        var after = await TimesAsync();
+        Assert.Equal(20, after.Length);
+        Assert.Equal(before[1..], after[..^1]);
+        Assert.NotNull(await azure.ReadAsync($"{shares}/{share}", "2023-05-01", Stop));
+    }
+}
+
 /// <summary>
 /// Deploys three connected services to the environment that <see cref="AzureEnvironmentProof"/> made: a public site, an internal
-/// HTTP service and a Redis cache. It updates, fails, rolls back and removes them. Only the test's secret stays in the Key Vault.
+/// HTTP service and a Redis cache. It updates, fails, rolls back and removes them. The test's secret and its file share stay in the environment.
 /// </summary>
 public sealed class AzureApplicationProof(ITestOutputHelper output) : AzureProof
 {
     private readonly Guid definition = Guid.NewGuid();
     private AzureEnvironment environment = null!;
+    private string? kept, password;
 
     [Fact(Explicit = true)]
     public async Task A_real_environment_runs_updates_and_rolls_back_connected_services()
     {
         var (plan, summary) = await Provider.PreviewEnvironmentAsync(Connection, Input, Stop);
-        Assert.Empty(summary.NewResources!);
+        // Only a PostgreSQL server may still be missing. Adding it must leave the rest alone.
+        output.WriteLine("New: " + string.Join(", ", summary.NewResources!.Select(row => row.Kind)));
+        Assert.True(summary.NewResources!.Count == 0 || Input.Postgres && summary.NewResources.All(row => row.Kind != "Container Apps environment"));
         environment = await Provider.ProvisionEnvironmentAsync(Connection, Input, Guid.NewGuid(), plan, Stop);
         var (first, second) = (await ReleaseAsync("first"), await ReleaseAsync("second"));
         using var visiting = CancellationTokenSource.CreateLinkedTokenSource(Stop);
@@ -108,6 +137,11 @@ public sealed class AzureApplicationProof(ITestOutputHelper output) : AzureProof
             write.EnsureSuccessStatusCode();
             Assert.Equal("cached", await Http.GetStringAsync(address + "cache/packboat", Stop));
 
+            // The site runs as a user without rights, and its files must outlive every version.
+            using var stored = await Http.PostAsync(address + "store", new StringContent("kept"), Stop);
+            stored.EnsureSuccessStatusCode();
+            kept = "store/" + (string?)(await stored.Content.ReadFromJsonAsync<JsonObject>(Stop))?["hash"];
+
             // Visitors must not notice an update or a failure.
             visitors = VisitAsync(address, visiting.Token);
             await RunAsync(AzureApplicationAction.Deploy, second, first);
@@ -119,6 +153,7 @@ public sealed class AzureApplicationProof(ITestOutputHelper output) : AzureProof
             await ExpectAsync(address, "second");
             await RunAsync(AzureApplicationAction.Rollback, first, second);
             await ExpectAsync(address, "first");
+            Assert.Equal("kept", await Http.GetStringAsync(address + kept, Stop));
             await visiting.CancelAsync();
             Assert.Empty((await visitors).Failures);
 
@@ -131,6 +166,14 @@ public sealed class AzureApplicationProof(ITestOutputHelper output) : AzureProof
             if (visitors is not null) await visitors;
             await RunAsync(AzureApplicationAction.Remove, null, first);
         }
+        // The files are still there for a new deployment.
+        try
+        {
+            var address = (await RunAsync(AzureApplicationAction.Deploy, first with { Id = Guid.NewGuid() }, null)).Address!;
+            await ExpectAsync(address, "first");
+            Assert.Equal("kept", await Http.GetStringAsync(address + kept, Stop));
+        }
+        finally { await RunAsync(AzureApplicationAction.Remove, null, first); }
         Assert.Empty((await RunAsync(AzureApplicationAction.Remove, null, first)).Services);
     }
 
@@ -145,9 +188,21 @@ public sealed class AzureApplicationProof(ITestOutputHelper output) : AzureProof
         string To(AzureService provider, string format) => AzureApplication.Address(new("web", provider.Name, "X", format, provider.Port), provider, environment.Domain);
         var secret = await new AzureApplicationAccess(Http, Authentication).WriteSecretAsync(Connection, environment,
             AzureApplication.SecretName(definition, "web", "PODINFO_UI_MESSAGE"), message, Stop);
-        return new(Guid.NewGuid(), new(definition, 1), "Proof", null, [api, cache,
+        AzureService[] services = [api, cache];
+        if (environment.Databases is { } server)
+        {
+            // Grafana creates its tables when it starts, and its health check asks the database.
+            password ??= await new AzureApplicationAccess(Http, Authentication).WriteSecretAsync(Connection, environment,
+                AzureApplication.SecretName(definition, "stats", "GF_DATABASE_PASSWORD"), RandomNumberGenerator.GetHexString(48), Stop);
+            var database = App("stats").Replace('-', '_');
+            services = [.. services, new("stats", App("stats"), "docker.io/grafana/grafana:12.3.0", 3000, true, "/api/health", false,
+                [new("GF_DATABASE_TYPE", "postgres"), new("GF_DATABASE_HOST", server.Host), new("GF_DATABASE_NAME", database), new("GF_DATABASE_USER", database), new("GF_DATABASE_SSL_MODE", "require")],
+                [new("GF_DATABASE_PASSWORD", password)], Database: new(database, "GF_DATABASE_PASSWORD"))];
+        }
+        return new(Guid.NewGuid(), new(definition, 1), "Proof", null, [.. services,
             new("web", App("web"), "docker.io/stefanprodan/podinfo:6.7.1", 9898, true, "/readyz", true,
-                [new("PODINFO_BACKEND_URL", To(api, "http") + "/echo"), new("PODINFO_CACHE_SERVER", To(cache, "tcp"))], [new("PODINFO_UI_MESSAGE", secret)])]);
+                [new("PODINFO_BACKEND_URL", To(api, "http") + "/echo"), new("PODINFO_CACHE_SERVER", To(cache, "tcp")), new("PODINFO_DATA_PATH", "/files")],
+                [new("PODINFO_UI_MESSAGE", secret)], new("/files", App("web")))]);
     }
 
     private async Task<AzureApplicationProgress> RunAsync(AzureApplicationAction action, AzureRelease? release, AzureRelease? current)

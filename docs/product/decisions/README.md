@@ -23,6 +23,7 @@
 | [0019 · Application file and values per environment](0019-environment-values.md) | Owner approved | Names from the application, values from the environment, YAML later |
 | [0020 · Azure environments](0020-azure-environments.md) | Owner approved | Pulumi owns the infrastructure, the rollout owns the apps |
 | [0021 · Azure rollout](0021-azure-rollout.md) | Owner approved | All new services are healthy before visitors move, and a rollback restores the exact release |
+| [0022 · PostgreSQL in Azure](0022-azure-postgresql.md) | Owner approved | One private server per environment, one database and login per service |
 
 The [typed relationship API](../../api/connected-system.md) implements decision 0002. The [versioned deployment template contract](../../deployment-template-contract.md) and [protected distribution proof](../../protected-distribution.md) describe the two other executable foundations.
 
