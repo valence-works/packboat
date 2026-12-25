@@ -35,7 +35,7 @@ export function EnvironmentValues({client,id,organization,navigate}:{
   const {definition,environments} = snapshot
   const rows = definition.services.flatMap(s=>s.settings.map(setting=>({...setting,service:s.name})))
   const ordinary = rows.filter(r=>!r.secret)
-  if (!rows.length) return <EmptyState title="No settings yet">Add a setting to a service in {definition.name}. You can then give it a value per environment.</EmptyState>
+  if (!rows.length && !environments.some(e=>e.values.length)) return <EmptyState title="No settings yet">Add a setting to a service in {definition.name}. You can then give it a value per environment.</EmptyState>
   if (!environments.length) return <EmptyState title="No environments yet" icon="target"
     action={<WorkspaceLink className="secondary" route={{view:'environments',organization}} navigate={navigate}>Go to Environments</WorkspaceLink>}>
     Create an environment such as Staging or Production first.</EmptyState>
@@ -45,7 +45,9 @@ export function EnvironmentValues({client,id,organization,navigate}:{
     return changes && k in changes ? changes[k] : stored(e,k)
   }
   const missing = (e:Environment) => ordinary.filter(r=>r.value===null && value(e,key(r))===undefined)
-  const dirty = (e:Environment) => Object.entries(edits[e.id] ?? {}).some(([k,v])=>v!==stored(e,k))
+  // A reload can bring a version that no longer has a setting someone was filling in. That work can't be saved.
+  const lost = (e:Environment) => Object.entries(edits[e.id] ?? {}).filter(([k,v])=>v!==undefined && !ordinary.some(r=>key(r)===k)).map(([k])=>k)
+  const dirty = (e:Environment) => Object.entries(edits[e.id] ?? {}).some(([k,v])=>v!==stored(e,k) && !lost(e).includes(k))
   const retained = (e:Environment) => e.values.filter(v=>!ordinary.some(r=>key(r)===key(v)))
   const discard = (id:string) => setEdits(({[id]:_,...rest})=>rest)
   function edit(environment:string,k:string,next?:string) {
@@ -88,6 +90,8 @@ export function EnvironmentValues({client,id,organization,navigate}:{
     {failed && <div role="alert" className="notice">{failed.name}: {failure!.text}{' '}
       <button type="button" className="pc-text" disabled={!!busy} onClick={()=>reload(failed)}>Discard and reload {failed.name}</button></div>}
     {saved && <p role="status">{saved}</p>}
+    {environments.filter(e=>lost(e).length>0).map(e=><p role="status" className="notice" key={e.id}>
+      The newest version no longer has {lost(e).map(k=>k.replace('/',' · ')).join(', ')}, so your unsaved value for {e.name} can’t be saved.</p>)}
     <div className="pa-values" role="region" aria-label="Values by environment" tabIndex={0}>
       <table>
         <thead><tr><th scope="col">Setting</th><th scope="col">Default</th>{environments.map(e=>{
@@ -114,7 +118,7 @@ export function EnvironmentValues({client,id,organization,navigate}:{
         })}</tbody>
         <tfoot><tr><td colSpan={2}/>{environments.map(e=><td key={e.id}>
           <button type="button" className="primary" disabled={!!busy || !dirty(e)} onClick={()=>save(e)}>{busy===e.id && !failed ? 'Saving…' : 'Save '+e.name}</button>
-          {dirty(e) && <button type="button" className="pc-text" disabled={!!busy} aria-label={'Discard changes to '+e.name} onClick={()=>discard(e.id)}>Discard changes</button>}
+          {(dirty(e) || lost(e).length>0) && <button type="button" className="pc-text" disabled={!!busy} aria-label={'Discard changes to '+e.name} onClick={()=>discard(e.id)}>Discard changes</button>}
           {retained(e).filter(v=>value(e,key(v))!==undefined).map(v=><small key={key(v)}>Kept for earlier versions: {v.service} · {v.name}{' '}
             <button type="button" className="pc-text" disabled={busy===e.id} aria-label={'Remove '+v.name+' from '+e.name} onClick={()=>edit(e.id,key(v))}>Remove</button></small>)}
         </td>)}</tr></tfoot>

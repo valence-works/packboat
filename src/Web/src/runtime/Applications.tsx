@@ -43,7 +43,7 @@ export default function Applications({ organization, route, token, navigate, web
   const version = deploying || !!id?.startsWith('version-')
   const secrets = id?.startsWith('secrets-')
   const settings = id?.startsWith('settings-')
-  const values = id?.startsWith('values-')
+  const values = !!id?.startsWith('values-')
   const creating = id === 'gallery' || id === 'requirements' || secrets || settings || values || version || id === 'new' || id === 'image' || id === 'compose' || !!editing
   // Composing and saving need only a registry. Everything else on this page needs a deployment target.
   const designing = id === 'gallery' || id === 'compose' || values || version && !deploying
@@ -58,8 +58,8 @@ export default function Applications({ organization, route, token, navigate, web
     async function read() {
       try {
         const access = await request<RuntimeSources>(root + '/sources', { signal })
-        // Design and Deploy list saved versions. Only the runtime views need live observations.
-        const observe = access.enabled && !(library && access.canManage)
+        // Design and Deploy list saved versions, and environment values belong to them. Only the runtime views need live observations.
+        const observe = access.enabled && !values && !(library && access.canManage)
         const groups = observe ? await request<Observation[]>(root + '/applications', { signal }) : []
         let available:Target[] = []
         let warning = ''
@@ -99,7 +99,7 @@ export default function Applications({ organization, route, token, navigate, web
     }
     void read()
     return () => { controller.abort(); clearTimeout(timer) }
-  }, [root, refresh, creating, version, route.view, library])
+  }, [root, refresh, creating, version, values, route.view, library])
 
   useEffect(() => {
     if (removing && items && !items.some(o => o.receipt.application.id === removing)) {
