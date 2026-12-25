@@ -42,6 +42,7 @@ internal static partial class CloudEndpoints
                 var input = PortalJson.Decode<EnvironmentProvisionInput>(job.Input);
                 var connection = allowed.GetValueOrDefault(job.ConnectionId);
                 var changed = connection?.ScopeHash != job.ScopeHash;
+                var created = job.Status == CloudOperationStatus.Succeeded && job.Result is not null ? PortalJson.Decode<AzureEnvironment>(job.Result) : null;
                 return new
                 {
                     job.Id, job.Actor, job.RequestedUtc, job.CompletedUtc, Status = job.Status.ToString(), job.Error, input.EnvironmentId,
@@ -50,8 +51,7 @@ internal static partial class CloudEndpoints
                     Description = changed ? null : connection!.Scope.EnvironmentTarget(input.Name, input.EnvironmentId).Description,
                     Resources = job.Status == CloudOperationStatus.ReadyToApply && job.Result is not null
                         ? PortalJson.Decode<CloudPreview>(job.Result).NewResources : null,
-                    Domain = job.Status == CloudOperationStatus.Succeeded && job.Result is not null
-                        ? PortalJson.Decode<AzureEnvironment>(job.Result).Domain : null
+                    created?.Domain, CanAddPostgres = !input.Postgres && created?.StorageAccount is not null
                 };
             })
         });
@@ -73,8 +73,11 @@ internal static partial class CloudEndpoints
         var target = Target(org, id);
         // An earlier attempt decides the Azure names, also when the environment was renamed since.
         var earlier = await db.CloudOperations.AsNoTracking().Where(row => row.OrganizationId == org && row.Kind == CloudOperationKind.Environment &&
-            row.Target == target).OrderBy(row => row.RequestedUtc).Select(row => row.Input).FirstOrDefaultAsync(ct);
-        var input = earlier is not null ? PortalJson.Decode<EnvironmentProvisionInput>(earlier) : new(existing?.Name ?? name, id);
+            row.Target == target).OrderBy(row => row.RequestedUtc).Select(row => new { row.Input, Started = row.Error != null && row.Result != null }).ToListAsync(ct);
+        // A failed attempt may have created the network of the server already, and Packboat never deletes anything from an environment.
+        if (!request.Postgres && earlier.Any(attempt => attempt.Started && PortalJson.Decode<EnvironmentProvisionInput>(attempt.Input).Postgres))
+            return Conflict("An earlier attempt already started on a PostgreSQL server for this environment. Keep it, or choose another name.");
+        var input = earlier.Count > 0 ? PortalJson.Decode<EnvironmentProvisionInput>(earlier[0].Input) : new(existing?.Name ?? name, id);
         return await QueueEnvironmentAsync(db, connection, input with { Postgres = request.Postgres }, http, clock, ct);
     }
 
@@ -88,6 +91,9 @@ internal static partial class CloudEndpoints
         if (ready.Status != CloudOperationStatus.Succeeded || input.Postgres || await IsReplacedAsync(db, ready, ct))
             return Conflict("This environment changed. Refresh and try again.");
         if (connection.ScopeHash != ready.ScopeHash) return Conflict("The Azure connection changed after this environment was created.");
+        // Its network would have to change, and Packboat never changes what exists.
+        if (ready.Result is null || PortalJson.Decode<AzureEnvironment>(ready.Result).StorageAccount is null)
+            return Conflict("This environment was created before Packboat had databases in Azure. Create a new environment.");
         return await QueueEnvironmentAsync(db, connection, input with { Postgres = true }, http, clock, ct);
     }
 

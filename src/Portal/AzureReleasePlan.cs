@@ -32,16 +32,20 @@ internal static class AzureReleasePlan
 
     /// <param name="known">The last release that Packboat tried in this environment. App names and secret values carry over from it.</param>
     /// <param name="images">The AMD64 image of each service.</param>
+    /// <param name="current">What serves now. A failed attempt after it may have left out a service or its database.</param>
     /// <returns>The release, without the secrets that have no value yet.</returns>
     public static AzureRelease Build(SavedDefinition saved, int? settings, string? site, AzureRelease? known, Guid environment, string domain,
-        IReadOnlyDictionary<string, string> images, string? databaseHost = null)
+        IReadOnlyDictionary<string, string> images, string? databaseHost = null, AzureRelease? current = null)
     {
         var definition = saved.Definition;
         var id = saved.Reference.Id;
         var services = new Dictionary<string, AzureService>();
         foreach (var spec in ProvidersFirst(definition))
         {
-            var before = known?.Services.FirstOrDefault(service => service.Name == spec.Name);
+            var serving = current?.Services.FirstOrDefault(service => service.Name == spec.Name);
+            var before = known?.Services.FirstOrDefault(service => service.Name == spec.Name) ?? serving;
+            // The version that serves signs in with this password, so a new version must never replace it.
+            var stored = before?.Database is null ? serving : before;
             var links = definition.Connections.Where(link => link.Consumer == spec.Name && link.Binding is null)
                 .Select(link => new AzureVariable(link.Variable, AzureApplication.Address(link, services[link.Provider], domain)));
             var app = before?.App ?? AzureApplication.AppName(environment, id, definition.Name, spec.Name);
@@ -50,7 +54,7 @@ internal static class AzureReleasePlan
             if (definition.Connections.FirstOrDefault(link => link.Consumer == spec.Name && link.Binding is not null)?.Binding is { Prefix: var prefix } binding)
             {
                 // PostgreSQL reads a name with a hyphen only in quotes.
-                database = new(before?.Database?.Name ?? app.Replace('-', '_'), prefix + "PASSWORD", binding.ConnectionString);
+                database = new(stored?.Database?.Name ?? app.Replace('-', '_'), prefix + "PASSWORD", binding.ConnectionString);
                 links = links.Concat([new(prefix + "HOST", databaseHost!), new(prefix + "DATABASE", database.Name), new(prefix + "USER", database.Name)]);
             }
             var service = new AzureService(spec.Name, app, images[spec.Name],
@@ -58,7 +62,7 @@ internal static class AzureReleasePlan
                 [.. spec.Settings.Where(setting => !setting.Secret).Select(setting => new AzureVariable(setting.Name, setting.Value!)), .. links],
                 [.. secrets.Select(name => before?.Secrets.FirstOrDefault(secret => secret.Name == name)).OfType<AzureSecret>()],
                 spec.Mount is { } path ? new(path, before?.Folder?.Share ?? app) : null, database);
-            services.Add(spec.Name, database is not null && before?.Database is { Password: { } password, Connection: { } connection }
+            services.Add(spec.Name, database is not null && stored?.Database is { Password: { } password, Connection: { } connection }
                 ? service.SignsInWith(password, connection) : service);
         }
         return new(Guid.NewGuid(), saved.Reference, definition.Name, settings, [.. services.Values]);

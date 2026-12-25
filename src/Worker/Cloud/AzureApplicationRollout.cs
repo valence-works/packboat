@@ -158,7 +158,8 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
         if (service.Folder is { } folder && (bool?)existing?["properties"]?["active"] != true)
         {
             // This version may change files that the one before it can't read, and a rollback doesn't bring them back.
-            if (app is not null) await folders.SnapshotAsync(folder.Share, ct);
+            // The files can also be from before the application was removed.
+            await folders.SnapshotAsync(folder.Share, ct);
             await folders.PrepareAsync(folder.Share, ct);
         }
         if (existing is not null)
