@@ -53,6 +53,14 @@ import iconStorage from './entity/storage.svg'
 import iconConnection from './entity/connection.svg'
 import iconStack from './entity/stack.svg'
 import iconBlueprint from './entity/blueprint.svg'
+import iconWeb from './entity/web.svg'
+import iconWorker from './entity/worker.svg'
+import iconPostgres from './entity/postgres.svg'
+import iconDocument from './entity/document.svg'
+import iconBroker from './entity/broker.svg'
+import iconMqtt from './entity/mqtt.svg'
+import iconCache from './entity/cache.svg'
+import iconContainer from './entity/container.svg'
 import textureGrass from './material/grass.svg'
 import texturePaving from './material/paving.svg'
 import textureWater from './material/water.svg'
@@ -151,6 +159,14 @@ export const entityArt = {
   connection: icon(iconConnection),
   stack: icon(iconStack),
   blueprint: icon(iconBlueprint),
+  web: icon(iconWeb),
+  worker: icon(iconWorker),
+  postgres: icon(iconPostgres),
+  document: icon(iconDocument),
+  broker: icon(iconBroker),
+  mqtt: icon(iconMqtt),
+  cache: icon(iconCache),
+  container: icon(iconContainer),
 } as const
 
 export const materials = {

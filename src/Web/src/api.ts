@@ -8,7 +8,7 @@ export async function request<T>(path: string, options?: RequestInit): Promise<T
     const body = await response.json().catch(() => null)
     throw new HttpError(response.status, body?.error ?? `Request failed (${response.status}).`)
   }
-  return response.json() as Promise<T>
+  return response.status === 204 ? undefined as T : response.json() as Promise<T>
 }
 
 export interface Session { subject: string | null; name: string; csrfToken: string; canProvisionOrganizations: boolean; webServers?: boolean }

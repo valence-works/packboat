@@ -119,6 +119,7 @@ export async function proveKubernetes({kubernetes:k,page,plan,first,path,post,re
   k.preload(plan.application.members[0].launch.source)
   await link('From version 1').click()
   const select = page.getByRole('combobox',{name:'Deployment target',exact:true})
+  await page.getByRole('group',{name:'Application diagram'}).getByRole('button',{name:/^origin /}).click()
   await field('Variable value 2').fill('docker-only')
   await select.selectOption('kubernetes')
   assert.equal(await field('Variable value 2').inputValue(),'')

@@ -10,11 +10,20 @@ public sealed class ApplicationVersion
     public int Version { get; init; }
     public required string Name { get; init; }
     public required string Document { get; init; }
+    // Where the canvas shows each service. Moving a block never changes the version itself.
+    public string? Layout { get; set; }
     public DateTime CreatedUtc { get; init; }
 }
 
 public sealed record DefinitionReference(Guid Id, int Version);
-public sealed record SavedDefinition(DefinitionReference Reference, ApplicationDefinition Definition);
+public sealed record SavedDefinition(DefinitionReference Reference, ApplicationDefinition Definition,
+    Dictionary<string, CanvasPosition>? Layout = null);
+
+public sealed record CanvasPosition(int X, int Y)
+{
+    public bool IsValid() => X is >= 0 and <= 20000 && Y is >= 0 and <= 20000;
+}
+
 // A version with the values of one destination filled in. SettingsVersion is null when only defaults apply.
 public sealed record DeployableDefinition(SavedDefinition Saved, ResolvedSetting[] Values, int? SettingsVersion);
 
