@@ -37,7 +37,7 @@ internal static class Shell
         foreach (var name in start.Environment.Keys.Where(name => name.StartsWith("PACKBOAT_", StringComparison.Ordinal) || name.StartsWith("COMPOSE_", StringComparison.Ordinal)).ToArray())
             start.Environment.Remove(name);
         // Someone can have Docker on another server selected, while everything here is about this server.
-        start.Environment.Remove("DOCKER_CONTEXT");
+        foreach (var name in new[] { "DOCKER_CONTEXT", "DOCKER_TLS", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH" }) start.Environment.Remove(name);
         start.Environment["DOCKER_HOST"] = "unix:///var/run/docker.sock";
         configure(start);
         try { return Process.Start(start)!; }
