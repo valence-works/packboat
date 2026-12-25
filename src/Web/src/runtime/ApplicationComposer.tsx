@@ -5,6 +5,7 @@ import type { ContainerService, RuntimeSources } from './registryImage'
 import { address, blank, compositionSize, connections, imageInput, message, post, type Application, type Client, type Draft,
   type DatabaseGrant, type Edge, type Observation, type Member, type SecretOption, type Receipt, type Review, type Target } from './application'
 import { assignments, describe, restore, valuesRoute, versionPath, type SavedDefinition } from './definitions'
+import { readWorkspaceLocation, workspaceHref } from '../workspace/navigation'
 import { AssignResource, ResourcePicker } from './ResourcePicker'
 import { ServiceEditor } from './ServiceEditor'
 import { ImageCatalog, Shelf, type Catalog } from './ImageCatalog'
@@ -327,7 +328,8 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
       const open = !saved && services.find(d=>d.variables.some(v=>v.perEnvironment))
       if (open) {
         choose(open.key)
-        throw Error('Save a version first. '+open.service+' has a setting that each environment supplies.')
+        throw Error(reusable ? 'Save a version first. '+open.service+' has a setting that each environment supplies.' :
+          'Enter the settings for '+open.service+' here. Only a saved version can take them from an environment.')
       }
       const unresolved = needs.find(pending)
       if (unresolved) {
@@ -434,7 +436,8 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
           <div><h2>{saved.definition.name}</h2><small>Saved version {saved.reference.version}</small></div>
         </div>
         <div>{compositionSize(services)} · {pairs} connection{pairs===1?'':'s'}</div>
-        {services.some(d=>d.variables.some(v=>!v.secret)) && <button type="button" className="pc-text" onClick={()=>select(valuesRoute(saved.reference.id))}>Environment values</button>}
+        {services.some(d=>d.variables.some(v=>!v.secret)) && <a className="pc-text" target="_blank" rel="noreferrer"
+          href={workspaceHref({...readWorkspaceLocation(),runtimeApplication:valuesRoute(saved.reference.id)})}>Environment values ↗</a>}
         <details><summary>Services and images</summary>
           {saved.definition.services.map(s=><div className="pa-pinned" key={s.name}><strong>{s.name}</strong>
             <code>{s.image.registry}/{s.image.repository}@{s.image.digest}</code></div>)}
@@ -445,7 +448,7 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
       </Panel>
     </fieldset>
   }
-  const editor = current && <ServiceEditor designOnly={designOnly} metadata={match(current,sources.composer??[])?.metadata} key={current.key} grants={grants} cluster={cluster} sources={sources.sources} draft={current} client={client} change={change}
+  const editor = current && <ServiceEditor designOnly={designOnly} savable={reusable} metadata={match(current,sources.composer??[])?.metadata} key={current.key} grants={grants} cluster={cluster} sources={sources.sources} draft={current} client={client} change={change}
     locked={!!fixed} remove={!fixed && services.length>1 ? () => askRemoval(true) : undefined}
     connect={ordinary.length>1 && !current.launchId ? connect : undefined}/>
   return <fieldset className="pc-compose" disabled={busy || saving || inspecting}>

@@ -5,7 +5,8 @@ import type { RegistrySource } from './registryImage'
 
 const sensitive = (name:string) => /password|secret|token|key|credential/i.test(name)
 
-export function ServiceEditor({metadata, client, sources, draft, change, remove, locked, connect, cluster, deploymentOnly, designOnly, grants=[]}: {
+export function ServiceEditor({metadata, client, sources, draft, change, remove, locked, connect, cluster, deploymentOnly, designOnly, savable, grants=[]}: {
+  savable?:boolean
   designOnly?:boolean
   deploymentOnly?:boolean; metadata?:ServiceMetadata; grants?:SecretOption[]
   cluster?: boolean
@@ -73,7 +74,7 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
       {conflict ? <p role="alert">This input’s protection changed. Reset it and enter a new value.</p>
         : <>
           {v && secretSource(v,index)}
-          {!s.secret && <label className="pa-check"><input type="checkbox" aria-label={'Set '+s.title+' per environment'} checked={!!v?.perEnvironment} onChange={e=>
+          {!s.secret && (savable || v?.perEnvironment) && <label className="pa-check"><input type="checkbox" aria-label={'Set '+s.title+' per environment'} checked={!!v?.perEnvironment} onChange={e=>
             !e.target.checked ? reset() : v ? edit(index,{value:'',perEnvironment:true}) :
               change({variables:[...draft.variables,{name:s.name,secret:false,value:'',perEnvironment:true}]})}/>Set per environment</label>}
           {v?.perEnvironment ? null : designOnly && s.secret ? v && <small>Supply this value when you deploy.</small> : !v?.grant && (s.type==='boolean' ? <select className="field" aria-label={s.title} value={v?.value??''}
@@ -166,7 +167,7 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
           {v.perEnvironment ? <small>Each environment supplies a value</small> : designOnly && v.secret ? <small>Supply at deployment</small> : !v.grant && <input className="field" aria-label={'Variable value '+(i+1)} placeholder={v.secret ? 'Secret' : 'Value'} autoComplete="new-password" type={v.secret ? 'password' : 'text'}
             value={v.value} onChange={e => edit(i,{value:e.target.value})}/>}
           <label className="pa-check"><input type="checkbox" checked={v.secret} onChange={e => edit(i,{secret:e.target.checked,perEnvironment:undefined})}/>Secret</label>
-          {!v.secret && <label className="pa-check"><input type="checkbox" checked={!!v.perEnvironment}
+          {!v.secret && (savable || v.perEnvironment) && <label className="pa-check"><input type="checkbox" checked={!!v.perEnvironment}
             onChange={e => edit(i,{value:'',perEnvironment:e.target.checked || undefined})}/>Set per environment</label>}
           <button type="button" className="pc-text" onClick={() => change({variables:draft.variables.filter((_,idx) => i !== idx)})}>Remove variable</button>
         </div>)}

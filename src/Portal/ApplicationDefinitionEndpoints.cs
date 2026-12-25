@@ -68,12 +68,13 @@ internal static partial class OciRuntimeEndpoints
         {
             if (await LoadDefinition(org, id, version, db, ct) is not { } saved) return Results.NotFound();
             // The target has already checked this environment. Without one, only the defaults apply.
-            LoadedSettings? settings = null;
-            if (Guid.TryParse(http.Request.Query["environmentId"], out var environment))
-                settings = await LoadSettings(org, id, environment, null, db, ct);
+            Guid? environment = Guid.TryParse(http.Request.Query["environmentId"], out var value) ? value : null;
+            var settings = environment is { } place ? await LoadSettings(org, id, place, null, db, ct) : null;
             var resolved = (settings?.Settings ?? ApplicationSettings.Empty).Resolve(saved.Definition);
-            if (resolved.Missing.Length > 0)
-                return Results.BadRequest(new { error = $"This destination needs a value for {string.Join(", ", resolved.Missing)}. Add it under Environment values, or choose another environment." });
+            if (resolved.Missing is { Length: > 0 } missing)
+                return Results.BadRequest(new { error = $"No value for {string.Join(", ", missing)}. " + (environment is null
+                    ? "This destination uses only the defaults of a version. Choose a named environment, or give the setting a default in a new version."
+                    : "Add it under Environment values. If it isn’t listed there, the newest version no longer has it, so deploy a newer version instead.") });
             var target = (IApplicationTarget)http.Items[typeof(IApplicationTarget)]!;
             return await target.ReviewDefinitionAsync(org,
                 new(saved with { Definition = resolved.Definition }, resolved.Values, settings?.Version), input, http, ct);

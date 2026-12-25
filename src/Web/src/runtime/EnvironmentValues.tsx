@@ -59,7 +59,7 @@ export function EnvironmentValues({client,id,organization,navigate}:{
   async function save(e:Environment) {
     setSaving(e.id); setFailure(undefined); setSaved('')
     try {
-      const values = [...retained(e),...ordinary.flatMap(r=>{
+      const values = [...retained(e).filter(v=>value(e,key(v))!==undefined),...ordinary.flatMap(r=>{
         const text = value(e,key(r))
         return text===undefined ? [] : [{service:r.service,name:r.name,value:text}]
       })]
@@ -72,7 +72,8 @@ export function EnvironmentValues({client,id,organization,navigate}:{
   async function reload(e:Environment) {
     try {
       const next = await request<Snapshot>(client.root+'/applications'+path)
-      setSnapshot({...next,environments:next.environments.map(n=>n.id===e.id ? n : environments.find(o=>o.id===n.id) ?? n)})
+      // Keep what other columns show. They may hold unsaved edits, or have been saved since this request started.
+      setSnapshot(old=>({...next,environments:next.environments.map(n=>n.id===e.id ? n : old?.environments.find(o=>o.id===n.id) ?? n)}))
       discard(e.id); setFailure(undefined)
     } catch (reason) { setFailure({environment:e.id,text:message(reason)}) }
   }
@@ -83,7 +84,7 @@ export function EnvironmentValues({client,id,organization,navigate}:{
       <p>Settings from version {snapshot.reference.version}. An empty field uses the default. Saving never changes a running deployment.</p>
     </div>
     {failed && <div role="alert" className="notice">{failed.name}: {failure!.text}{' '}
-      <button type="button" className="pc-text" onClick={()=>reload(failed)}>Discard and reload {failed.name}</button></div>}
+      <button type="button" className="pc-text" disabled={!!saving} onClick={()=>reload(failed)}>Discard and reload {failed.name}</button></div>}
     {saved && <p role="status">{saved}</p>}
     <div className="pa-values" role="region" aria-label="Values by environment" tabIndex={0}>
       <table>
@@ -103,14 +104,16 @@ export function EnvironmentValues({client,id,organization,navigate}:{
                 return <td key={e.id}><input className="field" aria-label={e.name+' · '+r.service+' · '+r.name} maxLength={2048}
                   disabled={saving===e.id} value={current ?? ''} aria-invalid={r.value===null && current===undefined}
                   placeholder={current==='' ? 'Empty text' : r.value===null ? 'Needs a value' : 'Default'}
-                  onChange={x=>edit(e.id,k,x.target.value || undefined)}/></td>
+                  onChange={x=>edit(e.id,k,x.target.value || undefined)}/>
+                  {current==='' && <button type="button" className="pc-text" onClick={()=>edit(e.id,k)}>{r.value===null ? 'Clear' : 'Use default'}</button>}</td>
               })}
             </>}
           </tr>
         })}</tbody>
         <tfoot><tr><td colSpan={2}/>{environments.map(e=><td key={e.id}>
           <button type="button" className="primary" disabled={!!saving || !dirty(e)} onClick={()=>save(e)}>{saving===e.id ? 'Saving…' : 'Save '+e.name}</button>
-          {retained(e).length>0 && <small>Kept for earlier versions: {retained(e).map(v=>v.service+' · '+v.name).join(', ')}</small>}
+          {retained(e).filter(v=>value(e,key(v))!==undefined).map(v=><small key={key(v)}>Kept for earlier versions: {v.service} · {v.name}{' '}
+            <button type="button" className="pc-text" aria-label={'Remove '+v.name+' from '+e.name} onClick={()=>edit(e.id,key(v))}>Remove</button></small>)}
         </td>)}</tr></tfoot>
       </table>
     </div>

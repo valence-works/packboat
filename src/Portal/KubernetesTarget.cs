@@ -136,7 +136,7 @@ internal sealed class KubernetesTarget(LocalBerthClient runner, OciRegistry regi
                     profile.PullSecret is null ? "Cluster identity" : "Namespace pull Secret"
             })
         } : null;
-        return Results.Ok(new { application = app, ticket, target = $"Kubernetes · {target.Namespace}", readiness });
+        return Results.Ok(new { application = app, ticket, settings = version.Values, target = $"Kubernetes · {target.Namespace}", readiness });
     }
 
     public async Task<IResult> ApplyAsync(Guid org, ApplyApplication input, HttpContext http, CancellationToken ct)

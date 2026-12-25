@@ -54,7 +54,7 @@ internal static partial class OciRuntimeEndpoints
         // An image can declare the type of a setting. Settings without a value are allowed here and stop a deployment later.
         var catalog = ComposerCatalog.Read(config, org);
         foreach (var service in saved.Definition.Services)
-        foreach (var value in settings.Values.Where(v => v.Service == service.Name))
+        foreach (var value in settings.Values.Where(v => v.Service == service.Name && service.Settings.Any(s => !s.Secret && s.Name == v.Name)))
             if (catalog.CheckValue(service.Image, value.Name, value.Value) is { } problem)
                 return Results.BadRequest(new { error = $"{service.Name} · {problem}" });
         var version = input.Previous + 1;

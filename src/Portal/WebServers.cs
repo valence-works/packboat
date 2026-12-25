@@ -178,6 +178,8 @@ internal sealed class WebServers(IConfiguration config, IWebHostEnvironment envi
                     service.Path is null || service.Port is null || service.Mount != null || service.Restart != "always" ||
                     app.Validate() != null)
                     return Conflict("Save one HTTP service with restart set to Unless stopped, without storage, resources or connections.");
+                if (ApplicationSettings.Empty.Resolve(app).Missing is { Length: > 0 } missing)
+                    return Conflict($"A web server uses the defaults of a version. Give {string.Join(", ", missing)} a default and save a new version.");
                 var repository = service.Image.Registry + "/" + service.Image.Repository;
                 if (repository != m.Prefix && !repository.StartsWith(m.Prefix + "/", StringComparison.Ordinal))
                     return Conflict("This repository is outside the operator's approved image source.");

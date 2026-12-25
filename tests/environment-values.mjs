@@ -74,6 +74,19 @@ export async function proveValues({page,owner,other,org,portalUrl,root,post,imag
   const {environments}=await (await page.request.get(root+path)).json()
   assert.deepEqual(environments.map(e=>[e.name,e.version,e.values.map(v=>v.value)]),
     [['Production',2,['live-9002']],['Staging',1,['test-4471']]])
+  // A value whose name the newest version dropped stays until someone removes it.
+  const saved=await (await page.request.get(root+'/applications/definitions/'+id+'/2')).json()
+  saved.definition.services[0].settings=saved.definition.services[0].settings.filter(s=>s.name!=='MERCHANT')
+  assert.equal((await post('/applications/definitions',{definition:saved.definition,parent:saved.reference})).status(),200)
+  await page.reload()
+  await button('Remove MERCHANT from Staging').click()
+  await button('Save Staging').click()
+  await page.getByText('Staging values v2 saved. Deploy to apply them.',{exact:true}).waitFor()
+  await field('Production · api · CURRENCY').fill('GBP')
+  await button('Save Production').click()
+  await page.getByText('Production values v3 saved. Deploy to apply them.',{exact:true}).waitFor()
+  const kept=(await (await page.request.get(root+path)).json()).environments
+  assert.deepEqual(kept.map(e=>e.values.map(v=>v.name+'='+v.value)),[['MERCHANT=live-9002','CURRENCY=GBP'],[]])
   await page.setViewportSize({width:390,height:844})
   await page.reload()
   await table.waitFor()
@@ -93,10 +106,12 @@ export async function proveValueDeployment({page,first,staging,production,suffix
   const none={secrets:[],storage:[],resources:[]}
   const save=(previous,message)=>request(settings+staging.id,{previous,values:[{service:'greeter',name:'MESSAGE',value:message}]})
   await save(0,'hello-staging')
-  for(const destination of ['',suffix(production)]) {
+  for(const [destination,advice] of [['',/Choose a named environment/],[suffix(production),/Add it under Environment values/]]) {
     const refused=await post('/applications'+review+destination,none)
     assert.equal(refused.status(),400)
-    assert.match((await refused.json()).error,/greeter · MESSAGE/)
+    const {error}=await refused.json()
+    assert.match(error,/greeter · MESSAGE/)
+    assert.match(error,advice)
   }
   const plan=await request(review+suffix(staging),none)
   assert.equal(plan.application.settingsVersion,1)
