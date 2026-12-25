@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHmac } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -196,6 +197,12 @@ try {
   compose('stop', 'worker')
   refused('status')
   compose('start', 'worker')
+
+  if (existsSync('/run/systemd/system')) {
+    assert.equal(root('systemctl', 'is-active', 'packboat-backup.timer').trim(), 'active')
+    root('systemctl', 'start', 'packboat-backup.service')
+    console.log('The hourly backup works.')
+  }
 
   // The server is lost, and an empty one gets the backup.
   packboat('backup')
