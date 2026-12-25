@@ -6,7 +6,7 @@ import { azureStatus, azureVersion, useAzure } from '../runtime/azurePlaces'
 import { azureRoute } from '../runtime/definitions'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { EnvironmentListLocation, WorkspaceLocation } from '../workspace/navigation'
-import { AzureEnvironments } from './AzureEnvironments'
+import { AzureAttention, AzureEnvironmentDetails, AzureEnvironmentForm, useAzureSetups } from './AzureEnvironments'
 import { asTime, DependencyInspector } from './DependencyInspector'
 import { OperationsLinks, useOperationsContext } from './OperationsContext'
 import { nodeKey, type BusinessNode, type Identity } from './businessGraph'
@@ -41,10 +41,16 @@ export default function EnvironmentOverview({ organization, route, navigate, tok
   const rows = useMemo(() => data && fullGraph ? environmentRows(data.environments, fullGraph) : [], [data, fullGraph])
   const [reads, setReads] = useState(0)
   const azure = useAzure(`/api/orgs/${organization.id}/runtime`, true, reads)
+  // The button that was used disappears after a request, and what follows appears right below the heading.
+  const setups = useAzureSetups(organization, token, Boolean(data?.canManage), refresh, () => pageHeading.current?.focus())
   const inAzure = (environment: string) => azure.applications.filter(application => application.environmentId === environment)
   // Without service placements, only Azure knows whether something runs there.
   const unknown = (row: EnvironmentRow) => !row.placements && !inAzure(row.id).length && (azure.loading || azure.failed)
-  const count = (row: EnvironmentRow, value: number) => row.placements || !unknown(row) && !inAzure(row.id).length ? value : '–'
+  // Services on a server and their placements say nothing about an environment in Azure.
+  const isAzure = (row: EnvironmentRow) => inAzure(row.id).length > 0 || setups.setups.some(setup => setup.environmentId === row.id)
+  const azureOnly = (row: EnvironmentRow) => !row.placements && isAzure(row)
+  const azureApplications = (row: EnvironmentRow) => inAzure(row.id).length ? azureLinks(row.id) : azure.loading || azure.failed || !setups.created(row.id) ? '–' : 'None yet'
+  const count = (row: EnvironmentRow, value: number) => azureOnly(row) ? '–' : row.placements || !unknown(row) && !inAzure(row.id).length ? value : '–'
   const list = route.environmentList ?? {}
   const query = list.query?.trim().toLocaleLowerCase() ?? ''
   const shown = rows.filter(row => row.name.toLocaleLowerCase().includes(query)
@@ -107,7 +113,9 @@ export default function EnvironmentOverview({ organization, route, navigate, tok
         {application.name}{azureVersion(application) && ` · v${azureVersion(application)}`}</WorkspaceLink> {badge(azureStatus(application))}</span>)
   }
 
-  const observation = (row: EnvironmentRow) => inAzure(row.id).length ? azureLinks(row.id) : <StatusBadge>Unavailable</StatusBadge>
+  const observation = (row: EnvironmentRow) => isAzure(row)
+    ? <div className="env-table-azure"><AzureEnvironmentDetails azure={setups} environment={row.id}/><div>Applications in Azure: {azureApplications(row)}</div></div>
+    : <StatusBadge>Unavailable</StatusBadge>
 
   return <section className="env-page" aria-labelledby="env-overview-heading">
     <header className="env-heading">
@@ -115,12 +123,20 @@ export default function EnvironmentOverview({ organization, route, navigate, tok
       <div className="env-actions">
         {data?.canManage && <WorkspaceLink route={{ ...route, view: 'system-configuration', operation: undefined }}
           className="secondary" navigate={navigate}>Configure environments and services</WorkspaceLink>}
+        {setups.connections.length > 0 && <button type="button" className={setups.open ? 'secondary' : 'primary'} aria-expanded={setups.open}
+          onClick={() => setups.setOpen(!setups.open)}>{setups.open ? 'Close' : 'Create in Azure'}</button>}
         <button type="button" className="secondary" aria-disabled={loading} onClick={() => {
-          if (!loading) refresh()
+          if (loading) return
+          refresh()
+          setups.reload()
         }}>{loading ? 'Reading environments…' : 'Refresh environments'}</button>
       </div>
     </header>
-    {data?.canManage && <AzureEnvironments organization={organization} token={token} onReady={refresh}/>}
+    {setups.errors.map(message => <p className="notice" role="alert" key={message}>{message}</p>)}
+    <p role="status" className={setups.news ? 'env-news' : 'sr-only'}>{setups.news}</p>
+    {setups.missing && <p>Packboat has no access to Azure yet. Someone who manages this server can run <code>sudo packboat azure connect</code> there.</p>}
+    {setups.open && <AzureEnvironmentForm azure={setups}/>}
+    <AzureAttention azure={setups}/>
     {azure.loading && <p role="status">Checking Azure…</p>}
     {azure.failed && <p className="notice" role="status">Azure could not be checked. Applications there may be missing or their status outdated.</p>}
     {error && <p className="notice" role="alert">{error}{data && ' Showing the last successful read.'}</p>}
@@ -162,11 +178,14 @@ export default function EnvironmentOverview({ organization, route, navigate, tok
             </table> : <ul className="env-cards" aria-label="Configured environments">
               {shown.map(row => <li key={row.id} className="pb-panel env-card" data-selected={activeEnvironment === row.id || undefined}>
                 <div className="env-card-title"><EntityIcon kind="environment" size={54}/><h2>{row.name}</h2></div>
-                {inAzure(row.id).length > 0 && <dl><div className="env-observation"><dt>Applications in Azure</dt><dd>{azureLinks(row.id)}</dd></div></dl>}
-                {(row.placements > 0 || !inAzure(row.id).length) && <dl><div><dt>Service placements</dt><dd>{count(row, row.placements)}</dd></div>
-                  <div><dt>Logical services</dt><dd>{count(row, row.services)}</dd></div>
-                  <div className="env-observation"><dt>Runtime observation</dt><dd><StatusBadge>Unavailable</StatusBadge></dd></div>
-                </dl>}
+                <AzureEnvironmentDetails azure={setups} environment={row.id}/>
+                {azureOnly(row) ? <dl><div className="env-observation"><dt>Applications in Azure</dt>
+                  <dd>{azureApplications(row)}</dd></div></dl>
+                  : <dl>{inAzure(row.id).length > 0 && <div className="env-observation"><dt>Applications in Azure</dt><dd>{azureLinks(row.id)}</dd></div>}
+                    <div><dt>Service placements</dt><dd>{count(row, row.placements)}</dd></div>
+                    <div><dt>Logical services</dt><dd>{count(row, row.services)}</dd></div>
+                    <div className="env-observation"><dt>Runtime observation</dt><dd><StatusBadge>Unavailable</StatusBadge></dd></div>
+                  </dl>}
                 <div className="env-card-actions">{environmentLink(row, true)}{mapLink(row)}</div>
               </li>)}
             </ul>}

@@ -28,5 +28,6 @@
 .blueprint-flow section:first-of-type .blueprint-node:first-of-type::after {top:50%;bottom:-11px;}
 .blueprint-flow section:first-of-type .blueprint-node:last-of-type::after {top:-2px;bottom:50%;border-bottom:1px solid var(--pb-teal);border-bottom-right-radius:4px;}
 @media (max-width:1480px) { .blueprint-node {flex-direction:column;align-items:flex-start;} }
-@media (max-width:960px) { .blueprint-layout {grid-template-columns:1fr;} .blueprint-node {flex-direction:row;align-items:center;} }
+@media (max-width:1180px) { .blueprint-layout {grid-template-columns:1fr;} }
+@media (max-width:900px) { .blueprint-node {flex-direction:row;align-items:center;} }
 @media (max-width:720px) { .blueprint-flow {display:flex;flex-direction:column;gap:.55rem;} .blueprint-flow section {width:100%;grid-template-rows:none;} .blueprint-flow section:first-of-type .blueprint-node::after {display:none;} .blueprint-join {margin:0;align-self:center;transform:rotate(90deg);} }

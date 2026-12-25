@@ -66,14 +66,14 @@ export function OperationsLinks({ route, selection, navigate }: {
     if (next.view !== route.view) document.getElementById('workspace-main')?.focus({ preventScroll: true })
     navigate(next)
   }
-  return <nav className="ops-links" aria-label="Resource views">
-    {environment && <WorkspaceLink route={{ ...route, view: 'environments', operation: undefined, harbor: undefined,
-      business: { environment: environment.id, node: selection.selected.key } }}
-      current={route.view === 'environments'} navigate={follow}>Environments</WorkspaceLink>}
-    <WorkspaceLink route={{ ...route, view: 'business-map', project, business, operation: undefined, harbor: undefined }}
-      current={route.view === 'business-map'} navigate={follow}>Business map</WorkspaceLink>
-    {project && <WorkspaceLink route={{ ...route, view: 'releases', project, operation: undefined, harbor: undefined }}
-      current={route.view === 'releases'} navigate={follow}>Releases</WorkspaceLink>}
+  // These lead to another page, so they must not look like tabs of this one.
+  return <nav className="ops-also" aria-label="Resource views"><span>Also in</span>
+    {environment && route.view !== 'environments' && <WorkspaceLink route={{ ...route, view: 'environments', operation: undefined, harbor: undefined,
+      business: { environment: environment.id, node: selection.selected.key } }} className="project-text-link" navigate={follow}>Environments</WorkspaceLink>}
+    {route.view !== 'business-map' && <WorkspaceLink route={{ ...route, view: 'business-map', project, business, operation: undefined, harbor: undefined }}
+      className="project-text-link" navigate={follow}>Business map</WorkspaceLink>}
+    {project && route.view !== 'releases' && <WorkspaceLink route={{ ...route, view: 'releases', project, operation: undefined, harbor: undefined }}
+      className="project-text-link" navigate={follow}>Releases</WorkspaceLink>}
   </nav>
 }
 

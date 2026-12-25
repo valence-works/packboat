@@ -26,7 +26,7 @@ With the [optional local Kubernetes runner](reviews/application-composer/kuberne
 
 ## Find your way around
 
-The header has four areas. **Build** makes services from NuGet packages. **Applications** composes and deploys them. **Environments** holds the places they run, with databases and the business map. **Settings** holds package feeds, base images, container registries, and people and access. Bookmarks to earlier pages keep working.
+The menu on the left has four areas with their pages below them. **Applications** composes and deploys services. **Build** makes them from NuGet packages, and shows the pages of the service you opened. **Environments** holds the places they run, with databases and the business map. **Settings** holds package feeds, base images, container registries, and people and access. The button beside the logo reduces the menu to icons, which show the pages of an area when you point at them or reach them with the keyboard. In a narrow window **Menu** opens it. Bookmarks to earlier pages keep working.
 
 Open **Build** to choose a service or start a new one. In the code and API a service here is still a *project*. It keeps its build plan, packages, builds, published candidates and releases together. **Build and publish** groups the package, image, publication and local runtime tasks. **Applications → Templates** opens application templates. Operators without an organization open organization setup.
 
@@ -125,7 +125,7 @@ An owner first creates an environment under **Environments → Create in Azure**
 
 A service with a folder for stored files keeps them in Azure Files, apart from its versions. Packboat makes a snapshot before every update and rollback. You restore one in the Azure portal, because rolling back a version doesn't bring back older files.
 
-A service that needs PostgreSQL gets its own database when the environment has a PostgreSQL server. An owner chooses that when creating the environment, or later with **Add PostgreSQL**. Packboat makes the password itself. [How databases work in Azure](product/decisions/0022-azure-postgresql.md)
+A service that needs PostgreSQL gets its own database when the environment has a PostgreSQL server. An owner chooses that when creating the environment, or later with **Add PostgreSQL** on the card of the environment. Packboat makes the password itself. [How databases work in Azure](product/decisions/0022-azure-postgresql.md)
 
 Every service runs all the time, as one copy with 0.5 cores and 1 GB of memory. Choose more under **Applications → Environment values → Copies and size in Azure**, separately for each environment, and deploy to apply it. The review shows what Azure will charge for. During an update the old and new copies run next to each other, so for a few minutes you pay for both.
 

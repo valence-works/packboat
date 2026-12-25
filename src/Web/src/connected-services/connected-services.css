@@ -70,7 +70,7 @@
 .cs-beats li strong { font-size: .89rem; }
 .cs-beats time { font-size: .77rem; color: var(--pb-muted); }
 .cs-message { justify-items: start; }
-@media (max-width: 940px) {
+@media (max-width: 1180px) {
   .cs-analysis { grid-template-columns: 1fr; grid-template-areas: "assessment" "services"; }
   .cs-beats ol { grid-template-columns: repeat(auto-fit,minmax(min(150px,100%),1fr)); }
 }

@@ -17,31 +17,35 @@ const badges = {
 } as const
 const busy = (setup: Setup) => setup.status === 'PreviewQueued' || setup.status === 'ApplyQueued'
 
-/** Lets an owner create the Azure infrastructure of an environment. Nothing is created before they approve the plan. */
-export function AzureEnvironments({ organization, token, onReady }: { organization: Organization; token: string; onReady: () => void }) {
+/** Follows what an owner creates in Azure. Nothing is created before they approve the plan. */
+export function useAzureSetups(organization: Organization, token: string, active: boolean, onReady: () => void, onSent: () => void) {
   const url = `/api/orgs/${organization.id}/workspace/environment-provisioning`
   const [state, setState] = useState<State>()
   const [readError, setReadError] = useState('')
-  const [error, setError] = useState('')
+  const [error, setError] = useState<{ message: string; environment?: string }>()
+  const [news, setNews] = useState('')
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState(false)
-  const [connectionId, setConnectionId] = useState('')
   const [refresh, setRefresh] = useState(0)
-  const heading = useRef<HTMLHeadingElement>(null)
+  const previous = useRef<Setup[]>(undefined)
   const ready = useRef(onReady)
   ready.current = onReady
 
   useEffect(() => {
+    if (!active) return
     const abort = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
-    let previous: Setup[] | undefined
     async function read() {
       try {
         const value = await request<State>(url, { signal: abort.signal })
         if (abort.signal.aborted) return
-        if (previous && value.operations.some(row => row.status === 'Succeeded' && previous!.some(old => old.id === row.id && old.status !== 'Succeeded')))
+        const finished = value.operations.filter(row => row.status === 'Succeeded' && previous.current?.some(old => old.id === row.id && old.status !== 'Succeeded'))
+        if (finished.length) {
+          // The environment moves to its card, which a filter can hide, so say it here too.
+          setNews(finished.map(row => row.adds ? `${row.name} now has a PostgreSQL server.` : `${row.name} is ready.`).join(' '))
           ready.current()
-        previous = value.operations
+        }
+        previous.current = value.operations
         setState(value)
         setReadError('')
         if (value.operations.some(busy)) timer = setTimeout(() => void read(), 2500)
@@ -49,68 +53,83 @@ export function AzureEnvironments({ organization, token, onReady }: { organizati
         if (abort.signal.aborted) return
         setReadError(reason instanceof Error ? reason.message : 'The Azure environments could not be read.')
         // Creation continues on the server, so keep following it through a short interruption.
-        if (previous?.some(busy)) timer = setTimeout(() => void read(), 5000)
+        if (previous.current?.some(busy)) timer = setTimeout(() => void read(), 5000)
       }
     }
     void read()
     return () => { abort.abort(); clearTimeout(timer) }
-  }, [url, refresh])
+  }, [url, active, refresh])
 
-  async function send(path: string, body: object = {}) {
+  async function send(path: string, body: object = {}, environment?: string) {
     setPending(true)
-    setError('')
+    setError(undefined)
+    setNews('')
     try {
       await request(url + path, { method: 'POST', headers: { 'X-CSRF': token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       setOpen(false)
-      // The button that was used disappears, so keep the keyboard position here.
-      heading.current?.focus()
+      // The button that was used disappears, so the page decides where the keyboard continues.
+      onSent()
       setRefresh(count => count + 1)
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'The request failed.') }
+    } catch (reason) { setError({ message: reason instanceof Error ? reason.message : 'The request failed.', environment }) }
     finally { setPending(false) }
   }
 
+  // The newest request of an environment tells its status. What the last finished one created stays true.
+  const known = active ? state : undefined
+  const setups = (known?.operations ?? []).filter((row, index, all) => all.findIndex(other => other.environmentId === row.environmentId) === index)
+  const created = (environment: string) => known?.operations.find(row => row.environmentId === environment && row.status === 'Succeeded')
+  return {
+    connections: known?.connections ?? [], missing: !!known?.oneServer && !known.connections.length, unassigned: known?.unassigned ?? [], setups, created,
+    news: active ? news : '', errors: active ? [!error?.environment && error?.message, readError].filter((message): message is string => Boolean(message)) : [],
+    errorAt: (environment: string) => error?.environment === environment ? error.message : undefined,
+    open: open && !!known?.connections.length, pending, send, reload: () => { setError(undefined); setNews(''); setRefresh(count => count + 1) },
+    setOpen: (value: boolean) => { setOpen(value); setError(undefined) },
+  }
+}
+type AzureSetups = ReturnType<typeof useAzureSetups>
+
+export function AzureEnvironmentForm({ azure }: { azure: AzureSetups }) {
+  const { connections, unassigned, pending, send } = azure
+  const [connectionId, setConnectionId] = useState('')
+  const connection = connections.find(row => row.id === connectionId) ?? connections[0]
+  if (!connection) return null
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    void send('', { connectionId: connection?.id, name: new FormData(event.currentTarget).get('name'), postgres: new FormData(event.currentTarget).has('postgres') })
+    const values = new FormData(event.currentTarget)
+    void send('', { connectionId: connection!.id, name: values.get('name'), postgres: values.has('postgres') })
   }
 
-  const connection = state?.connections.find(row => row.id === connectionId) ?? state?.connections[0]
-  // One row per environment: the newest request that still says something.
-  const setups = (state?.operations ?? []).filter((row, index, all) =>
-    all.findIndex(other => other.environmentId === row.environmentId) === index)
-  if (!connection && !setups.length && !readError && !state?.oneServer) return null
+  return <form className="panel grid min-w-0 gap-3" aria-label="Create an environment in Azure" onSubmit={submit}>
+    {connections.length > 1 && <label className="grid gap-1">Azure connection<select value={connection.id} onChange={event => setConnectionId(event.target.value)}>
+      {connections.map(row => <option value={row.id} key={row.id}>{row.name}</option>)}
+    </select></label>}
+    <p className="text-sm text-muted wrap-anywhere">{connection.name}: resource group {connection.group}, {connection.region}, subscription {connection.account}</p>
+    <label className="grid gap-1">Environment name<input className="field" name="name" required maxLength={120} pattern=".*\S.*" autoFocus
+      list="unassigned-environments" placeholder="staging" /></label>
+    <datalist id="unassigned-environments">{unassigned.map(name => <option key={name} value={name} />)}</datalist>
+    <label className="flex items-center gap-2"><input type="checkbox" name="postgres" />Add a PostgreSQL server</label>
+    <p className="text-sm text-muted">Applications that need a database share this server, each service with a database of its own. You can also add it later.</p>
+    <button className="primary justify-self-start" disabled={pending}>Show the plan</button>
+    <p className="text-sm text-muted">Nothing is created until you approve the plan.</p>
+  </form>
+}
 
-  return <section className="panel grid min-w-0 gap-4" aria-labelledby="azure-environments">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <h2 id="azure-environments" ref={heading} tabIndex={-1}>Azure</h2>
-      {connection && <button type="button" className="secondary" aria-expanded={open} onClick={() => { setOpen(!open); setError('') }}>
-        {open ? 'Close' : 'Create in Azure'}</button>}
-    </div>
-    {[error, readError].filter(Boolean).map(message => <p className="notice" role="alert" key={message}>{message}</p>)}
-    {state?.oneServer && !connection && <p>Packboat has no access to Azure yet. Someone who manages this server can run <code>sudo packboat azure connect</code> there.</p>}
-    {open && connection && <form className="grid gap-3" aria-label="Create an environment in Azure" onSubmit={submit}>
-      {state!.connections.length > 1 && <label className="grid gap-1">Azure connection<select value={connection.id} onChange={event => setConnectionId(event.target.value)}>
-        {state!.connections.map(row => <option value={row.id} key={row.id}>{row.name}</option>)}
-      </select></label>}
-      <p className="text-sm text-muted wrap-anywhere">{connection.name}: resource group {connection.group}, {connection.region}, subscription {connection.account}</p>
-      <label className="grid gap-1">Environment name<input className="field" name="name" required maxLength={120} pattern=".*\S.*" autoFocus
-        list="unassigned-environments" placeholder="staging" /></label>
-      <datalist id="unassigned-environments">{state!.unassigned.map(name => <option key={name} value={name} />)}</datalist>
-      <label className="flex items-center gap-2"><input type="checkbox" name="postgres" />Add a PostgreSQL server</label>
-      <p className="text-sm text-muted">Applications that need a database share this server, each service with a database of its own. You can also add it later.</p>
-      <button className="primary justify-self-start" disabled={pending}>Show the plan</button>
-      <p className="text-sm text-muted">Nothing is created until you approve the plan.</p>
-    </form>}
-    {!!setups.length && <ul className="divide-y divide-line">
+/** Plans to approve, work in progress and failures. An environment that is ready only shows on its card. */
+export function AzureAttention({ azure }: { azure: AzureSetups }) {
+  const { connections, pending, send } = azure
+  const setups = azure.setups.filter(row => row.status !== 'Succeeded')
+  if (!setups.length) return null
+
+  return <section className="panel grid min-w-0 gap-4" aria-labelledby="azure-setups">
+    <h2 id="azure-setups">Setting up in Azure</h2>
+    <ul className="divide-y divide-line">
       {setups.map(row => {
-        const place = state?.connections.find(item => item.id === row.connectionId)
+        const place = connections.find(item => item.id === row.connectionId)
         return <li key={row.id} className="grid gap-3 py-3 first:pt-0 last:pb-0" aria-label={row.name}>
         <div className="flex flex-wrap items-center gap-2" role="status"><strong className="wrap-anywhere">{row.name}</strong>
           <StatusBadge tone={badges[row.status][0]}>{badges[row.status][1]}</StatusBadge></div>
         {row.status === 'ApplyQueued' && <p className="text-sm text-muted">This usually takes several minutes. You can leave this page.</p>}
-        {row.domain && <p className="text-sm text-muted wrap-anywhere">Apps get an address under <code>{row.domain}</code>.{(row.postgres || row.files) && ` It has ${[row.postgres && 'a PostgreSQL server', row.files && 'file storage'].filter(Boolean).join(' and ')}.`}</p>}
-        {row.canAddPostgres && place && !row.scopeChanged &&
-          <button type="button" className="secondary justify-self-start" disabled={pending} onClick={() => void send(`/${row.id}/postgres`)}>Add PostgreSQL</button>}
         {row.status === 'ReadyToApply' && <>
           {row.scopeChanged ? <p className="notice">The Azure connection changed after this plan was made. Discard it and request a new one.</p> : <>
             <p>{row.adds ? 'A private PostgreSQL server for the applications in this environment. What runs there now keeps running.' : row.description}</p>
@@ -136,6 +155,25 @@ export function AzureEnvironments({ organization, token, onReady }: { organizati
         </>}
       </li>
       })}
-    </ul>}
+    </ul>
   </section>
+}
+
+/** What an environment in Azure offers to the applications in it. */
+export function AzureEnvironmentDetails({ azure, environment }: { azure: AzureSetups; environment: string }) {
+  const setup = azure.setups.find(row => row.environmentId === environment)
+  if (!setup) return null
+  // An environment that is ready stays ready while something is added to it. The list above tells how that goes.
+  const created = azure.created(environment)
+  const status = created?.status ?? setup.status
+  const offers = [created?.postgres && 'a PostgreSQL server', created?.files && 'file storage'].filter(Boolean).join(' and ')
+  const canAdd = setup.status === 'Succeeded' && setup.canAddPostgres && !setup.scopeChanged && azure.connections.some(row => row.id === setup.connectionId)
+  const error = azure.errorAt(environment)
+  return <>
+    <StatusBadge tone={badges[status][0]}>{badges[status][1]}</StatusBadge>
+    {created?.domain && <p className="env-domain">Apps get an address under <code>{created.domain}</code>.{offers && ` It has ${offers}.`}</p>}
+    {error && <p className="notice" role="alert">{error}</p>}
+    {canAdd && <button type="button" className="secondary" disabled={azure.pending} onClick={() => void azure.send(`/${setup.id}/postgres`, {}, environment)}>
+      Add PostgreSQL<span className="sr-only"> to {setup.name}</span></button>}
+  </>
 }
