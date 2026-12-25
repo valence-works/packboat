@@ -18,10 +18,13 @@ public sealed record AzureRelease(Guid Id, DefinitionReference Version, string N
 }
 
 /// <param name="App">The name of the Container App. Other services in the environment use it as host name.</param>
+/// <param name="Cpu">Processor cores for each copy. Releases from before sizes existed ran half a core and 1 GB.</param>
+/// <param name="Memory">Gigabytes for each copy.</param>
 /// <param name="Folder">The files that every version of this service shares.</param>
 /// <param name="Readiness">The path that must answer before this service gets traffic. Without one, an open port is enough.</param>
 public sealed record AzureService(string Name, string App, string Image, int? Port, bool Http, string? Readiness, bool Public,
-    AzureVariable[] Variables, AzureSecret[] Secrets, AzureFolder? Folder = null, AzureDatabase? Database = null)
+    AzureVariable[] Variables, AzureSecret[] Secrets, AzureFolder? Folder = null, AzureDatabase? Database = null,
+    int Copies = 1, decimal Cpu = 0.5m, decimal Memory = 1m)
 {
     /// <summary>Lets the program sign in to its database, through the settings that it reads.</summary>
     public AzureService SignsInWith(string password, string connection) => this with

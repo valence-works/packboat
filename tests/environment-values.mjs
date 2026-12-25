@@ -54,10 +54,13 @@ export async function proveValues({page,owner,other,org,portalUrl,root,post,imag
   assert.equal(await field('Production · api · CURRENCY').inputValue(),'USD')
   await screen('values')
 
-  const save=(e,previous,values)=>post(path+'/'+e.id,{previous,values})
+  const save=(e,previous,values,scales)=>post(path+'/'+e.id,{previous,values,scales})
   const value=(name,value)=>({service:'api',name,value})
   assert.equal((await save(production,0,[value('MERCHAND','typo')])).status(),400)
   assert.equal((await save(production,0,[value('API_KEY','leak')])).status(),400)
+  const scale=(copies,cpu,memory)=>[{service:'api',copies,size:cpu ? {cpu,memory} : null}]
+  for(const wrong of [scale(0),scale(31),scale(2,1,4),scale(2.5),[{service:'web',copies:2}]])
+    assert.equal((await save(production,0,[],wrong)).status(),400,JSON.stringify(wrong))
   assert.equal((await save({id:randomUUID()},0,[])).status(),404)
   assert.equal((await owner.context.request.post(root+path+'/'+production.id,{data:{previous:0,values:[]}})).status(),400)
   assert.equal((await other.context.request.get(root+path)).status(),404)
@@ -75,11 +78,16 @@ export async function proveValues({page,owner,other,org,portalUrl,root,post,imag
   await field('Production · api · MERCHANT').fill('')
   await table.getByText('1 value needed',{exact:true}).waitFor()
   await field('Production · api · MERCHANT').fill('live-9002')
+  // Copies and size belong to the environment too, and share its version.
+  await field('Production · api · copies').selectOption('3')
+  await field('Production · api · size').selectOption({label:'1 core · 2 GB'})
   await button('Save Production').click()
   await page.getByText('Production values v2 saved. Deploy to apply them.',{exact:true}).waitFor()
   const {environments}=await (await page.request.get(root+path)).json()
   assert.deepEqual(environments.map(e=>[e.name,e.version,e.values.map(v=>v.value)]),
     [['Production',2,['live-9002']],['Staging',1,['test-4471']]])
+  assert.deepEqual(environments.map(e=>e.scales),[[{service:'api',copies:3,size:{cpu:1,memory:2}}],[]])
+  await screen('copies')
   // A value whose name the newest version dropped stays until someone removes it.
   const saved=await (await page.request.get(root+'/applications/definitions/'+id+'/2')).json()
   saved.definition.services[0].settings=saved.definition.services[0].settings.filter(s=>s.name!=='MERCHANT')
@@ -99,6 +107,7 @@ export async function proveValues({page,owner,other,org,portalUrl,root,post,imag
   await page.getByText('Production values v3 saved. Deploy to apply them.',{exact:true}).waitFor()
   const kept=(await (await page.request.get(root+path)).json()).environments
   assert.deepEqual(kept.map(e=>e.values.map(v=>v.name+'='+v.value)),[['MERCHANT=live-9002','CURRENCY=GBP'],[]])
+  assert.equal(kept[0].scales[0].copies,3,'Saving a value must keep the copies')
   // Reloading one column can bring a version that dropped a setting with unsaved work in another.
   await field('Staging · api · CURRENCY').fill('SEK')
   const third=await (await page.request.get(root+'/applications/definitions/'+id+'/3')).json()
@@ -108,7 +117,7 @@ export async function proveValues({page,owner,other,org,portalUrl,root,post,imag
   await field('Production · api · CURRENCY').fill('CHF')
   await button('Save Production').click()
   await button('Discard and reload Production').click()
-  const lost=page.getByText('The newest version no longer takes a value for api · CURRENCY, so your unsaved value for Staging can’t be saved.')
+  const lost=page.getByText('The newest version no longer has api · CURRENCY, so what you entered for Staging can’t be saved.')
   await lost.waitFor()
   assert.ok(await button('Save Staging').isDisabled())
   await button('Discard changes to Staging').click()
@@ -129,7 +138,7 @@ export async function proveValues({page,owner,other,org,portalUrl,root,post,imag
   await button('Discard and reload Production').click()
   await lost.waitFor()
   await button('Discard changes to Staging').click()
-  await page.getByText('No settings yet',{exact:true}).waitFor()
+  await page.getByText('No settings yet. Add one to a service',{exact:false}).waitFor()
   await page.unroute('**'+path)
   // Values stay reachable without any setting left, and while the local runner is unavailable.
   await page.route('**/runtime/sources',async route=>{
@@ -150,6 +159,24 @@ export async function proveValues({page,owner,other,org,portalUrl,root,post,imag
   await button('Save Production').click()
   await field('Production · api · REGION').waitFor()
   assert.equal(await table.getByText('1 value needed',{exact:true}).count(),2)
+  // A service that starts to keep files runs one copy. The older choice stays visible until someone corrects it.
+  const {reference,definition}=await (await page.request.get(root+'/applications/definitions/'+id+'/5')).json()
+  definition.services[0].mount='/data'
+  assert.equal((await post('/applications/definitions',{definition,parent:reference})).status(),200)
+  // Saving Production brings that version. An unsaved choice for Staging can still be corrected.
+  await field('Staging · api · copies').selectOption('2')
+  await field('Production · api · REGION').fill('eu')
+  await button('Save Production').click()
+  await table.getByText('Keeps files, so it runs one copy',{exact:true}).waitFor()
+  assert.equal(await table.getByText('Too many copies',{exact:true}).count(),1)
+  await field('Staging · api · copies').selectOption('')
+  assert.equal(await field('Production · api · copies').getAttribute('aria-invalid'),'true')
+  assert.equal(await field('Staging · api · copies').count(),0)
+  await field('Production · api · copies').press('Home')
+  assert.equal(await field('Production · api · copies').getAttribute('aria-invalid'),'false')
+  await button('Save Production').click()
+  await field('Production · api · copies').waitFor({state:'detached'})
+  assert.equal(await field('Production · api · size').inputValue(),'1/2')
   await page.setViewportSize({width:390,height:844})
   await page.reload()
   await table.waitFor()

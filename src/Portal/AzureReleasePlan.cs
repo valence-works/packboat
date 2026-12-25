@@ -32,10 +32,11 @@ internal static class AzureReleasePlan
 
     /// <param name="known">The last release that Packboat tried in this environment. App names and secret values carry over from it.</param>
     /// <param name="images">The AMD64 image of each service.</param>
+    /// <param name="scales">How many copies this environment runs, and how large.</param>
     /// <param name="current">What serves now. A failed attempt after it may have left out a service or its database.</param>
     /// <returns>The release, without the secrets that have no value yet.</returns>
     public static AzureRelease Build(SavedDefinition saved, int? settings, string? site, AzureRelease? known, Guid environment, string domain,
-        IReadOnlyDictionary<string, string> images, string? databaseHost = null, AzureRelease? current = null)
+        IReadOnlyDictionary<string, string> images, string? databaseHost = null, AzureRelease? current = null, ServiceScale[]? scales = null)
     {
         var definition = saved.Definition;
         var id = saved.Reference.Id;
@@ -48,6 +49,8 @@ internal static class AzureReleasePlan
             var stored = before?.Database is null ? serving : before;
             var links = definition.Connections.Where(link => link.Consumer == spec.Name && link.Binding is null)
                 .Select(link => new AzureVariable(link.Variable, AzureApplication.Address(link, services[link.Provider], domain)));
+            var scale = scales?.FirstOrDefault(scale => scale.Service == spec.Name);
+            var size = scale?.Size ?? ServiceSize.Default;
             var app = before?.App ?? AzureApplication.AppName(environment, id, definition.Name, spec.Name);
             // A person's own secret must not get the value that Packboat made for a database under the same name.
             var typed = before?.Secrets.Where(secret => secret.Id != before.Database?.Password && secret.Id != before.Database?.Connection);
@@ -63,7 +66,8 @@ internal static class AzureReleasePlan
                 spec.Port, spec.Path is not null, spec.Readiness, spec.Name == site,
                 [.. spec.Settings.Where(setting => !setting.Secret).Select(setting => new AzureVariable(setting.Name, setting.Value!)), .. links],
                 [.. secrets.Select(name => typed?.FirstOrDefault(secret => secret.Name == name)).OfType<AzureSecret>()],
-                spec.Mount is { } path ? new(path, before?.Folder?.Share ?? app) : null, database);
+                spec.Mount is { } path ? new(path, before?.Folder?.Share ?? app) : null, database,
+                scale?.Copies ?? 1, size.Cpu, size.Memory);
             services.Add(spec.Name, database is not null && stored?.Database is { Password: { } password, Connection: { } connection }
                 ? service.SignsInWith(password, connection) : service);
         }
@@ -74,7 +78,7 @@ internal static class AzureReleasePlan
         [.. from service in definition.Services from setting in service.Settings where setting.Secret
             select new AzureSecretSlot(service.Name, setting.Name, release.Services.Single(planned => planned.Name == service.Name).Secrets.Any(secret => secret.Name == setting.Name))];
 
-    /// <summary>The names of what differs, never a value: "image", "settings", "secrets", "public address", "database", "kept folder" or "port".</summary>
+    /// <summary>The names of what differs, never a value: "image", "settings", "secrets", "public address", "database", "kept folder", "copies", "size" or "port".</summary>
     public static string[] Differences(AzureService before, AzureService after)
     {
         var changes = new List<string>();
@@ -85,6 +89,8 @@ internal static class AzureReleasePlan
         if (before.Public != after.Public) changes.Add("public address");
         if (before.Database != after.Database) changes.Add("database");
         if (before.Folder != after.Folder) changes.Add("kept folder");
+        if (before.Copies != after.Copies) changes.Add("copies");
+        if (before.Cpu != after.Cpu || before.Memory != after.Memory) changes.Add("size");
         return [.. changes];
     }
 

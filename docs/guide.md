@@ -121,13 +121,17 @@ For local development, push an image to the development registry under `packboat
 
 ### Run an application in Azure
 
-An owner first creates an environment under **Environments → Create in Azure**. After that, open an application, choose **Deploy**, and pick the environment under **Where should it run?**. The **Applications** list shows what runs in Azure and opens its page. The review shows what changes for each service, which service gets the public address, and which secrets still need a value. Packboat sends visitors to the new version only when all its services are healthy. If one fails, the page says which one and why, and the old version keeps serving. **Roll back** restores the previous version with the settings and secrets it had. **Remove** deletes the application from Azure and keeps its secrets and files.
+An owner first creates an environment under **Environments → Create in Azure**. After that, open an application, choose **Deploy**, and pick the environment under **Where should it run?**. The **Applications** list shows what runs in Azure and opens its page. The review shows what changes for each service, which service gets the public address, and which secrets still need a value. Packboat sends visitors to the new version only when all its services are healthy. If one fails, the page says which one and why, and the old version keeps serving. **Roll back** restores the previous version with the settings, secrets, copies and size it had. **Remove** deletes the application from Azure and keeps its secrets and files.
 
 A service with a folder for stored files keeps them in Azure Files, apart from its versions. Packboat makes a snapshot before every update and rollback. You restore one in the Azure portal, because rolling back a version doesn't bring back older files.
 
 A service that needs PostgreSQL gets its own database when the environment has a PostgreSQL server. An owner chooses that when creating the environment, or later with **Add PostgreSQL**. Packboat makes the password itself. [How databases work in Azure](product/decisions/0022-azure-postgresql.md)
 
-MongoDB and private registries outside Azure aren't supported there yet. Every service runs one copy all the time. [How the rollout works](product/decisions/0021-azure-rollout.md)
+Every service runs all the time, as one copy with 0.5 cores and 1 GB of memory. Choose more under **Applications → Environment values → Copies and size in Azure**, separately for each environment, and deploy to apply it. The review shows what Azure will charge for. During an update the old and new copies run next to each other, so for a few minutes you pay for both.
+
+Use more copies only for a service that keeps nothing in its own memory or files. A Redis cache with two copies is two half-filled caches. An ASP.NET Core application with sign-in or forms must first [share its data protection keys](https://learn.microsoft.com/aspnet/core/security/data-protection/configuration/overview), for example in its database.
+
+MongoDB and private registries outside Azure aren't supported there yet. A service that keeps files always runs one copy. [How the rollout works](product/decisions/0021-azure-rollout.md)
 
 ### Bring your own web server
 

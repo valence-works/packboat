@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Nuplane.Portal.Persistence;
 
@@ -254,7 +255,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
         var container = new JsonObject
         {
             ["name"] = "app", ["image"] = service.Image,
-            ["resources"] = new JsonObject { ["cpu"] = 0.5, ["memory"] = "1Gi" },
+            ["resources"] = new JsonObject { ["cpu"] = service.Cpu, ["memory"] = service.Memory.ToString("0.##", CultureInfo.InvariantCulture) + "Gi" },
             ["env"] = new JsonArray([
                 .. service.Variables.Select(variable => new JsonObject { ["name"] = variable.Name, ["value"] = variable.Value }),
                 .. service.Secrets.Select(secret => new JsonObject { ["name"] = secret.Name, ["secretRef"] = secret.Key })])
@@ -277,7 +278,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
         var template = new JsonObject
         {
             ["revisionSuffix"] = suffix, ["containers"] = new JsonArray(container),
-            ["scale"] = new JsonObject { ["minReplicas"] = 1, ["maxReplicas"] = 1 }
+            ["scale"] = new JsonObject { ["minReplicas"] = service.Copies, ["maxReplicas"] = service.Copies }
         };
         if (service.Folder is { } folder)
         {
@@ -289,19 +290,22 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
 
     private async Task WaitUntilHealthyAsync(AzureRelease release, CancellationToken ct)
     {
-        var waiting = release.Services.ToList();
+        var healthy = new HashSet<string>();
         var deadline = pace.Clock.GetUtcNow() + pace.Patience;
         while (true)
         {
-            foreach (var service in waiting.ToArray())
+            // A copy can stop while another service still starts, so everything has to be healthy in the same round.
+            var waiting = false;
+            foreach (var service in release.Services)
             {
                 var name = release.Revision(service);
                 var revision = (await apps.RevisionAsync(service.App, name, ct))?["properties"];
                 var running = (string?)revision?["runningState"];
-                if ((string?)revision?["healthState"] == "Healthy" && running is "Running" or "RunningAtMaxScale")
+                if ((string?)revision?["healthState"] == "Healthy" && running is "Running" or "RunningAtMaxScale" &&
+                    // One healthy copy is enough for Azure to call the revision healthy. The visitors of the old copies need all of them.
+                    (service.Copies == 1 || await ReadyAsync(service.App, name, ct) >= service.Copies))
                 {
-                    waiting.Remove(service);
-                    await SayAsync(service, AzureServiceState.Healthy);
+                    if (healthy.Add(service.Name)) await SayAsync(service, AzureServiceState.Healthy);
                     continue;
                 }
                 var late = pace.Clock.GetUtcNow() > deadline;
@@ -309,16 +313,27 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
                 var refusal = refusals.GetValueOrDefault(service.Name);
                 var failed = (string?)revision?["provisioningState"] is "Failed" or "ProvisioningFailed" || running == "Failed" || problem.Restarts >= 3 ||
                     revision is null && refusal is not null;
-                if (!failed && !late) continue;
-                var reason = problem.Reason ?? (string?)revision?["provisioningError"] ?? (string?)revision?["runningStateDetails"] ?? refusal ??
+                if (!failed && !late)
+                {
+                    waiting = true;
+                    if (healthy.Remove(service.Name)) await SayAsync(service, AzureServiceState.Starting);
+                    continue;
+                }
+                var ready = service.Copies == 1 ? 0 : await ReadyAsync(service.App, name, ct);
+                var reason = problem.Reason ?? (string?)revision?["provisioningError"] ??
+                    (ready > 0 && ready < service.Copies ? $"Only {ready} of {service.Copies} copies started in time." : null) ?? (string?)revision?["runningStateDetails"] ?? refusal ??
                     (service.Readiness is { } path ? $"It did not answer on {path} in time." : "It did not start in time.");
                 await SayAsync(service, AzureServiceState.Failed, reason);
                 throw new CloudOperationException($"{service.Name} did not become healthy. {reason}");
             }
-            if (waiting.Count == 0) return;
+            if (!waiting) return;
             await Task.Delay(pace.Interval, ct);
         }
     }
+
+    private async Task<int> ReadyAsync(string app, string revision, CancellationToken ct) =>
+        (await apps.ReplicasAsync(app, revision, ct)).Count(replica => replica["properties"]?["containers"]?.AsArray() is { Count: > 0 } containers &&
+            containers.All(container => (bool?)container?["ready"] == true));
 
     /// <summary>
     /// A crashing container shows only in its replicas. Azure keeps the revision in "Processing" meanwhile. The details of a

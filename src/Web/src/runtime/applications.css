@@ -211,5 +211,8 @@
 .pa-values :is(th,td):nth-child(n+3) {min-width:13rem}
 .pa-values tbody tr {border-top:1px solid var(--pb-line)}
 .pa-values tbody th small,.pa-values tfoot small {display:block;font-weight:400}
+.pa-values tbody th[scope=rowgroup] {position:static;max-width:none;padding-top:1.4rem}
+.pa-scale {display:flex;flex-wrap:wrap;gap:.5rem}
+.pa-scale .field {flex:1 1 9rem}
 .pa-values [aria-invalid=true] {border-color:var(--pb-warning)}
 .pa-values tfoot .primary + .pc-text {margin-left:.75rem}

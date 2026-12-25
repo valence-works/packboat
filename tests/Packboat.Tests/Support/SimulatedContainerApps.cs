@@ -7,6 +7,8 @@ namespace Packboat.Tests.Support;
 /// <summary>
 /// The part of Azure Container Apps that a rollout depends on: a change of the template starts a revision beside the others, and
 /// traffic moves only when asked. An image whose name contains "broken" keeps crashing, and "silent" never answers its check.
+/// Of "crowded" only one copy starts, and "restarted" runs after several crashes that Azure hasn't forgotten.
+/// All copies of "waning" start and then all but one stop, and "slow" needs a moment before all copies are there.
 /// A revision never becomes healthy without its secrets in the app, or without sign-in to the Azure registry of its image.
 /// </summary>
 internal sealed class SimulatedContainerApps : HttpMessageHandler
@@ -15,8 +17,10 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
     private readonly Dictionary<string, SortedDictionary<string, bool>> revisions = [];
     private readonly Dictionary<string, string> images = [];
     private readonly Dictionary<string, string[]> needs = [];
+    private readonly Dictionary<string, int> copies = [];
     private readonly Dictionary<string, string?> volumes = [];
     private const string Operation = "/operations/refused", Result = "/results/refused";
+    private readonly HashSet<string> seen = [];
     private int looks;
 
     /// <summary>Every change in order, such as "start web--pb-1" or "traffic web--pb-1".</summary>
@@ -117,8 +121,15 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
             case "replicas" when active:
                 var container = images[parts[2]].Contains("broken")
                     ? new JsonObject { ["restartCount"] = 3, ["runningState"] = "Waiting", ["runningStateDetails"] = "Exit code 134." }
-                    : new JsonObject { ["restartCount"] = 0, ["runningState"] = "Running", ["runningStateDetails"] = "Container started at: 12/25/2026 2:39:02 PM." };
-                return Json(new JsonObject { ["value"] = new JsonArray(new JsonObject { ["properties"] = new JsonObject { ["containers"] = new JsonArray(container) } }) });
+                    : new JsonObject { ["restartCount"] = images[parts[2]].Contains("restarted") ? 3 : 0, ["runningState"] = "Running", ["runningStateDetails"] = "Container started at: 12/25/2026 2:39:02 PM.", ["ready"] = true };
+                // Azure calls a revision healthy as soon as one of its copies is.
+                var started = images[parts[2]].Contains("crowded") || images[parts[2]].Contains(seen.Add(parts[2]) ? "slow" : "waning") ? 1 : copies[parts[2]];
+                return Json(new JsonObject { ["value"] = new JsonArray([.. Enumerable.Range(0, copies[parts[2]]).Select(index =>
+                {
+                    var one = container.DeepClone();
+                    if (index >= started) one["ready"] = false;
+                    return new JsonObject { ["properties"] = new JsonObject { ["containers"] = new JsonArray(one) } };
+                })]) });
             default: return Json(new JsonObject { ["value"] = new JsonArray() });
         }
         return new(HttpStatusCode.OK);
@@ -197,6 +208,7 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
         revisions[app][revision] = true;
         var container = properties["template"]!["containers"]![0]!;
         images[revision] = (string)container["image"]!;
+        copies[revision] = (int)properties["template"]!["scale"]!["minReplicas"]!;
         volumes[revision] = container["volumeMounts"] is null ? null : (string)properties["template"]!["volumes"]![0]!["storageName"]!;
         needs[revision] = [.. References(container)];
         properties["latestRevisionName"] = revision;
@@ -209,7 +221,7 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
         var known = !host.EndsWith(".azurecr.io", StringComparison.Ordinal) ||
             apps[app]["properties"]!["configuration"]!["registries"]!.AsArray().Any(registry => (string?)registry!["server"] == host);
         var folder = (string?)volumes[revision];
-        var healthy = active && known && (folder is null || Connected.ContainsKey(folder)) && !needs[revision].Except(Secrets(app)).Any() && !images[revision].Contains("broken") && !images[revision].Contains("silent");
+        var healthy = active && known && (folder is null || Connected.ContainsKey(folder)) && !needs[revision].Except(Secrets(app)).Any() && !images[revision].Contains("broken") && !images[revision].Contains("silent") && !images[revision].Contains("restarted");
         return new()
         {
             ["name"] = revision,

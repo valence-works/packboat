@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Nuplane.Portal;
 using Nuplane.Portal.Persistence;
 
@@ -64,6 +65,26 @@ public sealed class AzureReleasePlanTests
     }
 
     [Fact]
+    public void An_environment_decides_how_many_copies_run_and_how_large_they_are()
+    {
+        var before = Build(Shop);
+        Assert.All(before.Services, service => Assert.Equal((1, 0.5m, 1m), (service.Copies, service.Cpu, service.Memory)));
+        var after = Build(Shop, before, scales: [new("web", 3), new("api", null, new(1, 2)), new("gone", 9)]);
+        Assert.Equal([(1, 0.5m), (1, 1m), (3, 0.5m)], after.Services.Select(service => (service.Copies, service.Cpu)));
+        Assert.Equal(["size"], AzureReleasePlan.Differences(before.Services[1], after.Services[1]));
+        Assert.Equal(["copies"], AzureReleasePlan.Differences(before.Services[2], after.Services[2]));
+    }
+
+    [Fact]
+    public void A_release_from_before_copies_existed_runs_what_it_ran_then()
+    {
+        var old = JsonNode.Parse(PortalJson.Encode(Build(Shop).Services[0]))!.AsObject();
+        foreach (var name in new[] { "copies", "cpu", "memory" }) Assert.True(old.Remove(name));
+        var service = PortalJson.Decode<AzureService>(old.ToJsonString());
+        Assert.Equal((1, 0.5m, 1m), (service.Copies, service.Cpu, service.Memory));
+    }
+
+    [Fact]
     public void It_says_what_Azure_can_not_run_yet()
     {
         Assert.Null(AzureReleasePlan.Problem(Shop));
@@ -109,7 +130,7 @@ public sealed class AzureReleasePlanTests
         }
     }
 
-    private static AzureRelease Build(ApplicationDefinition definition, AzureRelease? known = null, string? site = "web", AzureRelease? current = null) =>
-        AzureReleasePlan.Build(new(new(Definition, 1), definition), null, site, known, Place, Domain, definition.Services.ToDictionary(service => service.Name, service => service.Name + "@sha256:0"), "db.example", current);
+    private static AzureRelease Build(ApplicationDefinition definition, AzureRelease? known = null, string? site = "web", AzureRelease? current = null, ServiceScale[]? scales = null) =>
+        AzureReleasePlan.Build(new(new(Definition, 1), definition), null, site, known, Place, Domain, definition.Services.ToDictionary(service => service.Name, service => service.Name + "@sha256:0"), "db.example", current, scales);
     private static ImageIdentity Image(string name) => new("docker.io", "library/" + name, "sha256:" + new string('0', 64));
 }

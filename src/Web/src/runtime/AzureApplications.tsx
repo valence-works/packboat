@@ -3,7 +3,7 @@ import { request, type Organization } from '../api'
 import { EmptyState, EntityIcon, Panel, StatusBadge } from '../design/Primitives'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
-import { azureRoute, type VersionRef } from './definitions'
+import { azureRoute, copiesText, sizeText, type VersionRef } from './definitions'
 import './applications.css'
 import './webServer.css'
 
@@ -22,13 +22,14 @@ export type Directory = { canManage: boolean; environments: { id: string; name: 
 type Review = {
   ticket: string; environment: string; name: string; version: number; from?: number; site?: string; sites: string[]; address?: string
   secrets: { service: string; name: string; saved: boolean }[]; values: { service: string; name: string; value: string; fromEnvironment: boolean }[]
-  services: { name: string; image: string; public: boolean; folder?: string; database?: string; changes?: string[] }[]; stops: string[]; changed?: string[]
+  services: { name: string; image: string; public: boolean; copies: number; cpu: number; memory: number; folder?: string; database?: string; changes?: string[] }[]; stops: string[]; changed?: string[]
 }
 type Choice = { version: string; environment: string; site?: string; replace?: boolean }
 
 const versionKey = (version: VersionRef) => version.id + '-' + version.version
 const rowKey = (row: Application) => row.environmentId + '/' + row.definitionId
 const secretKey = (secret: { service: string; name: string }) => secret.service + '/' + secret.name
+const sum = (review: Review, part: 'cpu' | 'memory') => review.services.reduce((total, service) => total + service.copies * service[part], 0)
 const running = { Deploy: 'Deploying', Rollback: 'Rolling back', Remove: 'Removing' } as const
 const failed = { Deploy: 'The deployment failed', Rollback: 'The rollback failed', Remove: 'The removal failed' } as const
 const tones = { Waiting: 'neutral', Starting: 'neutral', Healthy: 'success', Serving: 'success', Stopped: 'neutral', Failed: 'error' } as const
@@ -147,7 +148,7 @@ export default function AzureApplications({ organization, token, route, navigate
         <Panel className="pa-detail">
           <h2 tabIndex={-1} ref={focus}>{review.name} · v{review.version} in {review.environment}</h2>
           <p>{review.from ? `This replaces v${review.from}. All services start next to the old ones, and visitors switch over only when every new one is healthy.`
-            : 'All services must be healthy before the address opens.'} Each service runs one copy all the time, which Azure charges for.</p>
+            : 'All services must be healthy before the address opens.'} Azure charges for {sum(review, 'cpu')} {sum(review, 'cpu') === 1 ? 'core' : 'cores'} and {sum(review, 'memory')} GB of memory, all the time.</p>
           {!!review.sites.length && <label>Public address<select className="field" value={review.site ?? ''} disabled={pending}
             onChange={event => check({ ...choice, site: event.target.value })}>
             {review.sites.map(name => <option key={name} value={name}>{name}</option>)}
@@ -156,6 +157,7 @@ export default function AzureApplications({ organization, token, route, navigate
           {review.address && <p>{review.address}</p>}
           <ul className="ws-services">{review.services.map(service => <li key={service.name} className="pa-row">
             <div><strong>{service.name}</strong> <small>{service.image.split('@')[0]}</small>
+              <p>{copiesText(service.copies)} · {sizeText(service)}{service.copies > 1 && ' each'}</p>
               {service.folder && <p>Keeps the files in <code>{service.folder}</code> in Azure</p>}
               {service.database && <p>Uses its own PostgreSQL database <code>{service.database}</code></p>}</div>
             <StatusBadge tone={service.changes?.length ? 'warning' : 'neutral'}>{!service.changes ? 'New' : service.changes.length ? 'Changes: ' + service.changes.join(', ') : 'No change'}</StatusBadge>
@@ -238,7 +240,7 @@ function Deployed({ row, canManage, pending, update, confirm, ask, change }: {
         {(current?.services ?? []).map(service => <p key={service.name}>{service.name} · Container App <code>{service.app}</code></p>)}</details>
       {canManage && !row.busy && row.environment && (confirm ? <div className="pa-detail">
         <p>{confirm === 'remove' ? 'Deletes the Container Apps of this application. ' + `The ${[...kept, 'secrets'].join(', ').replace(/, ([^,]*)$/, ' and $1')} stay in Azure, so you can deploy it again.`
-          : `Starts v${previous?.version.version} again with the settings and secrets it had. ${kept.length ? `Its ${kept.join(' and ')} stay as they are now. ` : ''}Visitors switch over when it is healthy.`}</p>
+          : `Starts v${previous?.version.version} again with the settings, secrets, copies and size it had. ${kept.length ? `Its ${kept.join(' and ')} stay as they are now. ` : ''}Visitors switch over when it is healthy.`}</p>
         {!!operation.changed?.length && <label className="pa-check"><input type="checkbox" checked={replace} onChange={event => setReplace(event.target.checked)}/>
           Replace what somebody changed in Azure ({operation.changed.join(', ')})</label>}
         <div className="pa-actions">
