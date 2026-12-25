@@ -36,6 +36,9 @@ internal static class Shell
         // Compose prefers these over .env.
         foreach (var name in start.Environment.Keys.Where(name => name.StartsWith("PACKBOAT_", StringComparison.Ordinal) || name.StartsWith("COMPOSE_", StringComparison.Ordinal)).ToArray())
             start.Environment.Remove(name);
+        // Someone can have Docker on another server selected, while everything here is about this server.
+        start.Environment.Remove("DOCKER_CONTEXT");
+        start.Environment["DOCKER_HOST"] = "unix:///var/run/docker.sock";
         configure(start);
         try { return Process.Start(start)!; }
         catch (Win32Exception) { throw new CommandException($"The program {program} is not installed on this server."); }

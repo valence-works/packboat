@@ -23,7 +23,11 @@ internal static class UserCommands
         var password = Secrets.OneTimePassword();
         Console.WriteLine("This takes about a minute. Nobody can sign in meanwhile, but whoever is signed in can go on.");
         await signIn.ResetAsync(account, password, ct);
-        await new Compose(Installation.Require()).ChangeDatabaseAsync("end-sessions", account, ct);
+        try { await new Compose(Installation.Require()).ChangeDatabaseAsync("end-sessions", account, ct); }
+        catch (CommandException error)
+        {
+            throw new CommandException($"{error.Message}\nThe old password no longer works, but browsers where {email} is signed in stay signed in. Run this command again.");
+        }
         ShowPassword(address, email, password);
     }
 

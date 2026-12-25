@@ -26,7 +26,7 @@ sudo packboat install
 
 It asks for the name of your Packboat, your organization, your name and your email address. When it's ready, it prints a one-time password. Open the address, sign in, choose a password and add the authenticator app.
 
-If the installation stops halfway, run `sudo packboat install` again. It continues with the same passwords and keys, and your last answers count.
+If the installation stops halfway, run `sudo packboat install` again. It continues with the same passwords and keys, and your last answers count. If it says that Packboat is already installed, only the check of the address was cut short: `sudo packboat status` repeats it. If you missed the one-time password, `sudo packboat user reset <email>` gives you a new one.
 
 ## Commands
 

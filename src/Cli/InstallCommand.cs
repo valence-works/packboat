@@ -24,11 +24,17 @@ internal static class InstallCommand
         await CheckAsync([.. address.Ports.Except(installation.Started ? PublicAddress.From(installation.Settings).Ports : [])], installation, ct);
 
         if (installation.Started && File.Exists(Path.Combine(installation.Data("database"), "portal.db")))
-            try { await new Compose(installation).ChangeDatabaseAsync("require-unused", null, ct); }
+        {
+            // Whatever someone saves after this question would be lost. So nobody can save anything from here on.
+            var earlier = new Compose(installation);
+            await earlier.StopAsync(ct, "portal", "worker");
+            try { await earlier.ChangeDatabaseAsync("require-unused", null, ct); }
             catch (CommandException error)
             {
+                await earlier.RunAsync(ct, null, "start", "portal", "worker");
                 throw new CommandException($"{error.Message}\nNothing was changed. If this Packboat worked before, add the line PACKBOAT_INSTALLED=yes to {installation.Folder}/.env.");
             }
+        }
 
         if (installation.Started) await StartOverAsync(installation, ct);
 
