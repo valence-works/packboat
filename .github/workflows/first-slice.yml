@@ -26,8 +26,22 @@ jobs:
           node-version: '22'
       - run: dotnet build Nuplane.Portal.slnx
       - run: node --experimental-strip-types --test tests/berth-observation.mjs tests/district-scene.mjs tests/hosted-routes.mjs tests/business-graph.mjs
+      - name: Install the Pulumi version that the worker image uses
+        if: matrix.database == 'Sqlite'
+        run: |
+          version=$(sed -n 's/^ARG PULUMI_VERSION=//p' deploy/azure/Dockerfile)
+          native=$(grep -o 'azure-native [0-9.]*' deploy/azure/Dockerfile)
+          archive="pulumi-v${version}-linux-x64.tar.gz"
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "https://get.pulumi.com/releases/sdk/${archive}"
+          curl -fsSL "https://get.pulumi.com/releases/sdk/pulumi-${version}-checksums.txt" | grep " ${archive}$" | sha256sum --check
+          tar -xzf "$archive"
+          echo "$RUNNER_TEMP/pulumi" >> "$GITHUB_PATH"
+          pulumi/pulumi plugin install resource $native
       - run: dotnet test --project tests/Packboat.Tests --no-build
         if: matrix.database == 'Sqlite'
+        env:
+          PACKBOAT_REQUIRE_PULUMI: '1'
       - name: Verify protected publication and pull scopes
         if: matrix.database == 'Sqlite'
         run: |

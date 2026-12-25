@@ -72,7 +72,7 @@ builder.Services.AddHostedService<RunnerReconciliation>();
 builder.Services.AddHostedService<StablePromotionService>();
 if (builder.Configuration["Cloud:PulumiBackend"] is { Length: > 0 })
 {
-    builder.Services.AddSingleton<PulumiRegistryStacks>();
+    builder.Services.AddSingleton<PulumiStacks>();
     builder.Services.AddHttpClient<AzureCloudProvider>(client => client.Timeout = TimeSpan.FromSeconds(30))
         .RedactLoggedHeaders(_ => true)
         .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });

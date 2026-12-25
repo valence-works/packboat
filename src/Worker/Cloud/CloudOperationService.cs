@@ -38,7 +38,8 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
         var job = await db.CloudOperations.SingleAsync(row => row.Id == id.Value && row.LeaseId == lease, ct);
         using var completed = CancellationTokenSource.CreateLinkedTokenSource(ct);
         using var execution = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        execution.CancelAfter(TimeSpan.FromMinutes(12));
+        // Azure takes several minutes to create a Container Apps environment in its own network.
+        execution.CancelAfter(TimeSpan.FromMinutes(job.Kind == CloudOperationKind.Environment ? 40 : 12));
         var renewal = RenewAsync(job.Id, lease, execution, completed.Token);
         try
         {
@@ -121,6 +122,27 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
             throw new CloudOperationException("The approved cloud connection changed or is unavailable. Request a new operation.");
         switch (job.Status)
         {
+            case CloudOperationStatus.PreviewQueued when job.Kind == CloudOperationKind.Environment:
+            {
+                var preview = await provider.PreviewEnvironmentAsync(connection, PortalJson.Decode<EnvironmentProvisionInput>(job.Input), ct);
+                job.Plan = preview.Plan;
+                job.Result = PortalJson.Encode(preview.Summary);
+                job.Status = CloudOperationStatus.ReadyToApply;
+                break;
+            }
+            case CloudOperationStatus.ApplyQueued when job.Kind == CloudOperationKind.Environment:
+            {
+                var input = PortalJson.Decode<EnvironmentProvisionInput>(job.Input);
+                var environment = await AvailableEnvironmentAsync(db, job.OrganizationId, input, ct);
+                var result = await provider.ProvisionEnvironmentAsync(connection, input, job.Id,
+                    job.Plan ?? throw new InvalidDataException("The approved Pulumi plan is unavailable."), ct);
+                environment.ExecutionTargetId = AzureEnvironment.TargetId(input.EnvironmentId);
+                environment.Revision++;
+                environment.UpdatedUtc = DateTime.UtcNow;
+                job.Result = PortalJson.Encode(result);
+                job.Status = CloudOperationStatus.Succeeded;
+                break;
+            }
             case CloudOperationStatus.PreviewQueued:
             {
                 var input = PortalJson.Decode<RegistryProvisionInput>(job.Input);
@@ -169,5 +191,20 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
             default:
                 throw new InvalidDataException("Unknown queued cloud operation.");
         }
+    }
+
+    // Checked before Azure is touched. The caller saves the record together with the result.
+    private static async Task<ServiceEnvironment> AvailableEnvironmentAsync(PortalDb db, Guid organization, EnvironmentProvisionInput input, CancellationToken ct)
+    {
+        var nameKey = input.Name.ToUpperInvariant();
+        var row = await db.ServiceEnvironments.SingleOrDefaultAsync(row => row.OrganizationId == organization && row.Id == input.EnvironmentId, ct);
+        if (row?.ExecutionTargetId is not null)
+            throw new CloudOperationException("This environment already runs somewhere else. Choose another name.");
+        if (row is not null) return row;
+        if (await db.ServiceEnvironments.AnyAsync(row => row.OrganizationId == organization && row.NameKey == nameKey, ct))
+            throw new CloudOperationException("Another environment took this name after the preview. Request a new preview.");
+        row = new() { OrganizationId = organization, Id = input.EnvironmentId, Name = input.Name, NameKey = nameKey };
+        db.Add(row);
+        return row;
     }
 }

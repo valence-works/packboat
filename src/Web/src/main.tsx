@@ -184,7 +184,7 @@ function App() {
       <SystemManagement key={organization.id + session.subject} organization={organization} token={session.csrfToken} route={route} navigate={navigate}/>
     </Suspense> : <EmptyState title="Owner access required" icon="organization">Open the business map to inspect configured dependencies.</EmptyState>
     : organization && view === 'environments' ? <Suspense fallback={<p role="status">Opening environments…</p>}>
-      <EnvironmentOverview key={organization.id + session.subject} organization={organization} route={route} navigate={navigate} webServers={session.webServers}/>
+      <EnvironmentOverview token={session.csrfToken} key={organization.id + session.subject} organization={organization} route={route} navigate={navigate} webServers={session.webServers}/>
     </Suspense>
     : organization && view === 'business-map' ? <Suspense fallback={<p role="status">Opening business map…</p>}>
       <BusinessMap key={organization.id + session.subject} organization={organization} route={route} navigate={navigate}/>

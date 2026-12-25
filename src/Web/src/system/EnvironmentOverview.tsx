@@ -3,6 +3,7 @@ import type { Organization } from '../api'
 import { EmptyState, EntityIcon, StatusBadge } from '../design/Primitives'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { EnvironmentListLocation, WorkspaceLocation } from '../workspace/navigation'
+import { AzureEnvironments } from './AzureEnvironments'
 import { asTime, DependencyInspector } from './DependencyInspector'
 import { OperationsLinks, useOperationsContext } from './OperationsContext'
 import { nodeKey, type BusinessNode, type Identity } from './businessGraph'
@@ -26,8 +27,8 @@ function environmentRows(environments: Identity[], graph: MapGraph): Environment
     services: counts.get(environment.id)?.services.size ?? 0 }))
 }
 
-export default function EnvironmentOverview({ organization, route, navigate, webServers }: {
-  organization: Organization; route: WorkspaceLocation; navigate: Navigate; webServers?: boolean
+export default function EnvironmentOverview({ organization, route, navigate, webServers, token }: {
+  organization: Organization; token: string; route: WorkspaceLocation; navigate: Navigate; webServers?: boolean
 }) {
   const scope = route.business?.environment
   const requested = route.business?.node
@@ -99,6 +100,7 @@ export default function EnvironmentOverview({ organization, route, navigate, web
         }}>{loading ? 'Reading environments…' : 'Refresh environments'}</button>
       </div>
     </header>
+    {data?.canManage && <AzureEnvironments organization={organization} token={token} onReady={context.refresh}/>}
     {error && <p className="notice" role="alert">{error}{data && ' Showing the last successful read.'}</p>}
     {!data && loading && <p role="status">Reading configured environments…</p>}
     {data && <div className="env-directory">

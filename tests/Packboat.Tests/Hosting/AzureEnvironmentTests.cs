@@ -1,0 +1,161 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.Configuration;
+using Nuplane.Portal.Persistence;
+using Nuplane.Portal.Worker;
+using Packboat.Tests.Support;
+using Xunit;
+
+namespace Packboat.Tests.Hosting;
+
+public sealed class AzureEnvironmentNamesTests
+{
+    private static readonly Guid Id = Guid.Parse("0a1b2c3d-0000-0000-0000-000000000000");
+
+    [Theory]
+    [InlineData("Staging", "pb-staging-0a1b2c3d")]
+    [InlineData("QA / Europe (west)", "pb-qa-europe-we-0a1b2c3d")]
+    [InlineData("--Production  2026--", "pb-production-2-0a1b2c3d")]
+    [InlineData("Acceptance-test", "pb-acceptance-t-0a1b2c3d")]
+    [InlineData("twelve chars yes", "pb-twelve-chars-0a1b2c3d")]
+    [InlineData("生产", "pb-env-0a1b2c3d")]
+    public void The_vault_name_follows_Azures_rules(string environment, string expected)
+    {
+        var vault = AzureEnvironmentNames.For(environment, Id).Vault;
+        Assert.Equal(expected, vault);
+        Assert.Matches("^(?!.*--)[a-z][a-z0-9-]{1,22}[a-z0-9]$", vault);
+    }
+
+    [Fact]
+    public void Environments_with_the_same_name_get_different_resources() =>
+        Assert.NotEqual(AzureEnvironmentNames.For("Staging", Id), AzureEnvironmentNames.For("Staging", Guid.NewGuid()));
+
+    [Theory]
+    [InlineData("""{"oid":"11111111-1111-1111-1111-111111111111","idtyp":"app"}""", false)]
+    [InlineData("""{"oid":"11111111-1111-1111-1111-111111111111","scp":"user_impersonation"}""", true)]
+    public void The_access_token_tells_who_the_connection_is(string claims, bool user) =>
+        Assert.Equal(new(Guid.Parse("11111111-1111-1111-1111-111111111111"), user),
+            AzurePrincipal.FromToken($"e30.{Convert.ToBase64String(Encoding.UTF8.GetBytes(claims)).TrimEnd('=').Replace('+', '-').Replace('/', '_')}.signature"));
+}
+
+/// <summary>
+/// Runs the real Pulumi engine and Azure Native provider against a simulated Azure.
+/// Needs the <c>pulumi</c> command. Set PACKBOAT_REQUIRE_PULUMI to fail instead of skip when it is missing.
+/// </summary>
+public sealed class AzureEnvironmentStackTests : IAsyncLifetime
+{
+    private static readonly Guid Deployer = Guid.Parse("11111111-1111-1111-1111-111111111111");
+    private static readonly AzureCloudScope Scope = new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.Empty, "packboat-test", "westeurope", null, false, null, null);
+    private readonly CloudConnection connection = new(Guid.NewGuid(), Guid.NewGuid(), "Test", "azure", Scope);
+    private readonly EnvironmentProvisionInput input = new("Staging", Guid.NewGuid());
+    private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("packboat-azure-");
+    private SimulatedAzure azure = null!;
+    private PulumiStacks stacks = null!;
+
+    public async ValueTask InitializeAsync()
+    {
+        if (!HasPulumi())
+        {
+            Assert.True(string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PACKBOAT_REQUIRE_PULUMI")), "The pulumi command is missing.");
+            Assert.Skip("Install the pulumi command to run this test.");
+        }
+        azure = await SimulatedAzure.StartAsync(directory.FullName);
+        stacks = new(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Cloud:PulumiBackend"] = "file://" + directory.CreateSubdirectory("state").FullName, ["Cloud:PulumiPassphrase"] = "test"
+        }).Build());
+    }
+
+    [Fact]
+    public async Task An_approved_plan_creates_the_environment_once_and_leaves_container_apps_alone()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (plan, summary) = await stacks.PreviewAsync(Stack(), ct);
+        Assert.Empty(azure.Writes);
+        var names = AzureEnvironmentNames.For(input.Name, input.EnvironmentId);
+        Assert.Contains(new("Container Apps environment", names.Environment), summary.NewResources!);
+        Assert.Contains(new("Key Vault for secrets", names.Vault), summary.NewResources!);
+        // The engine counts its own stack record too. Everything Azure gets must be described to the reviewer.
+        Assert.Equal(summary.Changes["Create"] - 1, summary.NewResources!.Count);
+        Assert.DoesNotContain("simulated-secret", plan);
+
+        var operation = Guid.NewGuid();
+        var result = AzureEnvironmentStack.Read(await stacks.ApplyAsync(Stack(), operation, plan, ct));
+        Assert.Equal(names.EnvironmentId(Scope), result.EnvironmentId);
+        Assert.Equal("calm-sea.westeurope.simulated.example", result.Domain);
+        Assert.Equal(SimulatedAzure.AppsClient, result.AppsIdentityClientId);
+        Assert.Equal(summary.NewResources!.Count, azure.Resources.Count);
+
+        var environment = azure.Resources[result.EnvironmentId]["properties"]!;
+        Assert.Equal("azure-monitor", (string?)environment["appLogsConfiguration"]!["destination"]);
+        Assert.Equal(result.NetworkId + "/subnets/apps", (string?)environment["vnetConfiguration"]!["infrastructureSubnetId"]);
+        Assert.True((bool?)azure.Resources.Single(row => row.Key.EndsWith("/vaults/" + names.Vault, StringComparison.Ordinal)).Value["properties"]!["enableRbacAuthorization"]);
+        // Both permissions stay inside this environment's vault: apps read, the connection writes.
+        var assignments = azure.Resources.Where(row => row.Key.Contains("/roleAssignments/")).ToArray();
+        Assert.All(assignments, row => Assert.Contains($"/vaults/{names.Vault}/providers/Microsoft.Authorization/", row.Key));
+        var grants = assignments.Select(row => row.Value["properties"]!);
+        Assert.Equal([(Deployer, "b86a8fe4-44ce-4948-aee5-eccb2c155cd7"), (SimulatedAzure.AppsPrincipal, "4633458b-17de-408a-b874-0445c86b69e6")],
+            grants.Select(grant => (Guid.Parse((string)grant["principalId"]!), ((string)grant["roleDefinitionId"]!).Split('/')[^1])).Order());
+
+        // Neither the saved plan nor Pulumi's state may hold a credential.
+        foreach (var file in directory.EnumerateFiles("*", SearchOption.AllDirectories))
+            Assert.DoesNotContain("simulated-secret", await File.ReadAllTextAsync(file.FullName, ct));
+
+        // An app from the rollout, running on a newer image than Pulumi has ever seen.
+        azure.Writes.Clear();
+        var app = result.EnvironmentId.Replace("managedEnvironments/" + names.Environment, "containerApps/web");
+        azure.Resources[app] = new() { ["id"] = app, ["properties"] = new JsonObject { ["image"] = "web:2" } };
+        // A worker that lost its connection after Pulumi finished repeats the same request.
+        Assert.Equal(result, AzureEnvironmentStack.Read(await stacks.ApplyAsync(Stack(), operation, plan, ct)));
+        var (_, again) = await stacks.PreviewAsync(Stack(), ct);
+        Assert.Empty(again.NewResources!);
+        Assert.Equal(["Same"], again.Changes.Keys);
+        Assert.Empty(azure.Writes);
+        Assert.Equal("web:2", (string?)azure.Resources[app]["properties"]!["image"]);
+    }
+
+    [Fact]
+    public async Task A_failed_attempt_continues_with_what_exists()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        azure.Refuse = "/managedEnvironments/";
+        var (plan, first) = await stacks.PreviewAsync(Stack(), ct);
+        await Assert.ThrowsAnyAsync<Exception>(() => stacks.ApplyAsync(Stack(), Guid.NewGuid(), plan, ct));
+        var created = azure.Resources.Count;
+        Assert.InRange(created, 1, first.NewResources!.Count - 1);
+
+        azure.Refuse = null;
+        azure.Writes.Clear();
+        var (next, second) = await stacks.PreviewAsync(Stack(), ct);
+        Assert.Equal(first.NewResources.Count - created, second.NewResources!.Count);
+        await stacks.ApplyAsync(Stack(), Guid.NewGuid(), next, ct);
+        Assert.Equal(second.NewResources.Count, azure.Writes.Count);
+        Assert.Equal(first.NewResources.Count, azure.Resources.Count);
+    }
+
+    private PulumiStack Stack() => AzureEnvironmentStack.For(connection, input, new(Deployer, IsUser: false), new()
+    {
+        ["ARM_SUBSCRIPTION_ID"] = Scope.SubscriptionId.ToString(), ["ARM_TENANT_ID"] = Scope.TenantId.ToString(),
+        ["ARM_CLIENT_ID"] = Scope.ClientId.ToString(), ["ARM_CLIENT_SECRET"] = "simulated-secret",
+        ["ARM_METADATA_HOSTNAME"] = azure.Host, ["ARM_ENVIRONMENT"] = "simulated", ["ARM_DISABLE_INSTANCE_DISCOVERY"] = "true",
+        ["SSL_CERT_FILE"] = azure.CertificateFile, ["NO_PROXY"] = "localhost", ["PULUMI_SKIP_UPDATE_CHECK"] = "true"
+    });
+
+    private static bool HasPulumi()
+    {
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo("pulumi", "version") { RedirectStandardOutput = true })!;
+            process.WaitForExit();
+            return process.ExitCode == 0;
+        }
+        catch (System.ComponentModel.Win32Exception) { return false; }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (azure is not null) await azure.DisposeAsync();
+        directory.Delete(recursive: true);
+    }
+}

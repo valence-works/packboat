@@ -4,6 +4,12 @@ Everything on this page is on `main`. Unless a section says otherwise, it merged
 
 Keep only the current work here. When a delivery is no longer current, move its section to the top of the [delivery history](history.md).
 
+## Azure environments · step 1 of 4 for composed applications on Azure
+
+An organization owner can create an environment in Azure from **Environments → Create in Azure**. Pulumi shows what it will create, the owner approves that plan, and Packboat records the environment under its name. A failed attempt can be repeated and continues with what exists. Nothing can be deployed to an Azure environment yet. That is the next step, followed by PostgreSQL and a first real application. [Decision 0020](decisions/0020-azure-environments.md) records who owns what.
+
+The .NET tests run the real Pulumi program against a simulated Azure. `npm --prefix src/Web run test:e2e -- Sqlite --azure-environment` runs the owner's journey. It has not run in a real subscription yet.
+
 ## Composing without a local runner
 
 A workspace without a local runner can now compose an application, inspect images, describe them in the image catalog, and save, reopen and revise versions. Before this, **Applications** showed only "Local Docker is unavailable", so a hosted workspace with a paired Linux server had no way to create a version for it. **Deploy** and **Operate** point to the web server when that feature is on and otherwise say that no target is connected. Pages that still need the runner say so.

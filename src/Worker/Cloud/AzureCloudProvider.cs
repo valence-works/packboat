@@ -7,7 +7,7 @@ using AzureProvider = Pulumi.Azure;
 
 namespace Nuplane.Portal.Worker;
 
-internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthentication authentication, PulumiRegistryStacks stacks) : ICloudProvider
+internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthentication authentication, PulumiStacks stacks) : ICloudProvider
 {
     public string Name => "azure";
     private const string WriterRole = "2a1e307c-b015-4ebd-883e-5b7698a07328";
@@ -19,7 +19,7 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
         if (connection.AzureScope().ContainerApp is { } target)
             await app.TargetAsync(connection.AzureScope(), target, authentication.Credential(connection), ct);
 
-        return await stacks.PreviewAsync(connection, input, Program(connection, input), authentication.PulumiEnvironment(connection), ct);
+        return await stacks.PreviewAsync(RegistryStack(connection, input), ct);
     }
 
     public async Task<RegistryProvisionResult> ProvisionRegistryAsync(CloudConnection connection, RegistryProvisionInput input,
@@ -28,16 +28,32 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
         if (connection.AzureScope().ContainerApp is { } target)
             await app.TargetAsync(connection.AzureScope(), target, authentication.Credential(connection), ct);
 
-        var result = await stacks.ApplyAsync(connection, input, operation, plan, Program(connection, input),
-            authentication.PulumiEnvironment(connection), ct);
+        var output = await stacks.ApplyAsync(RegistryStack(connection, input), operation, plan, ct);
+        var result = new RegistryProvisionResult(output("registryHost"), output("registryId"));
         if (result.Host != input.RegistryName + ".azurecr.io" ||
             !result.ResourceId.Equals(connection.AzureScope().RegistryId(input.RegistryName), StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("The Pulumi outputs do not match the approved registry.");
         return result;
     }
 
-    private static PulumiFn Program(CloudConnection connection, RegistryProvisionInput input) =>
-        PulumiFn.Create(() => RegistryProgram(connection.AzureScope(), input));
+    public async Task<(string Plan, CloudPreview Summary)> PreviewEnvironmentAsync(CloudConnection connection, EnvironmentProvisionInput input, CancellationToken ct) =>
+        await stacks.PreviewAsync(await EnvironmentStackAsync(connection, input, ct), ct);
+
+    public async Task<AzureEnvironment> ProvisionEnvironmentAsync(CloudConnection connection, EnvironmentProvisionInput input,
+        Guid operation, string plan, CancellationToken ct)
+    {
+        var result = AzureEnvironmentStack.Read(await stacks.ApplyAsync(await EnvironmentStackAsync(connection, input, ct), operation, plan, ct));
+        if (!result.EnvironmentId.Equals(connection.Scope.EnvironmentTarget(input.Name, input.EnvironmentId).Id, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The Pulumi outputs do not match the approved environment.");
+        return result;
+    }
+
+    private async Task<PulumiStack> EnvironmentStackAsync(CloudConnection connection, EnvironmentProvisionInput input, CancellationToken ct) =>
+        AzureEnvironmentStack.For(connection, input, await authentication.PrincipalAsync(connection, ct), authentication.PulumiEnvironment(connection));
+
+    private PulumiStack RegistryStack(CloudConnection connection, RegistryProvisionInput input) =>
+        new("nuplane-registries", $"{connection.Provider}-{connection.Id:N}-{input.RegistryName}", "registry",
+            PulumiFn.Create(() => RegistryProgram(connection.AzureScope(), input)), authentication.PulumiEnvironment(connection));
 
     private static Dictionary<string, object?> RegistryProgram(AzureCloudScope scope, RegistryProvisionInput input)
     {

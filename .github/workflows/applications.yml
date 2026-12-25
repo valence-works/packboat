@@ -28,6 +28,8 @@ jobs:
             flags: --application-definitions --docker-environments --shared-settings --protected-secrets
           - name: Design without a runner
             flags: --design-only
+          - name: Azure environments
+            flags: --azure-environment
           - name: Shared connections and combined rollout
             flags: --shared-connections --combined-rollout
           - name: Shared connections and database grants
