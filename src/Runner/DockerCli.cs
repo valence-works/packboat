@@ -88,25 +88,29 @@ internal static class DockerCli
         }
         foreach (var arg in args) startInfo.ArgumentList.Add(arg);
         using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Could not start Docker.");
-        using var cancellation = ct.Register(() =>
+        try
         {
-            try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
-            catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { }
-        });
-        // Inspect is structured JSON. Log output is bounded independently of a container's line length.
-        var stdout = output is null
-            ? args[1] == "logs" ? ReadTailAsync(process.StandardOutput, ct) : process.StandardOutput.ReadToEndAsync(ct)
-            : null;
-        var copyOut = output is null ? Task.CompletedTask : process.StandardOutput.BaseStream.CopyToAsync(output, ct);
-        var stderr = ReadTailAsync(process.StandardError, ct);
-        if (input is not null)
-        {
-            try { await input.CopyToAsync(process.StandardInput.BaseStream, ct); }
-            finally { process.StandardInput.Close(); }
+            // Inspect is structured JSON. Log output is bounded independently of a container's line length.
+            var stdout = output is null
+                ? args[1] == "logs" ? ReadTailAsync(process.StandardOutput, ct) : process.StandardOutput.ReadToEndAsync(ct)
+                : null;
+            var copyOut = output is null ? Task.CompletedTask : process.StandardOutput.BaseStream.CopyToAsync(output, ct);
+            var stderr = ReadTailAsync(process.StandardError, ct);
+            if (input is not null)
+            {
+                try { await input.CopyToAsync(process.StandardInput.BaseStream, ct); }
+                finally { process.StandardInput.Close(); }
+            }
+            await process.WaitForExitAsync(ct);
+            await copyOut;
+            return new(process.ExitCode == 0, stdout is null ? "" : await stdout, await stderr);
         }
-        await process.WaitForExitAsync(ct);
-        await copyOut;
-        return new(process.ExitCode == 0, stdout is null ? "" : await stdout, await stderr);
+        finally
+        {
+            // A callback on the token can be disposed before it runs, which leaves docker running.
+            try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+            catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { }
+        }
     }
 
     private static async Task<string> ReadTailAsync(StreamReader stream, CancellationToken ct)

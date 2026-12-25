@@ -93,22 +93,26 @@ internal sealed partial class AzurePublisher(HttpClient http, ArtifactStore arti
         };
         foreach (var argument in arguments) info.ArgumentList.Add(argument);
         using var process = Process.Start(info) ?? throw new InvalidOperationException("Could not start skopeo.");
-        using var cancellation = ct.Register(() =>
+        try
         {
-            try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
-            catch (InvalidOperationException) { }
-        });
-        var output = process.StandardOutput.ReadToEndAsync(ct);
-        var error = process.StandardError.ReadToEndAsync(ct);
-        if (stdin is not null)
-        {
-            await process.StandardInput.WriteLineAsync(stdin.AsMemory(), ct);
-            process.StandardInput.Close();
+            var output = process.StandardOutput.ReadToEndAsync(ct);
+            var error = process.StandardError.ReadToEndAsync(ct);
+            if (stdin is not null)
+            {
+                await process.StandardInput.WriteLineAsync(stdin.AsMemory(), ct);
+                process.StandardInput.Close();
+            }
+            await process.WaitForExitAsync(ct);
+            await output;
+            await error; // Don't propagate process text that may contain registry connection details.
+            if (process.ExitCode != 0) throw new InvalidOperationException($"The private registry {arguments[0]} operation failed.");
         }
-        await process.WaitForExitAsync(ct);
-        await output;
-        await error; // Don't propagate process text that may contain registry connection details.
-        if (process.ExitCode != 0) throw new InvalidOperationException($"The private registry {arguments[0]} operation failed.");
+        finally
+        {
+            // A callback on the token can be disposed before it runs, which leaves skopeo running.
+            try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+            catch (Exception failure) when (failure is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { }
+        }
     }
 
     [GeneratedRegex(@"\Asha256:[a-f0-9]{64}\z")]
