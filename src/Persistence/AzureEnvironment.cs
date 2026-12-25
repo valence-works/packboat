@@ -22,9 +22,10 @@ public sealed record AzureEnvironment(string EnvironmentId, string Domain, strin
 public sealed record AzureDatabaseServer(string Host, string SetupIdentityId, Guid SetupClientId, string SetupUser);
 
 /// <summary>Fixed Azure names for one environment, so a review can show them and a repeated run finds the same resources.</summary>
-public sealed record AzureEnvironmentNames(string Environment, string Network, string Logs, string Vault, string AppsIdentity, string Files)
+public sealed record AzureEnvironmentNames(string Environment, string Network, string Logs, string Vault, string AppsIdentity, string Files,
+    string Databases, string SetupIdentity, string DatabaseZone)
 {
-    public const string AppsSubnet = "apps";
+    public const string AppsSubnet = "apps", DatabaseSubnet = "databases";
 
     public static AzureEnvironmentNames For(string name, Guid environment)
     {
@@ -34,7 +35,9 @@ public sealed record AzureEnvironmentNames(string Environment, string Network, s
         var key = $"{(slug.Length > 0 ? slug : "env")}-{environment.ToString("N")[..8]}";
         return new($"pb-{key}", $"pb-{key}-network", $"pb-{key}-logs", $"pb-{key}", $"pb-{key}-apps",
             // A storage account allows only letters and digits, and its name is unique in all of Azure.
-            $"pb{key.Replace("-", "")}");
+            $"pb{key.Replace("-", "")}",
+            // Azure asks for a private name that ends like this and differs from the server's own.
+            $"pb-{key}-databases", $"pb-{key}-database-setup", $"pb-{key}.private.postgres.database.azure.com");
     }
 
     public string EnvironmentId(AzureCloudScope scope) =>

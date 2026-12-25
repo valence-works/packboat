@@ -108,6 +108,23 @@ export async function proveAzureEnvironment({ owner, outsider, org, portalUrl, d
   for (const action of ['retry', 'abandon']) assert.equal((await post(owner, `/${failed.id}/${action}`)).status(), 409)
   assert.equal((await post(outsider, `/${failed.id}/retry`)).status(), 404)
 
+  // A database server is added to an environment that is ready. Until the owner approves, and when they change their mind, nothing changes.
+  const add = () => row('Production').getByRole('button', { name: 'Add PostgreSQL', exact: true }).click()
+  const [ready] = (await read()).operations
+  assert.equal((await post(outsider, `/${ready.id}/postgres`)).status(), 404)
+  await add()
+  await row('Production').getByText('What runs there now keeps running.', { exact: false }).waitFor()
+  await row('Production').getByText('PostgreSQL server', { exact: true }).waitFor()
+  assert.equal(await row('Production').getByText('load balancer', { exact: false }).count(), 0)
+  await screen('add-postgres')
+  await button('Discard').click()
+  await add()
+  await button('Approve and create').click()
+  await row('Production').getByText('It has a PostgreSQL server.', { exact: false }).waitFor()
+  assert.equal(await button('Add PostgreSQL').count(), 1, 'Only Staging has none')
+  assert.equal((await post(owner, `/${(await read()).operations[0].id}/postgres`)).status(), 409)
+  assert.equal((await environments()).length, 2)
+
   // Stopping after a failure frees the environment. A request error stays readable while the page keeps polling.
   await button('Create in Azure').click()
   await name.fill('Refused')
