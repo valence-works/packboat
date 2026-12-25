@@ -72,4 +72,4 @@ dotnet ef migrations add <Name> --project src/Persistence --startup-project src/
 
 ## License
 
-Packboat is available under the [MIT license](LICENSE). Copyright 2026 Valence Works. The license does not cover the screenshots and illustrations under `docs/`, because some of them show earlier artwork or other products.
+Packboat is available under the [MIT license](LICENSE). Copyright 2026 Valence Works. Some screenshots under `docs/` show other products, and the license does not cover those products.
