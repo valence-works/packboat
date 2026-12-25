@@ -41,8 +41,9 @@ internal static partial class OciRuntimeEndpoints
             catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound) { return Results.NotFound(new { error = "The referenced image or configuration is unavailable." }); }
             catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             { return Results.Conflict(new { error = "The registry did not authorize this repository pull." }); }
-            catch (Exception ex) when (ex is HttpRequestException or CryptographicException || ex is OperationCanceledException && !http.RequestAborted.IsCancellationRequested)
-            { return Results.Json(new { error = "The registry or local Docker target could not be reached with the configured access." }, statusCode: 503); }
+            catch (Exception ex) when (ex is HttpRequestException or CryptographicException or Azure.Identity.AuthenticationFailedException ||
+                ex is OperationCanceledException && !http.RequestAborted.IsCancellationRequested)
+            { return Results.Json(new { error = "The registry or deployment target could not be reached with the configured access." }, statusCode: 503); }
             catch (Exception ex) when (ex is JsonException or KeyNotFoundException or FormatException or InvalidOperationException)
             { return Results.Conflict(new { error = "The registry returned unsupported image metadata or unavailable credentials." }); }
         });

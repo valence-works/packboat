@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.DataProtection;
 using Nuplane.Portal.Persistence;
@@ -52,10 +53,13 @@ internal sealed class WebServers(IConfiguration config, IWebHostEnvironment envi
         }
         File.Move(path + ".tmp", path, true);
     }
+
+    // Only a preference for the caller, so an unreadable record must not fail its request.
     internal string? Platform(Guid org)
     {
         if (!Enabled) return null;
-        lock (Gate) return Load(org)?.Platform;
+        try { lock (Gate) return Load(org)?.Platform; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { return null; }
     }
 
     static IResult Conflict(string error) => Results.Conflict(new {error});

@@ -36,8 +36,8 @@ export async function expandProfile(client:Client,sources:RuntimeSources,rows:Dr
   return {members,edges}
 }
 
-export function Gallery({catalog,busy,error,empty,close,add,resource,deployable=true}:{
-  deployable?:boolean
+export function Gallery({catalog,busy,error,empty,close,add,resource,deployable=true,describable=true}:{
+  deployable?:boolean; describable?:boolean
   catalog:Description[]; busy:boolean; error:string; empty:boolean; close:()=>void
   add:(d:Description,p?:Profile,quick?:boolean)=>void; resource?:(kind:string)=>void
 }) {
@@ -68,7 +68,8 @@ export function Gallery({catalog,busy,error,empty,close,add,resource,deployable=
           <small>{d.gallery?.version ?? (workspace?'Workspace':'Operator')} · {d.offers[0]?.protocol ?? 'Worker'}</small>
         </button>)}
         {!visible.length && <p role="status">{catalog.length?'No matching services. Try a protocol or a different name.':
-          'No services available. Open the canvas to describe an authorized image in the image catalog.'}</p>}
+          describable?'No services available. Open the canvas to describe an authorized image in the image catalog.':
+          'No services available. This installation has no image catalog. Add an image on the canvas instead.'}</p>}
       </section>
       {image && <Panel className="pc-fields pg-detail">
         <h2>{image.name}</h2>

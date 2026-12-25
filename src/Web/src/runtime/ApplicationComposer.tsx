@@ -395,7 +395,7 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
         <small>Required for this target. Replace lost Pods and restart stopped services for this deployment only. Saved restart settings stay unchanged.</small>
       </label>}
   </>
-  if (browsing && !deploymentOnly) return <Gallery catalog={catalog} busy={inspecting} empty={!saved && services.every(pristine)} deployable={!designOnly}
+  if (browsing && !deploymentOnly) return <Gallery catalog={catalog} busy={inspecting} empty={!saved && services.every(pristine)} deployable={!designOnly} describable={!!sources.composerRevision}
     error={error} close={()=>{browse(false);setError('')}} add={addProfile} resource={openResource}/>
   if (deploymentOnly && saved) {
     const inputs=services.filter(d=>d.resourceKind || d.mount || d.variables.some(v=>v.secret))
