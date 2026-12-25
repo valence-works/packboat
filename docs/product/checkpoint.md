@@ -8,9 +8,11 @@ Keep only the current work here. When a delivery is no longer current, move its 
 
 ## Values per environment
 
+Merged in [PR 133](https://github.com/valence-works/packboat/pull/133).
+
 A saved application can have settings without a default. **Applications → Environment values** fills them in per environment, compares environments and shows what is missing. Values have their own versions. A local deployment to a named environment uses them, shows each value with its origin in the review, and records the version it used. A deployment without a needed value is refused. [Decision 0019](decisions/0019-environment-values.md)
 
-`npm --prefix src/Web run test:e2e -- Sqlite --design-only` covers composing, editing, conflicts and the phone layout. The `--docker-environments` journey deploys the values of Staging and refuses Production. Not covered: Azure, which does not deploy composed applications yet, and SQL Server for these journeys. Copies, size and the YAML file follow.
+`npm --prefix src/Web run test:e2e -- Sqlite --design-only` covers composing, editing, conflicts and the phone layout. The `--docker-environments` journey deploys the values of Staging and refuses Production. Not covered: Azure, which does not deploy composed applications yet, and SQL Server for these journeys. Their use on Azure follows, then the application file.
 
 ## Composing without a local runner
 

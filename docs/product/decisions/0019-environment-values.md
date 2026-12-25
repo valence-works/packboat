@@ -1,6 +1,6 @@
 # 0019 · Application file and values per environment
 
-**Status** · The owner approved the [design](https://claude.ai/artifact/XLrBhEohv5jnNNF62HGWkQ) on 25 December 2026. Values per environment come first, then their use on Azure, then the YAML file. This replaces the sentence "No additional public file format is proposed" in [decision 0009](0009-application-definitions.md). The rest of 0009 stands.
+**Status** · The owner approved the [design](https://claude.ai/artifact/XLrBhEohv5jnNNF62HGWkQ) (private to the owner, summarized here) on 25 December 2026. Values per environment come first, then their use on Azure, then the YAML file. This replaces the sentence "No additional public file format is proposed" in [decision 0009](0009-application-definitions.md). The rest of 0009 stands.
 
 ## The rule
 
@@ -17,6 +17,10 @@ The application decides which settings exist. An environment only fills them in.
 A review resolves the values once, shows each one with its origin, and seals them. Values saved afterwards do not change a sealed review or a running deployment. A deployment records the application version and the settings version it used. The Azure target adds the exact secret versions, so that a rollback restores all three.
 
 Local Docker uses the values of a named environment. The Local default, Kubernetes and the Linux web server have no named environment, so they use defaults and refuse a version that needs more. **Shared settings** and **Shared secrets** keep working on running local deployments and are separate from these values.
+
+## The file, planned
+
+One YAML file describes the application: services, images, settings, secret names, connections, databases and the public service. A small second file per environment holds its values, number of copies, size and database server. Neither contains secret values. The saved version in Packboat stays the source. The canvas and the file both edit it, and YAML comments are not kept. Keeping the files in Git is a separate, later decision.
 
 ## Earlier design
 
