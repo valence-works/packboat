@@ -78,9 +78,10 @@ internal sealed class Backup(Installation installation)
     /// </summary>
     private async Task CopyAsync(CancellationToken ct)
     {
+        var worker = new Worker(compose);
         try
         {
-            await StopWorkerAsync(ct);
+            await worker.StopAsync(ct);
             if (Directory.Exists(Copy)) Directory.Delete(Copy, recursive: true);
             Directory.CreateDirectory(Copy, OnlyRoot);
             await compose.ChangeDatabaseAsync("copy-database", null, ct);
@@ -90,28 +91,8 @@ internal sealed class Backup(Installation installation)
             foreach (var name in new[] { Installation.SettingsFile, Installation.OverrideFile })
                 if (File.Exists(Path.Combine(installation.Folder, name))) File.Copy(Path.Combine(installation.Folder, name), Path.Combine(Copy, name));
         }
-        finally { await compose.ResumeAsync("worker"); }
+        finally { await worker.ResumeAsync(); }
     }
-
-    /// <summary>A deployment that is going on finishes first. Nothing is lost when one starts at the wrong moment, but it would take longer.</summary>
-    private async Task StopWorkerAsync(CancellationToken ct)
-    {
-        var deadline = DateTime.UtcNow.AddMinutes(90);
-        for (var said = false; ; said = true)
-        {
-            if (!await IsDeployingAsync(ct))
-            {
-                await compose.StopAsync(ct, "worker");
-                if (!await IsDeployingAsync(ct)) return;
-                await compose.ResumeAsync("worker");
-            }
-            if (DateTime.UtcNow > deadline) throw new CommandException("A deployment has been going on for more than 90 minutes, so there is no backup now.");
-            if (!said) Console.WriteLine("Waiting for a deployment to finish.");
-            await Task.Delay(TimeSpan.FromSeconds(15), ct);
-        }
-    }
-
-    private async Task<bool> IsDeployingAsync(CancellationToken ct) => (await compose.ChangeDatabaseAsync("is-deploying", null, ct)).Trim() == "yes";
 
     /// <summary>A monitoring service then warns when backups stop, also when this whole server is gone.</summary>
     private static async Task NotifyAsync(string address, CancellationToken ct)
