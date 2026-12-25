@@ -152,8 +152,13 @@ export async function proveValues({page,owner,other,org,portalUrl,root,post,imag
   const {reference,definition}=await (await page.request.get(root+'/applications/definitions/'+id+'/5')).json()
   definition.services[0].mount='/data'
   assert.equal((await post('/applications/definitions',{definition,parent:reference})).status(),200)
-  await page.reload()
+  // Saving Production brings that version. An unsaved choice for Staging can still be corrected.
+  await field('Staging · api · copies').selectOption('2')
+  await field('Production · api · REGION').fill('eu')
+  await button('Save Production').click()
   await table.getByText('Keeps files, so it runs one copy',{exact:true}).waitFor()
+  assert.equal(await table.getByText('Too many copies',{exact:true}).count(),1)
+  await field('Staging · api · copies').selectOption('')
   assert.equal(await field('Production · api · copies').getAttribute('aria-invalid'),'true')
   assert.equal(await field('Staging · api · copies').count(),0)
   await field('Production · api · copies').press('Home')

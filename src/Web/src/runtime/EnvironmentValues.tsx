@@ -142,7 +142,7 @@ export function EnvironmentValues({client,id,organization,navigate}:{
               const copies = value(e,s.name+'/'+COPIES), size = value(e,s.name+'/'+SIZE)
               const pick = (name:string,x:ChangeEvent<HTMLSelectElement>) => edit(e.id,s.name+'/'+name,x.target.value || undefined)
               return <td key={e.id}><div className="pa-scale">
-                {(!s.mount || Number(stored(e,s.name+'/'+COPIES))>1) && <select className="field" aria-label={e.name+' · '+s.name+' · copies'} disabled={busy===e.id} aria-invalid={!!s.mount && Number(copies)>1}
+                {(!s.mount || [copies,stored(e,s.name+'/'+COPIES)].some(n=>Number(n)>1)) && <select className="field" aria-label={e.name+' · '+s.name+' · copies'} disabled={busy===e.id} aria-invalid={!!s.mount && Number(copies)>1}
                   value={copies ?? ''} onChange={x=>pick(COPIES,x)}>
                   <option value="">Default copies</option>{counts.map(n=><option key={n} value={n}>{copiesText(n)}</option>)}</select>}
                 <select className="field" aria-label={e.name+' · '+s.name+' · size'} disabled={busy===e.id} value={size ?? ''} onChange={x=>pick(SIZE,x)}>
