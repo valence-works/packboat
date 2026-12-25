@@ -44,6 +44,7 @@ internal static partial class CloudEndpoints
             return new(input.Release, input.Release is null ? null : input.Current, Progress(done)?.Address, known, last);
         }
         public static AzureApplicationProgress? Progress(CloudOperation row) => row.Result is null ? null : PortalJson.Decode<AzureApplicationProgress>(row.Result);
+        public Guid[]? Failed => Last is { Status: CloudOperationStatus.Failed } failed ? PortalJson.Decode<AzureApplicationInput>(failed.Input).FailedWithThis() : null;
         public bool Busy => Last?.ActiveTarget is not null;
     }
 
@@ -154,7 +155,7 @@ internal static partial class CloudEndpoints
         var site = request.Private ? null : request.Site ?? AzureReleasePlan.Site(saved.Definition, state.Current);
         var release = AzureReleasePlan.Build(saved with { Definition = resolved.Definition }, settings?.Version, site, state.Known, place.Id, place.Azure.Domain, images);
         var secrets = AzureReleasePlan.Secrets(saved.Definition, release);
-        var input = new AzureApplicationInput(version.Id, place.Id, release.Name, AzureApplicationAction.Deploy, release, state.Current, request.Replace);
+        var input = new AzureApplicationInput(version.Id, place.Id, release.Name, AzureApplicationAction.Deploy, release, state.Current, request.Replace, state.Failed);
         return Results.Ok(new
         {
             Ticket = ApplicationTickets(org, http, protection).Protect(PortalJson.Encode(new ReviewedApplication(input, secrets, state.Last?.Id)), TimeSpan.FromMinutes(30)),
@@ -214,7 +215,7 @@ internal static partial class CloudEndpoints
         if (shown.Id != expected.Release || state.Busy) return Conflict("This application changed. Refresh and try again.");
         if (action == AzureApplicationAction.Rollback && state.Previous is null) return Conflict("There is no previous version to go back to.");
         return await QueueApplicationAsync(db, place.Connection, org,
-            new(definition, environment, shown.Name, action, action == AzureApplicationAction.Rollback ? state.Previous : null, shown, expected.Replace), http, clock, ct);
+            new(definition, environment, shown.Name, action, action == AzureApplicationAction.Rollback ? state.Previous : null, shown, expected.Replace, state.Failed), http, clock, ct);
     }
 
     private static Task<IResult> QueueApplicationAsync(PortalDb db, CloudConnection connection, Guid org, AzureApplicationInput input,

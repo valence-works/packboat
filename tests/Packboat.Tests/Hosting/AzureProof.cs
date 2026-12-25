@@ -96,6 +96,7 @@ public sealed class AzureApplicationProof(ITestOutputHelper output) : AzureProof
             // A first version that fails opens nothing and is no reason to refuse the next one.
             var failed = await Assert.ThrowsAsync<CloudOperationException>(async () => await RunAsync(AzureApplicationAction.Deploy, Broken(await ReleaseAsync("failed")), null));
             output.WriteLine(failed.Message);
+            Assert.StartsWith("web did not become healthy.", failed.Message);
             var address = (await RunAsync(AzureApplicationAction.Deploy, first, null)).Address!;
             await ExpectAsync(address, "first");
             // The site reaches the internal service over HTTP and the cache over TCP.
@@ -113,6 +114,7 @@ public sealed class AzureApplicationProof(ITestOutputHelper output) : AzureProof
             var broken = Broken(await ReleaseAsync("broken"));
             var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, broken, second));
             output.WriteLine(error.Message);
+            Assert.StartsWith("web did not become healthy. It did not answer on /status/500 in time.", error.Message);
             await ExpectAsync(address, "second");
             await RunAsync(AzureApplicationAction.Rollback, first, second);
             await ExpectAsync(address, "first");

@@ -39,7 +39,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureCloudScop
         {
             // Nothing has switched yet.
             await TryAsync(StopAsync, stop);
-            throw new CloudOperationException($"{Reason(error)} {StillServing}");
+            throw new CloudOperationException($"{Reason(error)} {StillServing}", error);
         }
         await SwitchAsync(input.Release, ct, stop);
         // Visitors are on the new version. What can't be stopped now, the next deployment stops.
@@ -108,10 +108,11 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureCloudScop
         var configuration = app["configuration"];
         if (!Same((string?)configuration?["activeRevisionsMode"], "Multiple")) return true;
         if (configuration?["secrets"]?.AsArray().Any(secret => !AzureSecret.IsKey((string?)secret?["name"])) == true) return true;
-        var registries = Services().Where(other => other.App == service.App).SelectMany(Registry).Select(registry => (string?)registry!["server"]).ToHashSet();
-        if (configuration?["registries"]?.AsArray().Any(registry => !registries.Contains((string?)registry?["server"])) == true) return true;
+        // Packboat only ever signs in with the environment's own identity.
+        if (configuration?["registries"]?.AsArray().Any(registry => !Same((string?)registry?["identity"], environment.AppsIdentityId)) == true) return true;
 
         var ingress = configuration?["ingress"];
+        if (ingress is not null && Weights(ingress).ToArray() is { Length: > 0 } serving && serving.All(route => IsLeftover(route.Revision))) return false;
         if (input.Current?.Services.FirstOrDefault(old => old.App == service.App) is { } current)
             // The second is where an interrupted run got to.
             return !Matches(ingress, current, input.Current) &&
@@ -129,10 +130,14 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureCloudScop
             Same((string?)ingress["transport"], (string?)wanted["transport"]) &&
             (service.Http ? ((bool?)ingress["allowInsecure"] ?? false) == !service.Public : (int?)ingress["exposedPort"] == service.Port) &&
             Weights(ingress).SequenceEqual(Weights(wanted));
-
-        static IEnumerable<(string?, int?)> Weights(JsonNode ingress) => ingress["traffic"]?.AsArray()
-            .Select(route => ((string?)route?["revisionName"], (int?)route?["weight"])).Where(route => route.Item2 > 0) ?? [];
     }
+
+    private static IEnumerable<(string? Revision, int? Weight)> Weights(JsonNode ingress) => ingress["traffic"]?.AsArray()
+        .Select(route => ((string?)route?["revisionName"], (int?)route?["weight"])).Where(route => route.Item2 > 0) ?? [];
+
+    /// <summary>A failed attempt whose switch could not be undone still has visitors. That is Packboat's own doing.</summary>
+    private bool IsLeftover(string? revision) =>
+        input.Failed?.Any(release => revision?.EndsWith("--" + AzureRelease.SuffixOf(release), StringComparison.Ordinal) == true) == true;
 
     private static bool Same(string? left, string? right) => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
 
@@ -140,24 +145,12 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureCloudScop
     {
         var name = input.Release!.Revision(service);
         var app = await apps.FindAsync(service.App, ct);
-        var saved = app?["properties"]?["configuration"]?["secrets"]?.AsArray() ?? [];
-        // A revision that starts again needs its own secrets, so the earlier ones stay. Azure doesn't return a value, only the address.
-        var secrets = saved.Where(secret => AzureSecret.IsKey((string?)secret?["name"]) && secret!["keyVaultUrl"] is not null)
-            .Select(secret => (Key: (string)secret!["name"]!, Url: (string)secret["keyVaultUrl"]!))
-            .Concat(service.Secrets.Select(secret => (secret.Key, Url: secret.Id))).DistinctBy(secret => secret.Key).ToArray();
-        var configuration = new JsonObject
-        {
-            ["activeRevisionsMode"] = "Multiple", ["registries"] = Registry(service),
-            ["secrets"] = new JsonArray([.. secrets.Select(secret => new JsonObject
-            {
-                ["name"] = secret.Key, ["keyVaultUrl"] = secret.Url, ["identity"] = environment.AppsIdentityId
-            })])
-        };
-        if (app is not null && await apps.RevisionAsync(service.App, name, ct) is { } existing)
+        var existing = app is null ? null : await apps.RevisionAsync(service.App, name, ct);
+        var configuration = await ConfigurationAsync(service, app, ct);
+        if (existing is not null)
         {
             // A rollback, or a run that continues.
-            if (service.Secrets.Any(secret => saved.All(known => (string?)known?["name"] != secret.Key)))
-                Require(await apps.PatchAsync(service.App, new() { ["configuration"] = configuration }, ct));
+            if (!Has(app!["properties"]?["configuration"], configuration)) Require(await apps.PatchAsync(service.App, new() { ["configuration"] = configuration }, ct));
             if ((bool?)existing["properties"]?["active"] != true) await apps.SetActiveAsync(service.App, name, true, ct);
             return;
         }
@@ -184,15 +177,42 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureCloudScop
         if (refusal is not null) refusals[service.Name] = refusal;
     }
 
+    /// <summary>
+    /// The revisions of an app share its secrets and registries. A revision that still runs needs its own when Azure restarts it, so
+    /// those stay. What only stopped revisions used goes, because a value that was withdrawn must not block later deployments.
+    /// </summary>
+    private async Task<JsonObject> ConfigurationAsync(AzureService service, JsonObject? app, CancellationToken ct)
+    {
+        var running = app is null ? [] : (await apps.RevisionsAsync(service.App, ct)).Where(revision => (bool?)revision["properties"]?["active"] == true)
+            .SelectMany(revision => revision["properties"]?["template"]?["containers"]?.AsArray() ?? []).ToArray();
+        var used = running.SelectMany(container => container?["env"]?.AsArray() ?? []).Select(variable => (string?)variable?["secretRef"]).ToHashSet();
+        // Azure returns the address of a secret, not its value.
+        var kept = (app?["properties"]?["configuration"]?["secrets"]?.AsArray() ?? [])
+            .Where(secret => AzureSecret.IsKey((string?)secret?["name"]) && used.Contains((string?)secret!["name"]) && secret["keyVaultUrl"] is not null)
+            .Select(secret => (Key: (string)secret!["name"]!, Url: (string)secret["keyVaultUrl"]!));
+        return new()
+        {
+            ["activeRevisionsMode"] = "Multiple",
+            ["registries"] = new JsonArray([.. running.Select(container => (string?)container?["image"]).Append(service.Image).OfType<string>()
+                .Select(image => image.Split('/')[0]).Where(host => host.EndsWith(".azurecr.io", StringComparison.Ordinal)).Distinct()
+                .Select(host => new JsonObject { ["server"] = host, ["identity"] = environment.AppsIdentityId })]),
+            ["secrets"] = new JsonArray([.. kept.Concat(Services().Where(other => other.App == service.App).SelectMany(other => other.Secrets).Select(secret => (secret.Key, Url: secret.Id))).DistinctBy(secret => secret.Key)
+                .Select(secret => new JsonObject { ["name"] = secret.Key, ["keyVaultUrl"] = secret.Url, ["identity"] = environment.AppsIdentityId })])
+        };
+    }
+
+    private static bool Has(JsonNode? configuration, JsonObject wanted)
+    {
+        return Same((string?)configuration?["activeRevisionsMode"], (string?)wanted["activeRevisionsMode"]) &&
+            Names("registries", "server").SetEquals(Names("registries", "server", wanted)) && Names("secrets", "name").SetEquals(Names("secrets", "name", wanted));
+
+        HashSet<string?> Names(string list, string field, JsonNode? from = null) =>
+            (from ?? configuration)?[list]?.AsArray().Select(row => (string?)row?[field]).ToHashSet() ?? [];
+    }
+
     private static void Require(string? refusal)
     {
         if (refusal is not null) throw new CloudOperationException(refusal);
-    }
-
-    private JsonArray Registry(AzureService service)
-    {
-        var host = service.Image[..service.Image.IndexOf('/')];
-        return host.EndsWith(".azurecr.io", StringComparison.Ordinal) ? [new JsonObject { ["server"] = host, ["identity"] = environment.AppsIdentityId }] : [];
     }
 
     private static JsonObject Ingress(AzureService service, string revision)
@@ -273,12 +293,15 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureCloudScop
         }
     }
 
-    /// <summary>A crashing container shows only in its replicas. Azure keeps the revision in "Processing" meanwhile.</summary>
+    /// <summary>
+    /// A crashing container shows only in its replicas. Azure keeps the revision in "Processing" meanwhile. The details of a
+    /// container that runs only say when it started.
+    /// </summary>
     private async Task<(int Restarts, string? Reason)> ProblemAsync(string app, string revision, CancellationToken ct)
     {
         var containers = (await apps.ReplicasAsync(app, revision, ct)).SelectMany(replica => replica["properties"]?["containers"]?.AsArray() ?? []).ToArray();
         return (containers.Max(container => (int?)container?["restartCount"]) ?? 0,
-            containers.Select(container => (string?)container?["runningStateDetails"]).FirstOrDefault(text => !string.IsNullOrWhiteSpace(text)));
+            containers.Where(container => (string?)container?["runningState"] != "Running").Select(container => (string?)container?["runningStateDetails"]).FirstOrDefault(text => !string.IsNullOrWhiteSpace(text)));
     }
 
     /// <summary>Moves the traffic, providers before their consumers. When that fails halfway, the services that moved go back.</summary>
@@ -299,14 +322,14 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureCloudScop
             var undone = await TryAsync(async ct =>
             {
                 foreach (var service in moved.AsEnumerable().Reverse())
-                    if (input.Current?.Services.FirstOrDefault(old => old.App == service.App) is { } old)
-                        await MoveAsync(old, input.Current, ct);
+                    if (input.Current?.Services.FirstOrDefault(old => old.App == service.App) is { } old) await MoveAsync(old, input.Current, ct);
+                    else if (service.Public) await MoveAsync(service with { Public = false }, release, ct);
             }, stop);
             if (undone) await TryAsync(StopAsync, stop);
             foreach (var service in release.Services) progress[service.Name] = new(service.Name, AzureServiceState.Healthy);
             await TryAsync(_ => SayAsync(moved[^1], AzureServiceState.Failed, "Azure did not move its visitors."), stop);
             throw new CloudOperationException(undone ? $"{Reason(error)} The switch was undone. {StillServing}"
-                : $"{Reason(error)} The switch could not be undone completely, so visitors may see a mix of two versions. Deploy again.");
+                : $"{Reason(error)} The switch could not be undone completely, so visitors may see a mix of two versions. Deploy again.", error);
         }
     }
 

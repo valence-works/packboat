@@ -17,4 +17,4 @@ internal interface ICloudProvider
         Func<AzureApplicationProgress, Task> report, CancellationToken ct);
 }
 
-internal sealed class CloudOperationException(string message) : Exception(message);
+internal sealed class CloudOperationException(string message, Exception? cause = null) : Exception(message, cause);

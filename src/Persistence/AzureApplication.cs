@@ -9,7 +9,8 @@ namespace Nuplane.Portal.Persistence;
 /// <param name="Id">Azure's revision names contain it, so a repeated run finds what it already started.</param>
 public sealed record AzureRelease(Guid Id, DefinitionReference Version, string Name, int? SettingsVersion, AzureService[] Services)
 {
-    public string Suffix => Prefix + Id.ToString("N")[..12];
+    public string Suffix => SuffixOf(Id);
+    public static string SuffixOf(Guid release) => Prefix + release.ToString("N")[..12];
     public string Revision(AzureService service) => $"{service.App}--{Suffix}";
     /// <summary>Azure names a revision itself when somebody edits an app in the portal.</summary>
     public static bool IsRevision(string? name) => name is not null && Regex.IsMatch(name, @"--pb-[0-9a-f]{12}\z");
@@ -35,8 +36,13 @@ public enum AzureApplicationAction { Deploy, Rollback, Remove }
 /// <param name="Release">What must run afterwards. A removal has none.</param>
 /// <param name="Current">What runs now, as far as Packboat knows.</param>
 /// <param name="Replace">The owner saw that somebody changed the apps in Azure, and chose to replace those changes.</param>
+/// <param name="Failed">Releases that Packboat tried after <paramref name="Current"/>, newest first. One of them can still have visitors.</param>
 public sealed record AzureApplicationInput(Guid DefinitionId, Guid EnvironmentId, string Name, AzureApplicationAction Action,
-    AzureRelease? Release, AzureRelease? Current, bool Replace = false);
+    AzureRelease? Release, AzureRelease? Current, bool Replace = false, Guid[]? Failed = null)
+{
+    /// <summary>What the next operation must know when this one failed.</summary>
+    public Guid[] FailedWithThis() => [.. (Release is null ? [] : new[] { Release.Id }).Concat(Failed ?? []).Distinct().Take(20)];
+}
 
 public enum AzureServiceState { Waiting, Starting, Healthy, Serving, Stopped, Failed }
 public sealed record AzureServiceProgress(string Service, AzureServiceState State, string? Detail = null);

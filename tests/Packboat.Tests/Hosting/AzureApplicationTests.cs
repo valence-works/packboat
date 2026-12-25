@@ -53,6 +53,7 @@ public sealed class AzureApplicationRolloutTests
     private readonly SimulatedContainerApps azure = new();
     private readonly Guid definition = Guid.NewGuid(), environment = Guid.NewGuid();
     private readonly List<AzureApplicationProgress> reports = [];
+    private Guid[]? failed;
     private AzureRolloutPace pace = new(TimeSpan.FromMilliseconds(1), TimeSpan.FromMilliseconds(200), TimeSpan.FromSeconds(10), TimeProvider.System);
     private static CancellationToken Stop => TestContext.Current.CancellationToken;
 
@@ -174,12 +175,13 @@ public sealed class AzureApplicationRolloutTests
     [InlineData("timeout", "Azure did not answer.")]
     [InlineData("unexpected", "Something unexpected went wrong.")]
     [InlineData("accepted, then failed", "No capacity.")]
+    [InlineData("accepted, then failed by location", "No capacity.")]
     public async Task A_switch_that_fails_halfway_is_undone(string failure, string reason)
     {
         var (first, second) = (Release(), Release());
         await RunAsync(AzureApplicationAction.Deploy, first, null);
         var last = $"traffic {second.Revision(second.Services[1])}";
-        if (failure == "accepted, then failed") azure.Refused = last;
+        if (failure.StartsWith("accepted", StringComparison.Ordinal)) (azure.Refused, azure.ByLocation) = (last, failure.EndsWith("location", StringComparison.Ordinal));
         else azure.Before = change =>
         {
             if (change == last) throw failure switch
@@ -211,6 +213,75 @@ public sealed class AzureApplicationRolloutTests
         Assert.Contains("a mix of two versions", error.Message);
         // The new api still has visitors, so it must keep running.
         Assert.Contains(second.Revision(second.Services[0]), azure.Active("orders-api"));
+
+        // Deploying again is the advice, also when the next attempt fails too.
+        azure.Before = null;
+        failed = [second.Id];
+        var third = Release("broken");
+        error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, third, first));
+        Assert.StartsWith("web did not become healthy.", error.Message);
+        failed = new AzureApplicationInput(definition, environment, "Orders", AzureApplicationAction.Deploy, third, first, Failed: failed).FailedWithThis();
+        var fourth = Release();
+        await RunAsync(AzureApplicationAction.Deploy, fourth, first);
+        Assert.Equal([fourth.Revision(fourth.Services[0])], azure.Active("orders-api"));
+    }
+
+    [Fact]
+    public async Task A_first_switch_that_fails_closes_the_public_address()
+    {
+        var first = Release();
+        azure.Refused = $"traffic {first.Revision(first.Services[1])}";
+        await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, first, null));
+        Assert.False((bool)azure.Apps["orders-web"]["properties"]!["configuration"]!["ingress"]!["external"]!);
+    }
+
+    [Fact]
+    public async Task Every_running_version_keeps_the_sign_in_to_its_registry()
+    {
+        var first = FromAzure(Release());
+        await RunAsync(AzureApplicationAction.Deploy, first, null);
+        await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, Release("broken"), first));
+        Assert.True(azure.Healthy("orders-web"));
+
+        var second = Release();
+        await RunAsync(AzureApplicationAction.Deploy, second, first);
+        await RunAsync(AzureApplicationAction.Rollback, first, second);
+        Assert.True(azure.Healthy("orders-web"));
+        await RunAsync(AzureApplicationAction.Rollback, second, first);
+
+        // A failed attempt from an Azure registry doesn't look like somebody else's change either.
+        await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, FromAzure(Release("broken")), second));
+        await RunAsync(AzureApplicationAction.Deploy, Release(), second);
+
+        static AzureRelease FromAzure(AzureRelease release) =>
+            release with { Services = [.. release.Services.Select(service => service with { Image = service.Image.Replace("docker.io", "shop.azurecr.io") })] };
+    }
+
+    [Fact]
+    public async Task Secrets_that_only_older_versions_used_disappear()
+    {
+        AzureRelease? current = null;
+        for (var version = 1; version <= 5; version++)
+        {
+            var next = Release(secret: version.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            await RunAsync(AzureApplicationAction.Deploy, next, current);
+            current = next;
+        }
+        Assert.Equal(["https://vault.example/secrets/key/4", "https://vault.example/secrets/key/5"],
+            azure.Apps["orders-web"]["properties"]!["configuration"]!["secrets"]!.AsArray().Select(secret => (string)secret!["keyVaultUrl"]!));
+    }
+
+    [Fact]
+    public async Task Replacing_somebody_elses_change_also_works_in_a_rollback()
+    {
+        var (first, second) = (Release(), Release());
+        await RunAsync(AzureApplicationAction.Deploy, first, null);
+        await RunAsync(AzureApplicationAction.Deploy, second, first);
+        var configuration = azure.Apps["orders-web"]["properties"]!["configuration"]!;
+        configuration["activeRevisionsMode"] = "Single";
+        configuration["secrets"]!.AsArray().Add(new JsonObject { ["name"] = "typed-in-azure" });
+        await RunAsync(AzureApplicationAction.Rollback, first, second, replace: true);
+        await RunAsync(AzureApplicationAction.Deploy, Release(), first);
     }
 
     [Fact]
@@ -326,7 +397,7 @@ public sealed class AzureApplicationRolloutTests
     private Task<AzureApplicationProgress> RunAsync(AzureApplicationAction action, AzureRelease? release, AzureRelease? current,
         CancellationToken? ct = null, bool replace = false) =>
         new AzureApplicationRollout(new ContainerApps(new(azure), Scope, new Credential(), TimeSpan.Zero), Scope, Place,
-            new(definition, environment, "Orders", action, release, current, replace),
+            new(definition, environment, "Orders", action, release, current, replace, failed),
             progress => { reports.Add(progress); return Task.CompletedTask; },
             pace).RunAsync(ct ?? Stop);
 

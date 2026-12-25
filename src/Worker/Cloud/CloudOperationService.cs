@@ -45,11 +45,13 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
         using var completed = CancellationTokenSource.CreateLinkedTokenSource(ct);
         using var execution = CancellationTokenSource.CreateLinkedTokenSource(ct);
         // Azure takes several minutes to create a Container Apps environment in its own network.
-        execution.CancelAfter(TimeSpan.FromMinutes(job.Kind switch { CloudOperationKind.Environment => 40, CloudOperationKind.Application => 45, _ => 12 }));
+        execution.CancelAfter(TimeSpan.FromMinutes(job.Kind switch { CloudOperationKind.Environment => 40, CloudOperationKind.Application => 50, _ => 12 }));
+        var rolledOut = false;
         var renewal = RenewAsync(job.Id, lease, execution, completed.Token);
         try
         {
             await ExecuteJobAsync(db, scope.ServiceProvider, job, execution.Token);
+            rolledOut = job.Kind == CloudOperationKind.Application;
             if (job.Status == CloudOperationStatus.Succeeded)
             {
                 job.CompletedUtc = DateTime.UtcNow;
@@ -58,10 +60,11 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
             }
             await FinishAsync(db, job, lease, ct);
         }
-        catch (Exception error) when (!ct.IsCancellationRequested && renewal.IsCompleted)
+        catch (Exception error) when (!ct.IsCancellationRequested && (renewal.IsCompleted || rolledOut))
         {
-            // This worker lost its claim halfway. The job keeps its status, so a worker continues when the claim ends.
-            logger.LogWarning("Cloud job {JobId} stopped without its claim ({ErrorType}).", job.Id, error.GetType().Name);
+            // This worker lost its claim halfway, or could not save that the new version is live. The job keeps its status, so a
+            // worker repeats it when the claim ends. It finds what is already done.
+            logger.LogWarning("Cloud job {JobId} will be repeated ({ErrorType}).", job.Id, error.GetType().Name);
         }
         catch (Exception error) when (!ct.IsCancellationRequested)
         {
@@ -75,7 +78,7 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
             };
             if (environment.IsDevelopment() && connections.Find(job.OrganizationId, job.ConnectionId)?.Scope is AzureCloudScope { CliUser: true })
                 logger.LogWarning(error, "Cloud job {JobId} failed.", job.Id);
-            else logger.LogWarning("Cloud job {JobId} failed ({ErrorType}). {Reason}", job.Id, error.GetType().Name, message);
+            else logger.LogWarning("Cloud job {JobId} failed ({ErrorType}). {Reason}", job.Id, (error.InnerException ?? error).GetType().Name, message);
             if (message.Length > 300) message = message[..299] + "…";
             // Commit a failure independently of tracked changes from the job, including partially prepared resources.
             await db.CloudOperations.Where(row => row.Id == id.Value && row.LeaseId == lease).ExecuteUpdateAsync(set => set
