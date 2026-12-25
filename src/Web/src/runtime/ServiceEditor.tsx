@@ -15,7 +15,10 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
 }) {
   const [loading,setLoading] = useState(false)
   const [error,setError] = useState('')
+  const [nameError,setNameError] = useState('')
   const [cleared,setCleared] = useState(false)
+  // Ask for an image only when there is none yet. Afterwards it is a detail.
+  const [manual] = useState(!draft.info && !draft.pin)
   const source = sources.find(s => s.id === draft.sourceId)
   const info = draft.info
   const scope = designOnly ? '' : cluster ? 'Internal ' : 'Local '
@@ -89,6 +92,22 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
         </>}
     </div>
   }
+  const image = <>
+        <label>Registry<select className="field" value={draft.sourceId} onChange={e => imageChanged('',e.target.value)}>
+          {!source && <option value="">Choose an authorized registry</option>}
+          {sources.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+        <div className="pc-inline"><label>Image<input className="field" placeholder="team/image:tag" value={draft.image}
+          onChange={e => imageChanged(e.target.value)}
+          onKeyDown={e => {if (e.key === 'Enter' && draft.image) {e.preventDefault(); void inspect()}}}/></label>
+          <button type="button" className="secondary" disabled={!draft.image.trim()} onClick={inspect}>{loading ? 'Checking…' : 'Inspect'}</button></div>
+        {!draft.pin && !info && <small>{source?.registry}{source?.namespace && '/'+source.namespace} · Defaults to latest. Inspect to discover settings.</small>}
+        {error && <div role="alert" className="notice">{error}</div>}
+        {cleared && <small role="status">Changing the image cleared secret values. Re-enter them for this image.</small>}
+        {draft.pin && !info && <details><summary>Pinned image · {draft.pin.digest.slice(7,19)}</summary>
+          <code>{draft.pin.registry}/{draft.pin.repository}@{draft.pin.digest}</code></details>}
+        {info && <div className="pc-info" role="status"><strong>{info.source.platform}</strong> · {info.variables.length} variable{info.variables.length !== 1 && 's'} · {info.ports.length} TCP port{info.ports.length !== 1 && 's'} · {info.volumes.length} mount{info.volumes.length !== 1 && 's'}
+          <code>{info.source.digest.slice(0,19)}…</code></div>}
+  </>
   if (deploymentOnly) return <section className="pc-fields pa-input-group">
     <h3>{draft.service}</h3>
     {draft.variables.map((v,i)=>{
@@ -107,7 +126,7 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
       <small>Mounted at {draft.mount}. The volume remains after removal.</small></label>}
   </section>
   return <section className="pc-fields">
-    <div className="pa-row"><h3>{draft.launchId ? 'Existing service' : 'Container image'}</h3>
+    <div className="pa-row"><h3>{draft.launchId ? 'Existing service' : manual ? 'Container image' : draft.service || 'Service'}</h3>
       {remove && <button type="button" className="pc-text" onClick={remove}>Remove service</button>}</div>
     {draft.launchId ? <><strong>{draft.service}</strong><code>{draft.image}</code>
       <p>{locked ? 'This service keeps its current settings and ownership.' : 'This service stays running and shared. Removing the application will leave it in place.'}</p></> : <>
@@ -119,21 +138,8 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
         <h3>Settings</h3>{declared.map(settingInput)}
       </section>}
       <fieldset disabled={loading} className="pc-fields">
-        {declared.length>0 && <h3>Image and access</h3>}
-        <label>Registry<select className="field" value={draft.sourceId} onChange={e => imageChanged('',e.target.value)}>
-          {!source && <option value="">Choose an authorized registry</option>}
-          {sources.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-        <div className="pc-inline"><label>Image<input className="field" placeholder="team/image:tag" value={draft.image}
-          onChange={e => imageChanged(e.target.value)}
-          onKeyDown={e => {if (e.key === 'Enter' && draft.image) {e.preventDefault(); void inspect()}}}/></label>
-          <button type="button" className="secondary" disabled={!draft.image.trim()} onClick={inspect}>{loading ? 'Checking…' : 'Inspect'}</button></div>
-        {!draft.pin && !info && <small>{source?.registry}{source?.namespace && '/'+source.namespace} · Defaults to latest. Inspect to discover settings.</small>}
-        {error && <div role="alert" className="notice">{error}</div>}
-        {cleared && <small role="status">Changing the image cleared secret values. Re-enter them for this image.</small>}
-        {draft.pin && !info && <details><summary>Pinned image · {draft.pin.digest.slice(7,19)}</summary>
-          <code>{draft.pin.registry}/{draft.pin.repository}@{draft.pin.digest}</code></details>}
-        {info && <div className="pc-info" role="status"><strong>{info.source.platform}</strong> · {info.variables.length} variable{info.variables.length !== 1 && 's'} · {info.ports.length} TCP port{info.ports.length !== 1 && 's'} · {info.volumes.length} mount{info.volumes.length !== 1 && 's'}
-          <code>{info.source.digest.slice(0,19)}…</code></div>}
+        {declared.length>0 && <h3>Name and access</h3>}
+        {manual && image}
         <label>Service name<input className="field" value={draft.service} maxLength={48} placeholder="web" onChange={e => change({service:e.target.value})}/></label>
         <div className="pc-two"><label>Access<select value={draft.endpoint} className="field" onChange={e => change({endpoint:e.target.value as Draft['endpoint']})}>
           <option value="none">Private</option><option value="http">{scope}HTTP</option><option value="tcp">{scope}TCP</option>
@@ -160,8 +166,8 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
         {draft.variables.map((v,i) => !declared.some(s=>s.name===v.name) && <div className="pc-variable" key={i}>
           <input className="field" aria-label={'Variable name '+(i+1)} placeholder="NAME" value={v.name} onChange={e => {
             const name=e.target.value
-            if (declared.some(s=>s.name===name)) {setError('Use the declared setting for '+name+'.');return}
-            setError(''); edit(i,{name,...(!v.secret && sensitive(name) ? {secret:true,perEnvironment:undefined} : {})})
+            if (declared.some(s=>s.name===name)) {setNameError('Use the declared setting for '+name+'.');return}
+            setNameError(''); edit(i,{name,...(!v.secret && sensitive(name) ? {secret:true,perEnvironment:undefined} : {})})
           }}/>
           {secretSource(v,i)}
           {v.perEnvironment ? <small>Each environment supplies a value</small> : designOnly && v.secret ? <small>Supply at deployment</small> : !v.grant && <input className="field" aria-label={'Variable value '+(i+1)} placeholder={v.secret ? 'Secret' : 'Value'} autoComplete="new-password" type={v.secret ? 'password' : 'text'}
@@ -171,17 +177,20 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
             onChange={e => edit(i,{value:'',perEnvironment:e.target.checked || undefined})}/>Set per environment</label>}
           <button type="button" className="pc-text" onClick={() => change({variables:draft.variables.filter((_,idx) => i !== idx)})}>Remove variable</button>
         </div>)}
+        {nameError && <div role="alert" className="notice">{nameError}</div>}
         {connect && <button type="button" className="secondary" onClick={connect}>Connect to a service</button>}
       </section>
+      <h3 className="pc-divider">Advanced</h3>
+      {!manual && <details><summary>Container image</summary><fieldset disabled={loading} className="pc-fields">{image}</fieldset></details>}
       {draft.mount && !draft.volume && !designOnly && <small role="status">Choose a volume for {draft.mount} before deployment.</small>}
-      <details className="pc-divider"><summary>Persistent storage{draft.volume && ' · '+draft.volume}</summary>
+      <details><summary>Persistent storage{draft.volume && ' · '+draft.volume}</summary>
         <div className="pc-fields"><small>{designOnly ? 'Keep files in this path. Choose the volume when you deploy.' : 'Mount a named volume. It survives removal of the application.'}</small>
           {!designOnly && <label>Volume name<input className="field" aria-label="Volume name" value={draft.volume} placeholder="app-data" onChange={e => change({volume:e.target.value})}/></label>}
           <label>Mount path<input className="field" value={draft.mount} placeholder="/data" onChange={e => change({mount:e.target.value})}/></label>
           {!!info?.volumes.length && <div className="pc-tags">{info.volumes.map(path => <button type="button" key={path} onClick={() => change({mount:path,volume:designOnly ? '' : draft.volume || draft.service+'-data'})}>{path}</button>)}</div>}
         </div>
       </details>
-      <details className="pc-divider"><summary>Restart policy and user</summary>
+      <details><summary>Restart policy and user</summary>
         <div className="pc-two"><label>Restart<select className="field" value={draft.restart} onChange={e => change({restart:e.target.value})}>
           <option value="no">Never</option><option value="on-failure">On failure</option><option value="unless-stopped">Unless stopped</option></select></label>
           <label>Container user<input className="field" placeholder="Image default" value={draft.user} onChange={e => change({user:e.target.value})}/></label></div>

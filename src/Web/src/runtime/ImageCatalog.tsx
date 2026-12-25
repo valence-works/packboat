@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { EntityIcon } from '../design/Primitives'
 import { blank, imageInput, message, post, suggestedName, type Client, type ImageInfo } from './application'
 import type { Description, Descriptor, Need, Offer } from './Guidance'
 import type { RuntimeSources } from './registryImage'
 import type { Setting } from './ServiceInputs'
 import './catalog.css'
 
-export const imageDrag = 'application/x-packboat-catalog-image'
 export type Catalog = {composer:Description[]; composerRevision:string}
 
 const includes = (entry:Description,q:string) => {
@@ -22,26 +20,6 @@ const detail = (d:Descriptor) => [
   d.offers.length ? 'Offers '+[...new Set(d.offers.map(o=>o.protocol))].join(', ') : ''
 ].filter(Boolean).join(' · ')
 const same = (a:Descriptor,b:Descriptor)=>a.registry===b.registry && a.repository===b.repository && a.digest===b.digest
-
-export function Shelf({catalog,open,add,checking}:{catalog:Description[];open:()=>void;add:(d:Description)=>void;checking:boolean}) {
-  const [query,filter]=useState('')
-  const entries=filtered(catalog,query)
-  return <section className="pc-shelf" aria-label="Image shelf">
-    <div className="pa-row">
-      <button type="button" className="pc-text" onClick={open}>Image catalog</button>
-      {catalog.length>4 && <input className="field" type="search" aria-label="Filter images" placeholder="Find an image or protocol" value={query} onChange={e=>filter(e.target.value)}/>}
-      <small role="status">{checking?'Checking image…':'Click or drag onto the diagram'}</small>
-    </div>
-    {!!entries.length && <div className="pc-tiles">{entries.map(({image},i)=>
-      <button key={image.service} type="button" draggable={!checking} title={detail(image)} aria-label={image.name}
-        onDragStart={e=>{e.dataTransfer.effectAllowed='copy';e.dataTransfer.setData(imageDrag,image.service)}}
-        onClick={()=>add(entries[i])}>
-        <EntityIcon kind={image.resource?'database':image.needs.length?'deployment':'registry'} size={28}/>
-        <span><strong>{image.name}</strong><small>{detail(image)}</small></span>
-      </button>)}</div>}
-    {!entries.length && <small>{query?'No matching images.':'Open the catalog to describe your first image.'}</small>}
-  </section>
-}
 
 const text = (value:unknown)=>typeof value==='string'
 const strings = (value:unknown)=>Array.isArray(value) && value.every(text)

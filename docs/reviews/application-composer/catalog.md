@@ -4,7 +4,7 @@ A workspace owner starts with an image reference. They inspect it, name its inpu
 
 ## Interaction sketch
 
-- The application canvas has a searchable shelf of images and an **Image catalog** action. Select or drag an image onto the diagram. A single image can still use the quick editor.
+- The list beside the application canvas shows described images and an **Image catalog** action. Select or drag an image onto the diagram. A single image can still use the quick editor.
 - The catalog opens over the draft. It shows who supplied each description, its digest and interfaces. Owners can inspect an authorized repository or open a local descriptor for review, edit repeated requirements and offers and explicitly save. Cancel leaves the draft unchanged. Deployment managers may use and export descriptions. Operator entries stay read-only.
 - Each service shows its inputs and outputs. Select a requirement to see matching outputs and rejection reasons. Drag to an output or activate the two controls with a keyboard. Leave technical links in the inspector. Use a stacked layout at narrow widths.
 - Unknown images retain manual wiring. Inspection failures, overlaps, stale changes and incompatible drops must preserve authored values. During inspection or save, disable duplicate actions. A saved version keeps the existing pins, relationships and logical database requirements. Assignments and secret values stay separate.
