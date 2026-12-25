@@ -131,6 +131,14 @@ export async function proveValues({page,owner,other,org,portalUrl,root,post,imag
   await button('Remove MERCHANT from Production').waitFor()
   await page.unroute('**/runtime/sources')
   await page.unroute('**/runtime/applications')
+  // A save shows what the newest version needs, also when that version is newer than the screen.
+  const fourth=await (await page.request.get(root+'/applications/definitions/'+id+'/4')).json()
+  fourth.definition.services[0].settings=[{name:'REGION',secret:false,value:null}]
+  assert.equal((await post('/applications/definitions',{definition:fourth.definition,parent:fourth.reference})).status(),200)
+  await button('Remove MERCHANT from Production').click()
+  await button('Save Production').click()
+  await field('Production · api · REGION').waitFor()
+  assert.equal(await table.getByText('1 value needed',{exact:true}).count(),2)
   await page.setViewportSize({width:390,height:844})
   await page.reload()
   await table.waitFor()

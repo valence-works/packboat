@@ -109,7 +109,9 @@ internal sealed partial class LocalDockerTarget
                     return SettingsChanged();
                 values = used.Settings;
             }
-            foreach (var service in values.Resolve(saved.Definition).Definition.Services)
+            // A deployment always starts with every value. Without them the record of what it used is incomplete.
+            if (values.Resolve(saved.Definition) is not { Missing.Length: 0 } resolved) return SettingsChanged();
+            foreach (var service in resolved.Definition.Services)
             {
                 var member = app.Members.SingleOrDefault(m => m.Service == service.Name);
                 if (member?.Launch.Source?.Container is not { } container) return SettingsChanged();

@@ -67,6 +67,7 @@ internal static partial class OciRuntimeEndpoints
                     x.EnvironmentId == environment && x.Version == version, ct)) return Changed();
             throw;
         }
-        return Results.Ok(new { version, settings.Values });
+        // Someone may have saved a newer application version since the screen loaded, with other settings to fill in.
+        return Results.Ok(new { version, settings.Values, saved.Reference, saved.Definition });
     }
 }

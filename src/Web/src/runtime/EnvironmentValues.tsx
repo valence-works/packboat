@@ -41,7 +41,7 @@ export function EnvironmentValues({client,id,organization,navigate}:{
     return changes && k in changes ? changes[k] : stored(e,k)
   }
   const missing = (e:Environment) => ordinary.filter(r=>r.value===null && value(e,key(r))===undefined)
-  // A reload can bring a version that no longer has a setting someone was filling in. That work can't be saved.
+  // A reload or a save can bring a version that no longer has a setting someone was filling in. That work can't be saved.
   const lost = (e:Environment) => Object.entries(edits[e.id] ?? {}).filter(([k,v])=>v!==undefined && v!==stored(e,k) && !ordinary.some(r=>key(r)===k)).map(([k])=>k)
   const dirty = (e:Environment) => Object.entries(edits[e.id] ?? {}).some(([k,v])=>v!==stored(e,k) && !lost(e).includes(k))
   if (!rows.length && !environments.some(e=>e.values.length || lost(e).length)) return <EmptyState title="No settings yet">Add a setting to a service in {definition.name}. You can then give it a value per environment.</EmptyState>
@@ -54,10 +54,6 @@ export function EnvironmentValues({client,id,organization,navigate}:{
     setFailure(undefined); setSaved('')
     setEdits(all=>({...all,[environment]:{...all[environment],[k]:next}}))
   }
-  function replace(next:Environment) {
-    setSnapshot(old=>old && {...old,environments:old.environments.map(e=>e.id===next.id ? next : e)})
-    discard(next.id)
-  }
   async function save(e:Environment) {
     setBusy(e.id); setFailure(undefined); setSaved('')
     try {
@@ -65,8 +61,10 @@ export function EnvironmentValues({client,id,organization,navigate}:{
         const text = value(e,key(r))
         return text===undefined ? [] : [{service:r.service,name:r.name,value:text}]
       })]
-      const result = await post<{version:number;values:Value[]}>(client,path+'/'+e.id,{previous:e.version,values})
-      replace({...e,...result})
+      const result = await post<SavedDefinition & {version:number;values:Value[]}>(client,path+'/'+e.id,{previous:e.version,values})
+      const {reference,definition,version,values:kept} = result
+      setSnapshot(old=>old && {...old,reference,definition,environments:old.environments.map(o=>o.id===e.id ? {...e,version,values:kept} : o)})
+      discard(e.id)
       setSaved(e.name+' values v'+result.version+' saved. Deploy to apply them.')
     } catch (reason) { setFailure({environment:e.id,text:message(reason)}) }
     finally { setBusy('') }
