@@ -88,7 +88,7 @@ function Interfaces({draft,update,info}:{draft:Descriptor;update:(value:Descript
       <label>Display name<input className="field" value={draft.name} onChange={e=>update({...draft,name:e.target.value})}/></label>
       <label>Service identifier<input className="field" value={draft.service} onChange={e=>update({...draft,service:e.target.value})}/></label>
     </div>
-    <label>Local HTTP port (optional)<input className="field" type="number" min="1" max="65535" list="catalog-ports"
+    <label>HTTP port (optional)<input className="field" type="number" min="1" max="65535" list="catalog-ports"
       placeholder="Private by default" value={draft.httpPort??''} onChange={e=>update({...draft,httpPort:e.target.value?Number(e.target.value):undefined})}/></label>
     <datalist id="catalog-ports">{info.ports.map(port=><option key={port} value={port}/>)}</datalist>
     <datalist id="catalog-variables">{info.variables.map(name=><option key={name}>{name}</option>)}</datalist>

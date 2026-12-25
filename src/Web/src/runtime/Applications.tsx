@@ -43,6 +43,8 @@ export default function Applications({ organization, route, token, navigate, web
   const secrets = id?.startsWith('secrets-')
   const settings = id?.startsWith('settings-')
   const creating = id === 'gallery' || id === 'requirements' || secrets || settings || version || id === 'new' || id === 'image' || id === 'compose' || !!editing
+  // Composing and saving need only a registry. Everything else on this page needs a deployment target.
+  const designing = id === 'gallery' || id === 'compose' || version && !deploying
   const location = (runtimeApplication?: string): WorkspaceLocation => ({ view:'applications', organization:organization.id, runtimeApplication })
   const parent = deploying || id==='image' || id==='requirements' ? 'deploy' : secrets || settings || !creating ? 'operate' : 'design'
   const select = (value?: string) => { setItems(undefined); navigate(location(value ?? parent)); setRefresh(x => x + 1) }
@@ -128,9 +130,12 @@ export default function Applications({ organization, route, token, navigate, web
     {targetError && <p className="notice" role="status">{targetError}</p>}
     {error ? <div role="alert" className="notice">{error} <button className="secondary" onClick={() => setRefresh(x => x+1)}>Retry</button></div>
       : !sources || !items ? <p role="status">Loading applications…</p>
-      : !sources.enabled ? <EmptyState icon="target" title="Local Docker is unavailable">Connect a local runner to manage applications.</EmptyState>
+      : !sources.enabled && !(sources.canManage && (!id || designing))
+        ? <EmptyState icon="target" title="Local Docker is unavailable">
+          {sources.canManage ? 'This page needs a local runner. You can still design applications and save versions.' : 'Connect a local runner to manage applications.'}
+        </EmptyState>
       : creating && !sources.canManage ? <EmptyState title="Deployment access required">Ask a workspace owner to deploy an application.</EmptyState>
-      : !id ? <ApplicationTasks task={sources.canManage ? task : 'operate'} root={root} sources={sources} items={items}
+      : !id ? <ApplicationTasks webServers={webServers} task={sources.canManage ? task : 'operate'} root={root} sources={sources} items={items}
           websites={web && <LocalWebsites key={root} directory={web} client={{root,token}} items={items} manage={sources.canManage}
             refresh={updated=>{if(updated) setWeb(updated); setRefresh(x=>x+1)}}/>}
           destination={organization.role==='Owner' && sources.canManage ? destination : undefined} location={location} navigate={navigate}/>

@@ -141,7 +141,22 @@ Check(await registry.ReviewAsync(org, publicSource, "samples/web", "missing", "l
 await Reject<InvalidDataException>(() => registry.ReviewAsync(org, grant, "team/api", "single", "linux/arm64", default));
 await Reject<InvalidDataException>(() => registry.ReviewAsync(org, grant, "team/api", "stable", "linux/arm64", default));
 await Reject<InvalidDataException>(() => registry.ReviewAsync(org, grant, "team/api", "stable", "linux/s390x", default));
+// Designing has no deployment target, so inspection accepts any supported build and still pins the index.
+var described = await registry.ReviewAnyAsync(org, grant, "team/api", "stable", null, default);
+Check(described is { Platform: "linux/amd64" } && described.SourceDigest == Digest(index) && described.Digest == digest);
+var fallback = await registry.ReviewAnyAsync(org, grant, "team/api", "single", "linux/arm64", default);
+Check(fallback is { Platform: "linux/amd64" } && fallback.SourceDigest == digest);
+Check(await registry.ReviewAnyAsync(org, publicSource, "samples/web", "missing", null, default) is null);
+var facts = ImageFacts.Read(JsonSerializer.SerializeToElement(new
+{
+    Env = new[] { "PASSWORD=image-default", "PATH=/bin", "bad name=x", "PATH=/usr/bin" },
+    ExposedPorts = new Dictionary<string, object> { ["8080/tcp"] = new(), ["53/udp"] = new(), ["70000/tcp"] = new() },
+    Volumes = new Dictionary<string, object> { ["/data"] = new(), ["/proc/sys"] = new() }, Labels = new { token = "label-secret" },
+}));
+Check(facts.Variables.SequenceEqual(["PASSWORD", "PATH"]) && facts.Ports.SequenceEqual([8080]) && facts.Volumes.SequenceEqual(["/data"]));
+Check(PortalJson.Encode(facts) is var sent && !sent.Contains("image-default") && !sent.Contains("label-secret"));
 scenario = "corrupt";
+await Reject<InvalidDataException>(() => registry.ReviewAnyAsync(org, grant, "team/api", "stable", null, default));
 await Reject<InvalidDataException>(() => registry.ReviewAsync(org, grant, "team/api", "stable", "linux/amd64", default));
 scenario = "denied";
 await Reject<HttpRequestException>(() => registry.ReviewAsync(org, grant, "team/api", "stable", "linux/amd64", default));

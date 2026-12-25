@@ -9,6 +9,7 @@ namespace Nuplane.Portal;
 internal sealed partial class OciRegistry(IHttpClientFactory clients, ContainerRegistryReleases registries)
 {
     internal const string PublicClient = "oci-public-distribution";
+    private static readonly string[] Platforms = ["linux/amd64", "linux/arm64"];
 
     public async Task<ContainerRegistryReleases.Connection> OpenAsync(Guid org, OciSource source, string repository, string reference, CancellationToken ct)
     {
@@ -43,12 +44,31 @@ internal sealed partial class OciRegistry(IHttpClientFactory clients, ContainerR
         return new(http, endpoint, value);
     }
 
+    // Reads whichever supported Linux build the image offers, trying the preferred platform first.
+    public async Task<OciArtifact?> ReviewAnyAsync(Guid org, OciSource source, string repository, string reference, string? preferred,
+        CancellationToken ct, Action<JsonElement>? inspect = null)
+    {
+        foreach (var platform in Platforms.OrderByDescending(p => p == preferred))
+        {
+            var (artifact, mismatch) = await TryReviewAsync(org, source, repository, reference, platform, ct, inspect);
+            if (mismatch is null) return artifact;
+        }
+        throw new InvalidDataException("This image has no Linux build for AMD64 or ARM64.");
+    }
+
     public async Task<OciArtifact?> ReviewAsync(Guid org, OciSource source, string repository, string reference, string platform, CancellationToken ct,
         Action<JsonElement>? inspect = null)
     {
+        var (artifact, mismatch) = await TryReviewAsync(org, source, repository, reference, platform, ct, inspect);
+        return mismatch is null ? artifact : throw new InvalidDataException(mismatch);
+    }
+
+    private async Task<(OciArtifact? Artifact, string? Mismatch)> TryReviewAsync(Guid org, OciSource source, string repository, string reference,
+        string platform, CancellationToken ct, Action<JsonElement>? inspect)
+    {
         var connection = await OpenAsync(org, source, repository, reference, ct);
         var manifest = await connection.ReadAsync(reference, ct);
-        if (manifest is null) return null;
+        if (manifest is null) return default;
         var sourceDigest = manifest.Digest;
         using var root = JsonDocument.Parse(manifest.Content);
         if (IsIndex(manifest.MediaType))
@@ -56,11 +76,11 @@ internal sealed partial class OciRegistry(IHttpClientFactory clients, ContainerR
             var matching = root.RootElement.GetProperty("manifests").EnumerateArray().FirstOrDefault(item =>
                 item.TryGetProperty("platform", out var advertised) && Matches(advertised, platform) &&
                 item.TryGetProperty("mediaType", out var media) && IsImage(media.GetString()));
-            if (matching.ValueKind == JsonValueKind.Undefined) throw new InvalidDataException("The image index has no compatible platform manifest.");
+            if (matching.ValueKind == JsonValueKind.Undefined) return (null, "The image index has no compatible platform manifest.");
             var digest = matching.GetProperty("digest").GetString();
             if (!ContainerRegistryReleases.IsDigest(digest)) throw new InvalidDataException("Invalid platform manifest digest.");
             manifest = await connection.ReadAsync(digest!, ct);
-            if (manifest is null) return null;
+            if (manifest is null) return default;
         }
         if (!IsImage(manifest.MediaType)) throw new InvalidDataException("Expected a runnable image manifest.");
         using var image = JsonDocument.Parse(manifest.Content);
@@ -69,10 +89,10 @@ internal sealed partial class OciRegistry(IHttpClientFactory clients, ContainerR
             descriptor.GetProperty("mediaType").GetString() is not ("application/vnd.oci.image.config.v1+json" or "application/vnd.docker.container.image.v1+json"))
             throw new InvalidDataException("The selected artifact is not a runnable image.");
         using var config = await connection.ReadConfigAsync(descriptor.GetProperty("digest").GetString()!, clients.CreateClient(PublicClient), ct);
-        if (!Matches(config.RootElement, platform)) throw new InvalidDataException("The image configuration is incompatible with the local Docker platform.");
+        if (!Matches(config.RootElement, platform)) return (null, "The image configuration is incompatible with the local Docker platform.");
         if (config.RootElement.TryGetProperty("config", out var details) && details.ValueKind == JsonValueKind.Object)
             inspect?.Invoke(details);
-        return new(source.Id, source.Registry, repository, reference, sourceDigest, manifest.Digest, platform, "Unknown");
+        return (new(source.Id, source.Registry, repository, reference, sourceDigest, manifest.Digest, platform, "Unknown"), null);
     }
 
     private static bool IsIndex(string type) => type is "application/vnd.oci.image.index.v1+json" or "application/vnd.docker.distribution.manifest.list.v2+json";

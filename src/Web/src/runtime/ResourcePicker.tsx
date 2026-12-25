@@ -5,14 +5,14 @@ import type { SavedDefinition } from './definitions'
 import { blank, type Observation, type Draft, type Edge } from './application'
 import type { DatabaseProvider } from './registryImage'
 
-export function ResourcePicker({consumers, initial, providers, items, services, accept, cancel, allowDeferred}:{
-  allowDeferred:boolean; consumers:Draft[]; initial:string; providers:DatabaseProvider[]; items:Observation[]; services:Draft[]
+export function ResourcePicker({consumers, initial, providers, items, services, accept, cancel, allowDeferred, designOnly}:{
+  designOnly?:boolean; allowDeferred:boolean; consumers:Draft[]; initial:string; providers:DatabaseProvider[]; items:Observation[]; services:Draft[]
   accept:(row:Draft,edge:Edge)=>void; cancel:()=>void
 }) {
   const available = items.filter(o => o.receipt.application.resourceOnly && o.status === 'Running')
     .map(o => o.receipt.application.members[0]).filter(m => providers.some(p => p.id === m.resourceKind))
   const [consumer,select] = useState(initial)
-  const [choice,pick] = useState(available[0]?.launch.id ?? providers[0].id)
+  const [choice,pick] = useState(designOnly ? 'later-'+providers[0].id : available[0]?.launch.id ?? providers[0].id)
   const deferred = choice.startsWith('later-')
   const [requirement,setRequirement] = useState(() => {
     let candidate = 'store'
@@ -41,10 +41,10 @@ export function ResourcePicker({consumers, initial, providers, items, services, 
     <label>Resource<select className="field" value={choice} onChange={e => {pick(e.target.value); setPrefix(undefined)}}>
       {allowDeferred && <optgroup label="Choose the server at deployment">{providers.map(p=>
         <option key={p.id} value={'later-'+p.id}>{p.name} · choose later</option>)}</optgroup>}
-      <optgroup label="Workspace resources">{available.map(m => <option key={m.launch.id} value={m.launch.id}>{m.service}</option>)}</optgroup>
-      <optgroup label="Dedicated to this application">{providers.map(p => <option key={p.id} value={p.id}>New {p.name}</option>)}</optgroup>
+      {!designOnly && <><optgroup label="Workspace resources">{available.map(m => <option key={m.launch.id} value={m.launch.id}>{m.service}</option>)}</optgroup>
+      <optgroup label="Dedicated to this application">{providers.map(p => <option key={p.id} value={p.id}>New {p.name}</option>)}</optgroup></>}
     </select></label>
-    {!available.length && <small>To share a server across applications, create it in Resources first.</small>}
+    {!designOnly && !available.length && <small>To share a server across applications, create it in Resources first.</small>}
     {deferred ? <>
       <label>Requirement name<input className="field" value={requirement} maxLength={48} onChange={e=>setRequirement(e.target.value)}/></label>
       <small>Save this requirement now. Choose a shared or dedicated server when you deploy.</small>

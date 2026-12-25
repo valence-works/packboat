@@ -41,14 +41,15 @@ internal static partial class OciRuntimeEndpoints
             catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound) { return Results.NotFound(new { error = "The referenced image or configuration is unavailable." }); }
             catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             { return Results.Conflict(new { error = "The registry did not authorize this repository pull." }); }
-            catch (Exception ex) when (ex is HttpRequestException or CryptographicException || ex is OperationCanceledException && !http.RequestAborted.IsCancellationRequested)
-            { return Results.Json(new { error = "The registry or local Docker target could not be reached with the configured access." }, statusCode: 503); }
+            catch (Exception ex) when (ex is HttpRequestException or CryptographicException or Azure.Identity.AuthenticationFailedException ||
+                ex is OperationCanceledException && !http.RequestAborted.IsCancellationRequested)
+            { return Results.Json(new { error = "The registry or deployment target could not be reached with the configured access." }, statusCode: 503); }
             catch (Exception ex) when (ex is JsonException or KeyNotFoundException or FormatException or InvalidOperationException)
             { return Results.Conflict(new { error = "The registry returned unsupported image metadata or unavailable credentials." }); }
         });
         group.MapGet("/sources", async (Guid org, HttpContext http, LocalBerthClient runner, PortalDb db, IConfiguration config, CancellationToken ct) =>
         {
-            var sources = await SourcesAsync(org, runner, db, config, ct);
+            var sources = await GrantedSourcesAsync(org, db, config, ct);
             var connections = new List<object>();
             if (runner.Enabled && config.GetValue<bool>("Berth:RequirementsPilot"))
                 foreach (var id in await runner.ReadAsync<Guid[]>(org, Slot, "connection-placements", ct) ?? [])
@@ -151,10 +152,8 @@ internal static partial class OciRuntimeEndpoints
         if (!BerthEndpoints.CanManage(http)) return Results.StatusCode(403);
         var source = (await SourcesAsync(org, runner, db, config, ct)).FirstOrDefault(s => s.Id == draft.SourceId);
         if (source is null) return Results.NotFound();
-        if (source.Registry == "docker.io" && draft.Repository is { Length: > 0 } repo && !repo.Contains('/'))
-            draft = draft with { Repository = "library/" + repo };
-        if (draft.Repository is null || !source.Contains(draft.Repository) || !OciSources.Reference(draft.Reference))
-            return Results.BadRequest(new { error = "Select a repository inside the authorized namespace and enter a valid tag or SHA-256 digest." });
+        draft = WithOfficialNamespace(source, draft);
+        if (!Selects(source, draft)) return InvalidSelection();
         ContainerSettings? settings = null;
         if (draft.Container is { } input)
         {
@@ -277,6 +276,7 @@ internal static partial class OciRuntimeEndpoints
         provider.CreateProtector("packboat.external-oci.review.v3", org.ToString("N"), http.User.FindFirstValue(PortalFeature.IssuerClaim)!,
             http.User.FindFirstValue("sub")!).ToTimeLimitedDataProtector();
 
+    // Deploying through the local runner needs a runner. Designing and saving use GrantedSourcesAsync.
     internal static Task<OciSource[]> SourcesAsync(Guid org, LocalBerthClient runner, PortalDb db, IConfiguration config, CancellationToken ct) =>
         runner.Enabled ? GrantedSourcesAsync(org, db, config, ct) : Task.FromResult(Array.Empty<OciSource>());
 

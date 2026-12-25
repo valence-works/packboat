@@ -56,7 +56,7 @@ export function post<T>({root, token, target, environmentId}: Client, path: stri
     headers: { 'X-CSRF': token, 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
 }
 export function message(error: unknown) {
-  return error instanceof Error ? error.message : 'Unable to reach the local runner.'
+  return error instanceof Error ? error.message : 'Unable to reach Packboat.'
 }
 export function address(edge: Edge, app?: Application) {
   const provider = app?.members.find(m=>m.service === edge.provider)?.networkName ?? edge.provider
