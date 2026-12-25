@@ -19,5 +19,8 @@ ALTER ROLE :"name" PASSWORD :'password';
 GRANT :"name" TO CURRENT_USER;
 SELECT format('CREATE DATABASE %I OWNER %I', :'name', :'name') WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'name') \gexec
 REVOKE ALL ON DATABASE :"name" FROM PUBLIC;
+-- Normally the owner of a database may create tables in it. On Azure the schema belongs to the administrators instead.
+\connect :"name"
+GRANT ALL ON SCHEMA public TO :"name";
 SQL
 done
