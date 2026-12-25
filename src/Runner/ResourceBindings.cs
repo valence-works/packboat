@@ -118,10 +118,10 @@ internal sealed partial class LocalBerths
             var discard = committed ? pending.Previous : pending.Candidate;
             var revoke = committed ? pending.Before : pending.After;
             if (await InspectAsync(berth, discard, ct) is { ContainerId: { } unused })
-                await RequireAsync(["container", "rm", "--force", "--volumes", unused], "Could not retire the previous container.", ct);
+                await DockerCli.RequireAsync(["container", "rm", "--force", "--volumes", unused], "Could not retire the previous container.", ct);
             var retained = await InspectAsync(berth, keep, ct) ?? throw new InvalidOperationException();
             if (retained.Status != "Running")
-                await RequireAsync(["container", "start", retained.ContainerId!], "Could not restart the consumer.", ct);
+                await DockerCli.RequireAsync(["container", "start", retained.ContainerId!], "Could not restart the consumer.", ct);
             var restored = await InspectAsync(berth, retained, ct) ?? throw new InvalidOperationException();
             await berth.Gate.WaitAsync(ct);
             try
@@ -183,11 +183,11 @@ internal sealed partial class LocalBerths
         {
             if (reviewedRevision.HasValue && Store(org).Catalog.Revision != reviewedRevision) throw new InvalidOperationException();
             if (authorize is not null) await authorize();
-            var created = await CreateWithEnvironmentAsync(create, next.Image, null, values.Select(v => $"{v.Key}={v.Value}"), ct);
+            var created = await DockerCli.CreateWithEnvironmentAsync(create, next.Image, null, values.Select(v => $"{v.Key}={v.Value}"), ct);
             next = next with { ContainerId = created.Out.Trim() };
             if (before.Status == "Running")
-                await RequireAsync(["container", "stop", before.ContainerId!], "Could not stop the consumer.", ct);
-            await RequireAsync(["container", "start", next.ContainerId], "Could not start the replacement.", ct);
+                await DockerCli.RequireAsync(["container", "stop", before.ContainerId!], "Could not stop the consumer.", ct);
+            await DockerCli.RequireAsync(["container", "start", next.ContainerId], "Could not start the replacement.", ct);
         }
         for (var attempt = 0; attempt < 30; attempt++)
         {

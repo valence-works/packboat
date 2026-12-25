@@ -47,7 +47,7 @@ internal sealed class MongoDatabase : IResourceProvider
             for (var attempt = 0; attempt < (binding is null ? 30 : 1); attempt++)
             {
                 using var input = new MemoryStream(payload);
-                var result = await LocalBerths.DockerAsync(["exec", "-i", container, "mongosh", "--quiet", "--norc",
+                var result = await DockerCli.RunAsync(["exec", "-i", container, "mongosh", "--quiet", "--norc",
                     "--host", "127.0.0.1", "--eval",
                     "if (require('fs').readFileSync('/proc/1/comm','utf8').trim() !== 'mongod') quit(5); " + Script], ct, input);
                 if (result.Success) return;

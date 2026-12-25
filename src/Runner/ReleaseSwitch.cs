@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Nuplane.Portal.Persistence;
-using static Nuplane.Portal.Runner.LocalBerths;
 
 namespace Nuplane.Portal.Runner;
 
@@ -76,7 +75,7 @@ internal static partial class LocalApplications
             else
             {
                 next = previous.Container;
-                await RequireAsync(["container", "start", next], "Could not restart retained container.", token);
+                await DockerCli.RequireAsync(["container", "start", next], "Could not restart retained container.", token);
             }
             await WaitReadyAsync(scope, input, next, token);
             var message = $"Changed {source.Name} to {to.Selection.Name}. The previous database is available for restore.";
@@ -94,7 +93,7 @@ internal static partial class LocalApplications
         or System.Net.Sockets.SocketException or System.ComponentModel.Win32Exception;
 
     private static Task<DockerOutput> StopAsync(string id, CancellationToken ct) =>
-        RequireAsync(["container", "stop", "-t", "20", id], "Could not stop deployment.", ct);
+        DockerCli.RequireAsync(["container", "stop", "-t", "20", id], "Could not stop deployment.", ct);
 
     private static async Task WaitReadyAsync(string scope, LocalApplicationRequest input, string id, CancellationToken ct)
     {
@@ -124,10 +123,10 @@ internal static partial class LocalApplications
             {
                 var created = await OwnedAsync(scope, pending.Attempt, token);
                 if (created.Length > 0)
-                    await RequireAsync(["container", "rm", "-f", "-v", .. created], "Failed to clean up replacement.", token);
+                    await DockerCli.RequireAsync(["container", "rm", "-f", "-v", .. created], "Failed to clean up replacement.", token);
             }
             if (original.State == "Stopped")
-                await RequireAsync(["container", "start", original.Container], "Could not restart original deployment.", token);
+                await DockerCli.RequireAsync(["container", "start", original.Container], "Could not restart original deployment.", token);
             await WaitReadyAsync(scope, input, original.Container, token);
             var message = $"Change failed. Restored {original.Binding!.Name} and verified readiness. Check the target database before retrying.";
             SaveSwitch(database, pending with { Attempt = null, Message = message });

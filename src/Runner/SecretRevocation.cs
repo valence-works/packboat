@@ -69,7 +69,7 @@ internal sealed partial class LocalBerths
                 var run = new BerthRun(launch, launch.Source.Image + "@" + launch.Source.Digest, "Checking",
                     ContainerName: berth.Name(launch));
                 if (await InspectAsync(berth, run, ct) is not { ContainerId: { } id }) continue;
-                await RequireAsync(["container", "update", "--restart=no", id], "Could not disable automatic restart.", ct);
+                await DockerCli.RequireAsync(["container", "update", "--restart=no", id], "Could not disable automatic restart.", ct);
             }
         }
         catch (InvalidOperationException)
