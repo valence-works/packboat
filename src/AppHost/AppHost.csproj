@@ -4,6 +4,7 @@
   <ItemGroup>
     <PackageReference Include="Aspire.Hosting.AppHost" />
     <PackageReference Include="Aspire.Hosting.JavaScript" />
+    <PackageReference Include="YamlDotNet" />
     <ProjectReference Include="../Portal/Portal.csproj" />
     <ProjectReference Include="../Worker/Worker.csproj" />
     <ProjectReference Include="../Runner/Runner.csproj" />
