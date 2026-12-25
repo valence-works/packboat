@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="xunit.v3" />
+    <ProjectReference Include="../../src/Portal/Portal.csproj" />
+    <ProjectReference Include="../../src/Runner/Runner.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../../docs/reviews/requirements-import/application-requirements.json;../../docs/reviews/requirements-import/split-requirements.json" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Using Include="Xunit" />
+    <Using Include="Packboat.Tests.Support.Expect" Static="true" />
+  </ItemGroup>
+</Project>

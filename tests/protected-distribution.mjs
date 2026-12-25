@@ -255,7 +255,7 @@ try {
   const endpoint = origin + '/v2/' + repository + '/manifests/'
   await run(
     'dotnet',
-    ['run', '--project', 'tests/OciRegistryChecks', '--', '--protected-reader'],
+    ['run', '--project', 'tests/ProtectedReaderCheck'],
     JSON.stringify({
       endpoint,
       ca: ca.toString(),

@@ -37,7 +37,7 @@ The separate [SQLite Kubernetes check](forward-kubernetes.json) verified the sav
 Build the web app and .NET solution and use the local Docker fixtures. See [environment setup](environments.md) for optional bridge subnets.
 
 ```sh
-dotnet run --project tests/OciRegistryChecks
+dotnet test --project tests/Packboat.Tests
 npm --prefix src/Web run test:e2e -- Sqlite --application-definitions --docker-environments --shared-settings --protected-secrets
 npm --prefix src/Web run test:e2e -- SqlServer --application-definitions --docker-environments --protected-secrets
 ```

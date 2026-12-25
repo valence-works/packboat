@@ -2,7 +2,7 @@
   <PropertyGroup><AssemblyName>Nuplane.Portal.Runner</AssemblyName></PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Packboat.RequirementsPilot" />
-    <InternalsVisibleTo Include="Packboat.RunnerSecretChecks" />
+    <InternalsVisibleTo Include="Packboat.Tests" />
     <ProjectReference Include="../Persistence/Persistence.csproj" />
     <PackageReference Include="NuGet.Packaging" />
     <PackageReference Include="ValenceWorks.Rivetline" />
