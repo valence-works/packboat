@@ -27,7 +27,7 @@ internal sealed class PostgresDatabase : IResourceProvider
             for (var attempt = 0; attempt < (binding is null ? 40 : 1); attempt++)
             {
                 using var input = new MemoryStream(payload);
-                var result = await LocalBerths.DockerAsync(["exec", "-i", container, "sh", "-ec", Connect], ct, input);
+                var result = await DockerCli.RunAsync(["exec", "-i", container, "sh", "-ec", Connect], ct, input);
                 if (result.Success) return;
                 if (binding is null) await Task.Delay(750, ct);
             }

@@ -1,0 +1,112 @@
+using System.Text.Json;
+using Nuplane.Portal.Runner;
+
+namespace Packboat.Tests.Runner;
+
+/// <summary>
+/// Puts a script named docker first on PATH. It records its arguments and the files it was given,
+/// so these tests need no Docker engine.
+/// </summary>
+public sealed class DockerCliTests : IDisposable
+{
+    private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory();
+    private readonly Dictionary<string, string?> _environment = [];
+
+    public DockerCliTests()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "The docker stand-in is a shell script.");
+        Set("PATH", _directory.FullName + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"));
+        Set("DOCKER_HOST", "unix:///var/run/docker.sock");
+        Set("DOCKER_CONTEXT", null);
+    }
+
+    public void Dispose()
+    {
+        foreach (var (name, value) in _environment) Environment.SetEnvironmentVariable(name, value);
+        _directory.Delete(true);
+    }
+
+    [Fact]
+    public async Task Returns_output_and_reports_failure_with_the_given_message()
+    {
+        Docker("echo out; echo problem >&2; [ \"$2\" = ok ]");
+        Check(await DockerCli.RunAsync(["test", "ok"], Token) is { Success: true, Out: "out\n", Error: "problem\n" });
+        Check(await DockerCli.RunAsync(["test", "bad"], Token) is { Success: false });
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => DockerCli.RequireAsync(["test", "bad"], "Could not test.", Token));
+        Check(error.Message == "Could not test.");
+    }
+
+    [Fact]
+    public async Task Keeps_only_the_end_of_long_logs()
+    {
+        Docker("head -c 50000 /dev/zero | tr '\\0' a; printf end");
+        var logs = await DockerCli.RunAsync(["container", "logs"], Token);
+        Check(logs.Out.Length == 12_000 && logs.Out.EndsWith("aend"));
+        var inspect = await DockerCli.RunAsync(["container", "inspect"], Token);
+        Check(inspect.Out.Length == 50_003);
+    }
+
+    [Fact]
+    public async Task Passes_container_variables_in_a_private_file_and_deletes_it()
+    {
+        Docker("""
+            echo "$@" > "$HERE/args"
+            while [ "$1" != --env-file ]; do shift; done
+            cp "$2" "$HERE/env"; ls -l "$2" | cut -c1-10 > "$HERE/mode"; echo "$2" > "$HERE/path"
+            """);
+        await DockerCli.CreateWithEnvironmentAsync(["container", "create"], "app@sha256:1", "net", ["PASSWORD=secret value"], Token);
+        Check(!Recorded("args").Contains("secret") && Recorded("args").Contains("--network net"));
+        Check(Recorded("env") == "PASSWORD=secret value\n");
+        Check(Recorded("mode") == "-rw-------\n");
+        Check(!File.Exists(Recorded("path").Trim()));
+    }
+
+    [Fact]
+    public async Task Pulls_with_the_given_bearer_only()
+    {
+        Set("DOCKER_AUTH_CONFIG", "ambient");
+        Docker("""
+            [ "$1" = --config ] || exit 1
+            cp "$2/config.json" "$HERE/config"; echo "$2" > "$HERE/path"; echo "[$DOCKER_AUTH_CONFIG]" > "$HERE/ambient"
+            """);
+        await DockerCli.PullAsync("review.example/app@sha256:1", "review.example", "one-use", Token);
+        using var config = JsonDocument.Parse(Recorded("config"));
+        Check(config.RootElement.GetProperty("auths").GetProperty("review.example").GetProperty("registrytoken").GetString() == "one-use");
+        Check(Recorded("ambient") == "[]\n");
+        Check(!Directory.Exists(Recorded("path").Trim()));
+    }
+
+    [Theory]
+    [InlineData("tcp://10.0.0.5:2375")]
+    [InlineData("ssh://build@example.com")]
+    public async Task Refuses_a_remote_engine(string host)
+    {
+        Set("DOCKER_HOST", host);
+        Docker("echo linux/amd64");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => DockerCli.PlatformAsync(Token));
+    }
+
+    [Fact]
+    public async Task Reads_the_platform_of_a_local_engine()
+    {
+        Docker("echo linux/amd64");
+        Check(await DockerCli.PlatformAsync(Token) == "linux/amd64");
+    }
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private string Recorded(string name) => File.ReadAllText(Path.Combine(_directory.FullName, name));
+
+    private void Docker(string script)
+    {
+        var path = Path.Combine(_directory.FullName, "docker");
+        File.WriteAllText(path, $"#!/bin/sh\nHERE='{_directory.FullName}'\n{script}\n");
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
+    private void Set(string name, string? value)
+    {
+        _environment.TryAdd(name, Environment.GetEnvironmentVariable(name));
+        Environment.SetEnvironmentVariable(name, value);
+    }
+}

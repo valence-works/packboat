@@ -105,7 +105,7 @@ internal sealed record StudioImport(string Origin, Guid Recipe, string PlanDiges
             if (!found) throw new InvalidDataException();
         }
         file.Position = 0;
-        if (!(await LocalBerths.DockerAsync(["image", "load", "--quiet"], limit.Token, file)).Success)
+        if (!(await DockerCli.RunAsync(["image", "load", "--quiet"], limit.Token, file)).Success)
             throw new InvalidDataException();
     }
 }

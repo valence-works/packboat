@@ -23,7 +23,7 @@ internal sealed partial class LocalMonitoring
         var before = await BindingAsync(plan, ct);
         if (before == null) return new("Unknown");
 
-        var value = await LocalBerths.DockerAsync(["exec", before.Monitor, "python", "-IBc", ReadSample], ct);
+        var value = await DockerCli.RunAsync(["exec", before.Monitor, "python", "-IBc", ReadSample], ct);
         if (!value.Success) return new("Unavailable");
         using var sample = JsonDocument.Parse(value.Out);
         var row = sample.RootElement;
@@ -53,7 +53,7 @@ internal sealed partial class LocalMonitoring
         var monitor = await ClaimAsync(plan, "monitor", ct);
         if (monitor is not { Receipt: { } monitorId } || await InspectAsync(plan, "monitor", monitor, ct) is not { State: "Succeeded" })
             return null;
-        var generation = await LocalBerths.DockerAsync(["exec", relayId, "python", "-IBc", ReadGeneration], ct);
+        var generation = await DockerCli.RunAsync(["exec", relayId, "python", "-IBc", ReadGeneration], ct);
         return generation.Success && Guid.TryParseExact(generation.Out.Trim(), "N", out var id) &&
             await SandboxAsync(plan.Endpoint.RuntimeRevision, ct) == sandbox
             ? new(relayId, monitorId, sandbox, id) : null;
