@@ -89,6 +89,56 @@ export async function proveValues({page,owner,other,org,portalUrl,root,post,imag
   await page.getByText('Production values v3 saved. Deploy to apply them.',{exact:true}).waitFor()
   const kept=(await (await page.request.get(root+path)).json()).environments
   assert.deepEqual(kept.map(e=>e.values.map(v=>v.name+'='+v.value)),[['MERCHANT=live-9002','CURRENCY=GBP'],[]])
+  // Reloading one column can bring a version that dropped a setting with unsaved work in another.
+  await field('Staging · api · CURRENCY').fill('SEK')
+  const third=await (await page.request.get(root+'/applications/definitions/'+id+'/3')).json()
+  third.definition.services[0].settings=[]
+  assert.equal((await post('/applications/definitions',{definition:third.definition,parent:third.reference})).status(),200)
+  assert.equal((await save(production,3,kept[0].values)).status(),200)
+  await field('Production · api · CURRENCY').fill('CHF')
+  await button('Save Production').click()
+  await button('Discard and reload Production').click()
+  const lost=page.getByText('The newest version no longer takes a value for api · CURRENCY, so your unsaved value for Staging can’t be saved.')
+  await lost.waitFor()
+  assert.ok(await button('Save Staging').isDisabled())
+  await button('Discard changes to Staging').click()
+  await lost.waitFor({state:'detached'})
+  let emptied=false
+  // The same holds when no setting and no saved value is left to show.
+  await page.route('**'+path,async route=>{
+    if(route.request().method()!=='GET') return route.continue()
+    const response=await route.fetch(),body=await response.json()
+    await route.fulfill({response,json:{...body,environments:body.environments.map(e=>({...e,values:[]})),definition:emptied
+      ? body.definition : {...body.definition,services:[{...body.definition.services[0],settings:[{name:'CURRENCY',secret:false,value:'EUR'}]}]}}})
+  })
+  await page.reload()
+  await field('Staging · api · CURRENCY').fill('SEK')
+  await field('Production · api · CURRENCY').fill('CHF')
+  await button('Save Production').click()
+  emptied=true
+  await button('Discard and reload Production').click()
+  await lost.waitFor()
+  await button('Discard changes to Staging').click()
+  await page.getByText('No settings yet',{exact:true}).waitFor()
+  await page.unroute('**'+path)
+  // Values stay reachable without any setting left, and while the local runner is unavailable.
+  await page.route('**/runtime/sources',async route=>{
+    const response=await route.fetch()
+    await route.fulfill({response,json:{...await response.json(),enabled:true}})
+  })
+  await page.route('**/runtime/applications',route=>route.fulfill({status:503,json:{error:'Runner unavailable'}}))
+  await page.reload()
+  await button('Remove MERCHANT from Production').waitFor()
+  await page.unroute('**/runtime/sources')
+  await page.unroute('**/runtime/applications')
+  // A save shows what the newest version needs, also when that version is newer than the screen.
+  const fourth=await (await page.request.get(root+'/applications/definitions/'+id+'/4')).json()
+  fourth.definition.services[0].settings=[{name:'REGION',secret:false,value:null}]
+  assert.equal((await post('/applications/definitions',{definition:fourth.definition,parent:fourth.reference})).status(),200)
+  await button('Remove MERCHANT from Production').click()
+  await button('Save Production').click()
+  await field('Production · api · REGION').waitFor()
+  assert.equal(await table.getByText('1 value needed',{exact:true}).count(),2)
   await page.setViewportSize({width:390,height:844})
   await page.reload()
   await table.waitFor()

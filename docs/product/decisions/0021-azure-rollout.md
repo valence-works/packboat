@@ -12,15 +12,17 @@ Each service of an application is one Container App in the environment. An appli
         One fails → its reason, and the old version keeps serving
       Update | Roll back | Remove
 
-- **Update.** Packboat starts a new revision of every service without traffic, waits until all of them are healthy, moves the traffic, and stops the old revisions. If Azure refuses to move one service, the services that already moved go back.
+- **Update.** Packboat starts a new revision of every service without traffic, waits until all of them are healthy, moves the traffic, and stops the old revisions. If Azure refuses to move one service, the services that already moved go back. If that fails too, the page says that visitors may see a mix of two versions, and the next deployment puts it right.
 - **Rollback.** Packboat starts the previous release again. A release records its images, settings and exact secret versions, so nothing is looked up or recalculated. Rolling back again returns to the newer release.
 - **Interruption.** A release has a fixed identity that ends up in Azure's revision names. A worker that takes over sees what already runs and continues.
-- **Changes made in Azure.** Packboat stops before it touches anything and names the service. The owner can review again and choose to replace the change.
+- **Changes made in Azure.** Packboat stops before it touches anything and names the service. The owner can review again and choose to replace the change. This covers the image, variables, secrets, registries, ports, addresses and traffic. Settings that Packboat doesn't manage, such as a custom domain, are left alone and are no reason to stop.
 - **Remove.** The Container Apps go, the secret values stay. An app that doesn't carry this application's tag is never touched.
 
 ## Secrets
 
 The person types a value once. The portal writes it straight to the environment's Key Vault and keeps the address of that exact version, which is all that reaches Packboat's database and the worker. The services read the value with the environment's own identity. An empty field keeps the value from the last attempt.
+
+The revisions of a Container App share its secrets. Azure refuses to remove one that a running revision uses, and refuses to start a revision whose secret is gone. So a deployment keeps the secrets of what still runs, drops the others, and a rollback first puts its own back. A withdrawn value stays referenced until the deployment after the one that replaced it.
 
 The portal needs permission to write to that Key Vault. A hosted portal uses the identity from `Azure:ReaderClientId`, and the Pulumi program grants it. The role, Key Vault Secrets Officer, can also read values. Azure has no built-in role that only writes, and a custom role needs rights on the subscription that Packboat shouldn't have.
 

@@ -20,6 +20,7 @@
 | [0016 · Kubernetes database assignments](0016-kubernetes-bindings.md) | Local pilot | Operator-granted access to an existing Service and Secret |
 | [0017 · Managed Kubernetes readiness](0017-managed-kubernetes.md) | Local pilot | Namespace checks, private pulls and service recovery |
 | [0018 · Build and verify with Rivetline](0018-rivetline-runner.md) | Owner approved for #123 | Stock host, reviewed package inputs, offline verification and a clean start |
+| [0019 · Application file and values per environment](0019-environment-values.md) | Owner approved | Names from the application, values from the environment, YAML later |
 | [0020 · Azure environments](0020-azure-environments.md) | Owner approved | Pulumi owns the infrastructure, the rollout owns the apps |
 | [0021 · Azure rollout](0021-azure-rollout.md) | Owner approved | All new services are healthy before visitors move, and a rollback restores the exact release |
 

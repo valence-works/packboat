@@ -199,3 +199,4 @@
 .pa-values tbody tr {border-top:1px solid var(--pb-line)}
 .pa-values tbody th small,.pa-values tfoot small {display:block;font-weight:400}
 .pa-values [aria-invalid=true] {border-color:var(--pb-warning)}
+.pa-values tfoot .primary + .pc-text {margin-left:.75rem}

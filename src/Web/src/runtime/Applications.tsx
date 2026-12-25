@@ -36,14 +36,15 @@ export default function Applications({ organization, route, token, navigate, web
   const [removing, setRemoving] = useState<string>()
   const task = isTask(route.runtimeApplication) ? route.runtimeApplication : 'design'
   const id = isTask(route.runtimeApplication) ? undefined : route.runtimeApplication
-  const library = route.view === 'applications' && !id && task !== 'operate'
+  const values = !!id?.startsWith('values-')
+  // Design, Deploy and environment values work with saved versions. Only the runtime views need live observations.
+  const library = route.view === 'applications' && (values || !id && task !== 'operate')
   const items = library && sources?.canManage ? [] : all?.filter(o => !o.receipt.application.resourceOnly)
   const deploying = !!id?.startsWith('deploy-')
   const editing = id?.startsWith('extend-') ? id.slice(7) : undefined
   const version = deploying || !!id?.startsWith('version-')
   const secrets = id?.startsWith('secrets-')
   const settings = id?.startsWith('settings-')
-  const values = id?.startsWith('values-')
   const creating = id === 'gallery' || id === 'requirements' || secrets || settings || values || version || id === 'new' || id === 'image' || id === 'compose' || !!editing
   // Composing and saving need only a registry. Everything else on this page needs a deployment target.
   const designing = id === 'gallery' || id === 'compose' || values || version && !deploying
@@ -58,7 +59,6 @@ export default function Applications({ organization, route, token, navigate, web
     async function read() {
       try {
         const access = await request<RuntimeSources>(root + '/sources', { signal })
-        // Design and Deploy list saved versions. Only the runtime views need live observations.
         const observe = access.enabled && !(library && access.canManage)
         const groups = observe ? await request<Observation[]>(root + '/applications', { signal }) : []
         let available:Target[] = []

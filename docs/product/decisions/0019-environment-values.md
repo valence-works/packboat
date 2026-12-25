@@ -14,7 +14,7 @@ The application decides which settings exist. An environment only fills them in.
 
 ## Deployments
 
-A review resolves the values once, shows each one with its origin, and seals them. Values saved afterwards do not change a sealed review or a running deployment. A deployment records the application version and the settings version it used. The Azure target adds the exact secret versions, so that a rollback restores all three.
+A review resolves the values once, shows each one with its origin, and seals them. Values saved afterwards do not change a sealed review or a running deployment. A deployment records the application version and the settings version it used. If Packboat can tell that the values it started with are missing, **Shared settings** for that environment stays closed. It can't always tell, so the portal and the local runner have to be the same version, and a restored portal database has to include these values. The Azure target adds the exact secret versions, so that a rollback restores all three.
 
 Local Docker uses the values of a named environment. The Local default, Kubernetes and the Linux web server have no named environment, so they use defaults and refuse a version that needs more. **Shared settings** and **Shared secrets** keep working on running local deployments and are separate from these values.
 
@@ -28,4 +28,4 @@ The [configuration proposal of 2 December](https://github.com/valence-works/pack
 
 ## Journey
 
-A deployment manager has a version that runs in Staging and wants to know what Production still needs. **Applications → Environment values** shows each setting once, with its default and one column per environment. A column says how many values are needed. Each column saves by itself, keeps unsaved work in the others, and offers to reload after a conflict. Alternatives were a page per environment, which hides the comparison, and editing inside the composer, which mixes the shape of the application with the values of one environment.
+A deployment manager has a version that runs in Staging and wants to know what Production still needs. **Applications → Environment values** shows each setting once, with its default and one column per environment. A column says how many values are needed. Each column saves by itself, keeps unsaved work in the others, and offers to reload after a conflict. Unsaved changes can be discarded per environment. Only people who can deploy see this screen. Without settings or environments it says what to add first. Alternatives were a page per environment, which hides the comparison, and editing inside the composer, which mixes the shape of the application with the values of one environment.
