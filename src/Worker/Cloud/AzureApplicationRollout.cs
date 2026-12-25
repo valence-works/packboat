@@ -190,12 +190,11 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureCloudScop
     /// </summary>
     private async Task<JsonObject> ConfigurationAsync(AzureService service, JsonObject? app, bool keepsTemplate, CancellationToken ct)
     {
-        var running = app is null ? [] : (await apps.RevisionsAsync(service.App, ct)).Where(revision => (bool?)revision["properties"]?["active"] == true)
-            .SelectMany(revision => revision["properties"]?["template"]?["containers"]?.AsArray() ?? []).ToArray();
-        var used = running.SelectMany(container => container?["env"]?.AsArray() ?? [])
+        var containers = app is null ? [] : (await apps.RevisionsAsync(service.App, ct)).Where(revision => (bool?)revision["properties"]?["active"] == true)
             // Azure also checks the app's own template, which is the one of the last attempt, even when that failed and stopped.
-            .Concat(keepsTemplate ? app?["properties"]?["template"]?["containers"]?.AsArray().SelectMany(container => container?["env"]?.AsArray() ?? []) ?? [] : [])
-            .Select(variable => (string?)variable?["secretRef"]).ToHashSet();
+            .Concat(keepsTemplate ? [app] : [])
+            .SelectMany(source => source["properties"]?["template"]?["containers"]?.AsArray() ?? []).ToArray();
+        var used = containers.SelectMany(container => container?["env"]?.AsArray() ?? []).Select(variable => (string?)variable?["secretRef"]).ToHashSet();
         // Azure returns the address of a secret, not its value.
         var kept = (app?["properties"]?["configuration"]?["secrets"]?.AsArray() ?? [])
             .Where(secret => AzureSecret.IsKey((string?)secret?["name"]) && used.Contains((string?)secret!["name"]) && secret["keyVaultUrl"] is not null)
@@ -203,7 +202,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureCloudScop
         return new()
         {
             ["activeRevisionsMode"] = "Multiple",
-            ["registries"] = new JsonArray([.. running.Select(container => (string?)container?["image"]).Append(service.Image).OfType<string>()
+            ["registries"] = new JsonArray([.. containers.Select(container => (string?)container?["image"]).Append(service.Image).OfType<string>()
                 .Select(image => image.Split('/')[0]).Where(host => host.EndsWith(".azurecr.io", StringComparison.Ordinal)).Distinct()
                 .Select(host => new JsonObject { ["server"] = host, ["identity"] = environment.AppsIdentityId })]),
             ["secrets"] = new JsonArray([.. Secrets(service).Select(secret => (secret.Key, Url: secret.Id)).Concat(kept).DistinctBy(secret => secret.Key)

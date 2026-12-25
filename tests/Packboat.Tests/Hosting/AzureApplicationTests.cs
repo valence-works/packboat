@@ -160,7 +160,8 @@ public sealed class AzureApplicationRolloutTests
         var (first, second) = (Release(), Release(secret: "2"));
         await RunAsync(AzureApplicationAction.Deploy, first, null);
         await RunAsync(AzureApplicationAction.Deploy, second, first);
-        await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, Release("broken", "3"), second));
+        var broken = Release("broken", "3");
+        await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, broken, second));
         await RunAsync(AzureApplicationAction.Rollback, first, second);
         Assert.Equal(first.Revision(first.Services[1]), azure.Serving("orders-web"));
 
@@ -169,6 +170,10 @@ public sealed class AzureApplicationRolloutTests
         secrets.Remove(secrets.Single(secret => (string?)secret!["name"] == second.Services[1].Secrets[0].Key));
         await RunAsync(AzureApplicationAction.Rollback, second, first);
         Assert.Equal(second.Revision(second.Services[1]), azure.Serving("orders-web"));
+
+        // A new version replaces the template of the failed attempt, so its secret goes.
+        await RunAsync(AzureApplicationAction.Deploy, Release(secret: "4"), second);
+        Assert.DoesNotContain(azure.Apps["orders-web"]["properties"]!["configuration"]!["secrets"]!.AsArray(), secret => (string?)secret!["name"] == broken.Services[1].Secrets[0].Key);
     }
 
     [Theory]
