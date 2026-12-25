@@ -27,9 +27,10 @@ internal static class AzureEnvironmentStack
     private const string SecretsOfficer = "b86a8fe4-44ce-4948-aee5-eccb2c155cd7";
     private const string ReadGrant = "apps-read-secrets";
     private const string WriteGrant = "deployer-writes-secrets";
+    private const string PortalGrant = "portal-writes-secrets";
     private const string LogForwarding = "packboat";
 
-    /// <param name="deployer">The identity behind the cloud connection. It writes secret values during a deployment.</param>
+    /// <param name="deployer">The identity behind the cloud connection. It writes secret values unless the portal has its own identity.</param>
     public static PulumiStack For(CloudConnection connection, EnvironmentProvisionInput input, AzurePrincipal deployer,
         Dictionary<string, string?> providerEnvironment)
     {
@@ -45,7 +46,7 @@ internal static class AzureEnvironmentStack
         var group = $"{scope.SubscriptionPath}/resourceGroups/{scope.ResourceGroup}/providers";
         var network = $"{group}/Microsoft.Network/virtualNetworks/{names.Network}";
         var vault = $"{group}/Microsoft.KeyVault/vaults/{names.Vault}";
-        return new()
+        var resources = new Dictionary<string, PulumiResource>
         {
             ["network"] = new("Private network", names.Network, network),
             ["apps-subnet"] = new("Subnet for apps", AzureEnvironmentNames.AppsSubnet, $"{network}/subnets/{AzureEnvironmentNames.AppsSubnet}"),
@@ -58,6 +59,8 @@ internal static class AzureEnvironmentStack
             [ReadGrant] = new("Permission", "Apps may read secrets in this Key Vault", Grant(ReadGrant)),
             [WriteGrant] = new("Permission", "This cloud connection may write secrets in this Key Vault", Grant(WriteGrant))
         };
+        if (scope.Reader is not null) resources[PortalGrant] = new("Permission", "Packboat's portal may write secrets in this Key Vault", Grant(PortalGrant));
+        return resources;
 
         string Grant(string name) => $"{vault}/providers/Microsoft.Authorization/roleAssignments/{AssignmentName(environment, name)}";
     }
@@ -122,6 +125,8 @@ internal static class AzureEnvironmentStack
         }, keep);
         Grant(ReadGrant, identity.PrincipalId, "ServicePrincipal", SecretsUser);
         Grant(WriteGrant, deployer.Id.ToString(), deployer.IsUser ? "User" : "ServicePrincipal", SecretsOfficer);
+        // A hosted portal has an identity of its own, which receives the values that people type.
+        if (scope.Reader is { } portal) Grant(PortalGrant, portal.PrincipalId.ToString(), "ServicePrincipal", SecretsOfficer);
 
         return new()
         {

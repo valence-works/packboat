@@ -353,7 +353,9 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     delete portalEnvironment.Berth__Endpoint
     Object.assign(portalEnvironment,{Composer__Directory:directory,WebServers__Directory:resolve(directory,'server-journal'),WebServers__LocalTest:'true'})
   }
-  let portal = start('Portal', portalPort, portalEnvironment)
+  // Only the calls to Azure itself are replaced. Everything else in this portal is the real thing.
+  let portal = azurePilot ? start('RegistryFixture', portalPort, { ...portalEnvironment, Fixture__Host: 'Portal' }, 'HostedPortal', 'tests')
+    : start('Portal', portalPort, portalEnvironment)
   await checkHttp(portalUrl + '/health')
   const marker = resolve(directory, 'accepted-before-crash.txt')
   const workerEnv = { ...common, Testing__MonitoringFaultDirectory: directory, Runner__Endpoint: runnerUrl + '/', Runner__PortalEndpoint: portalUrl + '/',
@@ -547,6 +549,16 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     await startRegistryFixture()
     const { proveAzureEnvironment } = await import('./azure-environment.mjs')
     await proveAzureEnvironment({ owner, outsider: contoso, org: owner.project.organizationId, portalUrl, directory, fixture, until })
+    const { proveAzureApplications } = await import('./azure-applications.mjs')
+    const org = owner.project.organizationId
+    const invitation = await command(owner, `/api/orgs/${org}/invitations`, { email: 'pilot-dev@example.invalid' })
+    const reader = await login('pilot-dev')
+    assert.equal((await command(reader, redeemPath, { token: (await invitation.json()).token })).status(), 200)
+    const access = `${portalUrl}/api/orgs/${org}/access`
+    const member = (await (await owner.context.request.get(access)).json()).members.find(row => row.email === 'pilot-dev@example.invalid')
+    assert.equal((await owner.context.request.put(`${access}/members/${member.id}`, { headers: { 'X-CSRF': owner.csrfToken },
+      data: { role: 'Developer', revision: member.revision, canBuild: false, canPublish: false } })).status(), 200)
+    await proveAzureApplications({ owner, outsider: contoso, reader, org, portalUrl, directory, fixture, until, docker, localImages })
     break qualification
   }
   if (designPilot) {

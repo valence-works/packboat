@@ -51,6 +51,30 @@ internal sealed class FixtureRegistryProvider(IConfiguration configuration, Fixt
     public Task<DeploymentResult> DeployAsync(CloudConnection connection, DeploymentInput input, Guid operation, CancellationToken ct) =>
         hosted.DeployAsync(connection, input, operation, ct);
 
+    /// <summary>Follows the real order without Azure. A setting FIXTURE=fail makes its service unhealthy.</summary>
+    public async Task<AzureApplicationProgress> RollOutAsync(CloudConnection connection, AzureEnvironment environment, AzureApplicationInput input,
+        Func<AzureApplicationProgress, Task> report, CancellationToken ct)
+    {
+        await RecordAsync($"{input.Action.ToString().ToLowerInvariant()} application", PortalJson.Encode(input), ct);
+        if (input.Release is null) return new([.. input.Current!.Services.Select(service => new AzureServiceProgress(service.Name, AzureServiceState.Stopped))]);
+        AzureApplicationProgress All(AzureServiceState state) => new([.. input.Release.Services.Select(service => new AzureServiceProgress(service.Name, state))]);
+        if (!input.Replace && input.Release.Services.Any(service => service.Variables.Contains(new("FIXTURE", "edited"))))
+        {
+            await report(All(AzureServiceState.Waiting) with { Changed = [input.Release.Services[0].Name] });
+            throw new CloudOperationException("Somebody changed the application in Azure outside Packboat. Nothing was changed.");
+        }
+        await report(All(AzureServiceState.Starting));
+        await Task.Delay(TimeSpan.FromSeconds(3), ct);
+        if (input.Release.Services.FirstOrDefault(service => service.Variables.Contains(new("FIXTURE", "fail"))) is { } broken)
+        {
+            await report(new([.. input.Release.Services.Select(service => service == broken
+                ? new AzureServiceProgress(service.Name, AzureServiceState.Failed, "Exit code 134.") : new(service.Name, AzureServiceState.Healthy))]));
+            throw new CloudOperationException($"{broken.Name} did not become healthy. Exit code 134. The previous version keeps serving.");
+        }
+        var site = input.Release.Services.FirstOrDefault(service => service.Public);
+        return All(AzureServiceState.Serving) with { Address = site is null ? null : $"https://{site.App}.{environment.Domain}/" };
+    }
+
     private static string Plan<T>(CloudConnection connection, T input) => PortalJson.Encode(new { connection.Id, connection.ScopeHash, input });
     private Task RecordAsync(string action, string registry, CancellationToken ct) =>
         File.AppendAllTextAsync(calls, $"{action} {registry}\n", ct);

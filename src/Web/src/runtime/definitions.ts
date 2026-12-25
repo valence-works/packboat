@@ -12,6 +12,8 @@ export type SavedDefinition = {reference:VersionRef; definition:Definition}
 export const versionRoute = (v:VersionRef) => 'version-'+v.id+'-'+v.version
 export const valuesRoute = (id:string) => 'values-'+id
 export const deployRoute = (v:VersionRef) => 'deploy-'+v.id+'-'+v.version
+export const azureRoute = (v?:VersionRef) => v ? 'azure-'+v.id+'-'+v.version : 'azure'
+export const isAzure = (route?:string) => route === 'azure' || !!route?.startsWith('azure-')
 export const versionPath = (v:VersionRef) => '/definitions/'+v.id+'/'+v.version
 
 // Build the request from an allowlist. Secrets, volume names and existing launches stay in this tab.

@@ -1,0 +1,404 @@
+using System.Text.Json.Nodes;
+using Nuplane.Portal.Persistence;
+
+namespace Nuplane.Portal.Worker;
+
+/// <summary>
+/// Moves one application in one Container Apps environment to another release. Every service first starts beside the version
+/// that serves. Only when all of them are healthy does the traffic move. Each step looks at what Azure has and skips what is
+/// done, so a run that was interrupted can start again from the top.
+/// </summary>
+internal sealed class AzureApplicationRollout(ContainerApps apps, AzureCloudScope scope, AzureEnvironment environment,
+    AzureApplicationInput input, Func<AzureApplicationProgress, Task> report, AzureRolloutPace pace)
+{
+    private const string Owner = "packboat-application", Place = "packboat-environment";
+    private readonly Dictionary<string, AzureServiceProgress> progress = [];
+    private readonly Dictionary<string, string> refusals = [];
+    private AzureApplicationProgress Progress => new([.. progress.Values], Address());
+    private string StillServing => input.Current is null ? "Nothing is live yet." : "The previous version keeps serving.";
+
+    /// <param name="stop">Leaves everything as it is, so another worker can continue. Everything else that goes wrong is undone.</param>
+    public async Task<AzureApplicationProgress> RunAsync(CancellationToken stop)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        limit.CancelAfter(pace.Limit);
+        var ct = limit.Token;
+        if (input.Release is null) return await RemoveAsync(ct);
+        foreach (var service in input.Release.Services) progress[service.Name] = new(service.Name, AzureServiceState.Waiting);
+        await RequireUnchangedAsync(ct);
+        try
+        {
+            foreach (var service in input.Release.Services)
+            {
+                await SayAsync(service, AzureServiceState.Starting);
+                await StartAsync(service, ct);
+            }
+            await WaitUntilHealthyAsync(input.Release, ct);
+        }
+        catch (Exception error) when (!stop.IsCancellationRequested)
+        {
+            // Nothing has switched yet.
+            await TryAsync(StopAsync, stop);
+            throw new CloudOperationException($"{Reason(error)} {StillServing}", error);
+        }
+        await SwitchAsync(input.Release, ct, stop);
+        // Visitors are on the new version. What can't be stopped now, the next deployment stops.
+        await TryAsync(StopOthersAsync, stop);
+        return Progress;
+    }
+
+    /// <summary>Cleans up with time of its own. A failure must not hide what happened before.</summary>
+    private async Task<bool> TryAsync(Func<CancellationToken, Task> action, CancellationToken stop)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        limit.CancelAfter(pace.Limit);
+        try
+        {
+            await action(limit.Token);
+            return true;
+        }
+        catch (Exception) when (!stop.IsCancellationRequested) { return false; }
+    }
+
+    private static string Reason(Exception error)
+    {
+        var reason = error switch
+        {
+            CloudOperationException => error.Message,
+            OperationCanceledException => "Azure took too long.",
+            _ => "Something unexpected went wrong."
+        };
+        return reason.Length > 200 ? reason[..199] + "…" : reason;
+    }
+
+    // Services of both releases. The new release decides about a service that is in both.
+    private IEnumerable<AzureService> Services() => [.. input.Release?.Services ?? [], .. input.Current?.Services ?? []];
+
+    private Task SayAsync(AzureService service, AzureServiceState state, string? detail = null)
+    {
+        progress[service.Name] = new(service.Name, state, detail);
+        return report(Progress);
+    }
+
+    private string? Address() => input.Release?.Services.FirstOrDefault(service => service.Public) is { } site &&
+        progress.GetValueOrDefault(site.Name)?.State == AzureServiceState.Serving ? $"https://{site.App}.{environment.Domain}/" : null;
+
+    /// <summary>Stops before anything changes when somebody edited an app in Azure, unless the owner chose to replace that.</summary>
+    private async Task RequireUnchangedAsync(CancellationToken ct)
+    {
+        var changed = new List<string>();
+        foreach (var service in Services().DistinctBy(service => service.App))
+        {
+            if (await apps.FindAsync(service.App, ct) is not { } app) continue;
+            if ((string?)app["tags"]?[Owner] != input.DefinitionId.ToString("D") ||
+                !string.Equals((string?)app["properties"]?["managedEnvironmentId"] ?? (string?)app["properties"]?["environmentId"],
+                    environment.EnvironmentId, StringComparison.OrdinalIgnoreCase))
+                throw new CloudOperationException($"A Container App named {service.App} already exists and doesn't belong to this application.");
+            if (!input.Replace && (await IsEditedAsync(app, service, ct) || IsChanged(app["properties"]!, service))) changed.Add(service.Name);
+        }
+        if (changed.Count == 0) return;
+        await report(Progress with { Changed = [.. changed] });
+        throw new CloudOperationException($"Somebody changed {string.Join(", ", changed)} in Azure outside Packboat. Nothing was changed. Review again to replace those changes.");
+    }
+
+    /// <summary>Every edit of an image, a variable or a size creates a revision that Azure names itself. Once it stopped, it no longer matters.</summary>
+    private async Task<bool> IsEditedAsync(JsonObject app, AzureService service, CancellationToken ct) =>
+        (string?)app["properties"]?["latestRevisionName"] is { Length: > 0 } latest && !AzureRelease.IsRevision(latest) &&
+        (bool?)(await apps.RevisionAsync(service.App, latest, ct))?["properties"]?["active"] == true;
+
+    private bool IsChanged(JsonNode app, AzureService service)
+    {
+        var configuration = app["configuration"];
+        if (!Same((string?)configuration?["activeRevisionsMode"], "Multiple")) return true;
+        var addresses = Secrets(service).DistinctBy(secret => secret.Key).ToDictionary(secret => secret.Key, secret => secret.Id);
+        if (configuration?["secrets"]?.AsArray().Any(secret => (string?)secret?["name"] is not { } name || !AzureSecret.IsKey(name) ||
+            addresses.TryGetValue(name, out var address) && !Same((string?)secret["keyVaultUrl"], address)) == true) return true;
+        // Packboat only ever signs in with the environment's own identity.
+        if (configuration?["registries"]?.AsArray().Any(registry => !Same((string?)registry?["identity"], environment.AppsIdentityId)) == true) return true;
+
+        var ingress = configuration?["ingress"];
+        if (ingress is not null && Weights(ingress).ToArray() is { Length: > 0 } serving && serving.All(route => IsLeftover(route.Revision))) return false;
+        if (input.Current?.Services.FirstOrDefault(old => old.App == service.App) is { } current)
+            // The second is where an interrupted run got to.
+            return !Matches(ingress, current, input.Current) &&
+                (input.Release?.Services.FirstOrDefault(next => next.App == service.App) is not { } next || !Matches(ingress, next, input.Release));
+        // Only an attempt that failed, or an earlier version, left this app behind.
+        return ingress?["traffic"]?.AsArray().Any(route => (int?)route?["weight"] > 0 && !AzureRelease.IsRevision((string?)route["revisionName"])) == true;
+    }
+
+    /// <summary>Whether visitors and other services reach exactly this. Fields that Packboat never sets don't count, such as a custom domain.</summary>
+    private static bool Matches(JsonNode? ingress, AzureService service, AzureRelease release)
+    {
+        if (service.Port is null || ingress is null) return service.Port is null && ingress is null;
+        var wanted = Ingress(service, release.Revision(service));
+        return (bool?)ingress["external"] == service.Public && (int?)ingress["targetPort"] == service.Port &&
+            Same((string?)ingress["transport"], (string?)wanted["transport"]) &&
+            (service.Http ? ((bool?)ingress["allowInsecure"] ?? false) == !service.Public : (int?)ingress["exposedPort"] == service.Port) &&
+            Weights(ingress).SequenceEqual(Weights(wanted));
+    }
+
+    private static IEnumerable<(string? Revision, int? Weight)> Weights(JsonNode ingress) => ingress["traffic"]?.AsArray()
+        .Select(route => ((string?)route?["revisionName"], (int?)route?["weight"])).Where(route => route.Item2 > 0) ?? [];
+
+    /// <summary>A failed attempt whose switch could not be undone still has visitors. That is Packboat's own doing.</summary>
+    private bool IsLeftover(string? revision) =>
+        input.Failed?.Any(release => revision?.EndsWith("--" + AzureRelease.SuffixOf(release), StringComparison.Ordinal) == true) == true;
+
+    private IEnumerable<AzureSecret> Secrets(AzureService service) => Services().Where(other => other.App == service.App).SelectMany(other => other.Secrets);
+
+    private static bool Same(string? left, string? right) => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+
+    private async Task StartAsync(AzureService service, CancellationToken ct)
+    {
+        var name = input.Release!.Revision(service);
+        var app = await apps.FindAsync(service.App, ct);
+        var existing = app is null ? null : await apps.RevisionAsync(service.App, name, ct);
+        var configuration = await ConfigurationAsync(service, app, keepsTemplate: existing is not null, ct);
+        if (existing is not null)
+        {
+            // A rollback, or a run that continues.
+            if (!Has(app!["properties"]?["configuration"], configuration)) Require(await apps.PatchAsync(service.App, new() { ["configuration"] = configuration }, ct));
+            if ((bool?)existing["properties"]?["active"] != true) await apps.SetActiveAsync(service.App, name, true, ct);
+            return;
+        }
+        var template = Template(service, input.Release.Suffix);
+        string? refusal;
+        if (app is not null) refusal = await apps.PatchAsync(service.App, new() { ["configuration"] = configuration, ["template"] = template }, ct);
+        else
+        {
+            // The public address opens in the switch, when every service is healthy.
+            if (service.Port is not null) configuration["ingress"] = Ingress(service with { Public = false }, name);
+            refusal = await apps.PutAsync(service.App, new()
+            {
+                ["location"] = scope.Location,
+                ["tags"] = new JsonObject { ["managed-by"] = "packboat", [Owner] = input.DefinitionId.ToString("D"), [Place] = input.EnvironmentId.ToString("D") },
+                ["identity"] = new JsonObject { ["type"] = "UserAssigned", ["userAssignedIdentities"] = new JsonObject { [environment.AppsIdentityId] = new JsonObject() } },
+                ["properties"] = new JsonObject
+                {
+                    ["environmentId"] = environment.EnvironmentId, ["workloadProfileName"] = "Consumption",
+                    ["configuration"] = configuration, ["template"] = template
+                }
+            }, ct);
+        }
+        // The replicas often tell more than Azure's own message, so the health check decides.
+        if (refusal is not null) refusals[service.Name] = refusal;
+    }
+
+    /// <summary>
+    /// The revisions of an app share its secrets and registries. A revision that still runs needs its own when Azure restarts it, so
+    /// those stay. What only stopped revisions used goes, because a value that was withdrawn must not block later deployments.
+    /// </summary>
+    private async Task<JsonObject> ConfigurationAsync(AzureService service, JsonObject? app, bool keepsTemplate, CancellationToken ct)
+    {
+        var containers = app is null ? [] : (await apps.RevisionsAsync(service.App, ct)).Where(revision => (bool?)revision["properties"]?["active"] == true)
+            // Azure also checks the app's own template, which is the one of the last attempt, even when that failed and stopped.
+            .Concat(keepsTemplate ? [app] : [])
+            .SelectMany(source => source["properties"]?["template"]?["containers"]?.AsArray() ?? []).ToArray();
+        var used = containers.SelectMany(container => container?["env"]?.AsArray() ?? []).Select(variable => (string?)variable?["secretRef"]).ToHashSet();
+        // Azure returns the address of a secret, not its value.
+        var kept = (app?["properties"]?["configuration"]?["secrets"]?.AsArray() ?? [])
+            .Where(secret => AzureSecret.IsKey((string?)secret?["name"]) && used.Contains((string?)secret!["name"]) && secret["keyVaultUrl"] is not null)
+            .Select(secret => (Key: (string)secret!["name"]!, Url: (string)secret["keyVaultUrl"]!));
+        return new()
+        {
+            ["activeRevisionsMode"] = "Multiple",
+            ["registries"] = new JsonArray([.. containers.Select(container => (string?)container?["image"]).Append(service.Image).OfType<string>()
+                .Select(image => image.Split('/')[0]).Where(host => host.EndsWith(".azurecr.io", StringComparison.Ordinal)).Distinct()
+                .Select(host => new JsonObject { ["server"] = host, ["identity"] = environment.AppsIdentityId })]),
+            ["secrets"] = new JsonArray([.. Secrets(service).Select(secret => (secret.Key, Url: secret.Id)).Concat(kept).DistinctBy(secret => secret.Key)
+                .Select(secret => new JsonObject { ["name"] = secret.Key, ["keyVaultUrl"] = secret.Url, ["identity"] = environment.AppsIdentityId })])
+        };
+    }
+
+    private static bool Has(JsonNode? configuration, JsonObject wanted)
+    {
+        return Same((string?)configuration?["activeRevisionsMode"], (string?)wanted["activeRevisionsMode"]) &&
+            Rows("registries", "server", "identity") && Rows("secrets", "name", "keyVaultUrl");
+
+        bool Rows(string list, string name, string value)
+        {
+            return Read(configuration).SetEquals(Read(wanted));
+            HashSet<string> Read(JsonNode? from) =>
+                from?[list]?.AsArray().Select(row => $"{row?[name]} {row?[value]}").ToHashSet(StringComparer.OrdinalIgnoreCase) ?? [];
+        }
+    }
+
+    private static void Require(string? refusal)
+    {
+        if (refusal is not null) throw new CloudOperationException(refusal);
+    }
+
+    private static JsonObject Ingress(AzureService service, string revision)
+    {
+        var ingress = new JsonObject
+        {
+            ["external"] = service.Public, ["targetPort"] = service.Port, ["transport"] = service.Http ? "auto" : "tcp",
+            ["traffic"] = new JsonArray(new JsonObject { ["revisionName"] = revision, ["weight"] = 100 })
+        };
+        // Services call each other over plain HTTP inside the private network. The public address redirects to HTTPS.
+        if (service.Http) ingress["allowInsecure"] = !service.Public;
+        else ingress["exposedPort"] = service.Port;
+        return ingress;
+    }
+
+    private static JsonObject Template(AzureService service, string suffix)
+    {
+        var container = new JsonObject
+        {
+            ["name"] = "app", ["image"] = service.Image,
+            ["resources"] = new JsonObject { ["cpu"] = 0.5, ["memory"] = "1Gi" },
+            ["env"] = new JsonArray([
+                .. service.Variables.Select(variable => new JsonObject { ["name"] = variable.Name, ["value"] = variable.Value }),
+                .. service.Secrets.Select(secret => new JsonObject { ["name"] = secret.Name, ["secretRef"] = secret.Key })])
+        };
+        if (service.Port is { } port)
+        {
+            JsonObject Open(string type, int period, int failures) => new()
+            {
+                ["type"] = type, ["tcpSocket"] = new JsonObject { ["port"] = port }, ["periodSeconds"] = period, ["failureThreshold"] = failures
+            };
+            container["probes"] = new JsonArray(
+                // Azure restarts the container when this keeps failing for 200 seconds.
+                Open("Startup", 20, 10), Open("Liveness", 10, 6),
+                service.Readiness is { } path ? new JsonObject
+                {
+                    ["type"] = "Readiness", ["httpGet"] = new JsonObject { ["path"] = path, ["port"] = port },
+                    ["periodSeconds"] = 5, ["timeoutSeconds"] = 5, ["failureThreshold"] = 6
+                } : Open("Readiness", 5, 6));
+        }
+        return new()
+        {
+            ["revisionSuffix"] = suffix, ["containers"] = new JsonArray(container),
+            ["scale"] = new JsonObject { ["minReplicas"] = 1, ["maxReplicas"] = 1 }
+        };
+    }
+
+    private async Task WaitUntilHealthyAsync(AzureRelease release, CancellationToken ct)
+    {
+        var waiting = release.Services.ToList();
+        var deadline = pace.Clock.GetUtcNow() + pace.Patience;
+        while (true)
+        {
+            foreach (var service in waiting.ToArray())
+            {
+                var name = release.Revision(service);
+                var revision = (await apps.RevisionAsync(service.App, name, ct))?["properties"];
+                var running = (string?)revision?["runningState"];
+                if ((string?)revision?["healthState"] == "Healthy" && running is "Running" or "RunningAtMaxScale")
+                {
+                    waiting.Remove(service);
+                    await SayAsync(service, AzureServiceState.Healthy);
+                    continue;
+                }
+                var late = pace.Clock.GetUtcNow() > deadline;
+                var problem = await ProblemAsync(service.App, name, ct);
+                var refusal = refusals.GetValueOrDefault(service.Name);
+                var failed = (string?)revision?["provisioningState"] is "Failed" or "ProvisioningFailed" || running == "Failed" || problem.Restarts >= 3 ||
+                    revision is null && refusal is not null;
+                if (!failed && !late) continue;
+                var reason = problem.Reason ?? (string?)revision?["provisioningError"] ?? (string?)revision?["runningStateDetails"] ?? refusal ??
+                    (service.Readiness is { } path ? $"It did not answer on {path} in time." : "It did not start in time.");
+                await SayAsync(service, AzureServiceState.Failed, reason);
+                throw new CloudOperationException($"{service.Name} did not become healthy. {reason}");
+            }
+            if (waiting.Count == 0) return;
+            await Task.Delay(pace.Interval, ct);
+        }
+    }
+
+    /// <summary>
+    /// A crashing container shows only in its replicas. Azure keeps the revision in "Processing" meanwhile. The details of a
+    /// container that runs only say when it started.
+    /// </summary>
+    private async Task<(int Restarts, string? Reason)> ProblemAsync(string app, string revision, CancellationToken ct)
+    {
+        var containers = (await apps.ReplicasAsync(app, revision, ct)).SelectMany(replica => replica["properties"]?["containers"]?.AsArray() ?? []).ToArray();
+        return (containers.Max(container => (int?)container?["restartCount"]) ?? 0,
+            containers.Where(container => (string?)container?["runningState"] != "Running").Select(container => (string?)container?["runningStateDetails"]).FirstOrDefault(text => !string.IsNullOrWhiteSpace(text)));
+    }
+
+    /// <summary>Moves the traffic, providers before their consumers. When that fails halfway, the services that moved go back.</summary>
+    private async Task SwitchAsync(AzureRelease release, CancellationToken ct, CancellationToken stop)
+    {
+        var moved = new List<AzureService>();
+        try
+        {
+            foreach (var service in release.Services)
+            {
+                moved.Add(service);
+                await MoveAsync(service, release, ct);
+                await SayAsync(service, AzureServiceState.Serving);
+            }
+        }
+        catch (Exception error) when (!stop.IsCancellationRequested)
+        {
+            var undone = await TryAsync(async ct =>
+            {
+                foreach (var service in moved.AsEnumerable().Reverse())
+                    if (input.Current?.Services.FirstOrDefault(old => old.App == service.App) is { } old) await MoveAsync(old, input.Current, ct);
+                    else if (service.Public) await MoveAsync(service with { Public = false }, release, ct);
+            }, stop);
+            if (undone) await TryAsync(StopAsync, stop);
+            foreach (var service in release.Services) progress[service.Name] = new(service.Name, AzureServiceState.Healthy);
+            await TryAsync(_ => SayAsync(moved[^1], AzureServiceState.Failed, "Azure did not move its visitors."), stop);
+            throw new CloudOperationException(undone ? $"{Reason(error)} The switch was undone. {StillServing}"
+                : $"{Reason(error)} The switch could not be undone completely, so visitors may see a mix of two versions. Deploy again.", error);
+        }
+    }
+
+    private async Task MoveAsync(AzureService service, AzureRelease release, CancellationToken ct)
+    {
+        if (Matches(await IngressAsync(), service, release)) return;
+        var wanted = service.Port is null ? null : Ingress(service, release.Revision(service));
+        Require(await apps.PatchAsync(service.App, new() { ["configuration"] = new JsonObject { ["ingress"] = wanted } }, ct));
+        // The old revision stops after this, so make sure that nobody still needs it.
+        if (!Matches(await IngressAsync(), service, release)) throw new CloudOperationException($"Azure did not move the traffic of {service.Name}.");
+
+        async Task<JsonNode?> IngressAsync() => (await apps.FindAsync(service.App, ct))?["properties"]?["configuration"]?["ingress"];
+    }
+
+    private async Task StopAsync(CancellationToken ct)
+    {
+        // Trying the release that already serves again must not stop it.
+        if (input.Release!.Id == input.Current?.Id) return;
+        foreach (var service in input.Release.Services)
+        {
+            var name = input.Release.Revision(service);
+            if ((bool?)(await apps.RevisionAsync(service.App, name, ct))?["properties"]?["active"] == true)
+                await apps.SetActiveAsync(service.App, name, false, ct);
+        }
+    }
+
+    private async Task StopOthersAsync(CancellationToken ct)
+    {
+        var serving = input.Release!.Services.Select(input.Release.Revision).ToHashSet();
+        // By tag, because an app whose old version could not be stopped earlier may be in neither release.
+        foreach (var app in await MineAsync(ct))
+        foreach (var revision in await apps.RevisionsAsync(app, ct))
+            if ((bool?)revision["properties"]?["active"] == true && !serving.Contains((string)revision["name"]!))
+                await apps.SetActiveAsync(app, (string)revision["name"]!, false, ct);
+    }
+
+    private async Task<string[]> MineAsync(CancellationToken ct) =>
+        [.. (await apps.ListAsync(ct)).Where(app => (string?)app["tags"]?[Owner] == input.DefinitionId.ToString("D") &&
+            (string?)app["tags"]?[Place] == input.EnvironmentId.ToString("D")).Select(app => (string)app["name"]!)];
+
+    /// <summary>Deletes every app that carries this application's tags, also one that an earlier version left behind.</summary>
+    private async Task<AzureApplicationProgress> RemoveAsync(CancellationToken ct)
+    {
+        var names = Services().ToLookup(service => service.App, service => service.Name);
+        foreach (var app in await MineAsync(ct))
+        {
+            await apps.DeleteAsync(app, ct);
+            var name = names[app].FirstOrDefault() ?? app;
+            progress[name] = new(name, AzureServiceState.Stopped);
+            await report(Progress);
+        }
+        return Progress;
+    }
+}
+
+/// <param name="Interval">How long to wait before looking at Azure again.</param>
+/// <param name="Patience">How long all services together may take to become healthy.</param>
+/// <param name="Limit">How long the rollout may take, and again how long undoing it may take.</param>
+internal sealed record AzureRolloutPace(TimeSpan Interval, TimeSpan Patience, TimeSpan Limit, TimeProvider Clock);

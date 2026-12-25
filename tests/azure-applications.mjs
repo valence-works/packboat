@@ -1,0 +1,202 @@
+import assert from 'node:assert/strict'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
+
+/** Deploys, updates, rolls back and removes an application in Azure. The provider is a fixture; tests/Packboat.Tests runs the real rollout. */
+export async function proveAzureApplications({ owner, outsider, reader, org, portalUrl, directory, fixture, until, docker, localImages }) {
+  const { page, context, csrfToken } = owner
+  const root = `${portalUrl}/api/orgs/${org}/runtime`
+  const azure = root + '/azure-applications'
+  const post = (actor, url, data = {}) => actor.context.request.post(url, { data, headers: { 'X-CSRF': actor.csrfToken } })
+  const body = async (response, status = 200) => { assert.equal(response.status(), status, await response.text()); return response.json() }
+  const read = async () => body(await context.request.get(azure))
+  const deployed = async () => (await read()).applications[0]
+  const settled = async () => { await until(async () => !(await deployed())?.busy, 'The change did not finish'); return deployed() }
+  const sent = async () => (await readFile(fixture.callsFile, 'utf8')).split('\n')
+    .flatMap(line => / application (\{.*)$/.exec(line)?.slice(1).map(text => JSON.parse(text)) ?? [])
+  const button = name => page.getByRole('button', { name, exact: true })
+  const field = name => page.getByLabel(name, { exact: true })
+  const choice = name => page.getByRole('combobox', { name, exact: true })
+  const card = place => page.getByRole('article', { name: `Shop in ${place}` })
+  const screen = name => page.screenshot({ path: resolve(directory, `azure-app-${name}.png`), fullPage: true })
+  const open = (id = 'azure') => page.goto(`${portalUrl}/?view=applications&organization=${org}&application=${id}`)
+
+  // Nothing starts these images. Only their platform matters here.
+  const folder = resolve(directory, 'azure-app')
+  await mkdir(folder)
+  await writeFile(resolve(folder, 'Dockerfile'), 'FROM scratch\nEXPOSE 8080\nCOPY Dockerfile /\n')
+  const source = (await body(await context.request.get(root + '/sources'))).sources.find(item => item.id === 'local')
+  const pins = {}
+  for (const architecture of ['amd64', 'arm64']) {
+    const tag = `${source.registry}/${source.namespace}/shop:${architecture}`
+    localImages.push(tag)
+    docker('build', '--provenance=false', '--platform', 'linux/' + architecture, '-t', tag, folder)
+    docker('push', tag)
+    const pushed = docker('image', 'inspect', '--format', '{{json .RepoDigests}}', tag).toString()
+    pins[architecture] = { registry: source.registry, repository: source.namespace + '/shop', digest: /sha256:[0-9a-f]{64}/.exec(pushed)[0] }
+  }
+  const image = pins.amd64
+  const shop = (settings = [], extra = {}) => ({ name: 'Shop', resources: [], services: [
+    { name: 'web', image, port: 8080, path: '/', readiness: '/ready', restart: 'always', settings: [
+      { name: 'GREETING', secret: false, value: null }, { name: 'API_KEY', secret: true, value: null }, ...settings], ...extra },
+    { name: 'cache', image, port: 6379, path: null, settings: [], restart: 'always' }],
+    connections: [{ consumer: 'web', provider: 'cache', variable: 'CACHE_ADDRESS', format: 'host-port', port: 6379 }] })
+  let parent
+  const save = async definition => parent = (await body(await post(owner, root + '/applications/definitions', { definition, parent }))).reference
+  const v1 = await save(shop())
+  const v2 = await save(shop([{ name: 'THEME', secret: false, value: 'dark' }]))
+  const broken = await save(shop([{ name: 'FIXTURE', secret: false, value: 'fail' }]))
+  const { environments } = await read()
+  assert.deepEqual(environments.map(item => item.name).sort(), ['Acceptance', 'Production'])
+  const production = environments.find(item => item.name === 'Production').id
+  const review = version => post(owner, azure + '/review', { version, environmentId: production })
+
+  // The review says what is missing or can't run in Azure.
+  const refused = async (version, message) => assert.match((await body(await review(version), 400)).error, message)
+  await refused(v1, /No value for .*GREETING.* Production/)
+  await body(await post(owner, `${root}/applications/definitions/${v1.id}/settings/${production}`, { previous: 0,
+    values: [{ service: 'web', name: 'GREETING', value: 'Hello from production' }] }))
+  await refused(await save(shop([], { mount: '/data' })), /keeps files/)
+  await refused(await save(shop([], { user: '1000' })), /sets a user/)
+  await refused(await save(shop([], { image: pins.arm64 })), /Linux AMD64 build of web/)
+  assert.equal((await post(outsider, azure + '/review', { version: v1, environmentId: production })).status(), 404)
+  assert.equal((await outsider.context.request.get(azure)).status(), 404)
+  assert.equal((await context.request.post(azure + '/review', { data: { version: v1, environmentId: production } })).status(), 400)
+  assert.equal((await post(owner, azure, { ticket: 'none' })).status(), 409)
+
+  // Deploy the first version from the saved application, by keyboard.
+  await page.setViewportSize({ width: 1366, height: 900 })
+  await open('design')
+  await page.getByRole('link', { name: 'Deploy to Azure', exact: true }).first().waitFor()
+  await open('deploy')
+  await page.getByRole('link', { name: /^Azure Run a saved version/ }).click()
+  await page.getByText('Nothing deployed yet', { exact: true }).waitFor()
+  await open(`azure-${v1.id}-1`)
+  await choice('Environment').selectOption({ label: 'Production' })
+  assert.equal(await choice('Saved version').inputValue(), `${v1.id}-1`)
+  await button('Review').press('Enter')
+  const heading = page.getByRole('heading', { name: 'Shop · v1 in Production', exact: true })
+  await heading.waitFor()
+  assert.ok(await heading.evaluate(item => item === document.activeElement), 'The keyboard position was lost')
+  assert.equal(await choice('Public address').inputValue(), 'web')
+  assert.equal(await page.getByText('New', { exact: true }).count(), 2)
+  await page.getByText('Values for Production', { exact: true }).click()
+  await page.getByText('GREETING=Hello from production', { exact: true }).waitFor()
+  await button('Deploy').click()
+  assert.ok(await field('web · API_KEY').evaluate(input => !input.validity.valid), 'A missing secret must stop the deployment')
+  await field('web · API_KEY').fill('refused')
+  await button('Deploy').click()
+  await page.getByRole('alert').getByText('The Key Vault did not accept the secret', { exact: false }).waitFor()
+  assert.deepEqual((await read()).applications, [], 'Without its secret nothing may start')
+  await screen('review')
+  await page.setViewportSize({ width: 390, height: 844 })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'The review overflows on a phone')
+  await screen('review-phone')
+  await page.setViewportSize({ width: 1366, height: 900 })
+  await field('web · API_KEY').fill('first-secret-value')
+  await button('Deploy').click()
+  await card('Production').getByText('Deploying v1', { exact: true }).waitFor()
+  await card('Production').getByText('Starting', { exact: true }).first().waitFor()
+  assert.equal((await review(v1)).status(), 409, 'One change at a time')
+  await screen('progress')
+  await card('Production').getByText('Deployed', { exact: true }).waitFor()
+  const address = await card('Production').getByRole('link').getAttribute('href')
+  assert.match(address, /^https:\/\/shop-web-[a-z0-9-]+\.fixture\.westus\.azurecontainerapps\.io\/$/)
+  await screen('deployed')
+
+  // Somebody who may not deploy sees the application and can't change it.
+  const { release: running } = await deployed()
+  const change = `${azure}/${production}/${v1.id}`
+  for (const [path, data] of [[azure + '/review', { version: v1, environmentId: production }], [azure, { ticket: 'none' }],
+    [change + '/rollback', { release: running }], [change + '/remove', { release: running }]])
+    assert.equal((await post(reader, path, data)).status(), 403, path)
+  await reader.page.goto(`${portalUrl}/?view=applications&organization=${org}&application=azure`)
+  await reader.page.getByRole('article', { name: 'Shop in Production' }).getByRole('link').waitFor()
+  assert.equal(await reader.page.getByRole('button', { name: /Update|Remove|Deploy/ }).count(), 0)
+
+  // The worker gets addresses and references, never a secret value.
+  const [first] = await sent()
+  const [cache, web] = first.release.services
+  assert.deepEqual([cache.name, web.name], ['cache', 'web'], 'Providers come first')
+  assert.deepEqual(web.variables.map(item => item.name).sort(), ['CACHE_ADDRESS', 'GREETING'])
+  assert.ok(web.variables.some(item => item.value === cache.app + ':6379'))
+  assert.match(web.secrets[0].id, /\/secrets\/.+\/[0-9a-f]{32}$/)
+  assert.ok(!JSON.stringify(await sent()).includes('first-secret-value'))
+  assert.ok(!(await readFile(resolve(directory, 'portal.db')).catch(() => '')).includes('first-secret-value'))
+
+  // An update keeps the saved secret unless a new value is typed, and names what changes.
+  await card('Production').getByRole('button', { name: 'Update', exact: true }).click()
+  await choice('Saved version').selectOption({ label: 'Shop · v2' })
+  assert.equal(await choice('Environment').inputValue(), production)
+  await button('Review').click()
+  await page.getByText('Changes: settings', { exact: true }).waitFor()
+  await page.getByText('No change', { exact: true }).waitFor()
+  await screen('update')
+  await button('Deploy').click()
+  await card('Production').getByRole('heading', { name: /Shop · v2/ }).waitFor()
+  assert.equal((await sent()).at(-1).release.services[1].secrets[0].id, web.secrets[0].id)
+  assert.equal((await sent()).at(-1).release.services[1].app, web.app)
+
+  // An unhealthy version leaves the old one serving and says which service failed.
+  await open(`azure-${broken.id}-${broken.version}`)
+  await choice('Environment').selectOption({ label: 'Production' })
+  await button('Review').click()
+  await field('web · API_KEY').fill('second-secret-value')
+  await button('Deploy').click()
+  await card('Production').getByText('Last change failed', { exact: true }).waitFor()
+  await card('Production').getByText('web did not become healthy. Exit code 134.', { exact: false }).waitFor()
+  await card('Production').getByText('The previous version keeps serving.', { exact: false }).waitFor()
+  assert.equal((await deployed()).address, address)
+  await screen('failed')
+
+  // A rollback restores the release that came before, including the secret it used.
+  const { release } = await deployed()
+  const target = `${azure}/${production}/${v1.id}`
+  assert.equal((await post(owner, target + '/rollback', { release: crypto.randomUUID() })).status(), 409)
+  assert.equal((await post(outsider, target + '/remove', { release })).status(), 404)
+  await card('Production').getByRole('button', { name: 'Roll back', exact: true }).click()
+  await button('Go back to v1').click()
+  await card('Production').getByRole('heading', { name: /Shop · v1/ }).waitFor()
+  const back = (await sent()).at(-1)
+  assert.equal(back.release.id, first.release.id)
+  assert.equal(back.release.services[1].secrets[0].id, web.secrets[0].id)
+  assert.equal((await deployed()).previous.version.version, 2)
+
+  // Changes made in Azure stop the deployment until somebody agrees to replace them.
+  const edited = await save(shop([{ name: 'FIXTURE', secret: false, value: 'edited' }]))
+  const deploy = async (version, replace = false) => {
+    const { ticket } = await body(await post(owner, azure + '/review', { version, environmentId: production, replace }))
+    assert.equal((await post(owner, azure, { ticket })).status(), 202)
+    assert.equal((await post(owner, azure, { ticket })).status(), 409, 'A review is good for one deployment')
+    return settled()
+  }
+  assert.equal((await deploy(edited)).operation.status, 'Failed')
+  await open(`azure-${edited.id}-${edited.version}`)
+  await choice('Environment').selectOption({ label: 'Production' })
+  await button('Review').click()
+  await page.getByText('Somebody changed cache in Azure outside Packboat.', { exact: false }).waitFor()
+  assert.ok(await button('Deploy').isDisabled())
+  await field('Replace those changes').check()
+  await page.waitForFunction(() => ![...document.querySelectorAll('button')].find(item => item.textContent === 'Deploy').disabled)
+  await screen('changed')
+  await button('Deploy').click()
+  await card('Production').getByRole('heading', { name: new RegExp('Shop · v' + edited.version) }).waitFor()
+  assert.equal((await sent()).at(-1).replace, true)
+
+  // Without a public address the services stay inside the environment.
+  await card('Production').getByRole('button', { name: 'Update', exact: true }).click()
+  await choice('Saved version').selectOption({ label: 'Shop · v1' })
+  await button('Review').click()
+  await choice('Public address').selectOption('')
+  await page.getByText('Changes: settings, public address', { exact: true }).waitFor()
+  await button('Deploy').click()
+  await card('Production').getByRole('heading', { name: /Shop · v1/ }).waitFor()
+  assert.equal(await card('Production').getByRole('link').count(), 0)
+
+  await card('Production').getByRole('button', { name: 'Remove', exact: true }).click()
+  await button('Remove from Azure').click()
+  await page.getByText('Nothing deployed yet', { exact: true }).waitFor()
+  const { secrets } = await body(await review(v1))
+  assert.deepEqual(secrets, [{ service: 'web', name: 'API_KEY', saved: true }], 'The secrets survive a removal')
+  console.log('An application was deployed, updated, rolled back and removed in Azure; a failed or refused change kept the old version')
+}

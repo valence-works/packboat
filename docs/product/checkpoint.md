@@ -6,9 +6,15 @@ The [roadmap](roadmap.md) decides what comes next. A next step named in a sectio
 
 Keep only the current work here. When a delivery is no longer current, move its section to the top of the [delivery history](history.md).
 
+## Applications in Azure · step 2 of 4
+
+[PR 140](https://github.com/valence-works/packboat/pull/140). **Applications → Azure** deploys a saved version to an environment in Azure. The review shows what changes per service, the public address and the secrets that are missing. All new services must be healthy before visitors move to them. When one isn't, the page names it with the reason and the old version keeps serving. The owner can update, roll back and remove. It uses the values of that environment. Databases and file storage follow in step 3. [Decision 0021](decisions/0021-azure-rollout.md)
+
+The .NET tests run the rollout against a simulated Container Apps service, and `--azure-environment` runs the journey in the browser. On 25 December 2026 a real subscription deployed three connected services, updated them, refused a broken version, rolled back and removed them. None of 1217 requests during the updates and the rollback failed.
+
 ## Azure environments · step 1 of 4 for composed applications on Azure
 
-An organization owner can create an environment in Azure from **Environments → Create in Azure**. Pulumi shows what it will create, the owner approves that plan, and Packboat records the environment under its name. A failed attempt can be repeated and continues with what exists. Nothing can be deployed to an Azure environment yet. That is the next step, followed by PostgreSQL and a first real application. [Decision 0020](decisions/0020-azure-environments.md) records who owns what.
+An organization owner can create an environment in Azure from **Environments → Create in Azure**. Pulumi shows what it will create, the owner approves that plan, and Packboat records the environment under its name. A failed attempt can be repeated and continues with what exists. [Decision 0020](decisions/0020-azure-environments.md) records who owns what.
 
 The .NET tests run the real Pulumi program against a simulated Azure. `npm --prefix src/Web run test:e2e -- Sqlite --azure-environment` runs the owner's journey. On 25 December 2026 an environment was created in a real subscription, stopped halfway and finished, and a second run changed nothing. Azure bills a load balancer and a public IP address for it.
 
@@ -18,7 +24,7 @@ Merged in [PR 133](https://github.com/valence-works/packboat/pull/133).
 
 A saved application can have settings without a default. **Applications → Environment values** fills them in per environment, compares environments and shows what is missing. Values have their own versions. A local deployment to a named environment uses them, shows each value with its origin in the review, and records the version it used. A deployment without a needed value is refused. [Decision 0019](decisions/0019-environment-values.md)
 
-`npm --prefix src/Web run test:e2e -- Sqlite --design-only` covers composing, editing, conflicts and the phone layout. The `--docker-environments` journey deploys the values of Staging and refuses Production. Not covered: Azure, which does not deploy composed applications yet, and SQL Server for these journeys. Their use on Azure follows, then the application file.
+`npm --prefix src/Web run test:e2e -- Sqlite --design-only` covers composing, editing, conflicts and the phone layout. The `--docker-environments` journey deploys the values of Staging and refuses Production. Not covered: SQL Server for these journeys. The application file follows.
 
 ## Shorter menu
 

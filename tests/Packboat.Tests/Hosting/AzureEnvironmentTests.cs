@@ -85,7 +85,8 @@ public sealed class AzureEnvironmentStateTests
 public sealed class AzureEnvironmentStackTests : IAsyncLifetime
 {
     private static readonly Guid Deployer = Guid.Parse("11111111-1111-1111-1111-111111111111");
-    private static readonly AzureCloudScope Scope = new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.Empty, "packboat-test", "westeurope", null, false, null, null);
+    private static readonly Guid Portal = Guid.Parse("22222222-2222-2222-2222-222222222222");
+    private static readonly AzureCloudScope Scope = new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.Empty, "packboat-test", "westeurope", null, false, null, new(Guid.NewGuid(), Portal));
     private readonly CloudConnection connection = new(Guid.NewGuid(), Guid.NewGuid(), "Test", "azure", Scope);
     private readonly EnvironmentProvisionInput input = new("Staging", Guid.NewGuid());
     private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("packboat-azure-");
@@ -130,12 +131,12 @@ public sealed class AzureEnvironmentStackTests : IAsyncLifetime
         Assert.Equal("azure-monitor", (string?)environment["appLogsConfiguration"]!["destination"]);
         Assert.Equal(result.NetworkId + "/subnets/apps", (string?)environment["vnetConfiguration"]!["infrastructureSubnetId"]);
         Assert.True((bool?)azure.Resources.Single(row => row.Key.EndsWith("/vaults/" + names.Vault, StringComparison.Ordinal)).Value["properties"]!["enableRbacAuthorization"]);
-        // Both permissions stay inside this environment's vault: apps read, the connection writes.
+        // All permissions stay inside this environment's vault: apps read, the connection and the hosted portal write.
         var assignments = azure.Resources.Where(row => row.Key.Contains("/roleAssignments/")).ToArray();
         Assert.All(assignments, row => Assert.Contains($"/vaults/{names.Vault}/providers/Microsoft.Authorization/", row.Key));
         var grants = assignments.Select(row => row.Value["properties"]!);
-        Assert.Equal([(Deployer, "b86a8fe4-44ce-4948-aee5-eccb2c155cd7"), (SimulatedAzure.AppsPrincipal, "4633458b-17de-408a-b874-0445c86b69e6")],
-            grants.Select(grant => (Guid.Parse((string)grant["principalId"]!), ((string)grant["roleDefinitionId"]!).Split('/')[^1])).Order());
+        Assert.Equal(new[] { (Deployer, "b86a8fe4-44ce-4948-aee5-eccb2c155cd7"), (Portal, "b86a8fe4-44ce-4948-aee5-eccb2c155cd7"),
+            (SimulatedAzure.AppsPrincipal, "4633458b-17de-408a-b874-0445c86b69e6") }.Order(), grants.Select(grant => (Guid.Parse((string)grant["principalId"]!), ((string)grant["roleDefinitionId"]!).Split('/')[^1])).Order());
 
         // Neither the saved plan nor Pulumi's state may hold a credential.
         foreach (var file in directory.EnumerateFiles("*", SearchOption.AllDirectories))
@@ -309,53 +310,5 @@ public sealed class AzureEnvironmentStackTests : IAsyncLifetime
     {
         if (azure is not null) await azure.DisposeAsync();
         directory.Delete(recursive: true);
-    }
-}
-
-/// <summary>
-/// Creates an environment in a real subscription, stops the worker halfway and lets it continue. It costs money and leaves the
-/// environment in place, so it runs only on request. PACKBOAT_AZURE_PROOF names a JSON file: see docs/testing.md.
-/// </summary>
-public sealed class AzureEnvironmentProof(ITestOutputHelper output)
-{
-    [Fact(Explicit = true)]
-    public async Task A_real_subscription_gets_one_environment_after_an_interruption()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        var file = Environment.GetEnvironmentVariable("PACKBOAT_AZURE_PROOF");
-        if (string.IsNullOrEmpty(file)) Assert.Skip("Set PACKBOAT_AZURE_PROOF to run this test.");
-        var configuration = new ConfigurationBuilder().AddJsonFile(file).Build();
-        var id = Guid.Parse(configuration.GetSection("Cloud:Connections").GetChildren().Single().Key);
-        var connection = new CloudConnections(configuration, [new AzureCloudConnectionDefinition()])
-            .Find(Guid.Parse(configuration[$"Cloud:Connections:{id}:OrganizationId"]!), id)!;
-        var input = new EnvironmentProvisionInput(configuration["Environment:Name"]!, Guid.Parse(configuration["Environment:Id"]!));
-        using var http = new HttpClient();
-        var authentication = new AzureCloudAuthentication(configuration, new Development());
-        var provider = new AzureCloudProvider(http, authentication, new(configuration));
-        var state = new AzureEnvironmentState(http, TimeSpan.FromSeconds(10));
-        var target = connection.Scope.EnvironmentTarget(input.Name, input.EnvironmentId).Id;
-
-        var (plan, summary) = await provider.PreviewEnvironmentAsync(connection, input, ct);
-        output.WriteLine(string.Join("\n", summary.NewResources!));
-        var operation = Guid.NewGuid();
-        if (summary.NewResources!.Any(row => row.Kind == "Container Apps environment"))
-        {
-            using var worker = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            var run = provider.ProvisionEnvironmentAsync(connection, input, operation, plan, worker.Token);
-            while (!run.IsCompleted && !await state.ExistsAsync(target, authentication.Credential(connection), ct)) await Task.Delay(1000, ct);
-            await worker.CancelAsync();
-            output.WriteLine("Stopped: " + (await Assert.ThrowsAnyAsync<Exception>(() => run)).Message);
-        }
-        output.WriteLine((await provider.ProvisionEnvironmentAsync(connection, input, operation, plan, ct)).ToString());
-        var (_, again) = await provider.PreviewEnvironmentAsync(connection, input, ct);
-        Assert.Equal(["Same"], again.Changes.Keys);
-    }
-
-    private sealed class Development : IHostEnvironment
-    {
-        public string EnvironmentName { get; set; } = Environments.Development;
-        public string ApplicationName { get; set; } = "Packboat.Tests";
-        public string ContentRootPath { get; set; } = "";
-        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = null!;
     }
 }

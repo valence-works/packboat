@@ -27,6 +27,8 @@ builder.Services.AddScoped<IApplicationTarget, LocalDockerTarget>();
 builder.Services.AddScoped<IApplicationTarget, KubernetesTarget>();
 builder.Services.AddHttpClient<IHostedBerthObserver, AzureHostedBerthObserver>(client => client.Timeout = TimeSpan.FromSeconds(10))
     .RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
+builder.Services.AddHttpClient<IAzureApplicationAccess, AzureApplicationAccess>(client => client.Timeout = TimeSpan.FromSeconds(15))
+    .RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
 builder.Services.AddHttpClient(OciRegistry.PublicClient, client => client.Timeout = TimeSpan.FromSeconds(15)).RemoveAllLoggers()
     .ConfigurePrimaryHttpMessageHandler(services => WorkspaceNetwork.CreateHandler(services.GetRequiredService<IWebHostEnvironment>(),
         services.GetRequiredService<IConfiguration>(), developmentLoopback: false));
