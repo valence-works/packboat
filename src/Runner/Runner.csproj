@@ -6,5 +6,6 @@
     <ProjectReference Include="../Persistence/Persistence.csproj" />
     <PackageReference Include="NuGet.Packaging" />
     <PackageReference Include="ValenceWorks.Rivetline" />
+    <PackageReference Include="Microsoft.Identity.Client.NativeInterop" ExcludeAssets="all" />
   </ItemGroup>
 </Project>
