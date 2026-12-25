@@ -48,7 +48,7 @@ internal static partial class OciRuntimeEndpoints
         });
         group.MapGet("/sources", async (Guid org, HttpContext http, LocalBerthClient runner, PortalDb db, IConfiguration config, CancellationToken ct) =>
         {
-            var sources = await SourcesAsync(org, runner, db, config, ct);
+            var sources = await GrantedSourcesAsync(org, db, config, ct);
             var connections = new List<object>();
             if (runner.Enabled && config.GetValue<bool>("Berth:RequirementsPilot"))
                 foreach (var id in await runner.ReadAsync<Guid[]>(org, Slot, "connection-placements", ct) ?? [])
@@ -151,10 +151,8 @@ internal static partial class OciRuntimeEndpoints
         if (!BerthEndpoints.CanManage(http)) return Results.StatusCode(403);
         var source = (await SourcesAsync(org, runner, db, config, ct)).FirstOrDefault(s => s.Id == draft.SourceId);
         if (source is null) return Results.NotFound();
-        if (source.Registry == "docker.io" && draft.Repository is { Length: > 0 } repo && !repo.Contains('/'))
-            draft = draft with { Repository = "library/" + repo };
-        if (draft.Repository is null || !source.Contains(draft.Repository) || !OciSources.Reference(draft.Reference))
-            return Results.BadRequest(new { error = "Select a repository inside the authorized namespace and enter a valid tag or SHA-256 digest." });
+        draft = WithOfficialNamespace(source, draft);
+        if (!Selects(source, draft)) return InvalidSelection();
         ContainerSettings? settings = null;
         if (draft.Container is { } input)
         {
@@ -277,6 +275,7 @@ internal static partial class OciRuntimeEndpoints
         provider.CreateProtector("packboat.external-oci.review.v3", org.ToString("N"), http.User.FindFirstValue(PortalFeature.IssuerClaim)!,
             http.User.FindFirstValue("sub")!).ToTimeLimitedDataProtector();
 
+    // Deploying through the local runner needs a runner. Designing and saving use GrantedSourcesAsync.
     internal static Task<OciSource[]> SourcesAsync(Guid org, LocalBerthClient runner, PortalDb db, IConfiguration config, CancellationToken ct) =>
         runner.Enabled ? GrantedSourcesAsync(org, db, config, ct) : Task.FromResult(Array.Empty<OciSource>());
 

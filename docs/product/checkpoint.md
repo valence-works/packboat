@@ -1,5 +1,13 @@
 # Implementation checkpoint
 
+## Composed applications on a real server · step 1 of 6
+
+A workspace without a local runner can now compose an application, inspect images, describe them in the image catalog, and save, reopen and revise versions. Before this, **Applications** showed only "Local Docker is unavailable", so a hosted workspace with a paired Linux server had no way to create a version for it. **Deploy** and **Operate** point to the web server when that feature is on and otherwise say that no target is connected. Pages that still need the runner say so.
+
+Without a target, inspection reads the registry from the portal. It prefers the paired server's platform, then accepts an AMD64 or ARM64 Linux build. A version pins the source manifest as before. The browser receives variable names, ports and volume paths, never image environment values. Reviewing and deploying to local Docker still require the runner.
+
+`npm --prefix src/Web run test:e2e -- Sqlite --design-only` exercises this signed in, with the runner unconfigured, at desktop and phone widths. The registry needs an organization grant (`Oci:Sources`) or `Oci:PublicDockerHub`, and managed databases appear in Design only with Docker Hub access. The Linux server still accepts one stateless HTTP service per version. Several services, PostgreSQL and storage on the server follow in later steps.
+
 ## Bring your own server · dedicated Linux pilot
 
 Local revision `4d2c078` on `codex/packboat-consolidation` follows `1c01488`. **Environments → Web server** pairs an operator-owned Docker host using an outbound agent. **Applications → Web server** reviews a saved single-service version for an HTTPS subdomain. One workspace can use one server, one DNS zone and one operator-approved image repository or namespace. Docker and Caddy serve the sites independently of Packboat.

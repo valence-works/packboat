@@ -52,6 +52,12 @@ internal sealed class WebServers(IConfiguration config, IWebHostEnvironment envi
         }
         File.Move(path + ".tmp", path, true);
     }
+    internal string? Platform(Guid org)
+    {
+        if (!Enabled) return null;
+        lock (Gate) return Load(org)?.Platform;
+    }
+
     static IResult Conflict(string error) => Results.Conflict(new {error});
 
     internal IResult Status(Guid org)

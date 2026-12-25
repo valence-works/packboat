@@ -36,7 +36,8 @@ export async function expandProfile(client:Client,sources:RuntimeSources,rows:Dr
   return {members,edges}
 }
 
-export function Gallery({catalog,busy,error,empty,close,add,resource}:{
+export function Gallery({catalog,busy,error,empty,close,add,resource,deployable=true}:{
+  deployable?:boolean
   catalog:Description[]; busy:boolean; error:string; empty:boolean; close:()=>void
   add:(d:Description,p?:Profile,quick?:boolean)=>void; resource?:(kind:string)=>void
 }) {
@@ -83,10 +84,10 @@ export function Gallery({catalog,busy,error,empty,close,add,resource}:{
           image.needs.length>0 && <div>Needs {image.needs.map(n=>n.name).join(', ')}</div>}
         {unavailable && <p role="alert">Check registry access or select a different profile.</p>}
         <div className="pa-actions">
-          {empty && image.resource && resource && <button type="button" className="primary" onClick={()=>resource(image.resource!)}>Deploy service</button>}
-          {empty && !image.resource && !image.needs.length && !included?.length &&
+          {deployable && empty && image.resource && resource && <button type="button" className="primary" onClick={()=>resource(image.resource!)}>Deploy service</button>}
+          {deployable && empty && !image.resource && !image.needs.length && !included?.length &&
             <button type="button" className="primary" onClick={()=>add(entry,selected,true)}>Deploy service</button>}
-          <button type="button" className={empty && !image.needs.length?'secondary':'primary'} disabled={unavailable}
+          <button type="button" className={deployable && empty && !image.needs.length?'secondary':'primary'} disabled={unavailable}
             onClick={()=>add(entry,selected)}>Add to design</button>
         </div>
         {busy && <span role="status">Checking images…</span>}
