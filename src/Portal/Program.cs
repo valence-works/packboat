@@ -44,6 +44,7 @@ builder.Services.AddHttpClient(WorkspaceNetwork.Client).RedactLoggedHeaders(_ =>
     WorkspaceNetwork.CreateHandler(services.GetRequiredService<IWebHostEnvironment>(), services.GetRequiredService<IConfiguration>()));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<WebServers>();
+builder.Services.AddSingleton<BackupWarning>();
 builder.Services.AddSingleton<InvitationEmail>();
 builder.Services.AddHttpClient(nameof(InvitationEmail)).RemoveAllLoggers()
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });

@@ -23,6 +23,9 @@ internal sealed class Compose(Installation installation)
 
     public Task StopAsync(CancellationToken ct, params string[] services) => RunAsync(ct, null, ["stop", .. services]);
 
+    /// <summary>Starts a service that was stopped for a moment. That also has to happen after Ctrl+C.</summary>
+    public Task ResumeAsync(string service) => RunAsync(CancellationToken.None, null, "start", service);
+
     public async Task<Service[]> StateAsync(CancellationToken ct) => Parse(await RunAsync(ct, null, "ps", "--all", "--format", "json"));
 
     /// <summary>One JSON object per line. A service that was never created is missing from it, and a program that ran once is in it.</summary>
@@ -34,8 +37,8 @@ internal sealed class Compose(Installation installation)
         return Services.Select(name => found.TryGetValue(name, out var service) ? new Service(name, service.State, service.Health) : new Service(name, "missing", "")).ToArray();
     }
 
-    /// <summary>Lets the portal's own program change its database.</summary>
-    public Task ChangeDatabaseAsync(string command, object? input, CancellationToken ct) =>
+    /// <summary>Lets the portal's own program change its database, and returns what it says.</summary>
+    public Task<string> ChangeDatabaseAsync(string command, object? input, CancellationToken ct) =>
         RunAsync(ct, input is null ? null : JsonSerializer.Serialize(input, JsonSerializerOptions.Web), "run", "--rm", "--no-deps", "-T", "portal", "--installation", command);
 
     public Task<string> RunAsync(CancellationToken ct, string? input, params string[] arguments) =>

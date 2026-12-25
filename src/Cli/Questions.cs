@@ -16,6 +16,23 @@ internal static class Questions
         }
     }
 
+    /// <summary>Reads something that nobody may see on the screen. A script supplies it in an environment variable.</summary>
+    public static string Secret(string variable, string question)
+    {
+        if (Environment.GetEnvironmentVariable(variable) is { Length: > 0 } given) return given.Trim();
+        if (Console.IsInputRedirected) throw new CommandException($"Set the environment variable {variable}, because nobody can answer questions here.");
+        while (true)
+        {
+            Console.Write(question + " (not shown) ");
+            var answer = new System.Text.StringBuilder();
+            while (Console.ReadKey(intercept: true) is { Key: not ConsoleKey.Enter } key)
+                if (key.Key == ConsoleKey.Backspace) answer.Length = Math.Max(0, answer.Length - 1);
+                else if (!char.IsControl(key.KeyChar)) answer.Append(key.KeyChar);
+            Console.WriteLine();
+            if (answer.ToString().Trim() is { Length: > 0 } secret) return secret;
+        }
+    }
+
     public static string Text(string value) => value.Trim() is { Length: > 0 and <= 160 } text && !text.Any(char.IsControl) ? text
         : throw new CommandException("Enter a name of at most 160 characters.");
 }

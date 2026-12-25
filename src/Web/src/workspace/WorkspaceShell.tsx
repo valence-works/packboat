@@ -109,6 +109,7 @@ export function WorkspaceShell({ session, organization, organizations, project, 
           {projectNavigation.map(item => <WorkspaceLink key={item.view} navigate={navigate} current={item.view === route.view || (item.view === 'project' && route.view === 'profile')}
             route={item.view === 'project' && route.view === 'profile' ? { ...route, planSection: 'packages', packageQuery: undefined } : { ...navigateTo(item.view), operation: item.view === route.view ? route.operation : undefined }}>{item.label}</WorkspaceLink>)}
         </nav>}
+        {area === 'settings' && session.backupWarning && <p className="notice" role="status">{session.backupWarning}</p>}
         {children}
       </main>
     </div>

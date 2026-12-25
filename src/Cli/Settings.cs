@@ -11,11 +11,15 @@ internal sealed class Settings : IEnumerable<KeyValuePair<string, string>>
     {
         get => values.TryGetValue(name, out var value) ? value : throw new CommandException($"The setting {name} is missing from .env.");
         // Compose gives these characters a meaning of their own.
-        set => values[name] = value.All(letter => char.IsAsciiLetterOrDigit(letter) || "-_.:/+=".Contains(letter)) ? value
+        set => values[name] = value.All(letter => char.IsAsciiLetterOrDigit(letter) || "-_.:/+=@?&%~,".Contains(letter)) ? value
             : throw new CommandException($"The value of {name} contains a character that .env can't hold.");
     }
 
     public bool Has(string name) => values.ContainsKey(name);
+
+    public string? Find(string name) => values.GetValueOrDefault(name);
+
+    public void Remove(string name) => values.Remove(name);
 
     /// <summary>Keeps the value that is there, because the data on this server was made with it.</summary>
     public void Add(string name, Func<string> value)

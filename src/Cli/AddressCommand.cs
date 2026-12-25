@@ -8,6 +8,7 @@ internal static class AddressCommand
         var installation = Installation.Require();
         var address = PublicAddress.Parse(name, https ?? PublicAddress.From(installation.Settings).Https);
         await address.RequireNameAsync(ct);
+        using var only = await installation.LockAsync(ct);
         address.Save(installation.Settings);
         installation.Save();
 

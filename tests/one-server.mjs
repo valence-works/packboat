@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHmac } from 'node:crypto'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -17,9 +17,10 @@ assert.ok(command, 'Set PACKBOAT_COMMAND to the published packboat command.')
 const repository = fileURLToPath(new URL('..', import.meta.url))
 const owner = { email: 'ann@example.com', password: 'a-long-enough-password' }
 const base = '/opt/packboat'
+const building = !process.argv.includes('--no-build')
 
 const run = (program, args, options = {}) => execFileSync(program, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], ...options })
-const sudo = process.getuid() === 0 ? [] : ['sudo']
+const sudo = process.getuid() === 0 ? [] : ['sudo', '--preserve-env=PACKBOAT_BACKUP_SECRET,PACKBOAT_RECOVERY_KEY']
 const root = (...args) => run([...sudo, ...args][0], [...sudo, ...args].slice(1))
 const packboat = (...args) => {
   console.log('$ packboat ' + args.join(' '))
@@ -137,11 +138,21 @@ async function buildImage(page, organization) {
   } finally { await rm(folder, { recursive: true, force: true }) }
 }
 
+// Another server that keeps the backups, once as S3 storage and once over SFTP.
+const storage = await mkdtemp(join(tmpdir(), 'packboat-backups-'))
+await mkdir(join(storage, 'data', 'packboat'), { recursive: true })
+await chmod(join(storage, 'data'), 0o777)
+const serve = (name, ...args) => run('docker', ['run', '--detach', '--rm', '--name', name, '--network', 'host', '--volume', storage + ':/storage', 'rclone/rclone:1', 'serve', ...args])
+const servers = ['packboat-test-s3', 'packboat-test-sftp']
+const backups = ['--backup-to', 's3:http://127.0.0.1:9311/packboat', '--backup-user', 'test-key']
+process.env.PACKBOAT_BACKUP_SECRET = 'test-secret'
+
 try {
+  serve(servers[0], 's3', '/storage/data', '--addr', '127.0.0.1:9311', '--auth-key', 'test-key,test-secret')
   let address = 'https://packboat.localhost'
-  const answers = ['--address', 'packboat.localhost', '--https', 'caddy', '--organization', 'Acme & Sons', '--name', 'Ann Smith', '--email', owner.email]
+  const answers = ['--address', 'packboat.localhost', '--https', 'caddy', '--organization', 'Acme & Sons', '--name', 'Ann Smith', '--email', owner.email, ...backups]
   // An installation that stops just before the end, and had mistakes in the answers.
-  packboat('install', '--address', 'typo.localhost', '--https', 'caddy', '--organization', 'Amce', '--name', 'An', '--email', 'an@example.com')
+  packboat('install', '--address', 'typo.localhost', '--https', 'caddy', '--organization', 'Amce', '--name', 'An', '--email', 'an@example.com', ...backups)
   root('sed', '-i', '/^PACKBOAT_INSTALLED=/d', base + '/.env')
   const password = oneTime(packboat('install', ...answers))
   assert.match(refused('install', ...answers), /already installed/)
@@ -158,9 +169,9 @@ try {
       '/identity/realms/packboat/%2e%2e/master/', '/identity/health', '/identity/metrics', '/internal/runner-feed/'])
       assert.equal(run('curl', ['-sk', '--noproxy', '*', '--path-as-is', '--resolve', 'packboat.localhost:443:127.0.0.1', '-o', '/dev/null',
         '-w', '%{http_code}', address + path]), '404', path)
-    if (!process.argv.includes('--no-build')) await buildImage(page, organization)
+    if (building) await buildImage(page, organization)
   })
-  console.log('The owner signed in with an authenticator app' + (process.argv.includes('--no-build') ? '.' : ' and built an image.'))
+  console.log('The owner signed in with an authenticator app' + (building ? ' and built an image.' : '.'))
 
   const second = oneTime(packboat('user', 'add', 'bo@example.com', '--name', 'Bo'))
   assert.match(refused('user', 'add', 'bo@example.com', '--name', 'Bo'), /can already sign in/)
@@ -185,4 +196,35 @@ try {
   compose('stop', 'worker')
   refused('status')
   compose('start', 'worker')
-} finally { await browser.close() }
+
+  // The server is lost, and an empty one gets the backup.
+  packboat('backup')
+  const recoveryKey = /Recovery key: +(\S+)/.exec(packboat('backup', '--sheet'))[1]
+  compose('down')
+  root('rm', '-rf', base)
+  address = 'https://packboat.localhost'
+  const restore = ['restore', '--from', backups[1], '--user', backups[3], '--address', 'packboat.localhost', '--old-server-is-off']
+  process.env.PACKBOAT_RECOVERY_KEY = 'wrong'
+  assert.match(refused(...restore), /doesn't belong to these backups/)
+  process.env.PACKBOAT_RECOVERY_KEY = recoveryKey
+  packboat(...restore)
+  assert.match(refused(...restore), /already a Packboat/)
+  await visit(address, async page => {
+    await returnVisit(page, owner.email, owner.password, owner.secret)
+    assert.deepEqual((await get(page, '/organizations')).map(row => [row.id, row.role]), [[organization, 'Owner']])
+    if (building) assert.deepEqual((await get(page, '/projects')).map(row => row.name), ['Hello'])
+  })
+  console.log('After losing the server, everything is back on an empty one.')
+
+  // Packboat makes its own key for SFTP and shows what to do with it.
+  const sftp = ['backup', '--to', 'sftp://packboat@127.0.0.1:9312//storage/data']
+  const publicKey = /^ssh-ed25519 .+$/m.exec(refused(...sftp))[0]
+  await writeFile(join(storage, 'authorized_keys'), publicKey + '\n')
+  serve(servers[1], 'sftp', '/', '--addr', '127.0.0.1:9312', '--user', 'packboat', '--authorized-keys', '/storage/authorized_keys')
+  assert.match(packboat(...sftp), /RECOVERY SHEET/)
+  assert.match(packboat('status'), /last backup +\d{4}-.+ at sftp:/)
+} finally {
+  await browser.close()
+  for (const name of servers) spawnSync('docker', ['rm', '--force', name])
+  root('rm', '-rf', storage)
+}

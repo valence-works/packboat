@@ -63,7 +63,9 @@ services:
       Identity__MetadataAddress: http://keycloak:8080/identity/realms/packboat/.well-known/openid-configuration
       Identity__ClientId: packboat
       Identity__ClientSecret: ${PACKBOAT_CLIENT_SECRET}
+      Portal__BackupStatus: /data/backup/status.json
     volumes:
+      - ./backup/status:/data/backup:ro
       - ./data/database:/data/database
       - ./data/artifacts:/data/artifacts
       - ./data/portal:/data/home

@@ -8,17 +8,31 @@ internal static class Shell
     /// <summary>Runs a program and returns its output. A failure becomes a message with what the program said.</summary>
     public static async Task<string> ReadAsync(string program, string[] arguments, string? folder = null, string? input = null, CancellationToken ct = default)
     {
+        var result = await RunAsync(program, arguments, folder, input, null, ct);
+        return result.ExitCode == 0 ? result.Output : throw new CommandException($"{program} failed: {result.Error.Trim()}");
+    }
+
+    /// <summary>Runs a program. Secrets go in its input or its environment, because everyone on a server can read arguments.</summary>
+    public static async Task<(int ExitCode, string Output, string Error)> RunAsync(string program, string[] arguments, string? folder, string? input,
+        IReadOnlyDictionary<string, string>? environment, CancellationToken ct)
+    {
         using var process = Start(program, arguments, folder, start =>
         {
+            foreach (var (name, value) in environment ?? new Dictionary<string, string>()) start.Environment[name] = value;
             start.RedirectStandardOutput = start.RedirectStandardError = true;
             start.RedirectStandardInput = true;
         });
         var output = process.StandardOutput.ReadToEndAsync(ct);
         var error = process.StandardError.ReadToEndAsync(ct);
-        await process.StandardInput.WriteAsync(input.AsMemory(), ct);
-        process.StandardInput.Close();
+        // A program that refuses to start doesn't read its input. What it says then explains more than the broken pipe.
+        try
+        {
+            await process.StandardInput.WriteAsync(input.AsMemory(), ct);
+            process.StandardInput.Close();
+        }
+        catch (IOException) { }
         await WaitAsync(process, ct);
-        return process.ExitCode == 0 ? await output : throw new CommandException($"{program} failed: {(await error).Trim()}");
+        return (process.ExitCode, await output, await error);
     }
 
     /// <summary>Runs a program that reports its progress on the screen.</summary>

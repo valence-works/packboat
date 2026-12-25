@@ -16,6 +16,8 @@ internal sealed partial record PublicAddress(string Name, HttpsFrom Https)
     /// <summary>Such a name always means the computer itself. Caddy then makes a certificate that no browser trusts, which is enough to try Packboat.</summary>
     public bool OnlyThisComputer => Name.EndsWith(".localhost", StringComparison.Ordinal);
 
+    public int[] Ports => Https == HttpsFrom.Caddy ? [80, 443] : [8080, 8443];
+
     public static PublicAddress Parse(string value, HttpsFrom https)
     {
         var name = value.Trim().ToLowerInvariant();

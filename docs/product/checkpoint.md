@@ -6,13 +6,13 @@ The [roadmap](roadmap.md) decides what comes next. A next step named in a sectio
 
 Keep only the current work here. When a delivery is no longer current, move its section to the top of the [delivery history](history.md).
 
-## Packboat on one server · step 2 of 6
+## Packboat on one server · step 3 of 6
 
 Packboat now runs in production mode outside Azure. The runner then only plans and builds images, the worker publishes to every registry that Packboat supports, and the programs reach each other by container name inside the server. A new installation can use Packboat instead of Nuplane in registry paths, Azure access rules and Pulumi state. Existing installations keep their names. [Decision 0023](decisions/0023-one-server.md)
 
-The `packboat` command installs it: `install`, `status`, `user add`, `user reset` and `address`. Signing in needs a password and an authenticator app. [Installing](../one-server.md)
+The `packboat` command installs it: `install`, `status`, `user add`, `user reset`, `address`, `backup` and `restore`. It makes an encrypted backup elsewhere every hour, and Settings warns when that stops. Signing in needs a password and an authenticator app. [Installing](../one-server.md)
 
-A workflow installs Packboat with the real command for every pull request, signs in with an authenticator app, builds an image, adds a person and moves to another name. Not there yet: backup and restore, the connection to Azure, updates.
+A workflow installs Packboat with the real command for every pull request, signs in with an authenticator app, builds an image, adds a person, moves to another name, deletes the installation and restores it from the backup. Not there yet: the connection to Azure, updates.
 
 ## The application file
 

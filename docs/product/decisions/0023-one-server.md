@@ -35,6 +35,17 @@ It is built in six pull requests: production mode, the first release, backup and
 - **An authenticator app for everyone.** Without mail, someone who loses a password or phone needs `packboat user reset`.
 - **People are recognized by the address of the sign-in service.** `packboat address` therefore changes it for all members too. It assumes that Keycloak is the only sign-in service this Packboat ever had.
 
+## Backup and restore
+
+- **Restic makes the backups.** It encrypts them on the server and stores only what changed. It runs in a container, so there is nothing else to install.
+- **A systemd timer runs `packboat backup` every hour.** The command first waits for a deployment that is going on, then stops the worker, copies both databases, Pulumi's record and `.env`, and starts the worker again. These four have to fit together. Files of packages and builds never change, so they follow while Packboat works.
+- **The recovery key is the only thing that is not in the backup.** The recovery sheet holds it. `.env` is in the backup, with the key that protects saved credentials.
+- **Only the release that made a backup restores it.** An update follows after that.
+- **A restore starts nothing by itself.** Work that was unfinished during the backup is marked as failed, because repeating it could undo what happened since. An application that was updated after the backup looks like one that somebody changed outside Packboat, so it already needs a review with **Replace**.
+- **Rolling back Packboat never rolls back data of an application.** Those databases and files stay in Azure as they are.
+
+After a restore, Packboat can't yet show which applications exist in Azure that the backup doesn't know. That comes with the connection to Azure.
+
 ## Names
 
 An installation puts its name in front of repositories in registries, in Azure's access rules, in Pulumi state and in the session cookie. `Portal:Namespace` is `packboat` for new installations. An installation that sets nothing keeps `nuplane`, so its images, access rules and state still match. Never change the setting afterwards.

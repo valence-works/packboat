@@ -2,7 +2,7 @@
 
 For a team that runs its own Packboat. It takes one Linux server that is always on. The applications that you deploy run in Azure, not on this server.
 
-> The backup, the connection to Azure and the update command are [being built](product/decisions/0023-one-server.md). Until they are there, use this to try Packboat, and don't rely on it yet.
+> The connection to Azure and the update command are [being built](product/decisions/0023-one-server.md). Until they are there, use this to try Packboat, and don't rely on it yet.
 
 ## What you need
 
@@ -12,6 +12,13 @@ For a team that runs its own Packboat. It takes one Linux server that is always 
   - **Open to the internet.** Point the name to the server, and open ports 80 and 443. Packboat gets its own certificate.
   - **Private.** Something in front of the server supplies HTTPS. With Tailscale, that is `sudo tailscale serve --bg 8080`, and the name is the one that Tailscale gives your server.
 - An authenticator app on your phone.
+- A place for backups outside this server, in one of these forms:
+
+  | Place | What you enter |
+  | --- | --- |
+  | Azure Blob Storage | `azure:account/container` and an access key of the storage account |
+  | S3 storage, also from other providers than Amazon | `s3:https://address/bucket` and an access key |
+  | Another server or a NAS, over SFTP | `sftp:user@server:/folder`. Packboat makes its own key and shows the line for `authorized_keys`. With another port: `sftp://user@server:2222//folder` |
 
 Don't share the server with programs that you don't trust. Packboat controls Docker, which equals full control of the server.
 
@@ -20,24 +27,61 @@ Don't share the server with programs that you don't trust. Packboat controls Doc
 ```sh
 curl -fsSLO https://github.com/valence-works/packboat/releases/latest/download/packboat
 curl -fsSL https://github.com/valence-works/packboat/releases/latest/download/packboat.sha256 | sha256sum --check
-sudo install packboat /usr/local/bin/
-sudo packboat install
+chmod +x packboat
+sudo ./packboat install
 ```
 
-It asks for the name of your Packboat, your organization, your name and your email address. When it's ready, it prints a one-time password. Open the address, sign in, choose a password and add the authenticator app.
+It asks for the name of your Packboat, your organization, your name, your email address and where backups go. When it's ready, it prints two things:
 
-If the installation stops halfway, run `sudo packboat install` again. It continues with the same passwords and keys, and your last answers count.
+- **A one-time password.** Open the address, sign in, choose a password and add the authenticator app.
+- **The recovery sheet.** Keep it outside the server, such as in a password manager. Without it, nobody can restore a backup.
+
+If the installation stops halfway, run `sudo ./packboat install` again. It continues with the same passwords and keys, and your last answers count.
 
 ## Commands
+
+The installation puts the command in `/usr/local/bin`, so from then on it works everywhere.
 
 | Command | What it does |
 | --- | --- |
 | `sudo packboat status` | Shows whether everything runs, the free disk space and whether a newer release exists. It exits with 1 when something on this server is wrong. It can't see whether a proxy in front of it works. |
 | `sudo packboat user add <email>` | Creates a sign-in with a one-time password. An owner then invites that person in Packboat. |
 | `sudo packboat user reset <email>` | Gives someone who lost their password or phone a new one-time password. They add an authenticator app again. A browser that is still signed in stays signed in, so after a theft an owner also removes them under **Settings → People and access**. The last owner can't be removed, so have at least two. |
+| `sudo packboat backup` | Makes a backup now. `--to <place>` changes the place, `--sheet` shows the recovery sheet again, and `--notify <address>` calls a web address after every good backup. |
+| `sudo packboat restore` | Brings Packboat back on an empty server. |
 | `sudo packboat address <name>` | Moves Packboat to another name. Everyone keeps their account and their role. |
 
 The command manages the installation only. Applications are managed in the browser.
+
+## Backups
+
+Packboat makes a backup every hour. It keeps one for each of the last 24 hours, 14 days and 8 weeks. They are encrypted before they leave the server. The website stays up during a backup. A deployment that is going on finishes first, and new ones wait a few seconds.
+
+**In a backup:** everything you made in Packboat, its record of what exists in Azure, the accounts of all people, uploaded packages, build plans and logs, and all keys and settings.
+
+**Not in a backup:**
+
+- The data of your applications. It stays in Azure, and a restored Packboat doesn't change it. Azure backs up the databases itself, and files get a snapshot before every update.
+- Images that were built but not published. Build those again.
+- The certificate. A new server gets its own.
+
+Owners see a warning under **Settings** when there is no backup, or when the last one is older than a day. That warning is gone when the whole server is gone. To hear about that too, make a check at a monitoring service such as healthchecks.io, and pass its address: `sudo packboat backup --notify https://...`
+
+Whoever controls the server can also delete the backups. Turn on versioning or soft delete at the place where they are, so a deleted backup can be brought back.
+
+## Restore on another server
+
+1. Turn the old server off for good. Two Packboats that manage the same applications work against each other.
+2. Prepare an empty server, and download the `packboat` command of the release that made the backup. If you take another one, it names the right one.
+3. Point the name of your Packboat to the new server. To use another name, add `--address <name>`.
+4. Run `sudo ./packboat restore`, and enter what is on the recovery sheet.
+
+Everyone signs in with the same password and authenticator app. What happened after the backup is not in it:
+
+- A deployment that was going on is marked as failed. Check it, and start it again.
+- An application that was updated after the backup asks for a new review, and you choose **Replace** there. Packboat doesn't overwrite it by itself.
+
+If a restore stops halfway, run it again. It starts over.
 
 ## What is where
 

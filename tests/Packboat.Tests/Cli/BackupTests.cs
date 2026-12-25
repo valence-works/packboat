@@ -1,0 +1,57 @@
+using System.Text.Json;
+using Packboat.Cli;
+
+namespace Packboat.Tests.Cli;
+
+public sealed class BackupTests
+{
+    [Theory]
+    [InlineData("azure:shopbackups/packboat", "azure:packboat:/", "AZURE_ACCOUNT_KEY")]
+    [InlineData("s3:https://s3.eu-central-1.amazonaws.com/packboat/production", "s3:https://s3.eu-central-1.amazonaws.com/packboat/production", "AWS_SECRET_ACCESS_KEY")]
+    [InlineData("sftp:packboat@nas.example.com:/backups", "sftp:packboat@nas.example.com:/backups", null)]
+    [InlineData("sftp://packboat@nas.example.com:2222//backups", "sftp://packboat@nas.example.com:2222//backups", null)]
+    public void Each_place_gets_its_own_sign_in(string address, string repository, string? secret)
+    {
+        var environment = new BackupPlace(address, "user", "secret").Environment("recovery-key");
+        Assert.Equal((repository, "recovery-key"), (environment["RESTIC_REPOSITORY"], environment["RESTIC_PASSWORD"]));
+        Assert.Equal(secret is null ? 2 : 4, environment.Count);
+        if (secret is not null) Assert.Equal("secret", environment[secret]);
+    }
+
+    [Theory]
+    [InlineData("/mnt/backups")]
+    [InlineData("azure:shopbackups")]
+    [InlineData("s3:bucket")]
+    [InlineData("sftp:nas.example.com")]
+    [InlineData("sftp:-Fconfig@nas:/backups")]
+    [InlineData("")]
+    public void Anything_else_is_not_a_place(string address) => Assert.Throws<CommandException>(() => BackupPlace.Ask(address, "user"));
+
+    [Fact]
+    public void A_place_survives_a_round_trip_through_the_settings()
+    {
+        var settings = new Packboat.Cli.Settings();
+        var place = new BackupPlace("azure:shopbackups/packboat", "shopbackups", Secrets.Key());
+        place.Save(settings);
+        Assert.Equal(place, BackupPlace.From(Packboat.Cli.Settings.Parse(settings.ToString())));
+    }
+
+    [Fact]
+    public void The_recovery_sheet_has_everything_that_a_restore_asks_for()
+    {
+        var sheet = new BackupPlace("s3:https://storage.example.com/packboat", "key-id", "key-secret").RecoverySheet("recovery-key");
+        foreach (var part in new[] { "s3:https://storage.example.com/packboat", "key-id", "key-secret", "recovery-key" }) Assert.Contains(part, sheet, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_newest_backup_is_restored_unless_someone_names_another()
+    {
+        var backups = JsonSerializer.Deserialize<Snapshot[]>("""
+            [{"id":"aaaa1111aaaa","time":"2026-12-24T10:00:00.123456789+01:00","tags":["packboat-0.1.0"]},{"id":"bbbb2222bbbb","time":"2026-12-25T10:00:00Z","tags":["packboat-0.2.0"]}]
+            """)!;
+        Assert.Equal("0.2.0", RestoreCommand.Choose(backups, null).Version);
+        Assert.Equal("0.1.0", RestoreCommand.Choose(backups, "aaaa1111").Version);
+        Assert.Contains("bbbb2222  2026-12-25 10:00", Assert.Throws<CommandException>(() => RestoreCommand.Choose(backups, "cccc")).Message, StringComparison.Ordinal);
+        Assert.Throws<CommandException>(() => RestoreCommand.Choose([], null));
+    }
+}

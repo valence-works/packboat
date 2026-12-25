@@ -14,13 +14,17 @@ internal sealed class Installation
     public static string Version { get; } = typeof(Installation).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
     public static Installation Current { get; } = new(Environment.GetEnvironmentVariable("PACKBOAT_HOME") ?? "/opt/packboat");
 
+    public const string SettingsFile = ".env", OverrideFile = "compose.override.yaml";
+    /// <summary>In .env while a restore is going on. It says that the data here can be thrown away.</summary>
+    public const string Restoring = "PACKBOAT_RESTORING";
+
     private readonly string file;
 
-    public Installation(string folder)
+    public Installation(string folder, Settings? settings = null)
     {
         Folder = folder;
-        file = Path.Combine(folder, ".env");
-        Settings = File.Exists(file) ? Settings.Parse(File.ReadAllText(file)) : new();
+        file = Path.Combine(folder, SettingsFile);
+        Settings = settings ?? (File.Exists(file) ? Settings.Parse(File.ReadAllText(file)) : new());
     }
 
     public string Folder { get; }
@@ -55,6 +59,22 @@ internal sealed class Installation
         Save();
         foreach (var name in Files) await File.WriteAllTextAsync(Path.Combine(Folder, name), Read(name), ct);
         foreach (var name in AppFolders.Concat(OtherFolders)) Directory.CreateDirectory(Data(name));
+        Backup.CreateFolders(Folder);
+    }
+
+    /// <summary>Waits until no other packboat command changes this installation. A command that stops always lets go.</summary>
+    public async Task<IDisposable> LockAsync(CancellationToken ct)
+    {
+        Directory.CreateDirectory(Folder);
+        for (var waited = false; ; waited = true)
+        {
+            try { return new FileStream(Path.Combine(Folder, ".lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            catch (IOException)
+            {
+                if (!waited) Console.WriteLine("Waiting for another packboat command to finish.");
+                await Task.Delay(TimeSpan.FromSeconds(2), ct);
+            }
+        }
     }
 
     /// <summary>Only the programs in Packboat's own images can open these folders.</summary>

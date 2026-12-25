@@ -1,6 +1,6 @@
 namespace Packboat.Cli;
 
-internal sealed record InstallAnswers(string? Address, HttpsFrom? Https, string? Organization, string? Name, string? Email);
+internal sealed record InstallAnswers(string? Address, HttpsFrom? Https, string? Organization, string? Name, string? Email, BackupAnswers Backup);
 
 internal static class InstallCommand
 {
@@ -9,6 +9,8 @@ internal static class InstallCommand
         Installation.RequireRoot();
         var installation = Installation.Current;
         if (installation.Finished) throw new CommandException($"Packboat is already installed. It runs at {PublicAddress.From(installation.Settings).Url}");
+        if (installation.Settings.Has(Installation.Restoring)) throw new CommandException("A restore didn't finish here. Run this again: sudo packboat restore");
+        using var only = await installation.LockAsync(ct);
         if (installation.Started) Console.WriteLine("Continuing an installation that didn't finish.\n");
 
         var https = given.Https ?? AskHttps();
@@ -18,8 +20,10 @@ internal static class InstallCommand
         var name = Questions.Ask(given.Name, "--name", "Your name:", Questions.Text);
         var email = Questions.Ask(given.Email, "--email", "Your email address:", SignIn.Email);
 
+        await BackupCommand.AskPlaceAsync(installation, given.Backup, ct);
+
         // After an attempt that didn't finish, Packboat itself uses the ports.
-        await CheckAsync(installation.Started ? [] : https == HttpsFrom.Caddy ? [80, 443] : [8080, 8443], installation, ct);
+        await RequireMachineAsync(installation.Started ? [] : address.Ports, installation, ct);
 
         if (installation.Started && File.Exists(Path.Combine(installation.Data("database"), "portal.db")))
             try { await new Compose(installation).ChangeDatabaseAsync("require-unused", null, ct); }
@@ -45,19 +49,21 @@ internal static class InstallCommand
 
         installation.Settings["PACKBOAT_INSTALLED"] = "yes";
         installation.Save();
+        await Machine.InstallCommandAsync(ct);
         // Waiting for the certificate can take minutes, and nobody sees the password again.
         UserCommands.ShowPassword(address, email, password);
         await Front.ReportAsync(address, ct);
+        await BackupCommand.StartAsync(installation, ct);
     }
 
-    private static HttpsFrom AskHttps() => Questions.Ask(null, "--https", "Can people open this server from the internet? (yes/no)", value => value.Trim().ToLowerInvariant() switch
+    public static HttpsFrom AskHttps() => Questions.Ask(null, "--https", "Can people open this server from the internet? (yes/no)", value => value.Trim().ToLowerInvariant() switch
     {
         "y" or "yes" => HttpsFrom.Caddy,
         "n" or "no" => HttpsFrom.Proxy,
         _ => throw new CommandException("Enter yes or no. With no, something like Tailscale Serve has to supply HTTPS.")
     });
 
-    private static async Task CheckAsync(int[] ports, Installation installation, CancellationToken ct)
+    public static async Task RequireMachineAsync(int[] ports, Installation installation, CancellationToken ct)
     {
         var machine = await Machine.InspectAsync(installation.Folder, ports, ct);
         if (machine.Problems().ToArray() is { Length: > 0 } problems)

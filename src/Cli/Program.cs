@@ -9,8 +9,12 @@ var address = new Option<string?>("--address") { Description = "The name under w
 var organization = new Option<string?>("--organization") { Description = "The name of your organization" };
 var ownerEmail = new Option<string?>("--email") { Description = "Your email address, for signing in" };
 var install = new Command("install", "Install Packboat on this server. It asks for what you don't give as an option.") { address, https, organization, name, ownerEmail };
+var backupTo = new Option<string?>("--backup-to") { Description = $"Where backups go: {BackupPlace.Forms}, or none" };
+var backupUser = new Option<string?>("--backup-user") { Description = "The access key ID, for an s3 address" };
+install.Add(backupTo);
+install.Add(backupUser);
 install.SetAction((input, ct) => InstallCommand.RunAsync(new(input.GetValue(address), input.GetValue(https), input.GetValue(organization),
-    input.GetValue(name), input.GetValue(ownerEmail)), ct));
+    input.GetValue(name), input.GetValue(ownerEmail), new(input.GetValue(backupTo), input.GetValue(backupUser))), ct));
 
 var status = new Command("status", "Show whether Packboat works");
 status.SetAction(async (_, ct) => await StatusCommand.RunAsync(ct) ? 0 : 1);
@@ -24,8 +28,22 @@ var newName = new Argument<string>("name") { Description = "The new name, such a
 var move = new Command("address", "Move Packboat to another name") { newName, https };
 move.SetAction((input, ct) => AddressCommand.RunAsync(input.GetValue(newName)!, input.GetValue(https), ct));
 
+var to = new Option<string?>("--to") { Description = $"Send backups to another place from now on: {BackupPlace.Forms}" };
+var user = new Option<string?>("--user") { Description = "The access key ID, for an s3 address" };
+var notify = new Option<string?>("--notify") { Description = "A web address to call after every good backup, so a monitoring service can warn when they stop" };
+var sheet = new Option<bool>("--sheet") { Description = "Show the recovery sheet again, and make no backup" };
+var backup = new Command("backup", "Make a backup now. Packboat also does this every hour.") { to, user, notify, sheet };
+backup.SetAction((input, ct) => BackupCommand.RunAsync(new(input.GetValue(to), input.GetValue(user), input.GetValue(notify)), input.GetValue(sheet), ct));
+
+var from = new Option<string?>("--from") { Description = "Where the backups are, as it is on the recovery sheet" };
+var id = new Option<string?>("--backup") { Description = "Another backup than the newest one, by its ID" };
+var confirmed = new Option<bool>("--old-server-is-off") { Description = "Confirms that the old Packboat doesn't run any more" };
+var restore = new Command("restore", "Bring Packboat back on an empty server, from a backup") { from, user, id, address, https, confirmed };
+restore.SetAction((input, ct) => RestoreCommand.RunAsync(new(input.GetValue(from), input.GetValue(user), input.GetValue(id), input.GetValue(address),
+    input.GetValue(https), input.GetValue(confirmed)), ct));
+
 var root = new RootCommand("Installs and maintains Packboat on one server. Applications are managed in Packboat itself.")
-    { install, status, new Command("user", "Manage who can sign in") { add, reset }, move };
+    { install, status, new Command("user", "Manage who can sign in") { add, reset }, move, backup, restore };
 try { return await root.Parse(args).InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }); }
 catch (CommandException error)
 {

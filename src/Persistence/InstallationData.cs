@@ -50,6 +50,36 @@ public static class InstallationData
         await transaction.CommitAsync(ct);
     }
 
+    /// <summary>Whether a worker changes something in the cloud right now. A worker that was stopped keeps its claim for two minutes.</summary>
+    public static Task<bool> IsDeployingAsync(PortalDb db, DateTime now, CancellationToken ct) => db.CloudOperations.AnyAsync(row => row.LeaseUntilUtc > now, ct);
+
+    /// <summary>Copies the database to another file while the portal keeps working.</summary>
+    public static async Task CopyAsync(PortalDb db, string file, CancellationToken ct)
+    {
+        File.Delete(file);
+        await db.Database.ExecuteSqlAsync($"VACUUM INTO {file}", ct);
+    }
+
+    /// <summary>
+    /// After a restore, nobody knows what came of the work that was going on during the backup, and the images that were built are not in it.
+    /// Repeating that work by itself could undo what happened since, so a person decides.
+    /// </summary>
+    public static async Task StopUnfinishedWorkAsync(PortalDb db, CancellationToken ct)
+    {
+        const string reason = "Packboat was restored from a backup before this finished. Check what it did, then start it again.";
+        var now = DateTime.UtcNow;
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.CloudOperations.Where(row => row.Status != CloudOperationStatus.Succeeded && row.Status != CloudOperationStatus.Failed && row.Status != CloudOperationStatus.Discarded)
+            .ExecuteUpdateAsync(set => set.SetProperty(row => row.Status, CloudOperationStatus.Failed).SetProperty(row => row.Error, reason)
+                .SetProperty(row => row.CompletedUtc, now).SetProperty(row => row.ActiveTarget, (string?)null).SetProperty(row => row.Plan, (string?)null)
+                .SetProperty(row => row.LeaseId, (Guid?)null).SetProperty(row => row.LeaseUntilUtc, (DateTime?)null), ct);
+        await db.Operations.Where(row => row.Status != OperationStatus.Succeeded && row.Status != OperationStatus.Failed)
+            .ExecuteUpdateAsync(set => set.SetProperty(row => row.Status, OperationStatus.Failed).SetProperty(row => row.Error, reason).SetProperty(row => row.CompletedUtc, now), ct);
+        await db.StablePromotions.Where(row => row.CompletedUtc == null)
+            .ExecuteUpdateAsync(set => set.SetProperty(row => row.Error, reason).SetProperty(row => row.CompletedUtc, now), ct);
+        await transaction.CommitAsync(ct);
+    }
+
     private static string Slug(string name)
     {
         var slug = new StringBuilder();
