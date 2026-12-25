@@ -45,7 +45,7 @@ export function HostedResource({ root, token, target, hosted }: {
         ? 'Current observation unavailable' : <>{observation.state === 'Unavailable'
           ? observation.canRegister ? 'Resource verified · runtime revision unavailable' : 'Current observation unavailable'
           : observation.state === 'Serving' ? 'Serving' : 'No confirmed serving revision'} · {timestamp(observation.observedUtc)}</>}</dd></div>
-      {registry && <div><dt className="font-semibold">Project registry</dt><dd>{registry.name} · {registry.provisioningOperationId
+      {registry && <div><dt className="font-semibold">Registry</dt><dd>{registry.name} · {registry.provisioningOperationId
         ? 'Packboat-provisioned registry' : 'Registered registry connection'}</dd></div>}
       {record && <div><dt className="font-semibold">Local registration</dt>
         <dd>{record.actor} · {timestamp(record.registeredUtc)} · <code>{record.id}</code></dd></div>}

@@ -123,8 +123,8 @@ async function checkDraftProtection({ api, context, project }, protectedId, shad
   try {
     await page.goto(new URL('/?view=profile&project=' + project.id, api).href)
     const sections = page.getByRole('navigation', { name: 'Build plan sections' })
-    const openLibrary = () => page.getByText('Project library and archives', { exact: true }).click()
-    const library = page.getByLabel('Add from project library', { exact: true })
+    const openLibrary = () => page.getByText('Package library and archives', { exact: true }).click()
+    const library = page.getByLabel('Add from package library', { exact: true })
     await openLibrary()
     await library.selectOption(shadowId)
     await sections.getByRole('button', { name: 'Configuration' }).click()
@@ -220,12 +220,12 @@ export async function proveJint({ actor, portalUrl, directory, source, until, ru
   assert.equal(createHash('sha512').update(await readFile(resolve(source, selected))).digest('hex'), digest)
   const profile = portalUrl + '?view=profile&project=' + project.id
   await page.goto(profile)
-  await page.getByText('Project library and archives', { exact: true }).click()
+  await page.getByText('Package library and archives', { exact: true }).click()
   const supporting = archives.filter(file => file !== selected).map(file => resolve(source, file))
   for (const file of [resolve(source, selected), ...supporting, resolve(directory, 'Acme.Hello.0.1.0.nupkg')]) {
     const uploaded = page.waitForResponse(response => response.url() === api + '/packages' && response.request().method() === 'POST')
     await page.getByLabel('Package archive', { exact: true }).setInputFiles(file)
-    await page.getByRole('button', { name: /Import archive into project library/ }).click()
+    await page.getByRole('button', { name: /Import archive into package library/ }).click()
     const response = await uploaded
     assert.equal(response.status(), 200)
     const packageId = file.split('/').at(-1).match(/^(.+?)\.\d+\.\d+\.\d+/)[1].toLowerCase()

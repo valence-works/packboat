@@ -46,7 +46,7 @@ export async function proveOrchardMarketplace({ owner, other, portalUrl, provide
   })
   try {
     await page.goto(portalUrl + '/?' + new URLSearchParams({ view: 'marketplace', organization: org }))
-    await page.getByRole('heading', { name: 'Applications', exact: true }).waitFor()
+    await page.getByRole('heading', { name: 'Templates', exact: true }).waitFor()
     await page.getByRole('link', { name: 'Inspect template' }).click()
     const detail = page.getByRole('region', { name:'Application template deployment' })
     await detail.getByText(info.databasePath, { exact:true }).waitFor()

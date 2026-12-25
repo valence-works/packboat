@@ -142,9 +142,9 @@ export function HostedBerthInspector({ root, token, hosted, owner, registry, rou
         <strong className="wrap-anywhere">{target.app}</strong>
         <p className="text-sm text-muted wrap-anywhere">{target.name} · {target.group} · {target.container}</p>
         <ProviderObservation root={root} hosted={hosted} job={job || undefined}/>
-      </> : <p role="status">No hosted target is currently assigned to this project.</p>)}
+      </> : <p role="status">No hosted target is currently assigned to this service.</p>)}
       {operation ? job ? <OperationDetails job={job}/> : inventory && <p role="status">{error ? 'Could not check the selected deployment operation. Refresh the hosted target to retry.' :
-          hosted.lookupPending ? 'Reading deployment operation…' : 'This deployment operation is unavailable in this project.'}</p> :
+          hosted.lookupPending ? 'Reading deployment operation…' : 'This deployment operation is unavailable in this service.'}</p> :
         inventory && requested && <section aria-label="Selected publication" className="grid min-w-0 gap-2">
           <h3 className="font-bold">Selected publication</h3>
           {candidate && destination ? <>
@@ -152,7 +152,7 @@ export function HostedBerthInspector({ root, token, hosted, owner, registry, rou
             <code className="text-sm wrap-anywhere">{candidate.digest}</code>
             {target && <DeploymentApproval key={candidate.id + target.id + destination} harbor={!conventional} root={root} token={token} hosted={hosted}
               candidate={{ id: candidate.id, image: destination + '@' + candidate.digest }} onQueued={id => navigate(operationRoute(id))}/>}
-          </> : <p role="status">{selection.error || (selection.pending ? 'Reading the selected publication…' : 'The exact publication and digest are unavailable in this project.')}</p>}
+          </> : <p role="status">{selection.error || (selection.pending ? 'Reading the selected publication…' : 'The exact publication and digest are unavailable in this service.')}</p>}
         </section>}
       {linkSource && <div className="flex flex-wrap gap-2">
         <WorkspaceLink route={conventional ? { ...route, view:'candidates', operation:linkSource.id, harbor:undefined } :

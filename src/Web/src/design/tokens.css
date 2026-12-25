@@ -21,7 +21,6 @@
   --pb-danger: light-dark(#8a3026, #ffc4af);
   --pb-danger-bg: light-dark(#f9dfd4, #523537);
   --pb-header: #182737;
-  --pb-rail: #172635;
   --pb-radius: 9px;
   --pb-gap: 16px;
   --pb-inspector-width: clamp(254px, 22vw, 360px);

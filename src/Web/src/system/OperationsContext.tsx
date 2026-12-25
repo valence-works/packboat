@@ -73,7 +73,7 @@ export function OperationsLinks({ route, selection, navigate }: {
     <WorkspaceLink route={{ ...route, view: 'business-map', project, business, operation: undefined, harbor: undefined }}
       current={route.view === 'business-map'} navigate={follow}>Business map</WorkspaceLink>
     {project && <WorkspaceLink route={{ ...route, view: 'releases', project, operation: undefined, harbor: undefined }}
-      current={route.view === 'releases'} navigate={follow}>Workbench Releases</WorkspaceLink>}
+      current={route.view === 'releases'} navigate={follow}>Releases</WorkspaceLink>}
   </nav>
 }
 
@@ -102,9 +102,9 @@ export function ProjectOperationsContext({ organization, route, navigate, childr
       <WorkspaceLink className="project-text-link" route={{ ...route, business: undefined }} navigate={navigate}>Clear resource selection</WorkspaceLink>
     </div>
     <div className="ops-content">
-      {compatible ? children : blocked ? <p className="notice" role="status">There is no image project to open for this service in the selected environment.</p>
+      {compatible ? children : blocked ? <p className="notice" role="status">Nothing in Build matches this service in the selected environment.</p>
         : differentProject ? <WorkspaceLink route={{ ...route, project, operation: undefined, harbor: undefined }} navigate={navigate}
-          className="secondary">Open selected image project</WorkspaceLink> : null}
+          className="secondary">Open it in Build</WorkspaceLink> : null}
     </div>
   </div>
 }

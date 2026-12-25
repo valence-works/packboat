@@ -107,7 +107,7 @@ export function DependencyInspector({ organization, selection, graph, data, rout
       preview:{ environment:placed.environment.id, application:placed.monitoringExecutionId ? undefined : realization?.id, execution:placed.monitoringExecutionId } }}
       navigate={navigate}>{placed.monitoringExecutionId ? 'View monitoring deployment' : 'Add monitoring to this application'}</WorkspaceLink>}
     {route.view === 'business-map' && projectId && <div className="bm-project-links">
-      <WorkspaceLink route={{ ...route, project: projectId, view: 'project', operation: undefined, harbor: undefined }} navigate={navigate}>Open project in Workbench</WorkspaceLink>
+      <WorkspaceLink route={{ ...route, project: projectId, view: 'project', operation: undefined, harbor: undefined }} navigate={navigate}>Open in Build</WorkspaceLink>
     </div>}
   </aside>
 }

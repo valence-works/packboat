@@ -1,3 +1,4 @@
+import { openArea, openPage } from './navigation.mjs'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -433,9 +434,9 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     const { context, page } = actor
     try {
       if (new URL(page.url()).searchParams.get('view') !== 'projects')
-        await page.getByRole('link', {name:'Projects',exact:true}).first().click()
-      await page.getByRole('heading', { name: 'Projects', exact: true }).waitFor()
-      await page.getByRole('list', { name: 'Image projects' }).getByRole('link', { name: 'hello-host', exact: true }).click()
+        await openArea(page, 'Build')
+      await page.getByRole('heading', { name: 'Build', exact: true }).waitFor()
+      await page.getByRole('list', { name: 'Services you build' }).getByRole('link', { name: 'hello-host', exact: true }).click()
       await page.getByRole('heading', { name: 'hello-host' }).waitFor({ timeout: 10_000 })
     } catch (error) {
       throw new Error('After sign-in: ' + (await page.locator('body').innerText()).slice(0, 1000), { cause: error })
@@ -513,8 +514,8 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await ownerPage.getByRole('button', { name: 'Accept invitation' }).click()
   const ownerSession = await (await acme.context.request.get(portalUrl + '/api/session')).json()
   if (projectOnboarding) {
-    await ownerPage.getByRole('link',{name:'Projects',exact:true}).first().click()
-    await ownerPage.getByRole('heading',{name:'Projects',exact:true}).waitFor()
+    await openArea(ownerPage, 'Build')
+    await ownerPage.getByRole('heading',{name:'Build',exact:true}).waitFor()
     const {proveProjectOnboarding} = await import('./project-onboarding.mjs')
     try {
       await proveProjectOnboarding({
@@ -731,7 +732,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.equal(expiredResponse.status(), 201)
   const expiredInvite = await expiredResponse.json()
   await expireInvitation(expiredInvite.id)
-  await owner.page.getByRole('link', { name: 'Organization access', exact: true }).click()
+  await openPage(owner.page, 'Settings', 'People and access')
   const pending = owner.page.getByRole('region', { name: 'Pending invitations' })
   const unverifiedRow = pending.getByRole('listitem', { name: 'pilot-unverified@example.invalid' })
   await unverifiedRow.getByRole('button', { name: 'Revoke', exact: true }).click()
@@ -837,18 +838,16 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     headers: { 'X-CSRF': developer.csrfToken }, data: { packageId: 'Acme.Hello', version: '0.2.0' },
   })
   assert.equal(unknown.status(), 404)
-  const projectNav = developer.page.getByRole('navigation', { name: 'Workspace', exact: true })
-  assert.deepEqual(await projectNav.getByRole('link').allTextContents(), [
-    'Applications', 'Resources', 'Projects', 'Base images', 'Packages', 'Package feeds', 'Container registries', 'Deployments', 'Environments',
-  ])
-  const projectViews = developer.page.getByRole('navigation', { name: 'Project workspace', exact: true })
-  assert.deepEqual(await projectViews.getByRole('link').allTextContents(), ['Build plan', 'Builds', 'Candidates', 'Build and publish', 'Releases'])
+  assert.deepEqual(await developer.page.getByRole('navigation', { name: 'Packboat', exact: true }).getByRole('link').allTextContents(),
+    ['Build', 'Applications', 'Environments', 'Settings'])
+  const projectViews = developer.page.getByRole('navigation', { name: 'Service pages', exact: true })
+  assert.deepEqual(await projectViews.getByRole('link').allTextContents(), ['Build plan', 'Packages', 'Builds', 'Candidates', 'Build and publish', 'Releases'])
   const currentProjectView = () => projectViews.locator('[aria-current="page"]').innerText()
   await developer.page.getByRole('link', { name: 'Add packages' }).click()
   await developer.page.getByRole('heading', { name: 'Build plan', exact: true }).waitFor()
   await developer.page.getByRole('heading', { name: 'Find packages', exact: true }).waitFor()
   assert.equal(await currentProjectView(), 'Build plan')
-  await projectNav.getByRole('link', { name: 'Packages', exact: true }).click()
+  await projectViews.getByRole('link', { name: 'Packages', exact: true }).click()
   await developer.page.getByRole('heading', { name: 'Packages', exact: true }).waitFor()
   await developer.page.getByLabel('Package ID').fill('Acme.Hello')
   await developer.page.getByLabel('Version', { exact: true }).fill('0.1.0')
@@ -1227,7 +1226,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.equal(await planDetails.getByRole('alert').count(), 1)
   assert.equal(await planDetails.getByRole('button', { name: 'Publish candidate' }).count(), 0)
   await planDetails.getByRole('button', { name: 'Review a new plan' }).waitFor()
-  await projectNav.getByRole('link', { name: 'Projects', exact: true }).click()
+  await openArea(developer.page, 'Build')
   const latestBuildLink = developer.page.getByRole('link', { name: 'Latest build for hello-host Failed' })
   await latestBuildLink.waitFor()
   await latestBuildLink.click()
@@ -1244,7 +1243,6 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const resourcePath = managePath + '/resources'
   const projectsPath = managePath + '/projects'
   const admin = owner.page
-  const resources = admin.getByRole('navigation', { name: 'Workspace', exact: true })
   async function saveFromBrowser(path, button, status = 201) {
     const registered = admin.waitForResponse(response => new URL(response.url()).pathname === path && response.request().method() !== 'GET')
     await admin.getByRole('button', { name: button, exact: true }).click()
@@ -1254,37 +1252,37 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     assert.ok(!body.includes(workspaceToken))
     return JSON.parse(body)
   }
-  await resources.getByRole('link', { name: 'Base images', exact: true }).click()
+  await openPage(admin, 'Settings', 'Base images')
   await admin.getByLabel('Resource name').fill('Stock CShells Host')
   const baseImage = await saveFromBrowser(resourcePath, 'Add base image')
   await admin.getByText('Stock CShells Host', { exact: true }).waitFor()
   await admin.getByLabel('Resource name').fill('Unassigned base image')
   await saveFromBrowser(resourcePath, 'Add base image')
-  await resources.getByRole('link', { name: 'Package feeds', exact: true }).click()
+  await openPage(admin, 'Settings', 'Package feeds')
   await admin.getByLabel('Resource name').fill('Private workspace feed')
   await admin.getByLabel('NuGet v3 service index').fill(feedOrigin + '/workspace/v3/index.json')
   await admin.getByLabel('Feed username').fill('workspace-test')
   await admin.getByLabel('Feed password or token').fill(workspaceToken)
   const configuredFeed = await saveFromBrowser(resourcePath, 'Test and add feed')
   assert.deepEqual(Object.keys(configuredFeed).sort(), ['address', 'id', 'kind', 'name'])
-  await resources.getByRole('link', { name: 'Container registries', exact: true }).click()
+  await openPage(admin, 'Settings', 'Container registries')
   await admin.getByLabel('Resource name').fill('Workspace registry')
   const configuredRegistry = await saveFromBrowser(resourcePath, 'Test and add registry')
   assert.equal(configuredRegistry.address, repositoryHost)
-  await resources.getByRole('link', { name: 'Projects', exact: true }).click()
+  await openArea(admin, 'Build')
   const legacyVersions = developer.api + '/feed/versions?packageId=Elsa.Activities.Bpmn'
   assert.equal((await developer.context.request.get(legacyVersions)).status(), 404)
   const legacy = (await (await owner.context.request.get(portalUrl + managePath)).json()).projects.find(project => project.id === owner.project.id)
   await admin.getByRole('button', { name: 'Configure hello-host', exact: true }).click()
   await admin.getByLabel('Package feed', { exact: true }).selectOption(configuredFeed.id)
-  const assignedLegacy = await saveFromBrowser(projectsPath + '/' + legacy.id, 'Save project settings', 200)
+  const assignedLegacy = await saveFromBrowser(projectsPath + '/' + legacy.id, 'Save service settings', 200)
   assert.deepEqual([assignedLegacy.baseImageId, assignedLegacy.registryId, assignedLegacy.repository, assignedLegacy.shellSettings],
     [legacy.baseImageId, legacy.registryId, legacy.repository, legacy.shellSettings])
   assert.deepEqual(await (await developer.context.request.get(legacyVersions)).json(), ['4.0.39-preview', '4.0.38-preview'])
   assert.deepEqual(await (await developer.context.request.get(developer.api + '/feed')).json(), { enabled: true, name: 'Private workspace feed' })
-  await admin.getByRole('button', { name: 'New project' }).click()
+  await admin.getByRole('button', { name: 'New service' }).click()
   await admin.getByRole('button', { name: 'Build a custom image' }).click()
-  await admin.getByLabel('Project name').fill('managed-host')
+  await admin.getByLabel('Service name').fill('managed-host')
   await admin.getByLabel('Base image', { exact: true }).selectOption(baseImage.id)
   await admin.getByLabel('Package feed', { exact: true }).selectOption(configuredFeed.id)
   await admin.getByText('Publication destination', {exact:true}).click()
@@ -1292,7 +1290,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await admin.getByLabel('Destination repository').fill('workspace/initial')
   await admin.getByText('Advanced configuration', {exact:true}).click()
   await admin.getByRole('button', { name: 'Use hello-host sample settings' }).click()
-  const configured = await saveFromBrowser(projectsPath, 'Create project')
+  const configured = await saveFromBrowser(projectsPath, 'Create service')
   const growthPage = await developer.context.newPage()
   const originalBookmark = portalUrl + '/?' + new URLSearchParams({view:'harbor-review',organization:developer.project.organizationId,
     project:developer.project.id,facility:'workshop',resource:configured.id,district:'workshop-lane',scale:'district'})
@@ -1331,7 +1329,8 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await managed.page.goto(portalUrl + '?project=' + configured.id)
   await managed.page.getByRole('heading', { name: 'managed-host' }).waitFor()
   const electedNav = managed.page.getByRole('navigation', { name: 'Workspace', exact: true })
-  await electedNav.getByRole('link', { name: 'Base images', exact: true }).click()
+  const managedViews = managed.page.getByRole('navigation', { name: 'Service pages', exact: true })
+  await openPage(managed.page, 'Settings', 'Base images')
   await managed.page.getByText('Stock CShells Host', { exact: true }).waitFor()
   assert.equal(await managed.page.getByRole('button', { name: 'Add base image' }).count(), 0)
   await electedNav.getByRole('link', { name: 'Package feeds', exact: true }).click()
@@ -1340,7 +1339,9 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await electedNav.getByRole('link', { name: 'Base images', exact: true }).and(managed.page.locator('[aria-current="page"]')).waitFor()
   await electedNav.getByRole('link', { name: 'Container registries', exact: true }).click()
   await managed.page.getByText('Workspace registry', { exact: true }).waitFor()
-  await electedNav.getByRole('link', { name: 'Packages', exact: true }).click()
+  await openArea(managed.page, 'Build')
+  await managed.page.getByRole('link', { name: 'managed-host', exact: true }).click()
+  await managedViews.getByRole('link', { name: 'Packages', exact: true }).click()
   await managed.page.getByLabel('Package ID').fill('Acme.Hello')
   await managed.page.getByRole('button', { name: 'Find versions' }).click()
   await managed.page.getByLabel('Available versions').waitFor()
@@ -1353,12 +1354,12 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   async function setDestination(repository) {
     await admin.getByRole('button', { name: 'Configure managed-host' }).click()
     await admin.getByLabel('Destination repository').fill(repository)
-    return saveFromBrowser(projectsPath + '/' + configured.id, 'Save project settings', 200)
+    return saveFromBrowser(projectsPath + '/' + configured.id, 'Save service settings', 200)
   }
   await setDestination('workspace/reviewed')
   assert.equal((await command(developer, `/api/orgs/${owner.project.organizationId}/projects/${configured.id}/builds/${stale}`)).status(), 409)
   await managed.page.reload()
-  await managed.page.getByText('Project settings changed. Review a new plan before building.').waitFor()
+  await managed.page.getByText('Service settings changed. Review a new plan before building.').waitFor()
   assert.ok(await managed.page.getByRole('button', { name: 'Build image' }).isDisabled())
   // Simulate a version registered before the package library stored manifest metadata.
   assert.match(importedPlan.packageId, /^[0-9a-f-]{36}$/i)
@@ -1372,7 +1373,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     try { assert.equal(db.prepare(clearMetadata).run().changes, 1) }
     finally { db.close() }
   }
-  await electedNav.getByRole('link', { name: 'Packages', exact: true }).click()
+  await managedViews.getByRole('link', { name: 'Packages', exact: true }).click()
   const library = managed.page.getByRole('region', { name: 'Package library' })
   const packageRow = library.getByRole('listitem').filter({ has: managed.page.getByRole('heading', { name: 'Hello endpoint' }) })
   await packageRow.getByText('Adds a greeting at /hello to a CShells host.').waitFor()
@@ -1452,7 +1453,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     assert.equal(response.headers()['cache-control'], 'no-store')
     return response.json()
   }
-  await resources.getByRole('link', { name: 'Organization access', exact: true }).click()
+  await openPage(admin, 'Settings', 'People and access')
   const memberList = admin.getByRole('region', { name: 'Members', exact: true })
   const member = memberList.getByRole('listitem', { name: 'pilot-dev', exact: true })
   const membershipSnapshot = await readAccess()
@@ -1516,7 +1517,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await stable(firstDigest)
   assert.equal((await promote(owner, managedPublish, firstDigest, null)).status(), 409)
   await admin.getByRole('region', { name: 'Promotion history' }).getByText(/Succeeded/).waitFor()
-  await admin.getByText('Project maintainers', { exact: true }).click()
+  await admin.getByText('Maintainers', { exact: true }).click()
   await admin.getByRole('button', { name: 'Make maintainer pilot-dev', exact: true }).click()
   await admin.getByRole('button', { name: 'Remove maintainer pilot-dev', exact: true }).waitFor()
   const legacyReleases = await (await developer.context.request.get(developer.api + '/releases')).json()
@@ -1655,7 +1656,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   localImages.push('nuplane-local/candidate:' + id(explicitBuildId))
   console.log(`${provider}: compatible automatic build, worker-crash deduplication, blocked dependency changes, and explicit baseline advancement passed.`)
   await managed.page.goto(portalUrl + '?project=' + configured.id + '&operation=' + managedPublish)
-  await resources.getByRole('link', { name: 'Organization access', exact: true }).click()
+  await openPage(admin, 'Settings', 'People and access')
   await memberList.waitFor()
   console.log(`${provider}: verified project-scoped promotion, comparison, stale confirmation rejection, digest rollback, and actor history.`)
   assert.ok(membershipSnapshot.invitations.every(row => !('token' in row) && !('tokenHash' in row)))
@@ -1738,7 +1739,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.deepEqual(await (await developer.context.request.get(portalUrl + '/api/projects')).json(), [])
   await growthPage.reload()
   await growthPage.getByRole('button', { name: 'Sign out', exact: true }).waitFor()
-  await growthPage.getByText('This project is unavailable.').waitFor()
+  await growthPage.getByText('This service is unavailable.').waitFor()
   assert.equal(await growthPage.getByRole('heading',{name:configured.name,exact:true}).count(),0)
   await growthPage.close()
 

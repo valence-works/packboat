@@ -3,7 +3,7 @@ import { request, type Organization, type Project } from '../api'
 import type { EntityArtKey } from '../design/art/art'
 import { EmptyState, EntityIcon } from '../design/Primitives'
 import { WorkspaceLink } from './WorkspaceShell'
-import { ProjectList } from './ProjectList'
+import { BuildHeading, ProjectList } from './ProjectList'
 import { RegistryProvisioning } from './RegistryProvisioning'
 import type { WorkspaceLocation } from './navigation'
 
@@ -82,8 +82,8 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
 
   return <div className="grid min-w-0 gap-5">
     <header className="flex flex-wrap items-center justify-between gap-3">
-      <h1>{labels[section]}</h1>
-      {workspace && section === 'Projects' && !selected && <div className="flex flex-wrap gap-2"><WorkspaceLink route={{view:'system-configuration', organization:organization.id}} navigate={navigate} className="secondary">Configure environments and services</WorkspaceLink><button className={created ? 'secondary' : 'primary'} type="button" onClick={() => { setCustom(false); setCreated(undefined); setEditing('new') }}>New project</button></div>}
+      {section === 'Projects' ? <BuildHeading/> : <h1>{labels[section]}</h1>}
+      {workspace && section === 'Projects' && !selected && <button className={created ? 'secondary' : 'primary'} type="button" onClick={() => { setCustom(false); setCreated(undefined); setEditing('new') }}>New service</button>}
     </header>
     {error ? <p className="notice" role="alert">{error}</p> : !workspace ? <p role="status">Loading organization…</p> :
       section === 'Projects' ? <>
@@ -91,8 +91,8 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
             <p role="status">{created.name} saved.</p>
             <WorkspaceLink route={{view:'project',organization:organization.id,project:created.id}} navigate={navigate} className="primary">Open build plan</WorkspaceLink>
           </div>}
-          {configureProject && !selected && <p role="status">Project settings are unavailable.</p>}
-          {selected === 'new' && !custom && <section className="panel grid gap-3" aria-label="Project starting point">
+          {configureProject && !selected && <p role="status">These settings are unavailable.</p>}
+          {selected === 'new' && !custom && <section className="panel grid gap-3" aria-label="Service starting point">
             <h2 ref={startingPoint} tabIndex={-1}>What do you want to run?</h2>
             <div className="grid gap-3 sm:grid-cols-3">
               <StartingPoint icon="blueprint" title="Start from a template">
@@ -105,7 +105,7 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
                 <WorkspaceLink route={{view:'deployments',organization:organization.id,registryImage:true}} navigate={navigate} className="secondary">Review a registry image</WorkspaceLink>
               </StartingPoint>
               <StartingPoint icon="build" title="Build from packages">
-                <p>Save a project and compose an image from NuGet packages. Choose a registry when you publish.</p>
+                <p>Choose NuGet packages and let Packboat build the service. Choose a registry when you publish.</p>
                 <button className="primary" type="button" onClick={() => setCustom(true)}>Build a custom image</button>
               </StartingPoint>
             </div>
@@ -174,7 +174,7 @@ function ResourceList({ resources, kind, assigned }: { resources: Resource[]; ki
         <div><strong>{resource.name}</strong><code className="text-sm text-muted">{resource.address}</code></div>
       </li>)}
     </ul> : <EmptyState icon={resourceIcons[kind]} title={`No ${labels[kind].toLowerCase()}`}>
-      {assigned ? 'Your projects have no resources of this type assigned.' : 'No resources of this type registered yet.'}
+      {assigned ? 'Your services have none of these assigned.' : 'No resources of this type registered yet.'}
     </EmptyState>}
   </section>
 }
@@ -272,9 +272,9 @@ function ProjectForm({ value, workspace, token, url, onSave, onResource, onCance
   }
 
   return <div className="grid min-w-0 gap-3"><form className="panel grid min-w-0 gap-3" onSubmit={event => void submit(event)}>
-    <h2 ref={title} tabIndex={-1}>{value ? `Configure ${value.name}` : 'New custom project'}</h2>
+    <h2 ref={title} tabIndex={-1}>{value ? `Configure ${value.name}` : 'New service'}</h2>
     {!value && <p className="text-sm text-muted">Only a name is required to save. Choose a base image before reviewing a build plan.</p>}
-    <label className="grid gap-1">Project name<input name="name" className="field" required maxLength={120} defaultValue={value?.name} /></label>
+    <label className="grid gap-1">Service name<input name="name" className="field" required maxLength={120} defaultValue={value?.name} /></label>
     <div className="grid gap-3 sm:grid-cols-2">
       <div className="grid gap-1"><label htmlFor="workspace-base-image">Base image</label><select id="workspace-base-image" name="baseImageId" required={Boolean(value?.baseImageId)} value={baseImageId} onChange={event => setBaseImageId(event.target.value)}>
         <option value="">{value?.usesLegacyBaseImage ? 'Keep current base image' : 'Choose later'}</option>{resources('BaseImage').map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
@@ -301,7 +301,7 @@ function ProjectForm({ value, workspace, token, url, onSave, onResource, onCance
       <button className="secondary mt-2" type="button" onClick={() => setSettings(JSON.stringify(JSON.parse(workspace.starterSettings), null, 2))}>Use hello-host sample settings</button>
     </details>
     <div className="flex flex-wrap gap-2">
-      <button className="primary" disabled={busy}>{value ? 'Save project settings' : 'Create project'}</button>
+      <button className="primary" disabled={busy}>{value ? 'Save service settings' : 'Create service'}</button>
       <button className="secondary" type="button" onClick={onCancel} disabled={busy}>Cancel</button>
     </div>
     {error && <p className="notice" role="alert">{error}</p>}
