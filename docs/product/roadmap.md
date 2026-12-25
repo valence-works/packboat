@@ -16,7 +16,12 @@ The owner approved this order on 25 December 2026. It replaces the [Connected Ha
 
 Each step ships as small pull requests. A later step can be designed while an earlier one is being built.
 
-**After step 4: a public API and a .NET SDK,** so that another application can do everything the portal can. Whether this comes before or after step 5 is still open.
+**After step 4, in this order:**
+
+- **Packboat on one server.** A simple installation for a team that runs its own Packboat. It is done when someone installs it on one Linux server from one page, signs in with their own account, builds an image, deploys it to an Azure environment, and updates Packboat without losing data. It needs its own design, and step 3 has to cover it.
+- **A public API and a .NET SDK,** so that another application can do everything the portal can.
+
+Whether these come before or after step 5 is still open.
 
 **The new menu and canvas** are approved and are being built alongside step 1, in three pull requests: the menu, the service icons and canvas, then the Deploy and Operate screens. Both build on [PR 129](https://github.com/valence-works/packboat/pull/129), merged on 25 December, which saves versions without the local runner.
 
