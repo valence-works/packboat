@@ -60,8 +60,9 @@ internal sealed class KubernetesTarget(LocalBerthClient runner, OciRegistry regi
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; }
     }
 
-    public async Task<IResult> ReviewDefinitionAsync(Guid org, SavedDefinition saved, DeploymentInputs input, HttpContext http, CancellationToken ct)
+    public async Task<IResult> ReviewDefinitionAsync(Guid org, DeployableDefinition version, DeploymentInputs input, HttpContext http, CancellationToken ct)
     {
+        var saved = version.Saved;
         if (await CheckAsync(org, ct) is not { } check)
             return Results.BadRequest(new { error = Offline });
         if (check.Blocker is { } reason) return Results.Conflict(new { error = reason });
@@ -135,7 +136,7 @@ internal sealed class KubernetesTarget(LocalBerthClient runner, OciRegistry regi
                     profile.PullSecret is null ? "Cluster identity" : "Namespace pull Secret"
             })
         } : null;
-        return Results.Ok(new { application = app, ticket, target = $"Kubernetes · {target.Namespace}", readiness });
+        return Results.Ok(new { application = app, ticket, settings = version.Values, target = $"Kubernetes · {target.Namespace}", readiness });
     }
 
     public async Task<IResult> ApplyAsync(Guid org, ApplyApplication input, HttpContext http, CancellationToken ct)

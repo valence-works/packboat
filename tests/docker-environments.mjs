@@ -128,6 +128,8 @@ export async function proveEnvironments(ctx) {
       await observe(e,app,'Removed')
     }
     console.log('Independent retained volumes with the same logical name passed')
+    const {proveValueDeployment}=await import('./environment-values.mjs')
+    await proveValueDeployment({...ctx,staging,production,suffix,observe,request,get,open})
     if(process.argv.includes('--shared-settings')) {
       const {proveSettings}=await import('./shared-settings.mjs')
       await proveSettings({...ctx,staging,production,stage,prod,suffix,observe,request,open,get,check})

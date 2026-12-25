@@ -1,3 +1,4 @@
+import { screenText } from './browser.mjs'
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -168,7 +169,7 @@ export async function proveApplications({ owner, other, directory, root, read, p
     assert.equal((await read('/applications')).length,0)
     console.log('Applications detected unavailable credentials, protected shared use and retained owned storage.')
   } catch (reason) {
-    console.error('Application screen', (await page.locator('main').innerText()).replaceAll(password,'[hidden]').slice(0,1000))
+    console.error('Application screen', (await screenText(page)).replaceAll(password,'[hidden]').slice(0,1000))
     throw reason
   } finally { await remember(); await page.close() }
 }

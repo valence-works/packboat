@@ -10,6 +10,7 @@ type ServiceSpec = {
 export type Definition = {name:string; services:ServiceSpec[]; resources:{name:string;kind:string}[]; connections:Edge[]}
 export type SavedDefinition = {reference:VersionRef; definition:Definition; layout?:Record<string,{x:number;y:number}> | null}
 export const versionRoute = (v:VersionRef) => 'version-'+v.id+'-'+v.version
+export const valuesRoute = (id:string) => 'values-'+id
 export const deployRoute = (v:VersionRef) => 'deploy-'+v.id+'-'+v.version
 export const versionPath = (v:VersionRef) => '/definitions/'+v.id+'/'+v.version
 
@@ -24,7 +25,7 @@ export function describe(name:string, rows:Draft[], edges:Edge[]):Definition {
     if (d.volume && !d.mount.trim()) throw Error('Enter a mount path for '+d.service+'.')
     if (d.endpoint !== 'none' && !Number(d.port)) throw Error('Enter the container port for '+d.service+'.')
     names.set(d.key,d.service)
-    return {name:d.service,image,settings:d.variables.map(v => ({name:v.name,secret:v.secret,value:v.secret ? null : v.value})),
+    return {name:d.service,image,settings:d.variables.map(v => ({name:v.name,secret:v.secret,value:v.secret || v.perEnvironment ? null : v.value})),
       port:d.endpoint === 'none' ? null : Number(d.port),path:d.endpoint === 'http' ? d.path.trim() : null,
       readiness:d.endpoint === 'http' && d.check.trim() || null,mount:d.mount.trim() || null,user:d.user.trim() || null,
       restart:d.restart === 'no' ? 'never' : d.restart === 'unless-stopped' ? 'always' : d.restart}
@@ -50,7 +51,7 @@ export function restore(definition:Definition, sources:RuntimeSources) {
     return {...blank(source?.id ?? ''), service:s.name, pin:s.image, image:display+'@'+s.image.digest,
       endpoint:s.path ? 'http' : s.port ? 'tcp' : 'none',port:String(s.port ?? ''),path:s.path ?? '/',check:s.readiness ?? '',
       mount:s.mount ?? '',user:s.user ?? '',restart:s.restart === 'never' ? 'no' : s.restart === 'always' ? 'unless-stopped' : s.restart,
-      variables:s.settings.map(v => ({name:v.name,secret:v.secret,value:v.value ?? ''}))}
+      variables:s.settings.map(v => ({name:v.name,secret:v.secret,value:v.value ?? '',perEnvironment:!v.secret && v.value===null || undefined}))}
   })
   for (const r of definition.resources)
     rows.push({...blank(''), service:r.name,requirement:r.name,resourceKind:r.kind,

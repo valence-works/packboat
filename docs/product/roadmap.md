@@ -9,7 +9,7 @@ The owner approved this order on 25 December 2026. It replaces the [Connected Ha
 | | Work | Status | Done when |
 | --- | --- | --- | --- |
 | 1 | **Deploy to Azure.** Run a composed application, with its PostgreSQL database, on Azure Container Apps. | Design approved, being built. File storage is being added to the design | Several connected services and their database can be deployed, updated, rolled back and removed in a real Azure subscription. A service can keep files, which Orchard Core needs. |
-| 2 | **Settings per environment.** Use the same setting and secret names everywhere, with values and secrets that belong to each environment. Describe the application in a file as well as on the canvas. | Being designed, needs owner approval | One saved version runs in two environments with different values, and no secret value is stored in the version. |
+| 2 | **Settings per environment.** Use the same setting and secret names everywhere, with values and secrets that belong to each environment. Describe the application in a file as well as on the canvas. | Design approved in [decision 0019](decisions/0019-environment-values.md), being built in this order: values per environment, their use on Azure, then the application file | One saved version runs in two environments with different values, and no secret value is stored in the version. |
 | 3 | **Packboat's own backup and restore.** Packboat will hold access to a cloud account and the history of every application. | Not started, needs a design | A lost Packboat installation is restored from a backup, and it can still manage the applications it deployed. The limits of rolling back data are written down. |
 | 4 | **First real application live on Azure.** An Orchard Core site that the owner hosts. | Needs steps 1 to 3 and the Azure access below | Packboat deployed the site and has updated it and rolled it back once. The blog posts and uploaded files are still there. Azure's own address is enough. A custom domain name can follow. The freeze ends earlier, as soon as the site is live. |
 | 5 | **Smoke on the canvas.** Show which service is degraded or down, and which version it started after. | Not started, needs a design | A failing service in a running application shows up on the canvas without opening the Azure portal. |
@@ -18,9 +18,8 @@ Each step ships as small pull requests. A later step can be designed while an ea
 
 **The new menu and canvas** are approved and are being built alongside step 1, in three pull requests: the menu, the service icons and canvas, then the Deploy and Operate screens. Both build on [PR 129](https://github.com/valence-works/packboat/pull/129), merged on 25 December, which saves versions without the local runner.
 
-**Between the steps**, when they fit:
+**Between the steps**, when it fits:
 
-- Add the MIT license, which the owner chose on 25 December 2026. The repository is public but has no license file yet.
 - Rename Nuplane to Packboat in the code. This gets harder with every feature. Whether and when to do it is still open. Identifiers of existing Azure installations [must keep working](../../deploy/azure/README.md).
 
 ## Frozen until the first real application runs on Azure

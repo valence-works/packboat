@@ -37,6 +37,8 @@ internal static partial class OciRuntimeEndpoints
         applications.MapGet("/builds", PublishedBuildsAsync).AddEndpointFilter((context, next) =>
             BerthEndpoints.CanManage(context.HttpContext) ? next(context) :
                 ValueTask.FromResult<object?>(Results.StatusCode(403)));
+        library.MapGet("/{id:guid}/settings", ReadSettingsAsync);
+        library.MapPost("/{id:guid}/settings/{environment:guid}", SaveSettingsAsync);
         // Reading a declaration does not authorize an image, a placement or a connection.
         applications.MapPost("/requirements", async (Guid org, HttpContext http, InspectRequirements input,
             LocalBerthClient runner, IConfiguration config, PortalDb db, CancellationToken ct) =>
@@ -70,8 +72,17 @@ internal static partial class OciRuntimeEndpoints
             DeploymentInputs input, PortalDb db, HttpContext http, CancellationToken ct) =>
         {
             if (await LoadDefinition(org, id, version, db, ct) is not { } saved) return Results.NotFound();
+            // The target has already checked this environment. Without one, only the defaults apply.
+            Guid? environment = Guid.TryParse(http.Request.Query["environmentId"], out var value) ? value : null;
+            var settings = environment is { } place ? await LoadSettings(org, id, place, null, db, ct) : null;
+            var resolved = (settings?.Settings ?? ApplicationSettings.Empty).Resolve(saved.Definition);
+            if (resolved.Missing is { Length: > 0 } missing)
+                return Results.BadRequest(new { error = $"No value for {string.Join(", ", missing)}. " + (environment is null
+                    ? "This destination uses only the defaults of a version. Choose a named environment, or give the setting a default in a new version."
+                    : "Add it under Environment values. If it isn’t listed there, the newest version no longer has it, so deploy a newer version instead.") });
             var target = (IApplicationTarget)http.Items[typeof(IApplicationTarget)]!;
-            return await target.ReviewDefinitionAsync(org, saved, input, http, ct);
+            return await target.ReviewDefinitionAsync(org,
+                new(saved with { Definition = resolved.Definition }, resolved.Values, settings?.Version), input, http, ct);
         }).WithMetadata(new SupportsEnvironment());
     }
 

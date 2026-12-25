@@ -12,6 +12,14 @@ Keep only the current work here. When a delivery is no longer current, move its 
 
 Positions are saved beside the version in `ApplicationVersions.Layout`, keyed by service name. They are not part of the version's document, so moving a block changes neither the version nor a deployment. On a local development registry, images published from **Build** are now an authorized source (`built`), so they can be composed and deployed without a grant. [Design, evidence and limits](../reviews/application-canvas/README.md)
 
+## Values per environment
+
+Merged in [PR 133](https://github.com/valence-works/packboat/pull/133).
+
+A saved application can have settings without a default. **Applications → Environment values** fills them in per environment, compares environments and shows what is missing. Values have their own versions. A local deployment to a named environment uses them, shows each value with its origin in the review, and records the version it used. A deployment without a needed value is refused. [Decision 0019](decisions/0019-environment-values.md)
+
+`npm --prefix src/Web run test:e2e -- Sqlite --design-only` covers composing, editing, conflicts and the phone layout. The `--docker-environments` journey deploys the values of Staging and refuses Production. Not covered: Azure, which does not deploy composed applications yet, and SQL Server for these journeys. Their use on Azure follows, then the application file.
+
 ## Shorter menu
 
 The header now has four areas: Build, Applications, Environments and Settings. They replace nine side-menu links and three header links. This was the first of three steps towards a canvas-first composer. New Deploy and Operate screens follow the canvas. [Design and evidence](../reviews/shorter-menu/README.md)
