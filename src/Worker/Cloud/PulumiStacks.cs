@@ -84,44 +84,52 @@ internal sealed class PulumiStacks(IConfiguration configuration)
         finally { directory.Delete(recursive: true); }
     }
 
-    /// <summary>Updates the saved state to what exists, including what an interrupted run was still creating.</summary>
+    /// <summary>
+    /// Updates the saved state to what exists, including what an interrupted run was still creating. Such a resource is first
+    /// recorded as if it exists. The refresh reads it from the cloud, and drops it when it isn't there. Pulumi's own option for
+    /// this (ImportPendingCreates) forgets the resource in version 3.278.
+    /// </summary>
     private static async Task RefreshAsync(PulumiStack definition, WorkspaceStack stack, CancellationToken ct)
     {
-        try { await RefreshAsync(); }
-        catch (ConcurrentUpdateException)
-        {
-            // The database lets one worker at a time work on a stack, so this lock belongs to a run that was interrupted.
-            await stack.CancelAsync(ct);
-            await RefreshAsync();
-        }
-
-        async Task RefreshAsync()
-        {
-            await AdoptPendingAsync(definition, stack, ct);
-            await RunAsync(definition, report => stack.RefreshAsync(new RefreshOptions { ShowSecrets = false, OnEvent = report }, ct));
-        }
-    }
-
-    /// <summary>
-    /// Records what an interrupted run was creating as if it exists. The refresh that follows reads it from the cloud, and
-    /// drops it when it isn't there. Pulumi's own option for this (ImportPendingCreates) forgets the resource in version 3.278.
-    /// </summary>
-    private static async Task AdoptPendingAsync(PulumiStack definition, WorkspaceStack stack, CancellationToken ct)
-    {
         var state = await ExportAsync(stack, ct);
-        var pending = Pending(state);
-        if (pending.Length == 0) return;
-        var deployment = state["deployment"]!;
+        var pending = Pending(state).Where(item => Resource(definition, (string)item["resource"]!["urn"]!) is not null).ToArray();
         foreach (var operation in pending)
         {
-            var resource = operation["resource"]!.DeepClone().AsObject();
-            if (Resource(definition, (string)resource["urn"]!) is not { } known) continue;
-            resource["id"] = known.Id;
-            deployment["resources"]!.AsArray().Add(resource);
+            var resource = operation["resource"]!.DeepClone();
+            resource["id"] = Resource(definition, (string)resource["urn"]!)!.Id;
+            Resources(state).Add(resource);
+            state["deployment"]!["pending_operations"]!.AsArray().Remove(operation);
         }
-        deployment["pending_operations"] = null;
-        await stack.ImportStackAsync(StackDeployment.FromJsonString(state.ToJsonString()), ct);
+        if (pending.Length > 0) await UnlockedAsync(() => ImportAsync(stack, state, ct));
+        await UnlockedAsync(() => RunAsync(definition, report => stack.RefreshAsync(new RefreshOptions { ShowSecrets = false, OnEvent = report }, ct)));
+
+        // Without earlier outputs to compare with, a refresh takes every default that the cloud filled in for something the
+        // program asked for, and the next plan would want to remove them. Put back what the program did ask for. A shutdown
+        // doesn't stop this, because after a crash right here only an administrator can repair the state.
+        var requested = Resources(state).OfType<JsonNode>().Where(item => item["outputs"] is null && Resource(definition, (string)item["urn"]!) is not null)
+            .ToDictionary(item => (string)item["urn"]!, item => item["inputs"]);
+        if (requested.Count == 0) return;
+        state = await ExportAsync(stack, CancellationToken.None);
+        foreach (var resource in Resources(state).OfType<JsonNode>())
+            if (requested.TryGetValue((string)resource["urn"]!, out var inputs)) resource["inputs"] = inputs?.DeepClone();
+        await ImportAsync(stack, state, CancellationToken.None);
+
+        async Task UnlockedAsync(Func<Task> run)
+        {
+            try { await run(); }
+            catch (ConcurrentUpdateException)
+            {
+                // The database lets one worker at a time work on a stack, so this lock belongs to a run that was interrupted.
+                await stack.CancelAsync(ct);
+                await run();
+            }
+        }
     }
+
+    private static Task ImportAsync(WorkspaceStack stack, JsonNode state, CancellationToken ct) =>
+        stack.ImportStackAsync(StackDeployment.FromJsonString(state.ToJsonString()), ct);
+
+    private static JsonArray Resources(JsonNode state) => state["deployment"]?["resources"] as JsonArray ?? [];
 
     private static async Task<JsonNode> ExportAsync(WorkspaceStack stack, CancellationToken ct) =>
         JsonNode.Parse((await stack.ExportStackAsync(ct)).Json.GetRawText())!;

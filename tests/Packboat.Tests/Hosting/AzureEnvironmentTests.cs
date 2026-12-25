@@ -268,7 +268,8 @@ public sealed class AzureEnvironmentProof(ITestOutputHelper output)
     public async Task A_real_subscription_gets_one_environment_after_an_interruption()
     {
         var ct = TestContext.Current.CancellationToken;
-        var file = Environment.GetEnvironmentVariable("PACKBOAT_AZURE_PROOF") ?? throw new InvalidOperationException("Set PACKBOAT_AZURE_PROOF.");
+        var file = Environment.GetEnvironmentVariable("PACKBOAT_AZURE_PROOF");
+        if (string.IsNullOrEmpty(file)) Assert.Skip("Set PACKBOAT_AZURE_PROOF to run this test.");
         var configuration = new ConfigurationBuilder().AddJsonFile(file).Build();
         var id = Guid.Parse(configuration.GetSection("Cloud:Connections").GetChildren().Single().Key);
         var connection = new CloudConnections(configuration, [new AzureCloudConnectionDefinition()])

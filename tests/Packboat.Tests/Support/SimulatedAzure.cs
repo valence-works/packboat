@@ -122,10 +122,10 @@ internal sealed class SimulatedAzure : IAsyncDisposable
                     context.Response.Headers["Azure-AsyncOperation"] = origin + "/creation";
                     context.Response.Headers.RetryAfter = "1";
                 }
-                await context.Response.WriteAsJsonAsync(resource);
+                await context.Response.WriteAsJsonAsync(WithDefaults(path, resource));
                 return;
             case "GET" when Resources.TryGetValue(path, out var stored):
-                await context.Response.WriteAsJsonAsync(stored);
+                await context.Response.WriteAsJsonAsync(WithDefaults(path, stored));
                 return;
             case "DELETE" when Resources.TryRemove(path, out _):
                 Writes.Enqueue("DELETE " + path);
@@ -135,6 +135,32 @@ internal sealed class SimulatedAzure : IAsyncDisposable
                 await context.Response.WriteAsJsonAsync(new { error = new { code = "ResourceNotFound", message = "Not found." } });
                 return;
         }
+    }
+
+    /// <summary>Azure's answer contains more than was asked for. Pulumi must not mistake that for a change.</summary>
+    private JsonObject WithDefaults(string path, JsonObject stored)
+    {
+        var answer = stored.DeepClone().AsObject();
+        var defaults = path.Split('/')[^2] switch
+        {
+            "managedEnvironments" => """
+                {"zoneRedundant":false,"staticIp":"203.0.113.4","publicNetworkAccess":"Enabled","infrastructureResourceGroup":"ME_test",
+                 "peerAuthentication":{"mtls":{"enabled":false}},"peerTrafficConfiguration":{"encryption":{"enabled":false}},
+                 "kedaConfiguration":{"version":"2"},"daprConfiguration":{"version":"1"},"customDomainConfiguration":{"customDomainVerificationId":"test"}}
+                """,
+            "vaults" => """{"softDeleteRetentionInDays":90,"publicNetworkAccess":"Enabled","accessPolicies":[],"enabledForDeployment":false}""",
+            "virtualNetworks" => """{"enableDdosProtection":false,"privateEndpointVNetPolicies":"Disabled","virtualNetworkPeerings":[]}""",
+            "subnets" => """{"privateEndpointNetworkPolicies":"Disabled","privateLinkServiceNetworkPolicies":"Enabled","serviceEndpoints":[]}""",
+            "workspaces" => """
+                {"publicNetworkAccessForIngestion":"Enabled","publicNetworkAccessForQuery":"Enabled","features":{"legacy":0},"workspaceCapping":{"dailyQuotaGb":-1.0}}
+                """,
+            _ => "{}"
+        };
+        foreach (var (name, value) in JsonNode.Parse(defaults)!.AsObject()) answer["properties"]![name] = value?.DeepClone();
+        if (path.Split('/')[^2] == "virtualNetworks")
+            answer["properties"]!["subnets"] = new JsonArray([.. Resources.Where(row => row.Key.StartsWith(path + "/subnets/", StringComparison.OrdinalIgnoreCase))
+                .Select(row => row.Value.DeepClone())]);
+        return answer;
     }
 
     private static bool IsEnvironment(string id) => id.Split('/')[^2] == "managedEnvironments";

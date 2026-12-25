@@ -62,7 +62,13 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
 
     private PulumiStack RegistryStack(CloudConnection connection, RegistryProvisionInput input) =>
         new("nuplane-registries", $"{connection.Provider}-{connection.Id:N}-{input.RegistryName}", "registry",
-            PulumiFn.Create(() => RegistryProgram(connection.AzureScope(), input)), authentication.PulumiEnvironment(connection));
+            PulumiFn.Create(() => RegistryProgram(connection.AzureScope(), input)), authentication.PulumiEnvironment(connection))
+        {
+            Resources = new Dictionary<string, PulumiResource>
+            {
+                ["registry"] = new("Container registry", input.RegistryName, connection.AzureScope().RegistryId(input.RegistryName))
+            }
+        };
 
     private static Dictionary<string, object?> RegistryProgram(AzureCloudScope scope, RegistryProvisionInput input)
     {

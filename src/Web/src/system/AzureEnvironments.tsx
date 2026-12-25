@@ -82,7 +82,7 @@ export function AzureEnvironments({ organization, token, onReady }: { organizati
   return <section className="panel grid min-w-0 gap-4" aria-labelledby="azure-environments">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 id="azure-environments" ref={heading} tabIndex={-1}>Azure</h2>
-      {connection && <button type="button" className="secondary" aria-expanded={open} onClick={() => setOpen(value => !value)}>
+      {connection && <button type="button" className="secondary" aria-expanded={open} onClick={() => { setOpen(!open); setError('') }}>
         {open ? 'Close' : 'Create in Azure'}</button>}
     </div>
     {[error, readError].filter(Boolean).map(message => <p className="notice" role="alert" key={message}>{message}</p>)}

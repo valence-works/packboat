@@ -67,7 +67,7 @@ internal static partial class CloudEndpoints
             .Select(row => new { row.Id, row.Name, row.ExecutionTargetId }).SingleOrDefaultAsync(ct);
         if (existing?.ExecutionTargetId is not null) return Conflict("This environment already runs somewhere, or its creation has started. Choose another name.");
         var id = existing?.Id ?? await NewEnvironmentIdAsync(db, org, nameKey, ct);
-        var target = AzureEnvironment.TargetId(id);
+        var target = Target(org, id);
         // An earlier attempt decides the Azure names, also when the environment was renamed since.
         var earlier = await db.CloudOperations.AsNoTracking().Where(row => row.OrganizationId == org && row.Kind == CloudOperationKind.Environment &&
             row.Target == target).OrderBy(row => row.RequestedUtc).Select(row => row.Input).FirstOrDefaultAsync(ct);
@@ -92,10 +92,11 @@ internal static partial class CloudEndpoints
         if (failed is null) return Results.NotFound();
         if (failed.Status != CloudOperationStatus.Failed || await IsReplacedAsync(db, failed, ct))
             return Conflict("Only the last failed attempt can be stopped.");
+        var environment = AzureEnvironment.TargetId(PortalJson.Decode<EnvironmentProvisionInput>(failed.Input).EnvironmentId);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.CloudOperations.Where(row => row.OrganizationId == org && row.Target == failed.Target && row.Status == CloudOperationStatus.Failed)
             .ExecuteUpdateAsync(set => set.SetProperty(row => row.Status, CloudOperationStatus.Discarded), ct);
-        await db.ServiceEnvironments.Where(row => row.OrganizationId == org && row.ExecutionTargetId == failed.Target)
+        await db.ServiceEnvironments.Where(row => row.OrganizationId == org && row.ExecutionTargetId == environment)
             .ExecuteUpdateAsync(set => set.SetProperty(row => row.ExecutionTargetId, (string?)null)
                 .SetProperty(row => row.Revision, row => row.Revision + 1).SetProperty(row => row.UpdatedUtc, DateTime.UtcNow), ct);
         await transaction.CommitAsync(ct);
@@ -110,7 +111,10 @@ internal static partial class CloudEndpoints
     private static Task<IResult> QueueEnvironmentAsync(PortalDb db, CloudConnection connection, EnvironmentProvisionInput input,
         HttpContext http, TimeProvider clock, CancellationToken ct) =>
         QueueAsync(db, connection, CloudOperationKind.Environment, CloudOperationStatus.PreviewQueued,
-            AzureEnvironment.TargetId(input.EnvironmentId), input, http, clock, ct);
+            Target(connection.OrganizationId, input.EnvironmentId), input, http, clock, ct);
+
+    // Environment IDs are only unique within an organization.
+    private static string Target(Guid org, Guid environment) => $"{org:N}/{AzureEnvironment.TargetId(environment)}";
 
     // Derived from the name, so trying again after a failure continues with what Azure already created.
     // An environment that was renamed keeps its ID. Skip it when someone reuses the old name.
