@@ -6,7 +6,7 @@ Use an inline panel on Build plan so the project and existing package actions st
 
 ## Try it locally
 
-1. Sign in as a project builder and open **Workbench → hello-host → Build plan**.
+1. Sign in as a project builder and open **Build → hello-host → Build plan**.
 2. Select **Use Elsa Core** or **Configure preset**. Leave **Run on a schedule** clear for the control or select it to include recurring starts and the Timer activity.
 3. Choose **Review preset**. Expand **Packages, features and sources** to inspect the native changes. Changing the selection clears this approval.
 4. Choose **Build images** in the preset panel. This queues a separate local job. Reopen Build plan to find the latest submitted selection, Keelchart plan, lock, receipt and both OCI archives. The package plan, its Live work list and its single-image publication path remain separate.

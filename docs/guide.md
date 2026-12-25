@@ -2,7 +2,7 @@
 
 What you can do in the portal, task by task. To start Packboat on your own machine, see [Run locally](../README.md#run-locally).
 
-The optional [Elsa Core + Scheduling preset pilot](reviews/preset-authoring/README.md) needs its Keelchart inputs installed before you start the local runner.
+The optional [Elsa Core + Scheduling preset pilot](reviews/preset-authoring/README.md) needs its Keelchart inputs installed before you start the local runner. Open **Build → hello-host → Build plan** to use it. Package-based builds remain available.
 
 ## Start with an application
 
@@ -95,7 +95,7 @@ Review checks the effective values against the selected packages and preserves t
 
 Open the project and choose **Build and publish**, then **View images**. Search by package, version, tag, or digest. Select an available digest to see its verified source build and publication details.
 
-Choose **Launch container**, Review the generated name, container port and application path, then choose **Launch**. Docker assigns a loopback host port. Use **Open app** to visit that endpoint and **View container logs** for diagnostics. A running process and a passing health check are reported separately.
+Choose **Launch container**. Review the generated name, container port and application path, then choose **Launch**. Docker assigns a loopback host port. Use **Open app** to visit that endpoint and **View container logs** for diagnostics. A running process and a passing health check are reported separately.
 
 An image link carries the exact publication and digest. Refresh or return to the project to inspect the same instance. **Stop container** keeps it in place, **Restart container** starts it again, and **Remove container** asks for confirmation before freeing the slot. The published digest remains available for future launches.
 
@@ -168,7 +168,7 @@ dotnet tool run rivetline -- build --recipe recipe.json --lock recipe.lock.json 
 
 The authored settings are in `context/shells.json`. The lock records the shared packages and the complete NuGet graph. Packboat also verifies the loaded image before it saves the publication archive.
 
-In **Build**, open a service and choose **Build a new version** or **Edit profile** to open the plan's selected packages. **Find packages** opens discovery. You can also enter discovery from an empty image search. New searches show stable releases. Turn on **Include prerelease versions** to browse previews. Changing filters keeps the versions already selected. Pick a source and exact release, then add it to the plan. Discovery stays open for more packages. The package library and archive import are available under **Packages**. Feeds without keyword search support exact-ID lookup.
+In **Build**, open a service and choose **Add packages** to open discovery. To change the packages already selected, open the service's **Packages** page and choose **Edit build plan**. New searches show stable releases. Turn on **Include prerelease versions** to browse previews. Changing filters keeps the versions already selected. Pick a source and exact release, then add it to the plan. Discovery stays open for more packages. The package library and archive import are available under **Packages**. Feeds without keyword search support exact-ID lookup.
 
 Under **Features**, choose the shell and enable its capabilities. Packboat shows any declared build inputs that need a value. **Configure** lets you add an override. **Reset to inherited value** removes that override from the draft. Advanced shell settings JSON remains under **Configuration**. In **Manifest**, choose **Resolve build manifest** to resolve and freeze the selected packages and shell settings. Inspect the resolved versions and dependencies, then choose **Build image**. A successful build verifies offline host startup and shell activation. **Publish candidate** is a separate action.
 
@@ -184,9 +184,9 @@ Aspire runs the React and Tailwind UI, the ASP.NET Core and CShells API, the Wol
 
 For the loopback proof of separate publisher and reader permissions, see [Protected image distribution](protected-distribution.md).
 
-Open **Settings → Container registries** to see registered hosts and the projects configured to use each repository. Owners can see all organization registries. Members see registries assigned to their visible projects.
+Open **Settings → Container registries** to see the registered hosts. Owners can see all organization registries. Members see registries assigned to their visible projects.
 
-With an authorized Azure connection, open **Container registries** as an owner. Enter the registry name, choose the connection and request a Pulumi preview. Inspect the subscription, region, Basic SKU, resource target and proposed changes before choosing **Approve and create**. The resulting registry shows the recorded provider operation and its configured consumers. A changed cloud connection requires a fresh preview.
+With an authorized Azure connection, open **Settings → Container registries** as an owner. Enter the registry name, choose the connection and request a Pulumi preview. Inspect the subscription, region, Basic SKU, resource target and proposed changes before choosing **Approve and create**. The resulting registry shows the recorded provider operation. A changed cloud connection requires a fresh preview.
 
 ### Register an existing Container App
 
