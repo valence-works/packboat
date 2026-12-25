@@ -29,4 +29,6 @@ jobs:
           PACKBOAT_COMMAND: ${{ runner.temp }}/command/packboat
       - name: Show the logs
         if: failure()
-        run: sudo docker compose --project-directory /opt/packboat logs --no-color --tail 200
+        run: |
+          sudo ss -tanp '( sport = :80 or sport = :443 )'
+          sudo docker compose --project-directory /opt/packboat logs --no-color --tail 200
