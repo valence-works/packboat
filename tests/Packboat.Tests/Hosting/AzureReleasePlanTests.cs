@@ -6,7 +6,7 @@ namespace Packboat.Tests.Hosting;
 public sealed class AzureReleasePlanTests
 {
     private const string Domain = "calm-sea.example";
-    private static readonly Guid Definition = Guid.NewGuid();
+    private static readonly Guid Definition = Guid.NewGuid(), Place = Guid.NewGuid();
     private static readonly WorkloadSpec Web = new("web", Image("web"), [new("MODE", false, "live"), new("API_KEY", true)], 8080, "/", "/ready");
     private static readonly WorkloadSpec Api = new("api", Image("api"), [], 5000, "/");
     private static readonly WorkloadSpec Cache = new("cache", Image("cache"), [], 6379);
@@ -57,10 +57,11 @@ public sealed class AzureReleasePlanTests
         Assert.Null(AzureReleasePlan.Problem(Shop));
         Assert.Contains("database", AzureReleasePlan.Problem(Shop with { Resources = [new("store", "postgres")] }));
         Assert.StartsWith("api keeps files", AzureReleasePlan.Problem(Shop with { Services = [Web, Api with { Mount = "/data" }] }));
+        Assert.StartsWith("cache listens on port 443", AzureReleasePlan.Problem(Shop with { Services = [Web, Api, Cache with { Port = 443 }] }));
         Assert.StartsWith("api sets a user", AzureReleasePlan.Problem(Shop with { Services = [Web, Api with { User = "1000" }] }));
     }
 
     private static AzureRelease Build(ApplicationDefinition definition, AzureRelease? known = null, string? site = "web") =>
-        AzureReleasePlan.Build(new(new(Definition, 1), definition), null, site, known, Domain, definition.Services.ToDictionary(service => service.Name, service => service.Name + "@sha256:0"));
+        AzureReleasePlan.Build(new(new(Definition, 1), definition), null, site, known, Place, Domain, definition.Services.ToDictionary(service => service.Name, service => service.Name + "@sha256:0"));
     private static ImageIdentity Image(string name) => new("docker.io", "library/" + name, "sha256:" + new string('0', 64));
 }

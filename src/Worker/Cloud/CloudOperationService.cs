@@ -45,7 +45,7 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
         using var completed = CancellationTokenSource.CreateLinkedTokenSource(ct);
         using var execution = CancellationTokenSource.CreateLinkedTokenSource(ct);
         // Azure takes several minutes to create a Container Apps environment in its own network.
-        execution.CancelAfter(TimeSpan.FromMinutes(job.Kind switch { CloudOperationKind.Environment => 40, CloudOperationKind.Application => 20, _ => 12 }));
+        execution.CancelAfter(TimeSpan.FromMinutes(job.Kind switch { CloudOperationKind.Environment => 40, CloudOperationKind.Application => 45, _ => 12 }));
         var renewal = RenewAsync(job.Id, lease, execution, completed.Token);
         try
         {
@@ -57,6 +57,11 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
                 job.Plan = null;
             }
             await FinishAsync(db, job, lease, ct);
+        }
+        catch (Exception error) when (!ct.IsCancellationRequested && renewal.IsCompleted)
+        {
+            // This worker lost its claim halfway. The job keeps its status, so a worker continues when the claim ends.
+            logger.LogWarning("Cloud job {JobId} stopped without its claim ({ErrorType}).", job.Id, error.GetType().Name);
         }
         catch (Exception error) when (!ct.IsCancellationRequested)
         {
@@ -213,9 +218,17 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
     /// <summary>Shows how far a rollout is. A failure keeps the last progress, which says which service failed.</summary>
     private async Task SaveProgressAsync(CloudOperation job, string progress, CancellationToken ct)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<PortalDb>().CloudOperations.Where(row => row.Id == job.Id && row.LeaseId == job.LeaseId)
-            .ExecuteUpdateAsync(set => set.SetProperty(row => row.Result, progress), ct);
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<PortalDb>().CloudOperations.Where(row => row.Id == job.Id && row.LeaseId == job.LeaseId)
+                .ExecuteUpdateAsync(set => set.SetProperty(row => row.Result, progress), ct);
+        }
+        catch (Exception error) when (!ct.IsCancellationRequested)
+        {
+            // Somebody misses one step on the page. That is no reason to stop a rollout.
+            logger.LogWarning("Could not save the progress of cloud job {JobId} ({ErrorType}).", job.Id, error.GetType().Name);
+        }
     }
 
     /// <summary>

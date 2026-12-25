@@ -7,17 +7,22 @@ namespace Packboat.Tests.Support;
 /// <summary>
 /// The part of Azure Container Apps that a rollout depends on: a change of the template starts a revision beside the others, and
 /// traffic moves only when asked. An image whose name contains "broken" keeps crashing, and "silent" never answers its check.
+/// A revision that refers to a secret the app no longer has never becomes healthy.
 /// </summary>
 internal sealed class SimulatedContainerApps : HttpMessageHandler
 {
     private readonly Dictionary<string, JsonObject> apps = [];
     private readonly Dictionary<string, SortedDictionary<string, bool>> revisions = [];
     private readonly Dictionary<string, string> images = [];
+    private readonly Dictionary<string, string[]> needs = [];
+    private const string Operation = "/operations/refused";
 
     /// <summary>Every change in order, such as "start web--pb-1" or "traffic web--pb-1".</summary>
     public List<string> Log { get; } = [];
     /// <summary>Throws before a change is made. Used to stop a worker or to refuse one call.</summary>
     public Action<string>? Before { get; set; }
+    /// <summary>Names a change that Azure accepts and then fails to make.</summary>
+    public string? Refused { get; set; }
     public IReadOnlyDictionary<string, JsonObject> Apps => apps;
 
     public string[] Active(string app) => [.. revisions[app].Where(row => row.Value).Select(row => row.Key)];
@@ -27,6 +32,7 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
     {
         ct.ThrowIfCancellationRequested();
         var path = request.RequestUri!.AbsolutePath;
+        if (path == Operation) return Json(new JsonObject { ["status"] = "Failed", ["error"] = new JsonObject { ["message"] = "No capacity." } });
         var parts = path[(path.IndexOf("/containerApps", StringComparison.Ordinal) + 14)..].Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
         var body = request.Content is null ? null : (await request.Content.ReadFromJsonAsync<JsonObject>(ct))!;
         if (parts.Length == 0) return Json(new JsonObject { ["value"] = new JsonArray([.. apps.Values.Select(app => app.DeepClone())]) });
@@ -51,8 +57,17 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
         if (request.Method == HttpMethod.Patch)
         {
             var configuration = body!["properties"]!["configuration"]!.AsObject();
-            if (configuration["ingress"] is { } ingress) Do("traffic " + (string?)ingress["traffic"]![0]!["revisionName"]);
-            foreach (var (key, value) in configuration) app["properties"]!["configuration"]![key] = value?.DeepClone();
+            var change = configuration.TryGetPropertyValue("ingress", out var ingress) ? "traffic " + ((string?)ingress?["traffic"]![0]!["revisionName"] ?? name) : null;
+            if (change is not null)
+            {
+                Do(change);
+                if (change == Refused) return new(HttpStatusCode.Accepted) { Headers = { { "Azure-AsyncOperation", "https://management.azure.com" + Operation } } };
+            }
+            var current = app["properties"]!["configuration"]!.AsObject();
+            foreach (var (key, value) in configuration)
+                if (value is JsonObject fields && current[key] is JsonObject known)
+                    foreach (var (field, content) in fields) known[field] = content?.DeepClone();
+                else current[key] = value?.DeepClone();
             if (body["properties"]!["template"] is { } template)
             {
                 app["properties"]!["template"] = template.DeepClone();
@@ -96,14 +111,17 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
         var revision = $"{app}--{(string?)properties["template"]!["revisionSuffix"] ?? "0000001"}";
         Do("start " + revision);
         revisions[app][revision] = true;
-        images[revision] = (string)properties["template"]!["containers"]![0]!["image"]!;
+        var container = properties["template"]!["containers"]![0]!;
+        images[revision] = (string)container["image"]!;
+        needs[revision] = [.. container["env"]!.AsArray().Select(row => (string?)row!["secretRef"]).OfType<string>()];
         properties["latestRevisionName"] = revision;
     }
 
     private JsonObject Revision(string app, string revision)
     {
         var active = revisions[app][revision];
-        var healthy = active && !images[revision].Contains("broken") && !images[revision].Contains("silent");
+        var secrets = apps[app]["properties"]!["configuration"]!["secrets"]!.AsArray().Select(secret => (string)secret!["name"]!);
+        var healthy = active && !needs[revision].Except(secrets).Any() && !images[revision].Contains("broken") && !images[revision].Contains("silent");
         return new()
         {
             ["name"] = revision,

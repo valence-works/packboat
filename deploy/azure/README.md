@@ -120,7 +120,7 @@ An administrator registers these resource providers in the subscription once, be
 
 A portal with its own identity (`Azure:ReaderClientId` and `Azure:ReaderPrincipalId`) gets **Key Vault Secrets Officer** on each environment's Key Vault, because it writes the secret values that people type. [Decision 0021](../../docs/product/decisions/0021-azure-rollout.md) explains the rollout.
 
-Applications can use public images. For a private Azure container registry, give the environment's identity (its name ends in `-apps`) the role **AcrPull** on that registry.
+Applications can use public images. For a private Azure container registry, give the environment's identity (its name ends in `-apps`) pull access on that registry: **Container Registry Repository Reader** for a registry that Packboat created or that uses repository permissions, and **AcrPull** for any other. Azure ignores AcrPull on the first kind.
 
 An environment costs money without any app: Azure bills a load balancer and at least one public IP address. Packboat doesn't remove environments yet. To remove one by hand, delete only the resources whose tag `packboat-environment` has its ID. Other environments and registries of the same connection share the resource group, so don't delete the group while they are in use. Azure keeps the name of a deleted Key Vault reserved until its retention period ends.
 

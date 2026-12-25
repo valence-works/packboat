@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Azure.Core;
 using Nuplane.Portal.Persistence;
 using Nuplane.Portal.Worker;
@@ -29,13 +30,15 @@ public sealed class AzureApplicationTests
     [Fact]
     public void Azure_accepts_the_names()
     {
-        var definition = Guid.NewGuid();
+        var (environment, definition) = (Guid.NewGuid(), Guid.NewGuid());
         foreach (var (application, service) in new[] { ("Orders", "web"), ("1st shop", "web"), ("Zoë’s very long application name", "a-service-with-a-long-name"), ("—", "9") })
         {
-            Assert.Matches(@"\A[a-z](?!.*--)[a-z0-9-]{0,30}[a-z0-9]\z", AzureApplication.AppName(definition, application, service));
+            Assert.Matches(@"\A[a-z](?!.*--)[a-z0-9-]{0,30}[a-z0-9]\z", AzureApplication.AppName(environment, definition, application, service));
             Assert.Matches(@"\A[0-9a-zA-Z-]{1,127}\z", AzureApplication.SecretName(definition, service, "ConnectionStrings__" + new string('X', 100)));
         }
-        Assert.NotEqual(AzureApplication.AppName(definition, "Orders", "web"), AzureApplication.AppName(Guid.NewGuid(), "Orders", "web"));
+        Assert.NotEqual(AzureApplication.AppName(environment, definition, "Orders", "web"), AzureApplication.AppName(environment, Guid.NewGuid(), "Orders", "web"));
+        // Environments of one cloud connection share a resource group, and Azure allows a name once per group.
+        Assert.NotEqual(AzureApplication.AppName(environment, definition, "Orders", "web"), AzureApplication.AppName(Guid.NewGuid(), definition, "Orders", "web"));
         Assert.NotEqual(AzureApplication.SecretName(definition, "web", "A_B"), AzureApplication.SecretName(definition, "web", "A__B"));
     }
 
@@ -50,6 +53,7 @@ public sealed class AzureApplicationRolloutTests
     private readonly SimulatedContainerApps azure = new();
     private readonly Guid definition = Guid.NewGuid(), environment = Guid.NewGuid();
     private readonly List<AzureApplicationProgress> reports = [];
+    private AzureRolloutPace pace = new(TimeSpan.FromMilliseconds(1), TimeSpan.FromMilliseconds(200), TimeSpan.FromSeconds(10), TimeProvider.System);
     private static CancellationToken Stop => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -80,7 +84,7 @@ public sealed class AzureApplicationRolloutTests
             $"start {second.Revision(api)}", $"start {second.Revision(web)}", $"traffic {second.Revision(api)}", $"traffic {second.Revision(web)}",
             $"stop {first.Revision(api)}", $"stop {first.Revision(web)}"], azure.Log);
         // The previous version needs its own value when it starts again.
-        Assert.Equal(["https://vault.example/secrets/key/2", "https://vault.example/secrets/key/1"],
+        Assert.Equal(["https://vault.example/secrets/key/1", "https://vault.example/secrets/key/2"],
             azure.Apps["orders-web"]["properties"]!["configuration"]!["secrets"]!.AsArray().Select(secret => (string)secret!["keyVaultUrl"]!));
 
         await RunAsync(AzureApplicationAction.Rollback, first, second);
@@ -136,21 +140,113 @@ public sealed class AzureApplicationRolloutTests
     }
 
     [Fact]
-    public async Task A_switch_that_Azure_refuses_halfway_is_undone()
+    public async Task The_public_address_opens_only_when_every_service_is_healthy()
+    {
+        bool Open() => (bool)azure.Apps["orders-web"]["properties"]!["configuration"]!["ingress"]!["external"]!;
+        var broken = Release();
+        broken = broken with { Services = [broken.Services[1], broken.Services[0] with { Image = "docker.io/library/broken@sha256:0" }] };
+        var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, broken, null));
+        Assert.EndsWith("Nothing is live yet.", error.Message);
+        Assert.False(Open());
+        Assert.Empty(azure.Active("orders-web"));
+        await RunAsync(AzureApplicationAction.Deploy, Release(), null);
+        Assert.True(Open());
+    }
+
+    [Fact]
+    public async Task A_rollback_after_a_failed_update_still_has_its_own_secret()
+    {
+        var (first, second) = (Release(), Release(secret: "2"));
+        await RunAsync(AzureApplicationAction.Deploy, first, null);
+        await RunAsync(AzureApplicationAction.Deploy, second, first);
+        await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, Release("broken", "3"), second));
+        await RunAsync(AzureApplicationAction.Rollback, first, second);
+        Assert.Equal(first.Revision(first.Services[1]), azure.Serving("orders-web"));
+
+        // Somebody removed the secret from the app, so it has to come back before the old revision starts.
+        azure.Apps["orders-web"]["properties"]!["configuration"]!["secrets"] = new JsonArray();
+        await RunAsync(AzureApplicationAction.Rollback, second, first);
+        Assert.Equal(second.Revision(second.Services[1]), azure.Serving("orders-web"));
+    }
+
+    [Theory]
+    [InlineData("refused", "Azure refused.")]
+    [InlineData("timeout", "Azure did not answer.")]
+    [InlineData("unexpected", "Something unexpected went wrong.")]
+    [InlineData("accepted, then failed", "No capacity.")]
+    public async Task A_switch_that_fails_halfway_is_undone(string failure, string reason)
     {
         var (first, second) = (Release(), Release());
         await RunAsync(AzureApplicationAction.Deploy, first, null);
-        azure.Before = change =>
+        var last = $"traffic {second.Revision(second.Services[1])}";
+        if (failure == "accepted, then failed") azure.Refused = last;
+        else azure.Before = change =>
         {
-            if (change == $"traffic {second.Revision(second.Services[1])}") throw new CloudOperationException("Azure refused.");
+            if (change == last) throw failure switch
+            {
+                "refused" => new CloudOperationException("Azure refused."), "timeout" => new TaskCanceledException(), _ => new InvalidOperationException()
+            };
         };
         var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, second, first));
-        Assert.Contains("previous version serves again", error.Message);
+        Assert.Equal($"{reason} The switch was undone. The previous version keeps serving.", error.Message);
+        Assert.Equal(AzureServiceState.Failed, reports[^1].Services.Single(service => service.Service == "web").State);
+        Assert.Null(reports[^1].Address);
         foreach (var service in first.Services)
         {
             Assert.Equal(first.Revision(service), azure.Serving(service.App));
             Assert.Equal([first.Revision(service)], azure.Active(service.App));
         }
+    }
+
+    [Fact]
+    public async Task It_says_so_when_a_failed_switch_can_not_be_undone()
+    {
+        var (first, second) = (Release(), Release());
+        await RunAsync(AzureApplicationAction.Deploy, first, null);
+        azure.Before = change =>
+        {
+            if (change == $"traffic {second.Revision(second.Services[1])}" || change == $"traffic {first.Revision(first.Services[0])}") throw new CloudOperationException("Azure refused.");
+        };
+        var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, second, first));
+        Assert.Contains("a mix of two versions", error.Message);
+        // The new api still has visitors, so it must keep running.
+        Assert.Contains(second.Revision(second.Services[0]), azure.Active("orders-api"));
+    }
+
+    [Fact]
+    public async Task An_old_version_that_can_not_be_stopped_does_not_fail_a_finished_switch()
+    {
+        var (first, second) = (Release(), Release());
+        await RunAsync(AzureApplicationAction.Deploy, first, null);
+        azure.Before = change => { if (change.StartsWith("stop", StringComparison.Ordinal)) throw new CloudOperationException("Azure refused."); };
+        Assert.NotNull((await RunAsync(AzureApplicationAction.Deploy, second, first)).Address);
+        azure.Before = null;
+        var third = Release();
+        await RunAsync(AzureApplicationAction.Deploy, third, second);
+        Assert.Equal([third.Revision(third.Services[1])], azure.Active("orders-web"));
+    }
+
+    [Fact]
+    public async Task A_rollout_that_takes_too_long_stops_and_changes_nothing()
+    {
+        var first = Release();
+        await RunAsync(AzureApplicationAction.Deploy, first, null);
+        pace = pace with { Patience = TimeSpan.FromHours(1), Limit = TimeSpan.FromMilliseconds(300) };
+        var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, Release("silent"), first));
+        Assert.Equal("Azure took too long. The previous version keeps serving.", error.Message);
+        Assert.Equal([first.Revision(first.Services[1])], azure.Active("orders-web"));
+    }
+
+    [Fact]
+    public async Task A_service_that_no_longer_listens_loses_its_address()
+    {
+        var first = Release();
+        var second = Release() with { Services = [first.Services[0] with { Port = null, Http = false, Readiness = null }, first.Services[1]] };
+        await RunAsync(AzureApplicationAction.Deploy, first, null);
+        await RunAsync(AzureApplicationAction.Deploy, second, first);
+        Assert.Null(azure.Apps["orders-api"]["properties"]!["configuration"]!["ingress"]);
+        await RunAsync(AzureApplicationAction.Rollback, first, second);
+        Assert.Equal(first.Revision(first.Services[0]), azure.Serving("orders-api"));
     }
 
     [Fact]
@@ -167,6 +263,36 @@ public sealed class AzureApplicationRolloutTests
         var second = Release();
         await RunAsync(AzureApplicationAction.Deploy, second, first, replace: true);
         Assert.Equal([second.Revision(second.Services[0])], azure.Active("orders-api"));
+    }
+
+    [Theory]
+    [InlineData("ingress/targetPort", "9090")]
+    [InlineData("ingress/allowInsecure", "true")]
+    [InlineData("ingress/external", "false")]
+    [InlineData("activeRevisionsMode", "\"Single\"")]
+    [InlineData("secrets", """[{ "name": "typed-in-azure" }]""")]
+    [InlineData("registries", """[{ "server": "registry.example.org" }]""")]
+    [InlineData("older revision", "")]
+    public async Task A_changed_setting_of_an_app_needs_a_new_review(string setting, string value)
+    {
+        var (first, second) = (Release(), Release());
+        await RunAsync(AzureApplicationAction.Deploy, first, null);
+        await RunAsync(AzureApplicationAction.Deploy, second, first);
+        var configuration = azure.Apps["orders-web"]["properties"]!["configuration"]!;
+        // Packboat doesn't manage custom domains, so one is not a reason to stop.
+        configuration["ingress"]!["customDomains"] = new JsonArray(new JsonObject { ["name"] = "shop.example.org" });
+        var third = Release();
+        await RunAsync(AzureApplicationAction.Deploy, third, second);
+        Assert.NotNull(configuration["ingress"]!["customDomains"]);
+
+        if (setting == "older revision") configuration["ingress"]!["traffic"]![0]!["revisionName"] = first.Revision(first.Services[1]);
+        else if (setting.Split('/') is [_, var field]) configuration["ingress"]![field] = JsonNode.Parse(value);
+        else configuration[setting] = JsonNode.Parse(value);
+        azure.Log.Clear();
+        await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, Release(), third));
+        Assert.Equal(["web"], reports[^1].Changed!);
+        Assert.Empty(azure.Log);
+        await RunAsync(AzureApplicationAction.Deploy, Release(), third, replace: true);
     }
 
     [Fact]
@@ -202,7 +328,7 @@ public sealed class AzureApplicationRolloutTests
         new AzureApplicationRollout(new ContainerApps(new(azure), Scope, new Credential(), TimeSpan.Zero), Scope, Place,
             new(definition, environment, "Orders", action, release, current, replace),
             progress => { reports.Add(progress); return Task.CompletedTask; },
-            new(TimeSpan.FromMilliseconds(1), TimeSpan.FromMilliseconds(200), TimeProvider.System)).RunAsync(ct ?? Stop);
+            pace).RunAsync(ct ?? Stop);
 
     private sealed class Credential : TokenCredential
     {

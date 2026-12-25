@@ -211,7 +211,7 @@ function Deployed({ row, canManage, pending, update, confirm, ask, change }: {
           {row.busy ? running[operation.action] + (operation.action === 'Deploy' && operation.version ? ` v${operation.version.version}` : '') : operation.status === 'Failed' ? 'Last change failed' : 'Deployed'}</StatusBadge></span>
       </div>
       {row.address && <div><a className="pc-text" target="_blank" rel="noreferrer" href={row.address}>{row.address} ↗</a></div>}
-      {operation.status === 'Failed' && <p className="notice">{failed[operation.action]}. {operation.error}{current && operation.action !== 'Remove' && ` v${current.version.version} still serves visitors.`}</p>}
+      {operation.status === 'Failed' && <p className="notice">{failed[operation.action]}. {operation.error}</p>}
       {row.busy && <p>This usually takes a few minutes. You can leave this page.</p>}
       {details && <ul className="ws-services" aria-label="Services">{operation.services.map(service => <li key={service.service} className="pa-row">
         <div><strong>{service.service}</strong>{service.detail && <> <small>{service.detail}</small></>}</div>

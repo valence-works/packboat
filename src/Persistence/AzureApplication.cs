@@ -25,7 +25,9 @@ public sealed record AzureVariable(string Name, string Value);
 public sealed record AzureSecret(string Name, string Id)
 {
     /// <summary>A Container App shares its secrets between revisions, so each version of a value needs a name of its own.</summary>
-    public string Key => "s-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Id)))[..20];
+    public string Key => Prefix + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Id)))[..20];
+    public static bool IsKey(string? name) => name?.StartsWith(Prefix, StringComparison.Ordinal) == true;
+    private const string Prefix = "s-";
 }
 
 public enum AzureApplicationAction { Deploy, Rollback, Remove }
@@ -46,10 +48,10 @@ public static class AzureApplication
     /// <summary>Which application in which environment an operation is about. One operation at a time can be active on it.</summary>
     public static string Target(Guid organization, Guid environment, Guid definition) => $"{organization:N}/azure/{environment:D}/{definition:D}";
 
-    /// <summary>Azure allows 32 characters and one app of a name per environment. The key keeps equal service names of two applications apart.</summary>
-    public static string AppName(Guid definition, string application, string service)
+    /// <summary>Azure allows 32 characters and one app of a name per resource group, which environments share. The key keeps them apart.</summary>
+    public static string AppName(Guid environment, Guid definition, string application, string service)
     {
-        var key = Hash($"{definition:N}/{service}")[..6];
+        var key = Hash($"{environment:N}/{definition:N}/{service}")[..6];
         var name = Regex.Replace(application.ToLowerInvariant() + "-" + service, "[^a-z0-9]+", "-").Trim('-');
         if (!char.IsAsciiLetter(name[0])) name = "a-" + name;
         return name[..Math.Min(name.Length, 25)].Trim('-') + "-" + key;

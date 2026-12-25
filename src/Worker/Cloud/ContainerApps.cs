@@ -7,7 +7,7 @@ using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal.Worker;
 
-/// <summary>The Container Apps calls that a rollout needs. A change returns when Azure has finished it.</summary>
+/// <summary>The Container Apps calls that a rollout needs. A change returns when Azure is done with it.</summary>
 internal sealed class ContainerApps(HttpClient http, AzureCloudScope scope, TokenCredential credential, TimeSpan interval)
 {
     private static readonly TokenRequestContext Arm = new(["https://management.azure.com/.default"]);
@@ -32,20 +32,13 @@ internal sealed class ContainerApps(HttpClient http, AzureCloudScope scope, Toke
         return apps;
     }
 
-    public async Task PutAsync(string app, JsonObject body, CancellationToken ct)
-    {
-        using var response = await SendAsync(HttpMethod.Put, Url($"{Apps}/{app}"), body, ct);
-        await RequireAsync(response, $"create {app}", ct);
-        await SettleAsync(app, ct);
-    }
+    /// <returns>Why Azure could not finish what it had accepted, or null.</returns>
+    public Task<string?> PutAsync(string app, JsonObject body, CancellationToken ct) => ChangeAsync(HttpMethod.Put, app, body, $"create {app}", ct);
 
-    public async Task PatchAsync(string app, JsonObject properties, CancellationToken ct)
-    {
-        var body = new JsonObject { ["location"] = scope.Location, ["properties"] = properties };
-        using var response = await SendAsync(HttpMethod.Patch, Url($"{Apps}/{app}"), body, ct);
-        await RequireAsync(response, $"change {app}", ct);
-        await SettleAsync(app, ct);
-    }
+    /// <summary>Changes only the given properties. Azure keeps the others.</summary>
+    /// <returns>Why Azure could not finish what it had accepted, or null.</returns>
+    public Task<string?> PatchAsync(string app, JsonObject properties, CancellationToken ct) =>
+        ChangeAsync(HttpMethod.Patch, app, new() { ["location"] = scope.Location, ["properties"] = properties }, $"change {app}", ct);
 
     public async Task DeleteAsync(string app, CancellationToken ct)
     {
@@ -68,13 +61,34 @@ internal sealed class ContainerApps(HttpClient http, AzureCloudScope scope, Toke
         await RequireAsync(response, $"{(active ? "start" : "stop")} {revision}", ct);
     }
 
-    private async Task SettleAsync(string app, CancellationToken ct)
+    private async Task<string?> ChangeAsync(HttpMethod method, string app, JsonObject body, string action, CancellationToken ct)
     {
+        using var response = await SendAsync(method, Url($"{Apps}/{app}"), body, ct);
+        await RequireAsync(response, action, ct);
+        string? problem = null;
+        if (response.Headers.TryGetValues("Azure-AsyncOperation", out var links) && links.First() is { } link)
+        {
+            if (!link.StartsWith("https://management.azure.com/", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Azure returned an unexpected link.");
+            while (true)
+            {
+                using var answer = await SendAsync(HttpMethod.Get, link, null, ct);
+                await RequireAsync(answer, action, ct);
+                var operation = await answer.Content.ReadFromJsonAsync<JsonObject>(ct);
+                var status = (string?)operation?["status"];
+                if (status == "Succeeded") break;
+                if (status is "Failed" or "Canceled")
+                {
+                    problem = Message(operation) ?? "Azure did not finish the change.";
+                    break;
+                }
+                await Task.Delay(interval, ct);
+            }
+        }
         while (true)
         {
             var state = (string?)(await FindAsync(app, ct))?["properties"]?["provisioningState"];
-            // A revision can fail while its app is fine. The rollout reports that with a better reason.
-            if (state is "Succeeded" or "Failed" or "Canceled") return;
+            if (state == "Succeeded") return problem;
+            if (state is "Failed" or "Canceled") return problem ?? "Azure did not finish the change.";
             await Task.Delay(interval, ct);
         }
     }
@@ -96,7 +110,13 @@ internal sealed class ContainerApps(HttpClient http, AzureCloudScope scope, Toke
             if (body is not null) request.Content = JsonContent.Create(body);
             HttpResponseMessage response;
             try { response = await http.SendAsync(request, ct); }
-            catch (HttpRequestException) when (attempt < 5) { await Task.Delay(interval, ct); continue; }
+            // The client also cancels a request that takes too long.
+            catch (Exception error) when (error is HttpRequestException or OperationCanceledException && !ct.IsCancellationRequested)
+            {
+                if (attempt >= 5) throw new CloudOperationException("Azure did not answer.");
+                await Task.Delay(interval, ct);
+                continue;
+            }
             // Every call here can be repeated. A conflict means that Azure is still busy with an earlier change of the same app.
             var again = response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.TooManyRequests || (int)response.StatusCode >= 500;
             if (!again || attempt >= 5) return response;
@@ -109,10 +129,12 @@ internal sealed class ContainerApps(HttpClient http, AzureCloudScope scope, Toke
     {
         if (response.IsSuccessStatusCode) return;
         string? reason = null;
-        try { reason = (string?)(await response.Content.ReadFromJsonAsync<JsonObject>(ct))?["error"]?["message"]; }
+        try { reason = Message(await response.Content.ReadFromJsonAsync<JsonObject>(ct)); }
         catch (Exception error) when (error is System.Text.Json.JsonException or InvalidOperationException) { }
         throw new CloudOperationException($"Azure refused to {action} (HTTP {(int)response.StatusCode}).{(reason is { Length: > 0 } ? $" {reason}" : "")}");
     }
+
+    private static string? Message(JsonObject? answer) => (string?)answer?["error"]?["message"];
 
     private const string Version = "api-version=2025-01-01";
     private static string Url(string path) => $"https://management.azure.com{path}?{Version}";

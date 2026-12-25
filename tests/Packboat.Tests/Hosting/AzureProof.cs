@@ -128,7 +128,7 @@ public sealed class AzureApplicationProof(ITestOutputHelper output) : AzureProof
 
     private async Task<AzureRelease> ReleaseAsync(string message)
     {
-        string App(string service) => AzureApplication.AppName(definition, "Proof", service);
+        string App(string service) => AzureApplication.AppName(Input.EnvironmentId, definition, "Proof", service);
         var api = new AzureService("api", App("api"), "docker.io/stefanprodan/podinfo:6.7.1", 9898, true, "/readyz", false, [], []);
         var cache = new AzureService("cache", App("cache"), "docker.io/library/redis:7-alpine", 6379, false, null, false, [], []);
         string To(AzureService provider, string format) => AzureApplication.Address(new("web", provider.Name, "X", format, provider.Port), provider, environment.Domain);

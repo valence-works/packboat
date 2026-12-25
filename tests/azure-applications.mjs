@@ -135,7 +135,7 @@ export async function proveAzureApplications({ owner, outsider, org, portalUrl, 
   await button('Deploy').click()
   await card('Production').getByText('Last change failed', { exact: true }).waitFor()
   await card('Production').getByText('web did not become healthy. Exit code 134.', { exact: false }).waitFor()
-  await card('Production').getByText('v2 still serves visitors.', { exact: false }).waitFor()
+  await card('Production').getByText('The previous version keeps serving.', { exact: false }).waitFor()
   assert.equal((await deployed()).address, address)
   await screen('failed')
 

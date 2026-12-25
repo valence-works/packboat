@@ -69,7 +69,7 @@ internal sealed class FixtureRegistryProvider(IConfiguration configuration, Fixt
         {
             await report(new([.. input.Release.Services.Select(service => service == broken
                 ? new AzureServiceProgress(service.Name, AzureServiceState.Failed, "Exit code 134.") : new(service.Name, AzureServiceState.Healthy))]));
-            throw new CloudOperationException($"{broken.Name} did not become healthy. Exit code 134.");
+            throw new CloudOperationException($"{broken.Name} did not become healthy. Exit code 134. The previous version keeps serving.");
         }
         var site = input.Release.Services.FirstOrDefault(service => service.Public);
         return All(AzureServiceState.Serving) with { Address = site is null ? null : $"https://{site.App}.{environment.Domain}/" };

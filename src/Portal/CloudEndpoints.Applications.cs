@@ -50,7 +50,7 @@ internal static partial class CloudEndpoints
     private static async Task<IResult> ReadApplicationsAsync(Guid org, PortalDb db, HttpContext http, CloudConnections connections, CancellationToken ct)
     {
         var places = await PlacesAsync(org, db, connections, ct);
-        var operations = (await Operations(db, org, CloudOperationKind.Application).ToListAsync(ct)).ToLookup(row => row.Target);
+        var operations = (await Telling(db, org).ToListAsync(ct)).ToLookup(row => row.Target);
         return Results.Ok(new
         {
             CanManage = BerthEndpoints.CanManage(http),
@@ -101,7 +101,16 @@ internal static partial class CloudEndpoints
     private static async Task<ApplicationState> StateAsync(PortalDb db, Guid org, Guid environment, Guid definition, CancellationToken ct)
     {
         var target = AzureApplication.Target(org, environment, definition);
-        return ApplicationState.From(await Operations(db, org, CloudOperationKind.Application).Where(row => row.Target == target).ToListAsync(ct));
+        return ApplicationState.From(await Telling(db, org).Where(row => row.Target == target).ToListAsync(ct));
+    }
+
+    /// <summary>The operations that say what an application does now: its last one, and its last success.</summary>
+    private static IQueryable<CloudOperation> Telling(PortalDb db, Guid org)
+    {
+        var all = db.CloudOperations.Where(row => row.OrganizationId == org && row.Kind == CloudOperationKind.Application);
+        return Operations(db, org, CloudOperationKind.Application).Where(row =>
+            !all.Any(later => later.Target == row.Target && later.RequestedUtc > row.RequestedUtc) || row.Status == CloudOperationStatus.Succeeded &&
+            !all.Any(later => later.Target == row.Target && later.Status == CloudOperationStatus.Succeeded && later.RequestedUtc > row.RequestedUtc));
     }
 
     private static async Task<IResult> ReviewApplicationAsync(Guid org, ApplicationReview request, HttpContext http, PortalDb db, CloudConnections connections,
@@ -143,7 +152,7 @@ internal static partial class CloudEndpoints
         }
 
         var site = request.Private ? null : request.Site ?? AzureReleasePlan.Site(saved.Definition, state.Current);
-        var release = AzureReleasePlan.Build(saved with { Definition = resolved.Definition }, settings?.Version, site, state.Known, place.Azure.Domain, images);
+        var release = AzureReleasePlan.Build(saved with { Definition = resolved.Definition }, settings?.Version, site, state.Known, place.Id, place.Azure.Domain, images);
         var secrets = AzureReleasePlan.Secrets(saved.Definition, release);
         var input = new AzureApplicationInput(version.Id, place.Id, release.Name, AzureApplicationAction.Deploy, release, state.Current, request.Replace);
         return Results.Ok(new
