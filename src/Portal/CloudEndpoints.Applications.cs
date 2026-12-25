@@ -126,7 +126,8 @@ internal static partial class CloudEndpoints
         if (place.Azure.StorageAccount is null && saved.Definition.Services.FirstOrDefault(service => service.Mount is not null) is { } keeper)
             return Invalid($"{keeper.Name} keeps files, and {place.Name} was created before Packboat had file storage in Azure. Create a new environment.");
         if (place.Azure.Databases is null && saved.Definition.Resources.Length > 0)
-            return Invalid($"This version needs a PostgreSQL database, and {place.Name} has no server for it. A workspace owner can add one under Environments.");
+            return Invalid(place.Azure.StorageAccount is null ? $"This version needs a PostgreSQL database, and {place.Name} was created before Packboat had databases in Azure. Create a new environment."
+                : $"This version needs a PostgreSQL database, and {place.Name} has no server for it. A workspace owner can add one under Environments.");
         var settings = await OciRuntimeEndpoints.LoadSettings(org, version.Id, place.Id, null, db, ct);
         var resolved = (settings?.Settings ?? ApplicationSettings.Empty).Resolve(saved.Definition);
         if (resolved.Missing is { Length: > 0 } missing) return Invalid($"No value for {string.Join(", ", missing)}. Add it under Environment values for {place.Name}.");
@@ -157,7 +158,7 @@ internal static partial class CloudEndpoints
         }
 
         var site = request.Private ? null : request.Site ?? AzureReleasePlan.Site(saved.Definition, state.Current);
-        var release = AzureReleasePlan.Build(saved with { Definition = resolved.Definition }, settings?.Version, site, state.Known, place.Id, place.Azure.Domain, images, place.Azure.Databases?.Host);
+        var release = AzureReleasePlan.Build(saved with { Definition = resolved.Definition }, settings?.Version, site, state.Known, place.Id, place.Azure.Domain, images, place.Azure.Databases?.Host, state.Current);
         var secrets = AzureReleasePlan.Secrets(saved.Definition, release);
         var input = new AzureApplicationInput(version.Id, place.Id, release.Name, AzureApplicationAction.Deploy, release, state.Current, request.Replace, state.Failed);
         return Results.Ok(new

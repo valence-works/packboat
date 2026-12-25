@@ -32,16 +32,20 @@ internal static class AzureReleasePlan
 
     /// <param name="known">The last release that Packboat tried in this environment. App names and secret values carry over from it.</param>
     /// <param name="images">The AMD64 image of each service.</param>
+    /// <param name="current">What serves now. A failed attempt after it may have left out a service or its database.</param>
     /// <returns>The release, without the secrets that have no value yet.</returns>
     public static AzureRelease Build(SavedDefinition saved, int? settings, string? site, AzureRelease? known, Guid environment, string domain,
-        IReadOnlyDictionary<string, string> images, string? databaseHost = null)
+        IReadOnlyDictionary<string, string> images, string? databaseHost = null, AzureRelease? current = null)
     {
         var definition = saved.Definition;
         var id = saved.Reference.Id;
         var services = new Dictionary<string, AzureService>();
         foreach (var spec in ProvidersFirst(definition))
         {
-            var before = known?.Services.FirstOrDefault(service => service.Name == spec.Name);
+            var serving = current?.Services.FirstOrDefault(service => service.Name == spec.Name);
+            var before = known?.Services.FirstOrDefault(service => service.Name == spec.Name) ?? serving;
+            // The version that serves signs in with this password, so a new version must never replace it.
+            var stored = before?.Database is null ? serving : before;
             var links = definition.Connections.Where(link => link.Consumer == spec.Name && link.Binding is null)
                 .Select(link => new AzureVariable(link.Variable, AzureApplication.Address(link, services[link.Provider], domain)));
             var app = before?.App ?? AzureApplication.AppName(environment, id, definition.Name, spec.Name);
@@ -50,23 +54,22 @@ internal static class AzureReleasePlan
             if (definition.Connections.FirstOrDefault(link => link.Consumer == spec.Name && link.Binding is not null)?.Binding is { Prefix: var prefix })
             {
                 // PostgreSQL reads a name with a hyphen only in quotes.
-                database = new(before?.Database?.Name ?? app.Replace('-', '_'), prefix + "PASSWORD");
+                database = new(stored?.Database?.Name ?? app.Replace('-', '_'), prefix + "PASSWORD");
                 links = links.Concat([new(prefix + "HOST", databaseHost!), new(prefix + "DATABASE", database.Name), new(prefix + "USER", database.Name)]);
                 secrets = secrets.Append(database.Password);
             }
             services.Add(spec.Name, new(spec.Name, app, images[spec.Name],
                 spec.Port, spec.Path is not null, spec.Readiness, spec.Name == site,
                 [.. spec.Settings.Where(setting => !setting.Secret).Select(setting => new AzureVariable(setting.Name, setting.Value!)), .. links],
-                [.. secrets.Select(name => Saved(before, name, database)).OfType<AzureSecret>()],
+                [.. secrets.Select(name => name == database?.Password ? Password(stored, name) : before?.Secrets.FirstOrDefault(secret => secret.Name == name)).OfType<AzureSecret>()],
                 spec.Mount is { } path ? new(path, before?.Folder?.Share ?? app) : null, database));
         }
         return new(Guid.NewGuid(), saved.Reference, definition.Name, settings, [.. services.Values]);
     }
 
-    // The setting may get another name, but the password stays: the version that still serves signs in with it.
-    private static AzureSecret? Saved(AzureService? before, string name, AzureDatabase? database) =>
-        name == database?.Password && before?.Database is { } old && before.Secrets.FirstOrDefault(secret => secret.Name == old.Password) is { } password
-            ? password with { Name = name } : before?.Secrets.FirstOrDefault(secret => secret.Name == name);
+    // The setting may have another name now.
+    private static AzureSecret? Password(AzureService? stored, string name) =>
+        stored?.Database is { } database && stored.Secrets.FirstOrDefault(secret => secret.Name == database.Password) is { } password ? password with { Name = name } : null;
 
     public static AzureSecretSlot[] Secrets(ApplicationDefinition definition, AzureRelease release) =>
         [.. from service in definition.Services from setting in service.Settings where setting.Secret

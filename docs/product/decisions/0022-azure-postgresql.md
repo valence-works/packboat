@@ -4,7 +4,7 @@
 
 ## Decision
 
-An owner adds a PostgreSQL server when they create an environment, or later to one that is ready. The applications in that environment share the server. Each service that needs PostgreSQL gets a database of its own and a login that can use only that database, the same as on a local Docker target.
+An owner adds a PostgreSQL server when they create an environment, or later to one that is ready. Environments from before Packboat had file storage in Azure can't get one, because their network would have to change. The applications in that environment share the server. Each service that needs PostgreSQL gets a database of its own and a login that can't open the database of another service, the same as on a local Docker target.
 
     Environments → Add PostgreSQL → the plan, and what it costs → Approve and create
     Applications → Azure → Review → "Uses its own PostgreSQL database …" → Deploy
@@ -26,7 +26,7 @@ The approved design said one database per application. It became one per service
 - A rollback doesn't undo changes to tables. Azure keeps backups for 7 days and restores them to a new server, which is work for an administrator.
 - One server can go down for all applications of its environment. There is no standby server.
 - MongoDB is refused in the review. Azure's own service for it behaves differently from the image.
-- Azure bills the server for as long as it exists. Packboat always asks for the smallest size (Standard_B1ms, 32 GB). Azure refuses that size for some subscriptions in some regions, and only says so after a minute. Its list of sizes doesn't predict it. The page then shows Azure's reason, and the way out is a cloud connection in another region. Choosing a size comes later.
+- Azure bills the server for as long as it exists. Packboat always asks for the smallest size (Standard_B1ms, 32 GB). Azure refuses that size for some subscriptions in some regions, and only says so after a minute. Its list of sizes doesn't predict it. The page then shows Azure's reason, and the way out is a cloud connection in another region. The network of the server exists by then, so the same environment can't continue without PostgreSQL. A new one with another name can. Choosing a size comes later.
 - The server is in the same region as the environment, so a query doesn't cross regions.
 
 ## Evidence

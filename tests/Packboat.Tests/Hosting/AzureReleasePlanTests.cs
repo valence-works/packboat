@@ -93,9 +93,15 @@ public sealed class AzureReleasePlanTests
         // The serving version still signs in with this password, so another prefix must not replace it.
         var moved = Build(stored with { Connections = [new("web", "store", "SQL_HOST", "host", null, new("SQL_", "main"))] }, release).Services.Single(service => service.Name == "web");
         Assert.Equal((web.Database.Name, web.Secrets.Single() with { Name = "SQL_PASSWORD" }), (moved.Database!.Name, moved.Secrets.Single()));
+        // Also when a failed version in between had no database, or not even the service.
+        foreach (var failed in new[] { Build(Shop, release), Build(new("Other", [Cache], [], []), release, null) })
+        {
+            var again = Build(stored, failed, current: release).Services[2];
+            Assert.Equal((web.App, web.Database, web.Secrets.Single()), (again.App, again.Database, again.Secrets.Single()));
+        }
     }
 
-    private static AzureRelease Build(ApplicationDefinition definition, AzureRelease? known = null, string? site = "web") =>
-        AzureReleasePlan.Build(new(new(Definition, 1), definition), null, site, known, Place, Domain, definition.Services.ToDictionary(service => service.Name, service => service.Name + "@sha256:0"), "db.example");
+    private static AzureRelease Build(ApplicationDefinition definition, AzureRelease? known = null, string? site = "web", AzureRelease? current = null) =>
+        AzureReleasePlan.Build(new(new(Definition, 1), definition), null, site, known, Place, Domain, definition.Services.ToDictionary(service => service.Name, service => service.Name + "@sha256:0"), "db.example", current);
     private static ImageIdentity Image(string name) => new("docker.io", "library/" + name, "sha256:" + new string('0', 64));
 }

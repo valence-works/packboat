@@ -121,7 +121,8 @@ export async function proveAzureEnvironment({ owner, outsider, org, portalUrl, d
   await add()
   await button('Approve and create').click()
   await row('Production').getByText('It has a PostgreSQL server.', { exact: false }).waitFor()
-  assert.equal(await button('Add PostgreSQL').count(), 1, 'Only Staging has none')
+  assert.equal(await button('Add PostgreSQL').count(), 0, 'Staging stands for the environments that can not get one')
+  assert.match((await (await post(owner, `/${created.id}/postgres`)).json()).error, /created before Packboat had databases/)
   assert.equal((await post(owner, `/${(await read()).operations[0].id}/postgres`)).status(), 409)
   assert.equal((await environments()).length, 2)
 
@@ -138,6 +139,22 @@ export async function proveAzureEnvironment({ owner, outsider, org, portalUrl, d
   await row('Refused').getByRole('button', { name: 'Stop trying', exact: true }).click()
   await row('Refused').waitFor({ state: 'detached' })
   assert.ok(await page.getByRole('heading', { name: 'Azure', exact: true }).evaluate(item => item === document.activeElement), 'The keyboard position was lost')
+
+  // A failed attempt may have left a part of the server behind, which a plan without one would have to delete.
+  const attempt = async postgres => {
+    assert.equal((await post(owner, '', { connectionId, name: 'Oversized', postgres })).status(), 202)
+    await until(async () => (await read()).operations[0].status === 'ReadyToApply', 'The plan did not arrive')
+    return (await read()).operations[0].id
+  }
+  assert.equal((await post(owner, `/${await attempt(true)}/discard`)).status(), 202, 'A plan that nobody approved leaves nothing behind')
+  assert.equal((await post(owner, `/${await attempt(false)}/discard`)).status(), 202)
+  const oversized = await attempt(true)
+  assert.equal((await post(owner, `/${oversized}/apply`)).status(), 202)
+  await until(async () => (await read()).operations[0].status === 'Failed', 'The attempt did not fail')
+  assert.equal((await post(owner, `/${oversized}/abandon`)).status(), 202)
+  const without = await post(owner, '', { connectionId, name: 'Oversized' })
+  assert.equal(without.status(), 409)
+  assert.match((await without.json()).error, /already started on a PostgreSQL server/)
 
   // Renaming releases the name, and a new environment must not reuse the old one's resources.
   assert.equal((await context.request.put(`${system}/environments/${staging.id}`, { data: { name: 'Acceptance', expectedRevision: staging.revision },

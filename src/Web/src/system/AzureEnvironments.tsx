@@ -6,7 +6,7 @@ type Connection = { id: string; name: string; account: string; group: string; re
 type Setup = {
   id: string; environmentId: string; name: string; status: 'PreviewQueued' | 'ReadyToApply' | 'ApplyQueued' | 'Succeeded' | 'Failed'
   connectionId: string; scopeChanged: boolean; description?: string; error?: string; domain?: string
-  postgres: boolean; adds: boolean
+  postgres: boolean; canAddPostgres: boolean; adds: boolean
   resources?: { kind: string; name: string }[]
 }
 type State = { connections: Connection[]; unassigned: string[]; operations: Setup[] }
@@ -108,7 +108,7 @@ export function AzureEnvironments({ organization, token, onReady }: { organizati
           <StatusBadge tone={badges[row.status][0]}>{badges[row.status][1]}</StatusBadge></div>
         {row.status === 'ApplyQueued' && <p className="text-sm text-muted">This usually takes several minutes. You can leave this page.</p>}
         {row.domain && <p className="text-sm text-muted wrap-anywhere">Apps get an address under <code>{row.domain}</code>.{row.postgres && ' It has a PostgreSQL server.'}</p>}
-        {row.status === 'Succeeded' && !row.postgres && place && !row.scopeChanged &&
+        {row.canAddPostgres && place && !row.scopeChanged &&
           <button type="button" className="secondary justify-self-start" disabled={pending} onClick={() => void send(`/${row.id}/postgres`)}>Add PostgreSQL</button>}
         {row.status === 'ReadyToApply' && <>
           {row.scopeChanged ? <p className="notice">The Azure connection changed after this plan was made. Discard it and request a new one.</p> : <>

@@ -22,7 +22,7 @@ Each service of an application is one Container App in the environment. An appli
 
 A service that keeps a folder gets an Azure Files share of its own. The share belongs to the environment and stays when somebody removes the application, so a new deployment of the same application finds its files again.
 
-- **Every update and rollback starts with a snapshot of the share.** The new version may change files that the old one can't read. Packboat keeps the last 20 snapshots of its own and leaves those of people alone. Restoring one happens in Azure. A rollback never brings old files back by itself.
+- **Every update and rollback starts with a snapshot of the share,** and so does a deployment that finds files from before a removal. The new version may change files that the old one can't read. Packboat keeps the last 20 snapshots of its own and leaves those of people alone. Restoring one happens in Azure. A rollback never brings old files back by itself.
 - **Only the environment's subnet reaches the storage account.** Packboat creates the shares through Azure's management API, which the account's firewall doesn't cover.
 - **Container Apps signs in with the account's key.** Signing in with an identity isn't in the stable version of Azure's API. The worker asks Azure for the key at each deployment and hands it to the environment. Packboat doesn't store it.
 - During an update the old and new version use the same files for a moment.

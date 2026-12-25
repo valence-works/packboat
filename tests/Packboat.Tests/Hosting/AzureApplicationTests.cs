@@ -363,8 +363,13 @@ public sealed class AzureApplicationRolloutTests
         await RunAsync(AzureApplicationAction.Rollback, first, second);
         Assert.Equal(2, azure.Shares["orders-web"].Count);
 
+        // The files stay when the application goes. A new deployment finds them, and may change them too.
+        var current = Keeping();
+        await RunAsync(AzureApplicationAction.Remove, null, first);
+        await RunAsync(AzureApplicationAction.Deploy, current, null);
+        Assert.Equal(3, azure.Shares["orders-web"].Count);
+
         // Azure stops making snapshots at 200, so the oldest ones go.
-        var current = first;
         for (var update = 0; update < 20; update++)
         {
             var next = Keeping();
@@ -373,11 +378,6 @@ public sealed class AzureApplicationRolloutTests
         }
         Assert.Equal(20, azure.Shares["orders-web"].Count);
         Assert.DoesNotContain(azure.Log, change => change.Contains("orders-api") && change.StartsWith("snapshot", StringComparison.Ordinal));
-
-        // The files stay when the application goes, and a new deployment finds them.
-        await RunAsync(AzureApplicationAction.Remove, null, current);
-        await RunAsync(AzureApplicationAction.Deploy, Keeping(), null);
-        Assert.Equal(20, azure.Shares["orders-web"].Count);
     }
 
     [Fact]
