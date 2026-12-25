@@ -81,7 +81,7 @@ export default function Applications({ organization, route, token, navigate, web
         if (values && access.canManage) {
           // Values belong to the saved application. Don't wait for the runner.
           if (signal.aborted) return
-          setSources(access);setTargetError('');setError('')
+          setSources(access);setCoverage('editor');setTargetError('');setError('')
           return
         }
         const observe = access.enabled
@@ -166,7 +166,12 @@ export default function Applications({ organization, route, token, navigate, web
     }
   }, [removing, items, id, navigate, organization.id])
 
-  useEffect(() => setLeaving(undefined),[id,route.view,draft])
+  useEffect(() => setLeaving(undefined),[id,route.view])
+  useEffect(() => {
+    if (draft || !leaving) return
+    setLeaving(undefined)
+    asked.current?.focus()
+  },[draft])
 
   const running = operating ? items?.filter(item => item.receipt.application.definition?.id === operating) : undefined
   const selected = running ? running[0] : id ? items?.find(item => item.receipt.application.id === (editing ?? id)) : undefined

@@ -90,6 +90,7 @@ export async function proveValues({page,owner,other,org,portalUrl,root,post,imag
   await page.getByRole('alertdialog').waitFor()
   await button('Discard changes to Staging').click()
   await page.getByRole('alertdialog').waitFor({state:'detached'})
+  assert.equal(await page.evaluate(()=>document.activeElement?.textContent),'Operate')
   await button('Remove MERCHANT from Staging').click()
   await button('Save Staging').click()
   await page.getByText('Staging values v2 saved. Deploy to apply them.',{exact:true}).waitFor()
