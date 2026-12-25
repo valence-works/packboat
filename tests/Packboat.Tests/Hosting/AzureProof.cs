@@ -172,7 +172,7 @@ public sealed class AzureApplicationProof(ITestOutputHelper output) : AzureProof
             var database = App("stats").Replace('-', '_');
             services = [.. services, new("stats", App("stats"), "docker.io/grafana/grafana:12.3.0", 3000, true, "/api/health", false,
                 [new("GF_DATABASE_TYPE", "postgres"), new("GF_DATABASE_HOST", server.Host), new("GF_DATABASE_NAME", database), new("GF_DATABASE_USER", database), new("GF_DATABASE_SSL_MODE", "require")],
-                [new("GF_DATABASE_PASSWORD", password)], Database: new(database, "GF_DATABASE_PASSWORD"))];
+                [new("GF_DATABASE_PASSWORD", password)], Database: new(database, "GF_DATABASE_PASSWORD", null, password, password))];
         }
         return new(Guid.NewGuid(), new(definition, 1), "Proof", null, [.. services,
             new("web", App("web"), "docker.io/stefanprodan/podinfo:6.7.1", 9898, true, "/readyz", true,

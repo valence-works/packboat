@@ -50,6 +50,14 @@ public sealed class ResourceBindingTests
         Check(Binding.ValidInput());
         Check(!(Binding with { Scope = "other/db" }).ValidInput());
         Check(!(Binding with { Prefix = "BAD=" }).ValidInput());
+        Check(!(Binding with { ConnectionString = "BAD=" }).ValidInput());
+    }
+
+    [Fact]
+    public void A_program_can_also_get_the_complete_connection_string()
+    {
+        var whole = (Binding with { ConnectionString = "Site__Connection" }).Variables("db", "pass")[^1];
+        Check(whole == new ContainerVariable("Site__Connection", $"Host=db;Database={Binding.Database};Username={Binding.Username};Password=pass", true));
     }
 
     [Fact]

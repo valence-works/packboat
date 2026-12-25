@@ -47,26 +47,22 @@ internal static class AzureReleasePlan
             var app = before?.App ?? AzureApplication.AppName(environment, id, definition.Name, spec.Name);
             var secrets = spec.Settings.Where(setting => setting.Secret).Select(setting => setting.Name);
             AzureDatabase? database = null;
-            if (definition.Connections.FirstOrDefault(link => link.Consumer == spec.Name && link.Binding is not null)?.Binding is { Prefix: var prefix })
+            if (definition.Connections.FirstOrDefault(link => link.Consumer == spec.Name && link.Binding is not null)?.Binding is { Prefix: var prefix } binding)
             {
                 // PostgreSQL reads a name with a hyphen only in quotes.
-                database = new(before?.Database?.Name ?? app.Replace('-', '_'), prefix + "PASSWORD");
+                database = new(before?.Database?.Name ?? app.Replace('-', '_'), prefix + "PASSWORD", binding.ConnectionString);
                 links = links.Concat([new(prefix + "HOST", databaseHost!), new(prefix + "DATABASE", database.Name), new(prefix + "USER", database.Name)]);
-                secrets = secrets.Append(database.Password);
             }
-            services.Add(spec.Name, new(spec.Name, app, images[spec.Name],
+            var service = new AzureService(spec.Name, app, images[spec.Name],
                 spec.Port, spec.Path is not null, spec.Readiness, spec.Name == site,
                 [.. spec.Settings.Where(setting => !setting.Secret).Select(setting => new AzureVariable(setting.Name, setting.Value!)), .. links],
-                [.. secrets.Select(name => Saved(before, name, database)).OfType<AzureSecret>()],
-                spec.Mount is { } path ? new(path, before?.Folder?.Share ?? app) : null, database));
+                [.. secrets.Select(name => before?.Secrets.FirstOrDefault(secret => secret.Name == name)).OfType<AzureSecret>()],
+                spec.Mount is { } path ? new(path, before?.Folder?.Share ?? app) : null, database);
+            services.Add(spec.Name, database is not null && before?.Database is { Password: { } password, Connection: { } connection }
+                ? service.SignsInWith(password, connection) : service);
         }
         return new(Guid.NewGuid(), saved.Reference, definition.Name, settings, [.. services.Values]);
     }
-
-    // The setting may get another name, but the password stays: the version that still serves signs in with it.
-    private static AzureSecret? Saved(AzureService? before, string name, AzureDatabase? database) =>
-        name == database?.Password && before?.Database is { } old && before.Secrets.FirstOrDefault(secret => secret.Name == old.Password) is { } password
-            ? password with { Name = name } : before?.Secrets.FirstOrDefault(secret => secret.Name == name);
 
     public static AzureSecretSlot[] Secrets(ApplicationDefinition definition, AzureRelease release) =>
         [.. from service in definition.Services from setting in service.Settings where setting.Secret

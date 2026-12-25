@@ -123,10 +123,13 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
                     if (binding.Allocation is not null || binding.Id != Guid.Empty || binding.Credential != Guid.Empty ||
                         binding.GrantId is not null || binding.Requirement is not null)
                         return Invalid("Choose a private allocation for this connection.");
+                    if (binding.ConnectionString is not null && provider.ResourceKind != DatabaseProviders.Postgres.Id)
+                        return Invalid("Only PostgreSQL offers a complete connection string.");
                     var grant = grants?.GetValueOrDefault(edge.Consumer);
                     if (grant is not null && !grant.Permits(org, definition, edge.Consumer, grant.Recipient.Requirement, provider, placement?.Id))
                         return Changed();
-                    connections[i] = edge with { Binding = grant?.Bind() ?? ResourceBinding.CreatePrivate(binding.Scope, binding.Prefix, provider) };
+                    connections[i] = edge with { Binding = (grant?.Bind() ?? ResourceBinding.CreatePrivate(binding.Scope, binding.Prefix, provider)) with
+                        { ConnectionString = binding.ConnectionString } };
                 }
             }
             var edges = connections.Where(e => e.Consumer == next.Service).ToArray();

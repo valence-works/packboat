@@ -21,11 +21,22 @@ public sealed record AzureRelease(Guid Id, DefinitionReference Version, string N
 /// <param name="Folder">The files that every version of this service shares.</param>
 /// <param name="Readiness">The path that must answer before this service gets traffic. Without one, an open port is enough.</param>
 public sealed record AzureService(string Name, string App, string Image, int? Port, bool Http, string? Readiness, bool Public,
-    AzureVariable[] Variables, AzureSecret[] Secrets, AzureFolder? Folder = null, AzureDatabase? Database = null);
+    AzureVariable[] Variables, AzureSecret[] Secrets, AzureFolder? Folder = null, AzureDatabase? Database = null)
+{
+    /// <summary>Lets the program sign in to its database, through the settings that it reads.</summary>
+    public AzureService SignsInWith(string password, string connection) => this with
+    {
+        Database = Database! with { Password = password, Connection = connection },
+        Secrets = [.. Secrets, new(Database.PasswordSetting, password), .. Database.ConnectionSetting is { } name ? [new AzureSecret(name, connection)] : Array.Empty<AzureSecret>()]
+    };
+}
 /// <summary>The PostgreSQL database that one service has for itself, like on a local server.</summary>
 /// <param name="Name">The name of the database, and of the only login that can use it.</param>
-/// <param name="Password">The name of the secret in <see cref="AzureService.Secrets"/> that holds the password.</param>
-public sealed record AzureDatabase(string Name, string Password);
+/// <param name="Password">The Key Vault address of the password. Like <paramref name="Connection"/> it stays when the settings get other
+/// names, because the version that still serves signs in with it.</param>
+/// <param name="Connection">The Key Vault address of the complete connection string. It always exists, because nobody can read the
+/// password back when a later version asks for one.</param>
+public sealed record AzureDatabase(string Name, string PasswordSetting, string? ConnectionSetting = null, string? Password = null, string? Connection = null);
 /// <summary>A folder whose files outlive the containers. The share belongs to the environment and stays when the application goes.</summary>
 public sealed record AzureFolder(string Path, string Share);
 public sealed record AzureVariable(string Name, string Value);

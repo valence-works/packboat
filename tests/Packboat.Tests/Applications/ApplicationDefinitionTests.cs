@@ -32,6 +32,18 @@ public sealed class ApplicationDefinitionTests
         Check((Definition with { Services = [Service with { Settings = [new("MONGO_PASSWORD", false, "collision")] }] }).Validate() is not null);
 
     [Fact]
+    public void Only_PostgreSQL_offers_a_connection_string_and_its_setting_must_be_free()
+    {
+        string? Validate(string kind, string setting) => (Definition with { Resources = [Definition.Resources[0] with { Kind = kind }],
+            Connections = [Edge with { Binding = Edge.Binding! with { ConnectionString = setting } }] }).Validate();
+        Check(Validate("postgresql", "ConnectionStrings__Notes") is null);
+        Check(Validate("mongodb", "ConnectionStrings__Notes") is not null);
+        Check(Validate("postgresql", "API_KEY") is not null);
+        Check(Validate("postgresql", "MONGO_PASSWORD") is not null);
+        Check(Validate("postgresql", "NOT VALID") is not null);
+    }
+
+    [Fact]
     public void Rejects_an_image_without_a_digest() =>
         Check((Definition with { Services = [Service with { Image = Image with { Digest = "latest" } }] }).Validate() is not null);
 
