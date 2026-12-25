@@ -33,7 +33,8 @@ function split(all:Value[]) {
 }
 
 // The application decides which settings exist. Each column fills them in for one environment.
-export function EnvironmentValues({client,id,organization,navigate}:{
+export function EnvironmentValues({client,id,organization,navigate,onDraft}:{
+  onDraft:(draft:boolean)=>void
   client:Client; id:string; organization:string; navigate:(next:WorkspaceLocation)=>void
 }) {
   const path = '/definitions/'+id+'/settings'
@@ -45,13 +46,15 @@ export function EnvironmentValues({client,id,organization,navigate}:{
   const [busy,setBusy] = useState('')
   const [saved,setSaved] = useState('')
   const [retry,refresh] = useState(0)
-  const [file,setFile] = useState<{environment:string;text:string;error:string}>()
+  const [file,setFile] = useState<{environment:string;text:string;opened:string;error:string}>()
   useEffect(()=>{
     const controller = new AbortController()
     request<Snapshot>(client.root+'/applications'+path,{signal:controller.signal}).then(setSnapshot)
       .catch(reason=>{if (!controller.signal.aborted) setError(message(reason))})
     return ()=>controller.abort()
   },[client.root,path,retry])
+  const draft = !!snapshot?.environments.some(e=>Object.entries(edits[e.id] ?? {}).some(([k,v])=>v!==entries(e).find(x=>key(x)===k)?.value)) || !!file && file.text!==file.opened
+  useEffect(()=>{onDraft(draft);return ()=>onDraft(false)},[draft])
   if (error) return <p role="alert">Could not load the values. {error} <button className="pc-text" onClick={()=>{setError('');refresh(retry+1)}}>Retry</button></p>
   if (!snapshot) return <p role="status">Loading values…</p>
   const {definition,environments} = snapshot
@@ -87,7 +90,7 @@ export function EnvironmentValues({client,id,organization,navigate}:{
     setBusy(e.id); setFailure(undefined); setSaved('')
     try {
       const {text} = await post<{text:string}>(client,filePath(e,'write'),{previous:e.version,...split(shown(e))})
-      setFile({environment:e.id,text,error:''})
+      setFile({environment:e.id,text,opened:text,error:''})
     } catch (reason) { setFailure({environment:e.id,text:message(reason)}) }
     finally { setBusy('') }
   }
@@ -141,8 +144,8 @@ export function EnvironmentValues({client,id,organization,navigate}:{
   const failed = environments.find(e=>e.id===failure?.environment)
   return <Panel className="pc-fields pa-values-panel">
     <div>
-      <h2>{definition.name}</h2>
-      <p>Settings from version {snapshot.reference.version}. A field you leave empty uses the default. Saving never changes a running deployment.</p>
+      <h2>Environment values</h2>
+      <p>Settings from version {snapshot.reference.version}. An empty field uses the default. Saving never changes a running deployment.</p>
     </div>
     {failed && <div role="alert" className="notice">{failed.name}: {failure!.text}{' '}
       {failure!.conflict && <button type="button" className="pc-text" disabled={!!busy} onClick={()=>reload(failed,true)}>Reload and keep my changes</button>}{' '}

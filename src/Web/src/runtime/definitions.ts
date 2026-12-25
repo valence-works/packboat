@@ -12,7 +12,12 @@ export type SavedDefinition = {reference:VersionRef; definition:Definition; layo
 export const versionRoute = (v:VersionRef) => 'version-'+v.id+'-'+v.version
 export const valuesRoute = (id:string) => 'values-'+id
 export const deployRoute = (v:VersionRef) => 'deploy-'+v.id+'-'+v.version
-export const azureRoute = (v?:VersionRef) => v ? 'azure-'+v.id+'-'+v.version : 'azure'
+export const operateRoute = (id:string) => 'operate-'+id
+// What the last read covered. Editor pages skip most places, and a place may not answer.
+export type Coverage = 'editor'|'partial'|'complete'
+export type VersionSummary = VersionRef & {name:string;createdUtc:string}
+// With an environment, the page opens on the review for that place.
+export const azureRoute = (v?:VersionRef, environment?:string) => 'azure'+(v ? '-'+v.id+'-'+v.version+(environment ? '-in-'+environment : '') : '')
 export const isAzure = (route?:string) => route === 'azure' || !!route?.startsWith('azure-')
 // How much of one service runs in an environment. What is left out uses the default.
 export type Size = {cpu:number; memory:number}
@@ -99,10 +104,8 @@ export function replaceDesign(definition:Definition, sources:RuntimeSources, bef
     return kept
   })
   const key = (id:string) => keys.get(id) ?? id
-  // A saved version leaves out the port of a database, but a review of an unsaved design needs it.
-  const port = (e:Edge) => e.binding ? sources.databaseProviders.find(p => p.id === next.rows.find(r => r.key === e.provider)?.resourceKind)?.port ?? e.port : e.port
   return {rows,cleared:[...cleared].filter(name=>next.rows.some(r=>(r.requirement ?? r.service)===name)),
-    edges:next.edges.map(e => ({...e,port:port(e),consumer:key(e.consumer),provider:key(e.provider)}))}
+    edges:next.edges.map(e => ({...e,consumer:key(e.consumer),provider:key(e.provider)}))}
 }
 
 export function assignments(rows:Draft[], definition:Definition) {

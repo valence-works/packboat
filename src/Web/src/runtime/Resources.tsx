@@ -34,7 +34,7 @@ export function Resources({environments,owner,...props}:Props & {environments:Do
     environment={env} selector={environments.length>0 && <label>Environment<select className="field" value={id} onChange={e=>select(e.target.value)}>
       <option value="">Local · workspace default</option>
       {environments.map(e=><option key={e.id} value={e.id} disabled={!e.compatible || !owner && !e.assigned}>
-        {e.name}{!e.compatible?' · runs elsewhere':!e.assigned?' · owner setup required':''}
+        {e.name}{!e.compatible?' · different engine':!e.assigned?' · owner setup required':''}
       </option>)}
     </select></label>}/>
 }
@@ -153,7 +153,7 @@ function ScopedResources({initialProvider,organization,navigate,client,sources,i
           {app.resourceOnly && granted && <small>Revoke read-only access before removing this resource.</small>}
           {app.resourceOnly && <div className="pa-actions">
             {!client.environmentId && state === 'Running' && sources.canManage && <WorkspaceLink className="secondary" navigate={navigate}
-              route={{view:'applications',organization,runtimeApplication:'compose'}}>Compose application</WorkspaceLink>}
+              route={{view:'applications',organization,runtimeApplication:'compose'}}>New application</WorkspaceLink>}
             {sources.canManage && !['Deploying','Removing'].includes(state) && (removing === app.id ? <>
               <span>Remove {member.service} and keep its volume?</span>
               <button className="secondary" disabled={busy || granted || !!consumers.length} onClick={() => submit(app.id)}>Confirm removal</button>

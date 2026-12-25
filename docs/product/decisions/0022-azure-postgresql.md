@@ -7,7 +7,7 @@
 An owner adds a PostgreSQL server when they create an environment, or later to one that is ready. Environments from before Packboat had file storage in Azure can't get one, because their network would have to change. The applications in that environment share the server. Each service that needs PostgreSQL gets a database of its own and a login that can't open the database of another service, the same as on a local Docker target.
 
     Environments → Add PostgreSQL → the plan, and what it costs → Approve and create
-    Applications → Azure → Review → "Uses its own PostgreSQL database …" → Deploy
+    Applications → application → Deploy → Azure environment → "Uses its own PostgreSQL database …" → Deploy
       The database and login exist → services start → visitors move
 
 - **Pulumi creates the server** with its subnet, private DNS zone and setup identity. The plan only adds resources, so running applications notice nothing. If it fails and the owner stops trying, the environment stays as it was.

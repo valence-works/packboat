@@ -26,7 +26,7 @@ PACKBOAT_TEST_KIND_SUBNET=10.228.218.0/24 PACKBOAT_PILOT_SUBNET_SERVICES=10.239.
 
 Open the printed **Harbor Supply preview** URL in a private browser window. Sign in with the local `pilot-owner` development account. The preview creates an isolated workspace with one saved application and two running deployments.
 
-- Open **Applications** to switch between the two instances. Both have a **From version 1** link. Select it, then use **Deployment target** to compare the same diagram on Docker and Kubernetes.
+- Open **Applications** to switch between the two instances. Both link to **Version 1** under **Versions** and show the same diagram on Docker and Kubernetes.
 - On Kubernetes choose **documents · server** and select **primary-store · Read and write** under **Database access**. Review the three Pods, the broker's private address and the existing database. Go back to editing to leave both deployments alone. **Deploy application** creates another deployment, with its own broker and access to the selected allocation.
 - Open each target's Order Desk and Dispatch Board from the links printed by the harness. Submit a different product on each desk. Reload the desk and compare the order number with the matching board. The databases are separate. No order history is copied between targets. The sample MQTT broker permits anonymous access. Use disposable local data only.
 - The Kubernetes links are loopback-only test forwards to the sample Services. They stop when the corresponding workloads or the test harness stop. The runner receives no port-forwarding permission. The operator fixture refreshes its short-lived runner token while the preview is active.

@@ -1,26 +1,29 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { request, type Organization } from '../api'
 import { EmptyState, Panel } from '../design/Primitives'
 import { useSignalMotion } from '../design/HealthSignals'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
+import { leaving as shell } from '../workspace/leaving'
 import type { RuntimeSources } from './registryImage'
 import './applications.css'
 
 import { LocalWebsites, type Directory } from './LocalWebsites'
 import { ApplicationImport } from './ApplicationImport'
-import { ApplicationTasks, badge, isTask } from './ApplicationTasks'
-import { VersionEditor } from './SavedApplications'
+import { ApplicationHeader } from './ApplicationHeader'
+import { ApplicationList, badge, NotRunning } from './ApplicationList'
+import { VersionEditor } from './VersionEditor'
 import { EnvironmentSecrets } from './EnvironmentSecrets'
 import { EnvironmentSettings } from './EnvironmentSettings'
+import { azurePlace, azureStatus, useAzure } from './azurePlaces'
 import { EnvironmentValues } from './EnvironmentValues'
-import { versionRoute } from './definitions'
+import { azureRoute, deployRoute, versionPath, versionRoute, type Coverage, type SavedDefinition, type VersionRef, type VersionSummary } from './definitions'
 import { accessLabel, MemberFacts } from './ApplicationComposer'
 import { Resources, BindingInspector } from './Resources'
-import { ServiceGraph } from './ServiceGraph'
+import { ServiceGraph, type Layout } from './ServiceGraph'
 import { imageKind, resourceKind } from './serviceKind'
 import { CreateApplication } from './examples/Starters'
-import { address, connections, post, message, type Observation, type Client, type Receipt, type Target } from './application'
+import { address, compositionSize, connections, post, message, type Observation, type Client, type Receipt, type Target } from './application'
 
 type Navigation = { navigate: (next: WorkspaceLocation) => void; organization: Organization }
 type Action = 'remove' | 'ungroup' | 'recover'
@@ -35,23 +38,40 @@ export default function Applications({ organization, route, token, navigate, web
   const [error, setError] = useState('')
   const [refresh, setRefresh] = useState(0)
   const [removing, setRemoving] = useState<string>()
-  const task = isTask(route.runtimeApplication) ? route.runtimeApplication : 'design'
-  const id = isTask(route.runtimeApplication) ? undefined : route.runtimeApplication
-  const values = !!id?.startsWith('values-')
-  // Design, Deploy and environment values work with saved versions. Only the runtime views need live observations.
-  const library = route.view === 'applications' && (values || !id && task !== 'operate')
-  const items = library && sources?.canManage ? [] : all?.filter(o => !o.receipt.application.resourceOnly)
+  const [versions,setVersions] = useState<VersionSummary[]>()
+  const [versionsError,setVersionsError] = useState('')
+  const [coverage,setCoverage] = useState<Coverage>()
+  const [draft,setDraft] = useState(false)
+  const [leaving,setLeaving] = useState<WorkspaceLocation>()
+  // Older links name a list for each task. They all open the one list.
+  const id = ['design','deploy','operate'].includes(route.runtimeApplication ?? '') ? undefined : route.runtimeApplication
+  const library = route.view === 'applications' && !id
+  const opened = /^(version|deploy)-([a-f0-9-]{36})-([1-9][0-9]*)$/.exec(id ?? '')
+  const reference:VersionRef|undefined = opened ? {id:opened[2],version:Number(opened[3])} : undefined
+  const operating = /^operate-([a-f0-9-]{36})$/.exec(id ?? '')?.[1]
+  const items = all?.filter(o => !o.receipt.application.resourceOnly)
+  const values = /^values-([a-f0-9-]{36})$/.exec(id ?? '')?.[1]
   const deploying = !!id?.startsWith('deploy-')
   const editing = id?.startsWith('extend-') ? id.slice(7) : undefined
   const version = deploying || !!id?.startsWith('version-')
   const secrets = id?.startsWith('secrets-')
   const settings = id?.startsWith('settings-')
-  const creating = id === 'gallery' || id === 'requirements' || secrets || settings || values || version || id === 'new' || id === 'image' || id === 'compose' || !!editing
+  const creating = id === 'gallery' || id === 'requirements' || secrets || settings || !!values || version || id === 'new' || id === 'image' || id === 'compose' || !!editing
   // Composing and saving need only a registry. Everything else on this page needs a deployment target.
-  const designing = id === 'gallery' || id === 'compose' || values || version && !deploying
+  const designing = id === 'gallery' || id === 'compose' || !!values || version || !!operating
   const location = (runtimeApplication?: string): WorkspaceLocation => ({ view:'applications', organization:organization.id, runtimeApplication })
-  const parent = deploying || id==='image' || id==='requirements' ? 'deploy' : secrets || settings || !creating ? 'operate' : 'design'
-  const select = (value?: string) => { setItems(undefined); navigate(location(value ?? parent)); setRefresh(x => x + 1) }
+  // Leaving the editor drops what was typed there, so ask first.
+  const leave = (next:WorkspaceLocation) => draft ? ask(next) : navigate(next)
+  const asked = useRef<HTMLElement>(undefined)
+  const ask = (next:WorkspaceLocation) => {asked.current = document.activeElement as HTMLElement; setLeaving(next)}
+  useEffect(() => {
+    if (!draft) return
+    shell.ask = ask
+    return () => {shell.ask = undefined}
+  },[draft])
+  const loaded = useRef(false)
+  const azure = useAzure(root,!!sources?.azure && route.view === 'applications',refresh)
+  const select = (value?: string) => { setItems(undefined); navigate(location(value)); setRefresh(x => x + 1) }
 
   useEffect(() => {
     const controller = new AbortController()
@@ -60,28 +80,53 @@ export default function Applications({ organization, route, token, navigate, web
     async function read() {
       try {
         const access = await request<RuntimeSources>(root + '/sources', { signal })
-        const observe = access.enabled && !(library && access.canManage)
-        const groups = observe ? await request<Observation[]>(root + '/applications', { signal }) : []
+        if (values && access.canManage) {
+          // Values belong to the saved application. Don't wait for the runner.
+          if (signal.aborted) return
+          setSources(access);setCoverage('editor');setTargetError('');setError('')
+          return
+        }
+        const observe = access.enabled
         let available:Target[] = []
         let warning = ''
-        if (observe && (route.view === 'applications' || route.view === 'resources')) {
+        let lost = false
+        let partial = false
+        const groups = observe ? await request<Observation[]>(root + '/applications', { signal }).catch(reason => {
+          // Designs stay available while the runner can't be reached.
+          if (!((library || designing) && access.canManage || access.azure && (library || operating))) throw reason
+          lost = true
+          warning = 'Running applications could not be checked. Their status is unknown.'
+          return []
+        }) : []
+        if (observe && !lost && (route.view === 'applications' || route.view === 'resources')) {
           try {
-            available = (await request<Target[]>(root+'/applications/targets',{signal})).filter(t=>t.enabled)
+            const known = await request<Target[]>(root+'/applications/targets',{signal})
+            available = known.filter(t=>t.enabled)
+            if (available.length<known.length) {
+              partial = true
+              const lostNames = known.filter(t=>!t.enabled).map(t=>t.name).join(', ')
+              if (route.view==='applications' && (!creating || version)) warning = lostNames+' could not be reached. '+(version ? 'You can deploy there once it answers.' : 'Applications there are not listed.')
+            }
             if (!creating || version) for (const env of available.find(t=>t.id==='local-docker')?.environments ?? []) {
-              if (!env.assigned || !env.compatible) continue
+              if (!env.assigned) continue
+              if (!env.compatible) {
+                partial = true
+                if (!creating && route.view==='applications') warning = env.name+' is connected to a different Docker engine. Its applications are not listed.'
+                continue
+              }
               try {
                 const rows = await request<Observation[]>(root+'/applications?environmentId='+env.id,{signal})
                 groups.push(...rows.map(row=>({...row,target:{id:'local-docker',name:env.name+' · Local Docker',enabled:true}})))
-              } catch {warning='Some environment deployments could not be checked. Their status is unknown.'}
+              } catch {partial=true;warning='Some environment deployments could not be checked. Their status is unknown.'}
             }
             if (!creating && route.view === 'applications') for (const target of available.filter(t=>t.id !== 'local-docker')) {
               const rows = await request<Observation[]>(root+'/applications?target='+encodeURIComponent(target.id),{signal})
               groups.push(...rows.map(row=>({...row,target})))
             }
-          } catch { warning = 'Some deployment targets could not be checked. Their status is unknown.' }
+          } catch { partial = true; warning = 'Some deployment targets could not be checked. Their status is unknown.' }
         }
         let directory:Directory|undefined
-        if (observe && route.view==='applications' && !creating) {
+        if (observe && !lost && route.view==='applications' && !creating) {
           try { directory=await request<Directory>(root+'/applications/websites',{signal}) }
           catch { warning='Website status is unavailable. Check the local runner.' }
         }
@@ -90,61 +135,107 @@ export default function Applications({ organization, route, token, navigate, web
         setTargets(available)
         setTargetError(warning)
         setSources(access)
-        setItems(library && access.canManage ? undefined : groups)
+        setCoverage(creating ? 'editor' : lost || partial ? 'partial' : 'complete')
+        setItems(groups)
         setError('')
+        loaded.current = true
         if (observe && !creating)
           timer = setTimeout(read, groups.some(g => ['Deploying', 'Removing', 'Changing'].includes(g.status)) ? 1200 : 5000)
       } catch (reason) {
-        if (!signal.aborted) setError(message(reason))
+        if (signal.aborted) return
+        // Someone may be typing in the editor. Keep it open and say what failed.
+        if (creating && loaded.current) setTargetError(message(reason))
+        else setError(message(reason))
       }
     }
     void read()
     return () => { controller.abort(); clearTimeout(timer) }
-  }, [root, refresh, creating, version, route.view, library])
+  }, [root, refresh, creating, designing, version, !!values, route.view, library])
+
+  useEffect(() => {
+    if (!sources?.canManage || route.view !== 'applications') return
+    const controller = new AbortController()
+    request<VersionSummary[]>(root+'/applications/definitions',{signal:controller.signal})
+      .then(rows => {setVersions(rows);setVersionsError('')})
+      .catch(reason => {if (!controller.signal.aborted) setVersionsError(message(reason))})
+    return () => controller.abort()
+  },[root,sources?.canManage,route.view,id,refresh])
 
   useEffect(() => {
     if (removing && items && !items.some(o => o.receipt.application.id === removing)) {
       setRemoving(undefined)
-      if (id === removing) navigate({view:'applications', organization:organization.id, runtimeApplication:'operate'})
+      if (id === removing) navigate({view:'applications', organization:organization.id})
     }
   }, [removing, items, id, navigate, organization.id])
 
-  const selected = id ? items?.find(item => item.receipt.application.id === (editing ?? id)) : undefined
+  useEffect(() => setLeaving(undefined),[id,route.view])
+  useEffect(() => {
+    if (draft || !leaving) return
+    setLeaving(undefined)
+    asked.current?.focus()
+  },[draft])
+
+  const running = operating ? items?.filter(item => item.receipt.application.definition?.id === operating) : undefined
+  const selected = running ? running[0] : id ? items?.find(item => item.receipt.application.id === (editing ?? id)) : undefined
+  const definition = reference?.id ?? operating ?? values ?? selected?.receipt.application.definition?.id
+  const history = versions?.filter(v=>v.id===definition).sort((a,b)=>b.version-a.version) ?? []
+  const siblings = items?.filter(item => definition && item.receipt.application.definition?.id === definition) ?? []
+  const inAzure = azure.applications.filter(row => row.definitionId === definition)
+  const deployable = !!sources?.enabled || azure.environments.length > 0
+  const connected = !!sources?.enabled || !!sources?.azure
+  // This page can't see what a web server runs.
+  const known = (sources?.enabled ? coverage==='complete' : !webServers) && !azure.failed && !azure.loading
+  const named = version || !!operating || !!values || !creating && !!id
+  const missing = version && !reference || (!!operating && !!items && !selected || !!values) && !!versions && !history.length
   const environments = targets.find(t=>t.id==='local-docker')?.environments?.filter(e=>e.assigned && e.compatible) ?? []
   const destination = selected?.receipt.application.environment?.id ?? environments[0]?.id
   if (route.view === 'resources') return <Resources initialProvider={route.resourceProvider} organization={organization.id} navigate={navigate} client={{root,token}}
     environments={targets.find(t=>t.id==='local-docker')?.environments ?? []} owner={organization.role==='Owner'}
     sources={sources} items={all} error={error || targetError} refresh={() => setRefresh(x => x+1)}/>
   return <section className="pb-applications" aria-label="Applications">
-    <header className="pa-row pc-heading"><div>
-      {creating && <WorkspaceLink route={location(editing ?? parent)} navigate={navigate} className="pc-text">← {editing ? 'Application' : parent==='design' ? 'Design' : parent==='deploy' ? 'Deploy' : 'Operate'}</WorkspaceLink>}
-      <h1>{id === 'requirements' ? 'Import requirements' : values ? 'Environment values' : secrets ? 'Shared secrets' : settings ? 'Shared settings' : editing ? 'Extend '+(selected?.receipt.application.name ?? 'application') : id === 'image' ? 'Deploy an image' :
-        deploying ? 'Deploy a version' : version ? 'Saved application' : id === 'gallery' || id === 'compose' ? 'Compose application' : creating ? 'Create application' : 'Applications'}</h1>
-    </div>
-      {webServers && !id && <WorkspaceLink route={location('server')} navigate={navigate} className="secondary">Web server</WorkspaceLink>}
-      {!creating && id && <div className="pa-actions">
-        <WorkspaceLink route={location('operate')} navigate={navigate} className="pc-text">All applications</WorkspaceLink>
-        {sources?.canManage && organization.role==='Owner' && selected?.receipt.application.environment && destination && <>
+    {named ? <ApplicationHeader view={values ? 'values' : deploying ? 'deploy' : version ? 'design' : 'operate'} location={location} navigate={navigate} leave={leave} editable={deployable}
+      canManage={!!sources?.canManage} version={reference ?? history[0] ?? selected?.receipt.application.definition}
+      name={history.find(v=>v.version===reference?.version)?.name ?? selected?.receipt.application.name ?? history[0]?.name ?? inAzure[0]?.name ?? 'Application'}>
+        {!version && !values && sources?.canManage && organization.role==='Owner' && selected?.receipt.application.environment && destination && <div className="pa-actions">
           <WorkspaceLink className="secondary" route={location('secrets-'+destination)} navigate={navigate}>Shared secrets</WorkspaceLink>
           <WorkspaceLink className="secondary" route={location('settings-'+destination)} navigate={navigate}>Shared settings</WorkspaceLink>
-        </>}
-      </div>}
-    </header>
-    {targetError && <p className="notice" role="status">{targetError}</p>}
+        </div>}
+      </ApplicationHeader>
+    : <header className="pa-row pc-heading"><div>
+      {creating && <WorkspaceLink route={location(editing)} navigate={leave} className="pc-text">← {editing ? 'Application' : 'Applications'}</WorkspaceLink>}
+      <h1>{id === 'requirements' ? 'Import requirements' : secrets ? 'Shared secrets' : settings ? 'Shared settings' : editing ? 'Extend '+(selected?.receipt.application.name ?? 'application') : id === 'image' ? 'Deploy an image' :
+        id === 'new' ? 'Create application' : creating ? 'New application' : 'Applications'}</h1>
+      {!id && <p>Services that run together. Open one to design, deploy or check on it.</p>}
+    </div>
+      {!id && sources?.canManage && <WorkspaceLink route={location('compose')} navigate={navigate} className="primary">New application</WorkspaceLink>}
+    </header>}
+    {leaving && <div role="alertdialog" aria-labelledby="leave-design" className="notice pa-row">
+      <span id="leave-design">Leave without saving? What you entered here will be lost.</span>
+      <span className="pa-actions"><button autoFocus className="secondary" onClick={()=>{setLeaving(undefined);asked.current?.focus()}}>Keep editing</button>
+        <button className="secondary" onClick={()=>{document.getElementById('workspace-main')?.focus({preventScroll:true});navigate(leaving)}}>Leave</button></span></div>}
+    {targetError && <p className="notice" role="status">{targetError}{creating && <> <button className="pc-text" onClick={() => setRefresh(x => x+1)}>Retry</button></>}</p>}
+    {azure.failed && (!id || deploying || operating) && <p className="notice" role="status">Azure could not be checked. Its status is unknown. <button className="pc-text" onClick={() => setRefresh(x => x+1)}>Retry</button></p>}
     {error ? <div role="alert" className="notice">{error} <button className="secondary" onClick={() => setRefresh(x => x+1)}>Retry</button></div>
-      : !sources || !items ? <p role="status">Loading applications…</p>
-      : !sources.enabled && !(sources.canManage && (!id || designing))
+      : values && sources?.canManage && !missing ? <EnvironmentValues key={id} onDraft={setDraft} client={{root,token}} id={values} organization={organization.id} navigate={navigate}/>
+      : missing ? <EmptyState title="Application unavailable">Check the link or return to the list.</EmptyState>
+      : !sources || !items || !creating && coverage==='editor' ? <p role="status">Loading applications…</p>
+      : !sources.enabled && !(sources.canManage && (!id || designing) || sources.azure && (!id || operating))
         ? <EmptyState icon="target" title="Local Docker is unavailable">
           {sources.canManage ? 'This page needs a local runner. You can still design applications and save versions.' : 'Connect a local runner to manage applications.'}
         </EmptyState>
       : creating && !sources.canManage ? <EmptyState title="Deployment access required">Ask a workspace owner to deploy an application.</EmptyState>
-      : !id ? <ApplicationTasks webServers={webServers} task={sources.canManage ? task : 'operate'} root={root} sources={sources} items={items}
+      : !id ? !versions && sources.canManage ? versionsError
+          ? <div role="alert" className="notice">{versionsError} <button className="secondary" onClick={() => setRefresh(x => x+1)}>Retry</button></div>
+          : <p role="status">Loading applications…</p>
+        : <ApplicationList azure={azure} webServers={webServers} sources={sources} items={items} complete={known} versions={versions}
           websites={web && <LocalWebsites key={root} directory={web} client={{root,token}} items={items} manage={sources.canManage}
             refresh={updated=>{if(updated) setWeb(updated); setRefresh(x=>x+1)}}/>}
           destination={organization.role==='Owner' && sources.canManage ? destination : undefined} location={location} navigate={navigate}/>
+      : (deploying && !deployable || operating && !selected) && azure.loading ? <p role="status">Checking Azure…</p>
+      : deploying && !deployable && azure.failed ? <EmptyState title="Azure is unavailable" icon="environment">You can choose where to deploy once Azure answers.</EmptyState>
+      : (operating && !selected && !inAzure.length) || (deploying && !deployable) ? <NotRunning version={history[0]} enabled={deploying ? deployable : connected} known={known} webServers={webServers} location={location} navigate={navigate}/>
       : id === 'requirements' ? <ApplicationImport owner={organization.role==='Owner'} client={{root,token}} sources={sources}
           status={placement=>navigate({view:'deployments',organization:organization.id,runtimePlacement:placement})}/>
-      : values ? <EnvironmentValues key={id} client={{root,token}} id={id!.slice(7)} organization={organization.id} navigate={navigate}/>
       : secrets ? organization.role === 'Owner' && environments.some(e=>e.id===id!.slice(8))
         ? <EnvironmentSecrets key={id} client={{root,token,environmentId:id!.slice(8)}} environments={environments}
             change={next=>select('secrets-'+next)} close={()=>select()}/>
@@ -155,21 +246,28 @@ export default function Applications({ organization, route, token, navigate, web
         : <EmptyState title="Shared settings unavailable">A workspace owner can manage settings for a connected Docker environment.</EmptyState>
       : editing && !selected ? <EmptyState title="Application unavailable"/>
       : id === 'new' ? <CreateApplication client={{root,token}} sources={sources} items={items} select={select}/>
-      : creating ? <VersionEditor owner={organization.role==='Owner'} route={deploying ? id.replace(/^deploy-/,'version-') : id} deploymentOnly={deploying} location={location} navigate={navigate} targets={targets} items={all!} client={{root,token}} sources={sources} gallery={id==='gallery'} openResource={provider=>navigate({view:'resources',organization:organization.id,resourceProvider:provider})} quick={id === 'image'} base={editing ? selected?.receipt.application : undefined} select={select}/>
+      : creating ? <>{deploying && !sources.enabled && webServers && <p><WorkspaceLink route={location('server')} navigate={leave} className="pc-text">Deploy to your web server instead</WorkspaceLink></p>}
+        <VersionEditor azure={azure.environments} openAzure={(ref,environment)=>navigate(location(azureRoute(ref,environment)))} onDraft={setDraft} added={(row,here)=>{
+          setVersions(rows=>rows && [...rows.filter(v=>v.id!==row.id || v.version!==row.version),row])
+          if (!here) setRefresh(x=>x+1)
+        }} owner={organization.role==='Owner'} route={deploying ? id.replace(/^deploy-/,'version-') : id} deploymentOnly={deploying} location={location} navigate={navigate} targets={targets} items={all!} client={{root,token}} sources={sources} gallery={id==='gallery'} openResource={provider=>navigate({view:'resources',organization:organization.id,resourceProvider:provider})} quick={id === 'image'} base={editing ? selected?.receipt.application : undefined} select={select}/></>
       : <>
-        {selected && <div className="pc-subhead">Viewing {selected.target?.name ?? sources.target}</div>}
-        {items.length > 1 && <nav aria-label="Your applications" className="pa-actions">
-          {items.map(({receipt:{application:app},status,target}) =>
+        {siblings.length + inAzure.length > (selected ? 1 : 0) && <nav aria-label="Deployments of this application" className="pa-actions">
+          {siblings.map(({receipt:{application:app},status,target}) =>
             <WorkspaceLink key={app.id} route={location(app.id)} navigate={navigate} current={selected?.receipt.application.id === app.id} className="secondary">
-              {app.name} {(targets.length>1 || items.some(o=>o.target)) && ' · '+(target?.name ?? sources.target)}{' '}{badge(status)}
+              {target?.name ?? sources.target}{app.definition && ' · v'+app.definition.version}{' '}{badge(status)}
             </WorkspaceLink>)}
+          {inAzure.map(row => <WorkspaceLink key={row.environmentId} route={location(azureRoute())} navigate={navigate} className="secondary">
+            {azurePlace(row)}{row.current && ' · v'+row.current.version.version}{' '}{badge(azureStatus(row))}</WorkspaceLink>)}
         </nav>}
-        {selected ? <ApplicationDetail key={selected.receipt.application.id + selected.receipt.application.revision} item={selected} items={items} web={web} client={{root,token,target:selected.receipt.application.environment ? undefined : selected.target?.id,
+        {selected ? <ApplicationDetail key={selected.receipt.application.id + selected.receipt.application.revision} item={selected} items={items} web={web} history={history} place={selected.target?.name ?? sources.target} client={{root,token,target:selected.receipt.application.environment ? undefined : selected.target?.id,
           environmentId:selected.receipt.application.environment?.id}} organization={organization}
           navigate={navigate} canManage={sources.canManage} onChange={phase => {
             if (phase === 'Removed') select()
             else { if (phase === 'Removing') setRemoving(selected.receipt.application.id); setRefresh(x => x+1) }
           }}/>
+          : inAzure.length ? <EmptyState title={inAzure.some(row=>row.current) ? 'Runs in Azure' : inAzure.some(row=>row.busy && row.operation.action==='Deploy') ? 'Deploying to Azure' : 'Not running in Azure'} icon="environment" action={<WorkspaceLink className="primary" route={location(azureRoute())} navigate={navigate}>Open in Azure</WorkspaceLink>}>
+            Progress, updates and going back to an earlier version are on its Azure page.</EmptyState>
           : <EmptyState title="Application unavailable">Check the destination or return to the deployment list.</EmptyState>}
       </>}
   </section>
@@ -188,8 +286,8 @@ const kubernetesAdvice:Record<string,string> = {
   'Replaced':'An owned resource was replaced. Ask the operator to reconcile it.'
 }
 
-function ApplicationDetail({item, items, web, client, organization, navigate, canManage, onChange}: Navigation & {
-  item: Observation; items: Observation[]; web?: Directory; client: Client; canManage: boolean; onChange: (phase:string) => void
+function ApplicationDetail({item, items, web, history, place, client, organization, navigate, canManage, onChange}: Navigation & {
+  item: Observation; items: Observation[]; web?: Directory; history:VersionSummary[]; place:string; client: Client; canManage: boolean; onChange: (phase:string) => void
 }) {
   const {receipt:{application:app, error:failure}, states, status, ports, checks} = item
   const edges = connections(app)
@@ -203,6 +301,22 @@ function ApplicationDetail({item, items, web, client, organization, navigate, ca
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const motion = useSignalMotion()
+  const [layout,setLayout] = useState<Layout>()
+  const design = canManage && app.definition ? versionPath(app.definition) : undefined
+  useEffect(() => {
+    if (!design) return
+    const controller = new AbortController()
+    // Show services where the design put them. Without positions the diagram arranges itself.
+    request<SavedDefinition>(client.root+'/applications'+design,{signal:controller.signal})
+      .then(({layout:saved})=>{
+        if (!saved) return
+        // The design places a database by its requirement. Here it goes by its server or grant.
+        setLayout(Object.fromEntries([...Object.entries(saved),
+          ...edges.flatMap(e=>e.binding?.requirement && saved[e.binding.requirement] ? [[e.provider,saved[e.binding.requirement]]] : []),
+          ...grants.flatMap(g=>saved[g.requirement] ? [['grant:'+g.id,saved[g.requirement]]] : [])]))
+      }).catch(()=>{})
+    return () => controller.abort()
+  },[client.root,design])
   const owned = app.members.filter(m => m.owned).map(m => m.service)
   const shared = app.members.filter(m => !m.owned).map(m => m.service)
   const usage = app.members.flatMap(member => {
@@ -241,18 +355,17 @@ function ApplicationDetail({item, items, web, client, organization, navigate, ca
     } catch (reason) { setError(message(reason)) }
     finally { setBusy(false) }
   }
-  return <div className="pa-detail" data-signal-motion={motion.animate ? 'on' : 'off'}>
+  return <div className="pa-detail pd-operate" data-signal-motion={motion.animate ? 'on' : 'off'}>
+    <ServiceGraph nodes={diagramNodes} edges={diagramEdges} layout={layout} selection={tab} select={inspect} chooseEdge={i => inspect('link-'+i)}/>
     <Panel>
-      <div className="pa-row">
-        <h2>{app.name} {badge(status)}</h2>
-        <div className="pa-actions">
-          {app.definition && canManage && <WorkspaceLink className="pc-text" route={{view:'applications',organization:organization.id,
-            runtimeApplication:versionRoute(app.definition)}} navigate={navigate}>From version {app.definition.version}</WorkspaceLink>}
-          {app.settingsVersion && <small>{app.environment?.name} values v{app.settingsVersion}</small>}
-          {open >= 0 && <a className="secondary" href={'http://127.0.0.1:'+ports[open]+app.members[open].launch.appPath} target="_blank" rel="noreferrer">Open app ↗</a>}
-          {canManage && !item.target && item.receipt.phase === 'Active' && states.every(s => s === 'Running') &&
-            <WorkspaceLink className="secondary" route={{view:'applications',organization:organization.id,runtimeApplication:'extend-'+app.id}} navigate={navigate}>Add services</WorkspaceLink>}
-        </div>
+      <div>
+        <div className="pa-row"><h2>{place} {badge(status)}</h2></div>
+        <small>{app.definition && 'Version '+app.definition.version+' · '}{app.settingsVersion && app.environment?.name+' values v'+app.settingsVersion+' · '}{compositionSize(app.members)}</small>
+      </div>
+      <div className="pa-actions">
+        {open >= 0 && <a className="primary" href={'http://127.0.0.1:'+ports[open]+app.members[open].launch.appPath} target="_blank" rel="noreferrer">Open app ↗</a>}
+        {canManage && !item.target && item.receipt.phase === 'Active' && states.every(s => s === 'Running') &&
+          <WorkspaceLink className="secondary" route={{view:'applications',organization:organization.id,runtimeApplication:'extend-'+app.id}} navigate={navigate}>Add services</WorkspaceLink>}
       </div>
       {status === 'Recovery' && canManage && <button className="secondary" disabled={busy} onClick={() => apply('recover')}>Recover binding</button>}
       {failure && <p className="notice" role="alert">{failure}</p>}
@@ -275,7 +388,6 @@ function ApplicationDetail({item, items, web, client, organization, navigate, ca
             navigate={navigate} className="pc-text">{other.name}</WorkspaceLink></span>)}.
         {member.owned ? ' Removal is blocked while this service is shared.' : ' This service stays running if you remove this application.'}
       </div>)}
-      {diagramNodes.length>1 && <ServiceGraph nodes={diagramNodes} edges={diagramEdges} selection={tab} select={inspect} chooseEdge={i => inspect('link-'+i)}/>}
       <div className="pa-inspector" aria-live="polite">
         {selected ? <>
           <MemberFacts member={selected}/>
@@ -301,11 +413,19 @@ function ApplicationDetail({item, items, web, client, organization, navigate, ca
             : <small>A running provider alone does not verify connectivity.</small>}
         </div>}
       </div>
+      {canManage && history.length>0 && <section className="pa-history" aria-label="Versions">
+        <h3>Versions</h3>
+        <ul>{history.map(v=><li key={v.version} className="pa-row">
+          <WorkspaceLink className="pc-text" route={{view:'applications',organization:organization.id,runtimeApplication:versionRoute(v)}} navigate={navigate}>Version {v.version}</WorkspaceLink>
+          {v.version===app.definition?.version ? <strong>Running here</strong> :
+            <WorkspaceLink className="pc-text" route={{view:'applications',organization:organization.id,runtimeApplication:deployRoute(v)}} navigate={navigate}>Deploy v{v.version}</WorkspaceLink>}</li>)}</ul>
+        {history.length>1 && <small>Another version runs beside this one. Remove this deployment first to reuse its names and place. Named volumes are kept.</small>}
+      </section>}
     </Panel>
     {!item.target && (site || (web?.port && open>=0)) && <Panel className="pa-row">
       <span>{site ? (site.current.application===app.id ? 'Disconnect the website before removing this deployment.' :
         'Release this rollback destination before removal.') : 'Give a web service a local HTTPS address.'}</span>
-      <WorkspaceLink className="secondary" route={{view:'applications',organization:organization.id,runtimeApplication:'operate'}} navigate={navigate}>Manage websites</WorkspaceLink>
+      <WorkspaceLink className="secondary" route={{view:'applications',organization:organization.id}} navigate={navigate}>Manage websites</WorkspaceLink>
     </Panel>}
     {error && !action && <p role="alert">{error}</p>}
     {canManage && (!transition || item.target?.id === 'kubernetes' && status === 'Deploying') && <div className="pa-actions">

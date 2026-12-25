@@ -44,7 +44,11 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   const stored = definition => ({ ...definition, resources: [{ name: 'store', kind: 'postgresql' }], connections: [...definition.connections,
     { consumer: 'web', provider: 'store', variable: 'DB_HOST', format: 'host', port: null, binding: { prefix: 'DB_', scope: 'main' } }] })
   let parent
-  const save = async definition => parent = (await body(await post(owner, root + '/applications/definitions', { definition, parent }))).reference
+  const save = async (definition, from = parent) => {
+    const { reference } = await body(await post(owner, root + '/applications/definitions', { definition, parent: from ?? undefined }))
+    if (from !== null) parent = reference
+    return reference
+  }
   const v1 = await save(shop())
   const v2 = await save(stored(shop([{ name: 'THEME', secret: false, value: 'dark' }], { mount: '/data' })))
   const broken = await save(shop([{ name: 'FIXTURE', secret: false, value: 'fail' }]))
@@ -72,15 +76,14 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
 
   // Deploy the first version from the saved application, by keyboard.
   await page.setViewportSize({ width: 1366, height: 900 })
-  await open('design')
-  await page.getByRole('link', { name: 'Deploy to Azure', exact: true }).first().waitFor()
-  await open('deploy')
-  await page.getByRole('link', { name: /^Azure Run a saved version/ }).click()
+  await open('azure')
   await page.getByText('Nothing deployed yet', { exact: true }).waitFor()
-  await open(`azure-${v1.id}-1`)
-  await choice('Environment').selectOption({ label: 'Production' })
-  assert.equal(await choice('Saved version').inputValue(), `${v1.id}-1`)
-  await button('Review').press('Enter')
+  await open(`deploy-${v1.id}-1`)
+  await page.getByRole('group', { name: 'Where should it run?' }).waitFor()
+  assert.equal(await page.getByRole('radio', { name: 'Production' }).count(), 1, 'One card per place')
+  await page.getByRole('radio', { name: 'Production' }).check()
+  await screen('where')
+  await button('Continue').press('Enter')
   const heading = page.getByRole('heading', { name: 'Shop · v1 in Production', exact: true })
   await heading.waitFor()
   assert.ok(await heading.evaluate(item => item === document.activeElement), 'The keyboard position was lost')
@@ -109,6 +112,58 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   const address = await card('Production').getByRole('link').getAttribute('href')
   assert.match(address, /^https:\/\/shop-web-[a-z0-9-]+\.fixture\.westus\.azurecontainerapps\.io\/$/)
   await screen('deployed')
+  // The list of applications and Operate name the place, its version and status.
+  await open('')
+  await page.getByRole('link', { name: /Shop on Production · Azure · v1\s*Deployed/ }).waitFor()
+  assert.equal(await page.getByText('different Docker engine').count(), 0, 'Azure is no Docker environment')
+  await screen('list')
+  await open(`operate-${v1.id}`)
+  await page.getByRole('heading', { name: 'Runs in Azure', exact: true }).waitFor()
+  await page.getByRole('link', { name: 'Open in Azure', exact: true }).click()
+  await card('Production').waitFor()
+  await open(`azure-${v1.id}-1-in-${crypto.randomUUID()}`)
+  await page.getByText('That environment is no longer available. Choose another one.', { exact: true }).waitFor()
+  assert.equal(await choice('Environment').inputValue(), environments[0].id)
+  const spare = await save({ ...shop(), name: 'Spare' }, null)
+
+  // Without a local runner Azure is the only place, and an unreadable place is never reported as empty.
+  const intercept = async (actor, path, next) => actor.page.route('**/runtime' + path, async route => {
+    const response = await route.fetch()
+    return next ? route.fulfill({ response, json: { ...await response.json(), ...next } }) : route.fulfill({ status: 503, json: { error: 'Unavailable' } })
+  })
+  await intercept(owner, '/sources', { enabled: false })
+  await open(`deploy-${v1.id}-1`)
+  await page.getByRole('radio', { name: 'Acceptance' }).waitFor()
+  assert.equal(await page.getByRole('radio').count(), 2)
+  await open(`operate-${spare.id}`)
+  await page.getByText('Not running yet', { exact: true }).waitFor()
+  await intercept(owner, '/azure-applications')
+  await page.reload()
+  await page.getByText('Status unknown', { exact: true }).waitFor()
+  await open(`deploy-${v1.id}-1`)
+  await page.getByText('Azure is unavailable', { exact: true }).waitFor()
+  await page.unroute('**/runtime/azure-applications')
+  // An environment that lost its cloud connection is no place to deploy to.
+  await intercept(owner, '/azure-applications', { environments: [] })
+  await button('Retry').click()
+  await page.getByText('No deployment target connected', { exact: true }).waitFor()
+  await page.unroute('**/runtime/azure-applications')
+  await page.reload()
+  await page.getByRole('radio', { name: 'Production' }).waitFor()
+  await page.unroute('**/runtime/sources')
+  // Somebody who may not deploy still sees Azure while the local runner is down.
+  await intercept(reader, '/applications')
+  await reader.page.goto(`${portalUrl}/?view=applications&organization=${org}`)
+  await reader.page.getByRole('link', { name: /Production · Azure · v1\s*Deployed/ }).waitFor()
+  await reader.page.goto(`${portalUrl}/?view=applications&organization=${org}&application=operate-${v1.id}`)
+  await reader.page.getByRole('heading', { name: 'Shop', exact: true }).waitFor()
+  await intercept(reader, '/azure-applications')
+  await reader.page.goto(`${portalUrl}/?view=applications&organization=${org}`)
+  await reader.page.getByText('Status unknown', { exact: true }).waitFor()
+  assert.equal(await reader.page.getByText('No applications yet', { exact: true }).count(), 0)
+  await reader.page.unroute('**/runtime/azure-applications')
+  await reader.page.unroute('**/runtime/applications')
+  await open('azure')
 
   // Somebody who may not deploy sees the application and can't change it.
   const { release: running } = await deployed()

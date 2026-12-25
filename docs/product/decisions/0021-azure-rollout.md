@@ -6,7 +6,7 @@
 
 Each service of an application is one Container App in the environment. An application has at most one public address. Packboat fills in the addresses that services use for each other.
 
-    Applications → Azure → Deploy a version → saved version, environment
+    Applications → application → Deploy → Azure environment
       Review → what changes per service, the public address, missing secrets → Deploy
       Every service: Waiting → Starting → Healthy → Serving
         One fails → its reason, and the old version keeps serving

@@ -16,8 +16,9 @@ internal sealed partial class LocalDockerTarget
     public async Task<TargetInfo?> DiscoverAsync(Guid org, CancellationToken ct)
     {
         if (!runner.Enabled) return Info;
-        var rows = await db.ServiceEnvironments.AsNoTracking().Where(e => e.OrganizationId == org)
-            .OrderBy(e => e.NameKey).Select(e => new { e.Id, e.Name, e.ExecutionTargetId }).ToArrayAsync(ct);
+        var rows = (await db.ServiceEnvironments.AsNoTracking().Where(e => e.OrganizationId == org)
+            .OrderBy(e => e.NameKey).Select(e => new { e.Id, e.Name, e.ExecutionTargetId }).ToArrayAsync(ct))
+            .Where(e => !AzureEnvironment.IsTarget(e.ExecutionTargetId)).ToArray();
         if (rows.Length == 0) return Info;
         var engine = await runner.ReadAsync<ExecutionTarget>(org, Slot, "docker-target", ct);
         return Info with { Environments = rows.Select(e => new DockerEnvironmentChoice(e.Id, e.Name,
