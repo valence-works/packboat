@@ -63,7 +63,7 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
         AzureEnvironmentStack.For(connection, input, await authentication.PrincipalAsync(connection, ct), authentication.PulumiEnvironment(connection));
 
     private PulumiStack RegistryStack(CloudConnection connection, RegistryProvisionInput input) =>
-        new("nuplane-registries", $"{connection.Provider}-{connection.Id:N}-{input.RegistryName}", "registry",
+        new(connection.AzureScope().Namespace + "-registries", $"{connection.Provider}-{connection.Id:N}-{input.RegistryName}", "registry",
             PulumiFn.Create(() => RegistryProgram(connection.AzureScope(), input)), authentication.PulumiEnvironment(connection))
         {
             Resources = new Dictionary<string, PulumiResource>
@@ -79,7 +79,7 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
             Name = input.RegistryName, ResourceGroupName = scope.ResourceGroup, Location = scope.Location,
             Sku = "Basic", AdminEnabled = false, RoleAssignmentMode = "AbacRepositoryPermissions",
             AnonymousPullEnabled = false, AzureadAuthenticationAsArmPolicyEnabled = true,
-            Tags = { ["managed-by"] = "nuplane" }
+            Tags = { ["managed-by"] = scope.Namespace }
         }, new CustomResourceOptions { Protect = true });
         Grant("publish", scope.PublisherPrincipalId, scope.CliUser && scope.PublisherClientId is null ? "User" : "ServicePrincipal", WriterRole);
         if (scope.Reader is { } reader) Grant("portal-read", reader.PrincipalId, "ServicePrincipal", ReaderRole);
@@ -94,7 +94,7 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
                 Scope = registry.Id, PrincipalId = principal.ToString(), PrincipalType = type,
                 RoleDefinitionId = $"{scope.SubscriptionPath}/providers/Microsoft.Authorization/roleDefinitions/{role}",
                 ConditionVersion = "2.0",
-                Condition = "@Resource[Microsoft.ContainerRegistry/registries/repositories:name] StringLike 'nuplane/*'"
+                Condition = $"@Resource[Microsoft.ContainerRegistry/registries/repositories:name] StringLike '{scope.Namespace}/*'"
             });
         }
     }

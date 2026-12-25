@@ -51,7 +51,7 @@ public sealed record CloudDeploymentTarget(string Id, string Name, string Group,
 public sealed record CloudRegistryTarget(string Id, string Host, string Description);
 public sealed record CloudEnvironmentTarget(string Id, string Description);
 
-public sealed class AzureCloudConnectionDefinition : CloudConnectionDefinition
+public sealed class AzureCloudConnectionDefinition(IConfiguration configuration) : CloudConnectionDefinition
 {
     public override string Provider => "azure";
 
@@ -82,7 +82,7 @@ public sealed class AzureCloudConnectionDefinition : CloudConnectionDefinition
             target = new(app, appGroup, container, pull);
         else if (azure["ContainerApp"] is not null) return null;
         return new AzureCloudScope(subscription, tenant, client, publisher, group, location, target, azure["Authentication"] == "Cli",
-            publisherClient, reader);
+            publisherClient, reader) { Namespace = InstallationNamespace.Of(configuration) };
     }
 
     private static bool IsSegment(string value) => Regex.IsMatch(value, @"\A[A-Za-z0-9._()-]{1,90}\z") && value is not ("." or "..");
@@ -92,6 +92,8 @@ public sealed record AzureCloudScope(Guid SubscriptionId, Guid TenantId, Guid Cl
     string ResourceGroup, string Location, ContainerAppTarget? ContainerApp, bool CliUser,
     Guid? PublisherClientId, AzureRegistryIdentity? Reader) : CloudScope
 {
+    // Not part of the hash that a pending approval saved.
+    [System.Text.Json.Serialization.JsonIgnore] public string Namespace { get; init; } = InstallationNamespace.Original;
     public string SubscriptionPath => $"/subscriptions/{SubscriptionId}";
     public string RegistryId(string registry) => $"{SubscriptionPath}/resourceGroups/{ResourceGroup}/providers/Microsoft.ContainerRegistry/registries/{registry}";
     public string AppId(ContainerAppTarget target) => $"{SubscriptionPath}/resourceGroups/{target.ResourceGroup}/providers/Microsoft.App/containerApps/{target.Name}";
@@ -106,8 +108,8 @@ public sealed record AzureCloudScope(Guid SubscriptionId, Guid TenantId, Guid Cl
         ? new(AppId(target), target.Name, target.ResourceGroup, target.Container) : null;
     public override CloudRegistryTarget? RegistryTarget(string name) => WorkspaceAddresses.IsRegistry(name + ".azurecr.io")
         ? new(RegistryId(name), name + ".azurecr.io", ContainerApp is null
-            ? "Basic tier. Private images. Publishing access is scoped to repositories under nuplane/."
-            : "Basic tier. Private images. Publishing and app pull access are scoped to repositories under nuplane/.") : null;
+            ? $"Basic tier. Private images. Publishing access is scoped to repositories under {Namespace}/."
+            : $"Basic tier. Private images. Publishing and app pull access are scoped to repositories under {Namespace}/.") : null;
 }
 
 public sealed record AzureRegistryIdentity(Guid ClientId, Guid PrincipalId);
@@ -202,9 +204,11 @@ public static class AzureCloudConnectionExtensions
 
 public static class ManagedRegistry
 {
-    public const string RepositoryPrefix = "nuplane/";
     private static readonly TokenRequestContext RegistryScope = new(["https://containerregistry.azure.net/.default"]);
-    public static bool IsRepository(string value) => value.StartsWith(RepositoryPrefix, StringComparison.Ordinal) && WorkspaceAddresses.IsRepository(value);
+    /// <summary>The path that gets access in a registry made by Packboat.</summary>
+    public static string RepositoryPrefix(IConfiguration configuration) => InstallationNamespace.Of(configuration) + "/";
+    public static bool IsRepository(IConfiguration configuration, string value) =>
+        value.StartsWith(RepositoryPrefix(configuration), StringComparison.Ordinal) && WorkspaceAddresses.IsRepository(value);
 
     public static Task<string> ExchangeAsync(HttpClient http, string host, Guid tenant, TokenCredential credential, CancellationToken ct) =>
         ExchangeAsync(http, host, tenant.ToString(), credential, ct);

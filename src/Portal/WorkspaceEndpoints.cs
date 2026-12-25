@@ -74,7 +74,7 @@ internal static class WorkspaceEndpoints
         return Results.Ok(new
         {
             Resources = resources.Select(PublicResource), Projects = projects.Select(PublicProject),
-            SuggestedBaseImage = Seed.BaseImage, StarterSettings = Seed.ShellSettings,
+            ManagedRepositoryPrefix = ManagedRegistry.RepositoryPrefix(configuration), SuggestedBaseImage = Seed.BaseImage, StarterSettings = Seed.ShellSettings,
             PublicDockerHub = runner.Enabled && OciSources.For(org, configuration["Workspace:DevelopmentRegistry"], configuration)
                 .Any(source => source is { Id: "docker-hub", Registry: "docker.io", Namespace.Length: 0 }),
             DevelopmentRegistry = environment.IsDevelopment() ? configuration["Workspace:DevelopmentRegistry"] : null
@@ -163,22 +163,22 @@ internal static class WorkspaceEndpoints
         response.EnsureSuccessStatusCode();
     }
 
-    private static async Task<IResult> CreateProjectAsync(Guid org, ProjectInput request, PortalDb db, CancellationToken ct)
+    private static async Task<IResult> CreateProjectAsync(Guid org, ProjectInput request, PortalDb db, IConfiguration configuration, CancellationToken ct)
     {
         var project = new ImageProject { OrganizationId = org, Id = Guid.NewGuid(), Name = "", BaseImage = "", ShellSettings = "" };
-        var error = await ApplyAsync(project, request with { ShellSettings = request.ShellSettings ?? "{}" }, db, ct);
+        var error = await ApplyAsync(project, request with { ShellSettings = request.ShellSettings ?? "{}" }, db, configuration, ct);
         if (error is not null) return error;
         db.Projects.Add(project);
         await db.SaveChangesAsync(ct);
         return Results.Created($"/api/orgs/{org}/workspace/projects/{project.Id}", PublicProject(project));
     }
 
-    private static async Task<IResult> UpdateProjectAsync(Guid org, Guid project, ProjectInput request, PortalDb db, CancellationToken ct)
+    private static async Task<IResult> UpdateProjectAsync(Guid org, Guid project, ProjectInput request, PortalDb db, IConfiguration configuration, CancellationToken ct)
     {
         var model = await db.Projects.FindAsync([org, project], ct);
         if (model is null) return Results.NotFound();
         if (request.Revision != model.Revision) return ProjectChanged();
-        var error = await ApplyAsync(model, request, db, ct);
+        var error = await ApplyAsync(model, request, db, configuration, ct);
         if (error is not null) return error;
         model.Revision++;
         try { await db.SaveChangesAsync(ct); }
@@ -186,7 +186,7 @@ internal static class WorkspaceEndpoints
         return Results.Ok(PublicProject(model));
     }
 
-    private static async Task<IResult?> ApplyAsync(ImageProject project, ProjectInput request, PortalDb db, CancellationToken ct)
+    private static async Task<IResult?> ApplyAsync(ImageProject project, ProjectInput request, PortalDb db, IConfiguration configuration, CancellationToken ct)
     {
         var name = request.Name?.Trim();
         var repository = (request.Repository ?? "").Trim();
@@ -215,8 +215,8 @@ internal static class WorkspaceEndpoints
                 !resources.Exists(row => row.Id == request.FeedId && row.Kind == ResourceKind.Feed)))
             return Bad("Choose resources from this organization.");
 
-        if (registry?.CloudConnectionId is not null && !ManagedRegistry.IsRepository(repository))
-            return Bad("Choose a repository under nuplane/ for a provisioned registry.");
+        if (registry?.CloudConnectionId is not null && !ManagedRegistry.IsRepository(configuration, repository))
+            return Bad($"Choose a repository under {ManagedRegistry.RepositoryPrefix(configuration)} for a provisioned registry.");
 
         if (OciSources.Local(registry?.Address) && OciSources.BelongsToAnother(project.OrganizationId, repository))
             return Bad("That repository belongs to another workspace.");

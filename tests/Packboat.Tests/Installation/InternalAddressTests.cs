@@ -1,0 +1,26 @@
+using Nuplane.Portal.Persistence;
+
+namespace Packboat.Tests.Installation;
+
+public sealed class InternalAddressTests
+{
+    [Theory]
+    [InlineData("http://keycloak:8080/identity")]
+    [InlineData("http://portal:8080/")]
+    [InlineData("http://localhost:5000/")]
+    [InlineData("http://127.0.0.1:5000/")]
+    public void A_neighbour_on_the_same_machine_may_be_reached_without_encryption(string address) => Check(InternalAddress.Accepts(new Uri(address)));
+
+    [Theory]
+    [InlineData("http://packboat.example.com/")]
+    [InlineData("http://10.0.0.5/")]
+    [InlineData("http://[fd00::5]/")]
+    [InlineData("http://167772165/")]
+    [InlineData("http://portal./")]
+    [InlineData("ftp://portal/")]
+    [InlineData("http://someone:secret@portal/")]
+    public void Anything_else_needs_https(string address) => Check(!InternalAddress.Accepts(new Uri(address)));
+
+    [Fact]
+    public void Https_is_accepted_anywhere() => Check(InternalAddress.Accepts(new Uri("https://packboat.example.com/")));
+}

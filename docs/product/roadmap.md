@@ -10,7 +10,7 @@ The owner approved this order on 25 December 2026. It replaces the [Connected Ha
 | --- | --- | --- | --- |
 | 1 | **Deploy to Azure.** Run a composed application, with its PostgreSQL database, on Azure Container Apps. | Built and tested in a real subscription | Several connected services and their database can be deployed, updated, rolled back and removed in a real Azure subscription. A service can keep files, which Orchard Core needs. |
 | 2 | **Settings per environment.** Use the same setting and secret names everywhere, with values and secrets that belong to each environment. Describe the application in a file as well as on the canvas. | Works: values, copies and size per environment, their use on Azure, and the [application file](../application-file.md). [Decision 0019](decisions/0019-environment-values.md) | One saved version runs in two environments with different values, and no secret value is stored in the version. |
-| 3 | **Packboat's own backup and restore.** Packboat will hold access to a cloud account and the history of every application. | Not started, needs a design | A lost Packboat installation is restored from a backup, and it can still manage the applications it deployed. The limits of rolling back data are written down. |
+| 3 | **Packboat's own backup and restore.** Packboat will hold access to a cloud account and the history of every application. | Design approved, part of [Packboat on one server](decisions/0023-one-server.md) | A lost Packboat installation is restored from a backup, and it can still manage the applications it deployed. The limits of rolling back data are written down. |
 | 4 | **First real application live on Azure.** An Orchard Core site that the owner hosts. | The site is online since 25 December 2026. Its update and rollback are next. It runs before step 3, so its Packboat has no backup yet | Packboat deployed the site and has updated it and rolled it back once. The blog posts and uploaded files are still there. Azure's own address is enough. A custom domain name can follow. The freeze ends earlier, as soon as the site is live. |
 | 5 | **Smoke on the canvas.** Show which service is degraded or down, and which version it started after. | Not started, needs a design | A failing service in a running application shows up on the canvas without opening the Azure portal. |
 
@@ -18,7 +18,7 @@ Each step ships as small pull requests. A later step can be designed while an ea
 
 **After step 4, in this order:**
 
-- **Packboat on one server.** A simple installation for a team that runs its own Packboat. It is done when someone installs it on one Linux server from one page, signs in with their own account, builds an image, deploys it to an Azure environment, and updates Packboat without losing data. It needs its own design, and step 3 has to cover it.
+- **Packboat on one server.** Being built since 25 December 2026, together with step 3. [Decision 0023](decisions/0023-one-server.md). A simple installation for a team that runs its own Packboat. It is done when someone installs it on one Linux server from one page, signs in with their own account, builds an image, deploys it to an Azure environment, and updates Packboat without losing data. A second server restored from the backup can then deploy a new version of the same application.
 - **A public API and a .NET SDK,** so that another application can do everything the portal can.
 
 Whether these come before or after step 5 is still open.
@@ -27,7 +27,7 @@ Whether these come before or after step 5 is still open.
 
 **Between the steps**, when it fits:
 
-- Rename Nuplane to Packboat in the code. This gets harder with every feature. Whether and when to do it is still open. Identifiers of existing Azure installations [must keep working](../../deploy/azure/README.md).
+- Rename Nuplane to Packboat in the code. This gets harder with every feature. New installations already use Packboat for what they store outside the code. Whether and when to do the rest is still open. Identifiers of existing Azure installations [must keep working](../../deploy/azure/README.md).
 
 ## Frozen until the first real application runs on Azure
 

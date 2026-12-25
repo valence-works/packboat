@@ -50,7 +50,7 @@ builder.Services.AddAntiforgery(options => options.HeaderName = "X-CSRF");
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
     {
-        options.Cookie.Name = "nuplane.session";
+        options.Cookie.Name = InstallationNamespace.Of(builder.Configuration) + ".session";
         options.Cookie.HttpOnly = true;
         options.Cookie.SecurePolicy = local ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
         options.Events.OnRedirectToLogin = context =>
@@ -71,6 +71,14 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         options.ClientSecret = builder.Configuration["Identity:ClientSecret"]
             ?? throw new InvalidOperationException("Set Identity:ClientSecret.");
         options.RequireHttpsMetadata = !(local && new Uri(authority).IsLoopback);
+        if (builder.Configuration["Identity:MetadataAddress"] is { Length: > 0 } metadata)
+        {
+            // On one server the portal reads the keys and exchanges codes inside the machine. The browser and the issuer keep the public address.
+            if (!Uri.TryCreate(metadata, UriKind.Absolute, out var address) || !InternalAddress.Accepts(address))
+                throw new InvalidOperationException("Set Identity:MetadataAddress to an HTTPS address, or to the name of a container.");
+            options.MetadataAddress = metadata;
+            options.RequireHttpsMetadata = address.Scheme == Uri.UriSchemeHttps;
+        }
         options.ResponseType = "code";
         options.UsePkce = true;
         options.MapInboundClaims = false;

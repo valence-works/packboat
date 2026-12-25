@@ -18,6 +18,7 @@ public static class Infrastructure
     public static void AddPortalInfrastructure(this IHostApplicationBuilder host, System.Reflection.Assembly? workerHandlers = null)
     {
         var config = host.Configuration;
+        InstallationNamespace.Of(config); // Stops an installation with a mistyped name before it stores anything under it.
         var connection = config.GetConnectionString("Portal")
             ?? throw new InvalidOperationException("Set ConnectionStrings:Portal.");
         var provider = config["Portal:Database"] ?? "Sqlite";

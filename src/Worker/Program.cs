@@ -56,16 +56,11 @@ else
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         client.Timeout = TimeSpan.FromSeconds(12);
     });
-    if (builder.Configuration["Cloud:PulumiBackend"] is { Length: > 0 })
-        builder.Services.AddTransient<IRunnerClient, ManagedPublicationRunner>();
-    else builder.Services.AddTransient<IRunnerClient>(sp => sp.GetRequiredService<RunnerClient>());
+    builder.Services.AddTransient<IRunnerClient, WorkerPublicationRunner>();
 }
-if (builder.Configuration["Azure:BatchEndpoint"] is { Length: > 0 } || builder.Configuration["Cloud:PulumiBackend"] is { Length: > 0 })
-{
-    builder.Services.AddHttpClient<AzurePublisher>().RedactLoggedHeaders(_ => true)
-        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
-    builder.Services.AddHostedService<AzurePublicationService>();
-}
+builder.Services.AddHttpClient<RegistryPublisher>().RedactLoggedHeaders(_ => true)
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
+builder.Services.AddHostedService<PublicationService>();
 builder.Services.AddSingleton(new DispatchFailpoint(builder.Environment.IsDevelopment()
     ? builder.Configuration["Testing:PauseDispatchFile"] : null));
 builder.Services.AddHostedService<RunnerReconciliation>();

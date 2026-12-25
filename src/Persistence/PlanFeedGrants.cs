@@ -2,11 +2,10 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Hosting;
 
 namespace Nuplane.Portal.Persistence;
 
-public sealed class PlanFeedGrants(WorkspaceCredentials credentials, IConfiguration config, IHostEnvironment environment)
+public sealed class PlanFeedGrants(WorkspaceCredentials credentials, IConfiguration config)
 {
     public const string HeaderName = "X-Nuplane-Feed-Grant";
     public const string Route = "/internal/runner-feed";
@@ -16,9 +15,8 @@ public sealed class PlanFeedGrants(WorkspaceCredentials credentials, IConfigurat
     {
         if (input.Kind != OperationKind.Plan || input.DependencyFeedId is null) return input;
         if (!Uri.TryCreate(config["Runner:PortalEndpoint"], UriKind.Absolute, out var portal) ||
-            !(portal.Scheme == "https" || (environment.IsDevelopment() && portal.Scheme == "http" && portal.IsLoopback)) ||
-            portal.AbsolutePath != "/" || portal.UserInfo.Length != 0 || portal.Query.Length != 0 || portal.Fragment.Length != 0)
-            throw new InvalidOperationException("Set Runner:PortalEndpoint to the portal origin.");
+            !InternalAddress.Accepts(portal) || portal.AbsolutePath != "/" || portal.Query.Length != 0 || portal.Fragment.Length != 0)
+            throw new InvalidOperationException("Set Runner:PortalEndpoint to the portal origin: an HTTPS address, or the name of its container.");
 
         var expiry = DateTimeOffset.UtcNow.Add(Lifetime).ToUnixTimeSeconds();
         var signature = Sign(input, expiry) ?? throw new InvalidOperationException("Configure the workspace key for runner feed access.");
