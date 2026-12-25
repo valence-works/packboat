@@ -42,6 +42,31 @@ public sealed class InstallationDataTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Repeating_an_interrupted_installation_uses_the_last_answers()
+    {
+        await InstallationData.CreateOrganizationAsync(db, "https://typo.example.com/identity/realms/packboat", new("Amce", "subject-1", "An", "an@example.com"), Stop);
+        db.ChangeTracker.Clear();
+        await InstallationData.CreateOrganizationAsync(db, Address, new("Acme", "subject-2", "Ann", "ann@example.com"), Stop);
+        db.ChangeTracker.Clear();
+
+        Assert.Equal(("Acme", "acme"), await db.Organizations.Select(row => ValueTuple.Create(row.Name, row.Slug)).SingleAsync(Stop));
+        Assert.Equal((Address, "subject-2", "ann@example.com"), await db.Memberships.Select(row => ValueTuple.Create(row.Issuer, row.Subject, row.Email)).SingleAsync(Stop));
+    }
+
+    [Fact]
+    public async Task An_organization_that_is_in_use_is_never_taken_over()
+    {
+        await InstallationData.CreateOrganizationAsync(db, Address, new("Acme", "subject-1", "Ann", "ann@example.com"), Stop);
+        var organization = (await db.Organizations.SingleAsync(Stop)).Id;
+        db.Memberships.Add(new Membership { OrganizationId = organization, Issuer = Address, Subject = "subject-2", Role = MembershipRole.Developer });
+        await db.SaveChangesAsync(Stop);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            InstallationData.CreateOrganizationAsync(db, Address, new("Acme", "subject-3", "Eve", "eve@example.com"), Stop));
+        Assert.Equal(2, await db.Memberships.CountAsync(Stop));
+    }
+
+    [Fact]
     public async Task Members_and_invitations_follow_a_new_address()
     {
         await InstallationData.CreateOrganizationAsync(db, Address, new("Acme", "subject-1", "Ann", "ann@example.com"), Stop);

@@ -17,6 +17,16 @@ internal static class InstallationCommands
         await using var scope = host.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PortalDb>();
         var issuer = builder.Configuration["Identity:Authority"]!.TrimEnd('/');
+        try { return await ChangeAsync(db, issuer, command, input); }
+        catch (InvalidOperationException error)
+        {
+            await Console.Error.WriteLineAsync(error.Message);
+            return 1;
+        }
+    }
+
+    private static async Task<int> ChangeAsync(PortalDb db, string issuer, string command, TextReader input)
+    {
         switch (command)
         {
             case "create-organization":

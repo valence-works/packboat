@@ -24,7 +24,8 @@ internal sealed record Machine(string System, bool X64, int Processors, long Mem
     {
         if (System.Length == 0 || !X64) yield return "Packboat needs Linux on an x64 processor. Azure can't run images that are built on ARM.";
         if (Docker is null) yield return "Docker isn't installed or doesn't run. Follow https://docs.docker.com/engine/install/ubuntu/";
-        else if (Docker < new Version(25, 0)) yield return $"Docker {Docker} is too old. Packboat needs version 25 or newer.";
+        // Before 28, other machines in the same network could sometimes reach the ports of containers without going through Caddy.
+        else if (Docker < new Version(28, 0)) yield return $"Docker {Docker} is too old. Packboat needs version 28 or newer.";
         if (Docker is not null && (Compose is null || Compose < new Version(2, 24))) yield return "Docker Compose is missing or too old. Install the package docker-compose-plugin, version 2.24 or newer.";
         if (MemoryMegabytes < 3500) yield return $"This server has {MemoryMegabytes} MB of memory. Packboat needs at least 4 GB, and 8 GB is better.";
         if (FreeDiskGigabytes < 20) yield return $"This server has {FreeDiskGigabytes} GB of free disk space. Packboat needs at least 20 GB, and 80 GB is better.";

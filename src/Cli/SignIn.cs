@@ -15,7 +15,7 @@ internal sealed class SignIn(Compose compose)
         export HOME=$(mktemp -d)
         trap 'rm -rf "$HOME"' EXIT
         admin() { /opt/keycloak/bin/kcadm.sh "$@"; }
-        KC_CLI_CLIENT_SECRET=$KC_BOOTSTRAP_ADMIN_CLIENT_SECRET admin config credentials --server http://localhost:8080/identity --realm master --client "$KC_BOOTSTRAP_ADMIN_CLIENT_ID" 2>/dev/null
+        KC_CLI_CLIENT_SECRET=$KC_BOOTSTRAP_ADMIN_CLIENT_SECRET admin config credentials --server http://localhost:8080/identity --realm master --client "$KC_BOOTSTRAP_ADMIN_CLIENT_ID" 2>/dev/null || { echo "The packboat command can't sign in to Keycloak." >&2; exit 1; }
 
         """;
 
@@ -41,7 +41,7 @@ internal sealed class SignIn(Compose compose)
         return (await RunAsync("admin create users -r packboat -f - -i", ct, user)).Trim();
     }
 
-    /// <summary>For someone who lost their password or phone. It also ends their sessions.</summary>
+    /// <summary>For someone who lost their password or phone. It doesn't end a session that is open in Packboat.</summary>
     public async Task ResetAsync(string id, string password, CancellationToken ct)
     {
         var codes = Rows(await RunAsync("admin get \"users/$1/credentials\" -r packboat", ct, null, id)).Where(row => row.Type == "otp").Select(row => row.Id);

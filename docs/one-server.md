@@ -7,7 +7,7 @@ For a team that runs its own Packboat. It takes one Linux server that is always 
 ## What you need
 
 - A server with Ubuntu 24.04 on an x64 processor, 4 processor cores, 8 GB of memory and an 80 GB SSD.
-- [Docker](https://docs.docker.com/engine/install/ubuntu/) on that server.
+- [Docker](https://docs.docker.com/engine/install/ubuntu/) 28 or newer on that server.
 - A name for Packboat, such as `packboat.example.com`, in one of these two forms:
   - **Open to the internet.** Point the name to the server, and open ports 80 and 443. Packboat gets its own certificate.
   - **Private.** Something in front of the server supplies HTTPS. With Tailscale, that is `sudo tailscale serve --bg 8080`, and the name is the one that Tailscale gives your server.
@@ -32,9 +32,9 @@ If the installation stops halfway, run `sudo packboat install` again. It continu
 
 | Command | What it does |
 | --- | --- |
-| `sudo packboat status` | Shows whether everything runs, the free disk space and whether a newer release exists. It exits with 1 when something is wrong. |
+| `sudo packboat status` | Shows whether everything runs, the free disk space and whether a newer release exists. It exits with 1 when something on this server is wrong. It can't see whether a proxy in front of it works. |
 | `sudo packboat user add <email>` | Creates a sign-in with a one-time password. An owner then invites that person in Packboat. |
-| `sudo packboat user reset <email>` | Gives someone who lost their password or phone a new one-time password. They add an authenticator app again. |
+| `sudo packboat user reset <email>` | Gives someone who lost their password or phone a new one-time password. They add an authenticator app again. A browser that is still signed in stays signed in, so after a theft an owner also removes that person under **Settings → Members**. |
 | `sudo packboat address <name>` | Moves Packboat to another name. Everyone keeps their account and their role. |
 
 The command manages the installation only. Applications are managed in the browser.

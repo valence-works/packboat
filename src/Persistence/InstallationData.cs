@@ -9,10 +9,16 @@ public sealed record FirstOwner(string Organization, string Subject, string Name
 /// <summary>What the packboat command changes in the database of an installation on one server. Every step can be repeated.</summary>
 public static class InstallationData
 {
-    /// <summary>One server holds one organization, so an existing one is left alone.</summary>
+    /// <summary>
+    /// One server holds one organization. When an installation is repeated, the last answers count, so the organization of an earlier attempt goes.
+    /// </summary>
     public static async Task CreateOrganizationAsync(PortalDb db, string issuer, FirstOwner owner, CancellationToken ct)
     {
-        if (await db.Organizations.AnyAsync(ct)) return;
+        if (await db.Memberships.CountAsync(ct) > 1 || await db.Projects.AnyAsync(ct))
+            throw new InvalidOperationException("This Packboat is already in use, so its organization stays as it is.");
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.Memberships.ExecuteDeleteAsync(ct);
+        await db.Organizations.ExecuteDeleteAsync(ct);
         var organization = new Organization { Id = Guid.NewGuid(), Name = owner.Organization, Slug = Slug(owner.Organization) };
         db.Organizations.Add(organization);
         db.Memberships.Add(new Membership
@@ -21,6 +27,7 @@ public static class InstallationData
             DisplayName = owner.Name, Email = owner.Email
         });
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
     }
 
     /// <summary>Packboat recognizes people by the address of the sign-in service together with their ID there, so they move along with it.</summary>

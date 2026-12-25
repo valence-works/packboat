@@ -29,6 +29,8 @@ internal static class InstallCommand
 
         Console.WriteLine("\nCreating your account and organization");
         var signIn = new SignIn(compose);
+        // Keycloak only reads its settings the first time, and an earlier attempt can have had another address.
+        await signIn.MoveAsync(address, ct);
         var password = Secrets.OneTimePassword();
         if (await signIn.FindAsync(email, ct) is { } account) await signIn.ResetAsync(account, password, ct);
         else account = await signIn.AddAsync(email, name, password, ct);

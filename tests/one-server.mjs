@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { createHmac } from 'node:crypto'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -20,10 +20,16 @@ const base = '/opt/packboat'
 
 const run = (program, args, options = {}) => execFileSync(program, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], ...options })
 const sudo = process.getuid() === 0 ? [] : ['sudo']
+const root = (...args) => run([...sudo, ...args][0], [...sudo, ...args].slice(1))
 const packboat = (...args) => {
-  const [program, ...rest] = [...sudo, command, ...args]
   console.log('$ packboat ' + args.join(' '))
-  return run(program, rest)
+  return root(command, ...args)
+}
+/** Returns why the command refuses to do this. */
+const refused = (...args) => {
+  const { status, stderr } = spawnSync([...sudo, command][0], [...sudo, command, ...args].slice(1), { encoding: 'utf8' })
+  assert.equal(status, 1, 'This has to be refused: packboat ' + args.join(' '))
+  return stderr
 }
 const oneTime = output => /One-time password: +(\S+)/.exec(output)?.[1] ?? assert.fail('No one-time password:\n' + output)
 
@@ -133,9 +139,12 @@ async function buildImage(page, organization) {
 
 try {
   let address = 'https://packboat.localhost'
-  const password = oneTime(packboat('install', '--address', 'packboat.localhost', '--https', 'caddy',
-    '--organization', 'Acme & Sons', '--name', 'Ann Smith', '--email', owner.email))
-  assert.throws(() => packboat('install'), 'A second installation has to be refused.')
+  const answers = ['--address', 'packboat.localhost', '--https', 'caddy', '--organization', 'Acme & Sons', '--name', 'Ann Smith', '--email', owner.email]
+  // An installation that stops just before the end, and had mistakes in the answers.
+  packboat('install', '--address', 'typo.localhost', '--https', 'caddy', '--organization', 'Amce', '--name', 'An', '--email', 'an@example.com')
+  root('sed', '-i', '/^PACKBOAT_INSTALLED=/d', base + '/.env')
+  const password = oneTime(packboat('install', ...answers))
+  assert.match(refused('install', ...answers), /already installed/)
 
   let organization
   await visit(address, async page => {
@@ -154,7 +163,7 @@ try {
   console.log('The owner signed in with an authenticator app' + (process.argv.includes('--no-build') ? '.' : ' and built an image.'))
 
   const second = oneTime(packboat('user', 'add', 'bo@example.com', '--name', 'Bo'))
-  assert.throws(() => packboat('user', 'add', 'bo@example.com', '--name', 'Bo'), 'An account can only be added once.')
+  assert.match(refused('user', 'add', 'bo@example.com', '--name', 'Bo'), /can already sign in/)
   await visit(address, async page => {
     await firstVisit(page, 'bo@example.com', second, 'another-long-password')
     assert.deepEqual(await get(page, '/organizations'), [])
@@ -172,8 +181,8 @@ try {
   console.log('After moving to another address, the owner still owns the organization.')
 
   assert.match(packboat('status'), /ship\.localhost works/)
-  const compose = [...sudo, 'docker', 'compose', '--project-directory', base]
-  run(compose[0], [...compose.slice(1), 'stop', 'worker'])
-  assert.throws(() => packboat('status'), 'Status has to fail when a service is down.')
-  run(compose[0], [...compose.slice(1), 'start', 'worker'])
+  const compose = (...args) => root('docker', 'compose', '--project-directory', base, ...args)
+  compose('stop', 'worker')
+  refused('status')
+  compose('start', 'worker')
 } finally { await browser.close() }

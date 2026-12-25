@@ -15,7 +15,12 @@ internal static class StatusCommand
         var services = await new Compose(installation).StateAsync(ct);
 
         Console.WriteLine($"Packboat {installation.Settings["PACKBOAT_VERSION"]}");
-        Console.WriteLine(problem is null ? $"  {address.Url} works" : $"  {address.Url} doesn't work: {problem}");
+        Console.WriteLine((problem, address.Https) switch
+        {
+            (null, HttpsFrom.Caddy) => $"  {address.Url} works",
+            (null, _) => $"  Packboat works. Your proxy supplies {address.Url}, which is not checked here.",
+            _ => $"  {address.Url} doesn't work: {problem}"
+        });
         foreach (var service in services)
             Console.WriteLine($"  {service.Name,-18} {(service.Works ? "running" : service.Health is "" ? service.State : service.Health)}");
         Console.WriteLine($"  {"free disk space",-18} {Machine.FreeDisk(installation.Folder)} GB");

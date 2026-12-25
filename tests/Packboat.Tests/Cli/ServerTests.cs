@@ -20,8 +20,8 @@ public sealed class ServerTests
     [Fact]
     public void Everything_that_is_missing_is_named_at_once()
     {
-        var problems = string.Join('\n', new Machine("Ubuntu 24.04", false, 4, 2000, 5, new(24, 0, 7), new(2, 20), [80, 443]).Problems());
-        foreach (var part in new[] { "x64", "Docker 24.0.7 is too old", "Compose", "2000 MB", "5 GB", "port 80", "port 443" }) Assert.Contains(part, problems, StringComparison.Ordinal);
+        var problems = string.Join('\n', new Machine("Ubuntu 24.04", false, 4, 2000, 5, new(27, 5, 1), new(2, 20), [80, 443]).Problems());
+        foreach (var part in new[] { "x64", "Docker 27.5.1 is too old", "Compose", "2000 MB", "5 GB", "port 80", "port 443" }) Assert.Contains(part, problems, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -79,8 +79,31 @@ public sealed class ServerTests
             {"Service":"worker","State":"running","Health":"unhealthy"}
             {"Service":"caddy","State":"running","Health":""}
             """);
-        Assert.Equal(["caddy", "portal"], services.Where(service => service.Works).Select(service => service.Name));
+        Assert.Equal(["portal", "caddy"], services.Where(service => service.Works).Select(service => service.Name));
         Assert.Equal("missing", services.Single(service => service.Name == "keycloak").State);
+    }
+
+    [Fact]
+    public void A_program_that_runs_once_is_not_a_service()
+    {
+        var portal = Compose.Parse("""
+            {"Service":"portal","State":"exited","Health":"","Labels":"com.docker.compose.project=packboat,com.docker.compose.oneoff=True"}
+            {"Service":"portal","State":"running","Health":"healthy","Labels":"com.docker.compose.project=packboat,com.docker.compose.oneoff=False"}
+            """).Single(service => service.Name == "portal");
+        Assert.True(portal.Works);
+    }
+
+    [Fact]
+    public void The_service_that_others_wait_for_is_named_first()
+    {
+        var services = Compose.Parse("""
+            {"Service":"caddy","State":"created","Health":""}
+            {"Service":"portal","State":"running","Health":"unhealthy"}
+            {"Service":"keycloak","State":"running","Health":"healthy"}
+            {"Service":"keycloak-database","State":"running","Health":"healthy"}
+            {"Service":"runner","State":"running","Health":"healthy"}
+            """);
+        Assert.Equal("portal", services.First(service => !service.Works).Name);
     }
 
     [Theory]

@@ -114,7 +114,7 @@ services:
   # Signs people in. Caddy only shows the pages they need, so nobody outside this server can reach its administration.
   keycloak:
     <<: *service
-    image: quay.io/keycloak/keycloak:26.5.6
+    image: quay.io/keycloak/keycloak:26.8.4
     command: ["start", "--import-realm"]
     environment:
       JAVA_OPTS_KC_HEAP: -Xms128m -Xmx512m

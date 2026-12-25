@@ -10,7 +10,8 @@ internal sealed record Service(string Name, string State, string Health)
 /// <summary>Docker Compose, for the installation in one folder.</summary>
 internal sealed class Compose(Installation installation)
 {
-    public static readonly string[] Services = ["caddy", "portal", "worker", "runner", "keycloak", "keycloak-database"];
+    /// <summary>In the order in which they wait for each other, so the first one that doesn't work is the cause.</summary>
+    public static readonly string[] Services = ["keycloak-database", "keycloak", "runner", "portal", "worker", "caddy"];
 
     /// <summary>Starts the services and waits until they work. It leaves a service alone that already runs with the same settings.</summary>
     public async Task StartAsync(CancellationToken ct, params string[] services)
@@ -24,10 +25,11 @@ internal sealed class Compose(Installation installation)
 
     public async Task<Service[]> StateAsync(CancellationToken ct) => Parse(await RunAsync(ct, null, "ps", "--all", "--format", "json"));
 
-    /// <summary>One JSON object per line. A service that was never created is missing from it.</summary>
+    /// <summary>One JSON object per line. A service that was never created is missing from it, and a program that ran once is in it.</summary>
     internal static Service[] Parse(string output)
     {
         var found = output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => JsonDocument.Parse(line).RootElement)
+            .Where(row => !row.TryGetProperty("Labels", out var labels) || !labels.GetString()!.Contains("com.docker.compose.oneoff=True", StringComparison.Ordinal))
             .ToDictionary(row => row.GetProperty("Service").GetString()!, row => (State: row.GetProperty("State").GetString()!, Health: row.GetProperty("Health").GetString()!));
         return Services.Select(name => found.TryGetValue(name, out var service) ? new Service(name, service.State, service.Health) : new Service(name, "missing", "")).ToArray();
     }

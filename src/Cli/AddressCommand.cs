@@ -13,11 +13,18 @@ internal static class AddressCommand
 
         Console.WriteLine($"Moving Packboat to {address.Url}");
         var compose = new Compose(installation);
-        await compose.StopAsync(ct, "caddy", "portal", "worker");
-        await compose.StartAsync(ct, "keycloak");
-        await new SignIn(compose).MoveAsync(address, ct);
-        await compose.ChangeDatabaseAsync("move-members", null, ct);
-        await compose.StartAsync(ct);
+        try
+        {
+            await compose.StopAsync(ct, "caddy", "portal", "worker");
+            await compose.StartAsync(ct, "keycloak");
+            await new SignIn(compose).MoveAsync(address, ct);
+            await compose.ChangeDatabaseAsync("move-members", null, ct);
+            await compose.StartAsync(ct);
+        }
+        catch (CommandException error)
+        {
+            throw new CommandException($"{error.Message}\nPackboat is down until the move is finished. Solve this, then run the same command again.");
+        }
         await Front.ReportAsync(address, ct);
         Console.WriteLine($"\nPackboat is now at {address.Url}. Everyone signs in again, with the same password and authenticator app.");
     }
