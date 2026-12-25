@@ -7,11 +7,11 @@ namespace Packboat.Cli;
 /// <summary>What Packboat found on the server, and whether that is enough.</summary>
 internal sealed record Machine(string System, bool X64, int Processors, long MemoryMegabytes, long FreeDiskGigabytes, Version? Docker, Version? Compose, int[] TakenPorts)
 {
-    public static async Task<Machine> InspectAsync(string folder, int[] ports, CancellationToken ct) => new(
+    public static async Task<Machine> InspectAsync(string folder, IPEndPoint[] ports, CancellationToken ct) => new(
         OperatingSystem.IsLinux() ? RuntimeInformation.OSDescription : "", RuntimeInformation.OSArchitecture == Architecture.X64, Environment.ProcessorCount,
         GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / (1024 * 1024), FreeDisk(folder),
         await VersionAsync(["version", "--format", "{{.Server.Version}}"], ct), await VersionAsync(["compose", "version", "--short"], ct),
-        ports.Where(Taken).ToArray());
+        ports.Where(Taken).Select(port => port.Port).ToArray());
 
     public static long FreeDisk(string folder)
     {
@@ -52,11 +52,11 @@ internal sealed record Machine(string System, bool X64, int Processors, long Mem
     internal static Version? ParseVersion(string text) =>
         Version.TryParse(string.Concat(text.Trim().TrimStart('v').TakeWhile(letter => char.IsAsciiDigit(letter) || letter == '.')), out var version) ? version : null;
 
-    private static bool Taken(int port)
+    private static bool Taken(IPEndPoint port)
     {
         try
         {
-            using var listener = new TcpListener(IPAddress.Any, port);
+            using var listener = new TcpListener(port);
             listener.Start();
             return false;
         }

@@ -164,13 +164,15 @@ try {
 
   const second = oneTime(packboat('user', 'add', 'bo@example.com', '--name', 'Bo'))
   assert.match(refused('user', 'add', 'bo@example.com', '--name', 'Bo'), /can already sign in/)
+  let again
   await visit(address, async page => {
     await firstVisit(page, 'bo@example.com', second, 'another-long-password')
     assert.deepEqual(await get(page, '/organizations'), [])
+    again = oneTime(packboat('user', 'reset', 'bo@example.com'))
+    assert.equal((await call(page, '/organizations')).status, 401)
   })
-  const again = oneTime(packboat('user', 'reset', 'bo@example.com'))
   await visit(address, page => firstVisit(page, 'bo@example.com', again, 'a-third-long-password'))
-  console.log('A second person got an account, and a new one-time password.')
+  console.log('A second person got an account, and a new one-time password that ended the open session.')
 
   packboat('address', 'ship.localhost')
   address = 'https://ship.localhost'

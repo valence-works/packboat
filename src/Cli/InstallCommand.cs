@@ -1,3 +1,5 @@
+using System.Net;
+
 namespace Packboat.Cli;
 
 internal sealed record InstallAnswers(string? Address, HttpsFrom? Https, string? Organization, string? Name, string? Email);
@@ -19,7 +21,7 @@ internal static class InstallCommand
         var email = Questions.Ask(given.Email, "--email", "Your email address:", SignIn.Email);
 
         // After an attempt that didn't finish, Packboat itself uses the ports.
-        await CheckAsync(installation.Started ? [] : https == HttpsFrom.Caddy ? [80, 443] : [8080, 8443], installation, ct);
+        await CheckAsync(installation.Started ? [] : address.Ports, installation, ct);
 
         if (installation.Started && File.Exists(Path.Combine(installation.Data("database"), "portal.db")))
             try { await new Compose(installation).ChangeDatabaseAsync("require-unused", null, ct); }
@@ -43,10 +45,10 @@ internal static class InstallCommand
         else account = await signIn.AddAsync(email, name, password, ct);
         await compose.ChangeDatabaseAsync("create-organization", new { organization, subject = account, name, email }, ct);
 
+        // Nobody sees the password again. So this comes before the installation counts as finished, and before the certificate, which can take minutes.
+        UserCommands.ShowPassword(address, email, password);
         installation.Settings["PACKBOAT_INSTALLED"] = "yes";
         installation.Save();
-        // Waiting for the certificate can take minutes, and nobody sees the password again.
-        UserCommands.ShowPassword(address, email, password);
         await Front.ReportAsync(address, ct);
     }
 
@@ -57,7 +59,7 @@ internal static class InstallCommand
         _ => throw new CommandException("Enter yes or no. With no, something like Tailscale Serve has to supply HTTPS.")
     });
 
-    private static async Task CheckAsync(int[] ports, Installation installation, CancellationToken ct)
+    private static async Task CheckAsync(IPEndPoint[] ports, Installation installation, CancellationToken ct)
     {
         var machine = await Machine.InspectAsync(installation.Folder, ports, ct);
         if (machine.Problems().ToArray() is { Length: > 0 } problems)

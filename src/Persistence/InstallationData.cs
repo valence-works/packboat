@@ -12,12 +12,22 @@ public static class InstallationData
     /// <summary>Refuses when people already work with this Packboat. Until then, an installation can be repeated.</summary>
     public static async Task RequireUnusedAsync(PortalDb db, CancellationToken ct)
     {
-        // An installation can also stop before the database has any tables.
-        if (!(await db.Database.GetAppliedMigrationsAsync(ct)).Any()) return;
-        if (await db.Memberships.CountAsync(ct) > 1 || await db.Invitations.AnyAsync(ct) || await db.Projects.AnyAsync(ct) ||
-            await db.Resources.AnyAsync(ct) || await db.ServiceEnvironments.AnyAsync(ct) || await db.ApplicationVersions.AnyAsync(ct) ||
-            await db.CloudOperations.AnyAsync(ct))
+        // An installation can also stop before the database has all its tables.
+        var tables = await db.Database.SqlQuery<string>($"SELECT name AS Value FROM sqlite_master WHERE type = 'table'").ToListAsync(ct);
+        if (await HasAsync(db.Memberships, 1) || await HasAsync(db.Invitations) || await HasAsync(db.Projects) || await HasAsync(db.Resources) ||
+            await HasAsync(db.ServiceEnvironments) || await HasAsync(db.ApplicationVersions) || await HasAsync(db.CloudOperations))
             throw new InvalidOperationException("This Packboat is already in use, so it can't be installed again.");
+
+        async Task<bool> HasAsync<T>(DbSet<T> rows, int more = 0) where T : class =>
+            tables.Contains(rows.EntityType.GetTableName()!) && await rows.CountAsync(ct) > more;
+    }
+
+    /// <summary>Signs someone out everywhere. A browser that is already signed in would otherwise stay so, also one in the hands of a thief.</summary>
+    public static async Task EndSessionsAsync(PortalDb db, string subject, DateTime now, CancellationToken ct)
+    {
+        if (await db.EndedSessions.Where(row => row.Subject == subject).ExecuteUpdateAsync(set => set.SetProperty(row => row.EndedUtc, now), ct) > 0) return;
+        db.EndedSessions.Add(new() { Subject = subject, EndedUtc = now });
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>One server holds one organization. When an installation is repeated, the last answers count.</summary>

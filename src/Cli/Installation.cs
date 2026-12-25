@@ -53,7 +53,13 @@ internal sealed class Installation
 
         Directory.CreateDirectory(Folder);
         Save();
-        foreach (var name in Files) await File.WriteAllTextAsync(Path.Combine(Folder, name), Read(name), ct);
+        foreach (var name in Files)
+        {
+            // In one step, so an interruption never leaves half a file.
+            var target = Path.Combine(Folder, name);
+            await File.WriteAllTextAsync(target + ".new", Read(name), ct);
+            File.Move(target + ".new", target, overwrite: true);
+        }
         foreach (var name in AppFolders.Concat(OtherFolders)) Directory.CreateDirectory(Data(name));
     }
 

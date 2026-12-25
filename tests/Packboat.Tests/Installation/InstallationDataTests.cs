@@ -1,4 +1,6 @@
+using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using Nuplane.Portal;
 using Nuplane.Portal.Persistence;
 
 namespace Packboat.Tests.Installation;
@@ -30,6 +32,45 @@ public sealed class InstallationDataTests : IAsyncLifetime
     {
         await InstallationData.CreateOrganizationAsync(db, Address, new(name, "subject-1", "Ann", "ann@example.com"), Stop);
         Assert.Equal(slug, (await db.Organizations.SingleAsync(Stop)).Slug);
+    }
+
+    [Fact]
+    public async Task An_installation_that_stopped_between_two_changes_of_the_database_can_be_repeated()
+    {
+        await db.Database.EnsureDeletedAsync(Stop);
+        await db.Database.MigrateAsync(db.Database.GetMigrations().First(), Stop);
+        // The lock of the portal that was killed.
+        await db.Database.ExecuteSqlAsync($"INSERT INTO __EFMigrationsLock (Id, Timestamp) VALUES (1, '2026-12-25')", Stop);
+
+        await InstallationData.RequireUnusedAsync(db, Stop);
+        await Infrastructure.MigrateAsync(db, Stop).WaitAsync(TimeSpan.FromSeconds(30), Stop);
+
+        Assert.Empty(await db.Database.GetPendingMigrationsAsync(Stop));
+    }
+
+    [Fact]
+    public async Task Ending_sessions_only_affects_who_signed_in_before_it()
+    {
+        var now = DateTime.UtcNow;
+        var (early, late, other) = (Person("ann", now.AddHours(-1)), Person("ann", now.AddHours(1)), Person("bo", now.AddHours(-1)));
+        var unmarked = new ClaimsPrincipal(new ClaimsIdentity([new("sub", "ann")]));
+        Assert.False(await SignedIn.IsEndedAsync(db, unmarked, Stop));
+
+        await InstallationData.EndSessionsAsync(db, "ann", now.AddHours(-3), Stop);
+        Assert.False(await SignedIn.IsEndedAsync(db, early, Stop));
+        await InstallationData.EndSessionsAsync(db, "ann", now, Stop);
+
+        Assert.True(await SignedIn.IsEndedAsync(db, early, Stop));
+        Assert.True(await SignedIn.IsEndedAsync(db, unmarked, Stop));
+        Assert.False(await SignedIn.IsEndedAsync(db, late, Stop));
+        Assert.False(await SignedIn.IsEndedAsync(db, other, Stop));
+
+        static ClaimsPrincipal Person(string subject, DateTime at)
+        {
+            var identity = new ClaimsIdentity([new("sub", subject)]);
+            SignedIn.Mark(identity, new(at));
+            return new(identity);
+        }
     }
 
     [Fact]

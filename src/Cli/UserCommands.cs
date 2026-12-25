@@ -22,6 +22,7 @@ internal static class UserCommands
         var account = await signIn.FindAsync(email, ct) ?? throw new CommandException($"{email} has no account. To create one, run: sudo packboat user add {email}");
         var password = Secrets.OneTimePassword();
         await signIn.ResetAsync(account, password, ct);
+        await new Compose(Installation.Require()).ChangeDatabaseAsync("end-sessions", account, ct);
         ShowPassword(address, email, password);
     }
 

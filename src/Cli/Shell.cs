@@ -8,6 +8,7 @@ internal static class Shell
     /// <summary>Runs a program and returns its output. A failure becomes a message with what the program said.</summary>
     public static async Task<string> ReadAsync(string program, string[] arguments, string? folder = null, string? input = null, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         using var process = Start(program, arguments, folder, start =>
         {
             start.RedirectStandardOutput = start.RedirectStandardError = true;
@@ -15,15 +16,14 @@ internal static class Shell
         });
         var output = process.StandardOutput.ReadToEndAsync(ct);
         var error = process.StandardError.ReadToEndAsync(ct);
-        await process.StandardInput.WriteAsync(input.AsMemory(), ct);
-        process.StandardInput.Close();
-        await WaitAsync(process, ct);
+        await WaitAsync(process, ct, input);
         return process.ExitCode == 0 ? await output : throw new CommandException($"{program} failed: {(await error).Trim()}");
     }
 
     /// <summary>Runs a program that reports its progress on the screen.</summary>
     public static async Task<bool> ShowAsync(string program, string[] arguments, string folder, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         using var process = Start(program, arguments, folder, _ => { });
         await WaitAsync(process, ct);
         return process.ExitCode == 0;
@@ -41,9 +41,17 @@ internal static class Shell
         catch (Win32Exception) { throw new CommandException($"The program {program} is not installed on this server."); }
     }
 
-    private static async Task WaitAsync(Process process, CancellationToken ct)
+    private static async Task WaitAsync(Process process, CancellationToken ct, string? input = null)
     {
-        try { await process.WaitForExitAsync(ct); }
+        try
+        {
+            if (process.StartInfo.RedirectStandardInput)
+            {
+                await process.StandardInput.WriteAsync(input.AsMemory(), ct);
+                process.StandardInput.Close();
+            }
+            await process.WaitForExitAsync(ct);
+        }
         catch (OperationCanceledException)
         {
             process.Kill(entireProcessTree: true);

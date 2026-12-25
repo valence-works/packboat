@@ -41,7 +41,7 @@ internal sealed class SignIn(Compose compose)
         return (await RunAsync("admin create users -r packboat -f - -i", ct, user)).Trim();
     }
 
-    /// <summary>For someone who lost their password or phone. It doesn't end a session that is open in Packboat.</summary>
+    /// <summary>For someone who lost their password or phone.</summary>
     public async Task ResetAsync(string id, string password, CancellationToken ct)
     {
         var codes = Rows(await RunAsync("admin get \"users/$1/credentials\" -r packboat", ct, null, id)).Where(row => row.Type == "otp").Select(row => row.Id);
