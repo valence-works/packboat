@@ -136,6 +136,16 @@ public sealed class AzureApplicationRolloutTests
     }
 
     [Fact]
+    public async Task Visitors_stay_when_a_copy_stops_while_another_service_still_starts()
+    {
+        var release = Release("slow");
+        release = release with { Services = [release.Services[0] with { Image = "waning", Copies = 2 }, release.Services[1] with { Copies = 2 }] };
+        var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, release, null));
+        Assert.StartsWith("api did not become healthy. Only 1 of 2 copies started in time.", error.Message);
+        Assert.DoesNotContain(azure.Log, change => change.StartsWith("traffic", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task A_run_that_was_interrupted_anywhere_continues()
     {
         var (first, second) = (Release(), Release());
