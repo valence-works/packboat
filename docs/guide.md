@@ -113,6 +113,12 @@ Try [Harbor Notes with MongoDB](../samples/harbor-notes/README.md) to save a not
 
 For local development, push an image to the development registry under `packboat/external/<organization-id-without-hyphens>/`. The source selector displays the exact allowed namespace. Operators can authorize additional sources by configuring the same `Oci:Sources:<key>` entry on the Portal and Runner with `OrganizationId`, `Registry` and `Namespace`. An optional `RegistryId` references the organization's configured Azure Container Registry credentials. The review resolves a Linux amd64 or arm64 image compatible with the local daemon before accepting the launch.
 
+### Run an application in Azure
+
+An owner first creates an environment under **Environments → Create in Azure**. After that, open **Applications → Deploy → Azure**, or choose **Deploy to Azure** on a saved version. The review shows what changes for each service, which service gets the public address, and which secrets still need a value. Packboat sends visitors to the new version only when all its services are healthy. If one fails, the page says which one and why, and the old version keeps serving. **Roll back** restores the previous version with the settings and secrets it had. **Remove** deletes the application from Azure and keeps its secrets.
+
+Databases, stored files and private registries outside Azure aren't supported there yet. Every service runs one copy all the time. [How the rollout works](product/decisions/0021-azure-rollout.md)
+
 ### Bring your own web server
 
 The [Linux web server pilot](reviews/application-composer/bring-your-own-server.md) lets a workspace owner pair a dedicated Docker host under **Environments → Web server** and deploy saved HTTP applications to separate HTTPS subdomains. Caddy keeps serving when Packboat is offline. The feature is opt-in. The walkthrough includes a disposable local lab, manual DNS requirements and recovery instructions.

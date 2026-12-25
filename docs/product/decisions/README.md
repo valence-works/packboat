@@ -21,6 +21,7 @@
 | [0017 · Managed Kubernetes readiness](0017-managed-kubernetes.md) | Local pilot | Namespace checks, private pulls and service recovery |
 | [0018 · Build and verify with Rivetline](0018-rivetline-runner.md) | Owner approved for #123 | Stock host, reviewed package inputs, offline verification and a clean start |
 | [0020 · Azure environments](0020-azure-environments.md) | Owner approved | Pulumi owns the infrastructure, the rollout owns the apps |
+| [0021 · Azure rollout](0021-azure-rollout.md) | Owner approved | All new services are healthy before visitors move, and a rollback restores the exact release |
 
 The [typed relationship API](../../api/connected-system.md) implements decision 0002. The [versioned deployment template contract](../../deployment-template-contract.md) and [protected distribution proof](../../protected-distribution.md) describe the two other executable foundations.
 
