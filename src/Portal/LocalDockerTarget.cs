@@ -37,8 +37,9 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
             ReviewCoreAsync(org, draft, http, ct, null);
 
     private async Task<IResult> ReviewCoreAsync(Guid org, ApplicationDraft draft, HttpContext http, CancellationToken ct,
-        DefinitionReference? definition, Dictionary<string, DatabaseGrant>? grants = null, SecretLink[]? links = null)
+        DeployableDefinition? version, Dictionary<string, DatabaseGrant>? grants = null, SecretLink[]? links = null)
     {
+        var definition = version?.Saved.Reference;
         if (draft.Name is not { Length: > 0 and <= 80 } || draft.Name.Trim() != draft.Name || draft.Name.Any(char.IsControl))
             return Invalid("Enter an application name of up to 80 characters.");
         if (draft.Services is not { Length: > 0 and <= ContainerApplication.MaxMembers } ||
@@ -151,7 +152,8 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
         }
 
         var app = new ContainerApplication(draft.ApplicationId ?? Guid.NewGuid(), draft.Name, members.ToArray(),
-            Connections: [.. original?.Application.Connections ?? [], .. connections], Revision: Guid.NewGuid(), ResourceOnly: draft.ResourceOnly) { Definition = definition ?? original?.Application.Definition, Environment = placement, SecretLinks = links };
+            Connections: [.. original?.Application.Connections ?? [], .. connections], Revision: Guid.NewGuid(), ResourceOnly: draft.ResourceOnly) { Definition = definition ?? original?.Application.Definition,
+                SettingsVersion = version?.SettingsVersion ?? original?.Application.SettingsVersion, Environment = placement, SecretLinks = links };
         if (!app.ResourceOnly && app.Members.Any(m => m.ResourceKind is not null &&
             !app.Connections!.Any(e => e.Provider == m.Service && e.Binding is not null)))
             return Invalid("Connect each resource to a consumer or remove it from this application.");
@@ -161,7 +163,7 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
         if (catalog.Check(app, starts) is { } error) return Invalid(error);
         var ticket = Reviews(org, http, catalog.Revision).Protect(PortalJson.Encode(new ApplicationRequest(app, starts.ToArray(), draft.Revision)), TimeSpan.FromMinutes(15));
         if (ticket.Length > 512000) return Invalid("This application exceeds the local review size limit.");
-        return Results.Ok(new { application = app, ticket, target = placement is null ? null : $"Local Docker · {placement.Name}" });
+        return Results.Ok(new { application = app, ticket, settings = version?.Values, target = placement is null ? null : $"Local Docker · {placement.Name}" });
     }
 
     public async Task<IResult> ApplyAsync(Guid org, ApplyApplication input, HttpContext http, CancellationToken ct)

@@ -15,11 +15,17 @@ public sealed class ApplicationVersion
 
 public sealed record DefinitionReference(Guid Id, int Version);
 public sealed record SavedDefinition(DefinitionReference Reference, ApplicationDefinition Definition);
+// A version with the values of one destination filled in. SettingsVersion is null when only defaults apply.
+public sealed record DeployableDefinition(SavedDefinition Saved, ResolvedSetting[] Values, int? SettingsVersion);
 
 // Pin the source manifest (possibly multi-platform). Each target resolves its platform at review.
 public sealed record ImageIdentity(string Registry, string Repository, string Digest);
+// An ordinary setting without a value has no default. Each environment must supply one.
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record SettingSpec(string Name, bool Secret, string? Value = null);
+public sealed record SettingSpec(string Name, bool Secret, string? Value = null)
+{
+    public static bool Accepts(string? value) => value is { Length: <= 2048 } && !value.Any(char.IsControl);
+}
 public sealed record WorkloadSpec(string Name, ImageIdentity Image, SettingSpec[] Settings, int? Port = null,
     string? Path = null, string? Readiness = null, string? Mount = null, string? User = null, string Restart = "never");
 public sealed record ResourceSpec(string Name, string Kind);
@@ -53,7 +59,7 @@ public sealed record ApplicationDefinition(string Name, WorkloadSpec[] Services,
             var variables = keys[service.Name] = [];
             if (service.Settings is not { Length: <= 24 } || service.Settings.Any(s => s is null ||
                 !ContainerSettings.ValidKey(s.Name) || !variables.Add(s.Name) ||
-                (s.Secret ? s.Value is not null : s.Value is null || s.Value.Length > 2048 || s.Value.Any(char.IsControl))))
+                s.Value is not null && (s.Secret || !SettingSpec.Accepts(s.Value))))
                 return $"Check the settings for {service.Name}. Save only the names of secrets.";
         }
         foreach (var resource in Resources)

@@ -10,6 +10,7 @@ import { createServer } from 'node:http'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
+import { retryNetworkChanges, screenText } from './browser.mjs'
 import { proveAzureProvisioning } from './azure-provisioning.mjs'
 import { proveOrchardMarketplace } from './orchard-marketplace.mjs'
 import { createRegistryFixture, proveRegistryFacilities } from './registry-facilities.mjs'
@@ -433,7 +434,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   }
 
   async function login(username, url = portalUrl) {
-    const context = await browser.newContext()
+    const context = retryNetworkChanges(await browser.newContext())
     const page = await context.newPage()
     await page.goto(url)
     await signIn(page, username)
@@ -450,7 +451,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
       await page.getByRole('list', { name: 'Services you build' }).getByRole('link', { name: 'hello-host', exact: true }).click()
       await page.getByRole('heading', { name: 'hello-host' }).waitFor({ timeout: 10_000 })
     } catch (error) {
-      throw new Error('After sign-in: ' + (await page.locator('body').innerText()).slice(0, 1000), { cause: error })
+      throw new Error('After sign-in: ' + (await screenText(page, 'body')).slice(0, 1000), { cause: error })
     }
     const projects = await (await context.request.get(portalUrl + '/api/projects')).json()
     assert.deepEqual(projects.map(project => project.organization), [expectedOrganization])
@@ -534,7 +535,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
         outsider:contoso, login, signIn, portalUrl, repositoryHost, feedOrigin, workspaceToken, archive, directory, until, docker, localImages,
       })
     } catch (error) {
-      throw new Error('Project onboarding screen: ' + (await ownerPage.locator('main').innerText()).slice(0,1200), {cause:error})
+      throw new Error('Project onboarding screen: ' + (await screenText(ownerPage)).slice(0,1200), {cause:error})
     }
     break qualification
   }
