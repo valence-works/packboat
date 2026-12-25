@@ -28,7 +28,7 @@ The .NET tests run this against a simulated Azure, and `--azure-environment` cov
 
 [PR 140](https://github.com/valence-works/packboat/pull/140). In **Deploy**, an Azure environment is one of the places a saved version can run. The review shows what changes per service, the public address and the secrets that are missing. All new services must be healthy before visitors move to them. When one isn't, the page names it with the reason and the old version keeps serving. The owner can update, roll back and remove. It uses the values of that environment. [Decision 0021](decisions/0021-azure-rollout.md)
 
-The .NET tests run the rollout against a simulated Container Apps service, and `--azure-environment` runs the journey in the browser. On 25 December 2026 a real subscription deployed three connected services, updated them, refused a broken version, rolled back and removed them. None of 1217 requests during the updates and the rollback failed.
+The .NET tests run the rollout against a simulated Container Apps service, and `--azure-environment` runs the journey in the browser. On 25 December 2026 a real subscription deployed three connected services, updated them, refused a broken version, rolled back and removed them. None of 1217 requests during the updates and the rollback failed. The .NET tests also stop the worker during the switch and then break the new version: visitors get the previous one back before the new one stops. That case has not been run in a real subscription.
 
 ## Azure environments · step 1 of 4 for composed applications on Azure
 
