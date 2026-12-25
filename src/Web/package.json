@@ -1,6 +1,7 @@
 {
   "name": "nuplane-portal-web",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "vite --host localhost",
