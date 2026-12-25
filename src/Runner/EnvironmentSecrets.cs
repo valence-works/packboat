@@ -10,6 +10,16 @@ internal interface IEnvironmentSecretStore
     string? Resolve(Guid org, Guid environment, Guid source, SecretRevision revision);
 }
 
+internal static class EnvironmentSecretServices
+{
+    // The default name is the content root, which ties stored secrets to one folder. Never change this name.
+    internal static IServiceCollection AddEnvironmentSecrets(this IServiceCollection services)
+    {
+        services.AddDataProtection().SetApplicationName("Packboat.Runner");
+        return services.AddSingleton<IEnvironmentSecretStore, LocalEnvironmentSecretStore>();
+    }
+}
+
 // The operator keeps the local runner's data protection keys outside the application artifact tree.
 internal sealed class LocalEnvironmentSecretStore(ArtifactPaths paths, IDataProtectionProvider protection) : IEnvironmentSecretStore
 {
