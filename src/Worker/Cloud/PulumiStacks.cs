@@ -195,7 +195,9 @@ internal sealed class PulumiStacks(IConfiguration configuration)
                 return await run(change =>
                 {
                     reached |= change.ResourcePreEvent is { } step && !IsStack(step.Metadata.Urn);
-                    if (change.DiagnosticEvent is { Severity: "error" } error) errors.Enqueue(error);
+                    if (change.DiagnosticEvent is not { Severity: "error" } error) return;
+                    errors.Enqueue(error);
+                    reached |= error.Urn is { Length: > 0 } urn && !IsStack(urn);
                 });
             }
             catch (Exception error) when (retry && !(changesCloud && reached) && IsBrokenConnection(error))

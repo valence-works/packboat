@@ -338,7 +338,9 @@ public sealed class AzureEnvironmentStackTests : IAsyncLifetime
         public PulumiStack Stack => new("connection", "test", "test", PulumiFn.Create(async () =>
         {
             var fails = ++Runs <= failures;
-            if (!fails || reached) await new Part(part).Registered;
+            var resource = !fails || reached ? new Part(part) : null;
+            // Without a failure Pulumi waits for the resource itself. This wait would never end for a refused one.
+            if (fails && reached) await resource!.Registered;
             if (fails) throw new RpcException(new Status(StatusCode.Unavailable, "Error connecting to subchannel.", new SocketException()));
         }), new() { ["PULUMI_SKIP_UPDATE_CHECK"] = "true" }) { Resources = new Dictionary<string, PulumiResource> { [part] = new("Part", part, part) } };
     }
