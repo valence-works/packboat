@@ -49,7 +49,8 @@ public sealed class AzureApplicationTests
 public sealed class AzureApplicationRolloutTests
 {
     private static readonly AzureCloudScope Scope = new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.Empty, "packboat-test", "westeurope", null, false, null, null);
-    private static readonly AzureEnvironment Place = new("/environments/staging", "calm-sea.example", "/network", "/logs", "https://vault.example", "/identity", Guid.NewGuid(), "pbstaging");
+    private static readonly AzureEnvironment Place = new("/environments/staging", "calm-sea.example", "/network", "/logs", "https://vault.example", "/identity", Guid.NewGuid(), "pbstaging",
+        new("staging.postgres.example", "/setup-identity", Guid.NewGuid(), "pb-staging-databases"));
     private AzureManagement Management => new(new(azure), new Credential(), TimeSpan.Zero);
     private readonly SimulatedContainerApps azure = new();
     private readonly Guid definition = Guid.NewGuid(), environment = Guid.NewGuid();
@@ -462,12 +463,52 @@ public sealed class AzureApplicationRolloutTests
         Assert.Equal([first.Revision(first.Services[0])], azure.Active("orders-api"));
     }
 
+    [Fact]
+    public async Task Databases_are_ready_before_the_first_service_starts_and_later_versions_reuse_them()
+    {
+        var first = WithDatabase(Release());
+        await RunAsync(AzureApplicationAction.Deploy, first, null);
+        Assert.Equal("databases", azure.Log[0]);
+        Assert.Empty(azure.Jobs);
+        var container = azure.Job!["properties"]!["template"]!["containers"]![0]!;
+        var variables = container["env"]!.AsArray().ToDictionary(row => (string)row!["name"]!, row => row!);
+        Assert.Equal("orders_web", (string?)variables["DATABASES"]["value"]);
+        var secret = Assert.Single(azure.Job["properties"]!["configuration"]!["secrets"]!.AsArray())!;
+        Assert.Equal((string?)secret["name"], (string?)variables["PASSWORD_orders_web"]["secretRef"]);
+        // The administrator reads no secrets, and no application gets the administrator.
+        Assert.Equal("/identity", (string?)secret["identity"]);
+        Assert.DoesNotContain("/setup-identity", azure.Apps["orders-web"].ToJsonString());
+
+        azure.Log.Clear();
+        await RunAsync(AzureApplicationAction.Deploy, first with { Id = Guid.NewGuid() }, first);
+        Assert.DoesNotContain("databases", azure.Log);
+    }
+
+    [Fact]
+    public async Task Nothing_starts_when_the_database_could_not_be_prepared()
+    {
+        azure.JobResult = "Failed";
+        var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, WithDatabase(Release()), null));
+        Assert.Contains("The database could not be prepared.", error.Message);
+        Assert.Equal(["databases"], azure.Log);
+        Assert.Empty(azure.Jobs);
+    }
+
+    private static AzureRelease WithDatabase(AzureRelease release) => release with
+    {
+        Services = [release.Services[0], release.Services[1] with
+        {
+            Database = new("orders_web", "DB_PASSWORD"),
+            Secrets = [.. release.Services[1].Secrets, new("DB_PASSWORD", "https://vault.example/secrets/password/1")]
+        }]
+    };
+
     private AzureRelease Release(string image = "ok", string secret = "1") => new(Guid.NewGuid(), new(definition, 1), "Orders", null,
         [AzureApplicationTests.Service("api"), AzureApplicationTests.Service("web", image, true, new AzureSecret("KEY", "https://vault.example/secrets/key/" + secret))]);
 
     private Task<AzureApplicationProgress> RunAsync(AzureApplicationAction action, AzureRelease? release, AzureRelease? current,
         CancellationToken? ct = null, bool replace = false) =>
-        new AzureApplicationRollout(new(Management, Scope), new(Management, Scope, Place), Scope, Place,
+        new AzureApplicationRollout(new(Management, Scope), new(Management, Scope, Place), new(Management, Scope, Place), Scope, Place,
             new(definition, environment, "Orders", action, release, current, replace, failed),
             progress => { reports.Add(progress); return Task.CompletedTask; },
             pace).RunAsync(ct ?? Stop);

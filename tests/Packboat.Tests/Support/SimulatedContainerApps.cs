@@ -35,6 +35,11 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
     /// <summary>The shares that apps in the environment can use, with the storage key each was connected with.</summary>
     public Dictionary<string, string> Connected { get; } = [];
 
+    /// <summary>The last job that ran, and the jobs that exist now with how often each was asked about.</summary>
+    public JsonObject? Job { get; private set; }
+    public Dictionary<string, int> Jobs { get; } = [];
+    public string JobResult { get; set; } = "Succeeded";
+
     public string[] Active(string app) => [.. revisions[app].Where(row => row.Value).Select(row => row.Key)];
     public string? Serving(string app) => (string?)apps[app]["properties"]!["configuration"]!["ingress"]?["traffic"]?[0]?["revisionName"];
 
@@ -46,6 +51,7 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
         if (path == Result) return looks++ == 0 ? new(HttpStatusCode.Accepted) : new(HttpStatusCode.BadRequest) {
             Content = JsonContent.Create(new JsonObject { ["error"] = new JsonObject { ["message"] = "No capacity." } }) };
         if (path.Contains("/storageAccounts/") || path.Contains("/storages/")) return await StoreAsync(request, path, ct);
+        if (path.Contains("/jobs/")) return await WorkAsync(request, path[(path.IndexOf("/jobs/", StringComparison.Ordinal) + 6)..].Split('/'), ct);
         var parts = path[(path.IndexOf("/containerApps", StringComparison.Ordinal) + 14)..].Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
         var body = request.Content is null ? null : (await request.Content.ReadFromJsonAsync<JsonObject>(ct))!;
         if (parts.Length == 0) return Json(new JsonObject { ["value"] = new JsonArray([.. apps.Values.Select(app => app.DeepClone())]) });
@@ -116,6 +122,24 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
             default: return Json(new JsonObject { ["value"] = new JsonArray() });
         }
         return new(HttpStatusCode.OK);
+    }
+
+    private async Task<HttpResponseMessage> WorkAsync(HttpRequestMessage request, string[] parts, CancellationToken ct)
+    {
+        var name = parts[0];
+        if (request.Method == HttpMethod.Put)
+        {
+            Job = await request.Content!.ReadFromJsonAsync<JsonObject>(ct);
+            Jobs[name] = 0;
+        }
+        if (!Jobs.ContainsKey(name)) return new(HttpStatusCode.NotFound);
+        if (request.Method == HttpMethod.Delete) Jobs.Remove(name);
+        else if (parts.ElementAtOrDefault(1) == "start") Do("databases");
+        else if (parts.ElementAtOrDefault(1) == "executions")
+            // Not listed at first, then running, then done.
+            return Json(new JsonObject { ["value"] = Jobs[name]++ is var look && look == 0 ? new JsonArray() : new JsonArray(new JsonObject
+                { ["properties"] = new JsonObject { ["status"] = look == 1 ? "Running" : JobResult } }) });
+        return Json(new JsonObject { ["properties"] = new JsonObject { ["provisioningState"] = "Succeeded" } });
     }
 
     private async Task<HttpResponseMessage> StoreAsync(HttpRequestMessage request, string path, CancellationToken ct)

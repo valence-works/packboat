@@ -102,7 +102,7 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
     {
         var pace = new AzureRolloutPace(TimeSpan.FromSeconds(4), TimeSpan.FromMinutes(6), TimeSpan.FromMinutes(12), TimeProvider.System);
         var azure = new AzureManagement(http, authentication.Credential(connection), pace.Interval);
-        return new AzureApplicationRollout(new(azure, connection.AzureScope()), new(azure, connection.AzureScope(), environment),
+        return new AzureApplicationRollout(new(azure, connection.AzureScope()), new(azure, connection.AzureScope(), environment), new(azure, connection.AzureScope(), environment),
             connection.AzureScope(), environment, input, report, pace).RunAsync(ct);
     }
 

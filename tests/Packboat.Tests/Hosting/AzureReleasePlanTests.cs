@@ -67,12 +67,32 @@ public sealed class AzureReleasePlanTests
     public void It_says_what_Azure_can_not_run_yet()
     {
         Assert.Null(AzureReleasePlan.Problem(Shop));
-        Assert.Contains("database", AzureReleasePlan.Problem(Shop with { Resources = [new("store", "postgres")] }));
+        Assert.Null(AzureReleasePlan.Problem(Shop with { Resources = [new("store", "postgresql")] }));
+        Assert.StartsWith("This version needs MongoDB", AzureReleasePlan.Problem(Shop with { Resources = [new("store", "mongodb")] }));
         Assert.StartsWith("cache listens on port 443", AzureReleasePlan.Problem(Shop with { Services = [Web, Api, Cache with { Port = 443 }] }));
         Assert.StartsWith("api sets a user", AzureReleasePlan.Problem(Shop with { Services = [Web, Api with { User = "1000" }] }));
     }
 
+    [Fact]
+    public void Every_service_gets_a_database_of_its_own_and_a_new_name_keeps_the_data()
+    {
+        var stored = Shop with { Resources = [new("store", "postgresql")], Connections = [.. Shop.Connections,
+            new("web", "store", "DB_HOST", "host", null, new("DB_", "main")), new("api", "store", "PG_HOST", "host", null, new("PG_", "main"))] };
+        var release = Build(stored);
+        var (api, web) = (release.Services[1], release.Services[2]);
+        Assert.Null(release.Services[0].Database);
+        Assert.NotEqual(web.Database!.Name, api.Database!.Name);
+        Assert.Matches(@"\A[a-z][a-z0-9_]{0,31}\z", web.Database.Name);
+        Assert.Equal([new("MODE", "live"), new("API_URL", "http://" + api.App), new("DB_HOST", "db.example"), new("DB_DATABASE", web.Database.Name), new("DB_USER", web.Database.Name)], web.Variables);
+        // Nobody is asked for a password.
+        Assert.DoesNotContain(AzureReleasePlan.Secrets(stored, release), secret => secret.Name.EndsWith("PASSWORD"));
+
+        web = release.Services[2] = web with { Secrets = [new("DB_PASSWORD", "https://vault.example/secrets/password/1")] };
+        var renamed = Build(stored with { Name = "Webshop" }, release).Services[2];
+        Assert.Equal((web.Database, web.Secrets.Single()), (renamed.Database, renamed.Secrets.Single()));
+    }
+
     private static AzureRelease Build(ApplicationDefinition definition, AzureRelease? known = null, string? site = "web") =>
-        AzureReleasePlan.Build(new(new(Definition, 1), definition), null, site, known, Place, Domain, definition.Services.ToDictionary(service => service.Name, service => service.Name + "@sha256:0"));
+        AzureReleasePlan.Build(new(new(Definition, 1), definition), null, site, known, Place, Domain, definition.Services.ToDictionary(service => service.Name, service => service.Name + "@sha256:0"), "db.example");
     private static ImageIdentity Image(string name) => new("docker.io", "library/" + name, "sha256:" + new string('0', 64));
 }

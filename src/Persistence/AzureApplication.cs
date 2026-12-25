@@ -21,7 +21,11 @@ public sealed record AzureRelease(Guid Id, DefinitionReference Version, string N
 /// <param name="Folder">The files that every version of this service shares.</param>
 /// <param name="Readiness">The path that must answer before this service gets traffic. Without one, an open port is enough.</param>
 public sealed record AzureService(string Name, string App, string Image, int? Port, bool Http, string? Readiness, bool Public,
-    AzureVariable[] Variables, AzureSecret[] Secrets, AzureFolder? Folder = null);
+    AzureVariable[] Variables, AzureSecret[] Secrets, AzureFolder? Folder = null, AzureDatabase? Database = null);
+/// <summary>The PostgreSQL database that one service has for itself, like on a local server.</summary>
+/// <param name="Name">The name of the database, and of the only login that can use it.</param>
+/// <param name="Password">The name of the secret in <see cref="AzureService.Secrets"/> that holds the password.</param>
+public sealed record AzureDatabase(string Name, string Password);
 /// <summary>A folder whose files outlive the containers. The share belongs to the environment and stays when the application goes.</summary>
 public sealed record AzureFolder(string Path, string Share);
 public sealed record AzureVariable(string Name, string Value);

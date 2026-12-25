@@ -7,13 +7,19 @@ namespace Nuplane.Portal.Persistence;
 /// <summary>What a rollout needs to know about an environment that Pulumi created. It holds identifiers, never credentials.</summary>
 /// <param name="StorageAccount">Holds the files of applications. Environments from before this existed have none.</param>
 public sealed record AzureEnvironment(string EnvironmentId, string Domain, string NetworkId, string LogWorkspaceId,
-    string VaultUri, string AppsIdentityId, Guid AppsIdentityClientId, string? StorageAccount = null)
+    string VaultUri, string AppsIdentityId, Guid AppsIdentityClientId, string? StorageAccount = null,
+    AzureDatabaseServer? Databases = null)
 {
     /// <summary>The value of <see cref="ServiceEnvironment.ExecutionTargetId"/> for an environment in Azure.</summary>
     public static string TargetId(Guid environment) => Prefix + environment.ToString("D");
     public static bool IsTarget(string? target) => target?.StartsWith(Prefix, StringComparison.Ordinal) == true;
     private const string Prefix = "azure/";
 }
+
+/// <summary>The PostgreSQL server that the applications of an environment share.</summary>
+/// <param name="SetupIdentityId">Administers the server. Only the short job that creates databases and logins gets it, never an application.</param>
+/// <param name="SetupUser">The name of that identity, which is also its login.</param>
+public sealed record AzureDatabaseServer(string Host, string SetupIdentityId, Guid SetupClientId, string SetupUser);
 
 /// <summary>Fixed Azure names for one environment, so a review can show them and a repeated run finds the same resources.</summary>
 public sealed record AzureEnvironmentNames(string Environment, string Network, string Logs, string Vault, string AppsIdentity, string Files)

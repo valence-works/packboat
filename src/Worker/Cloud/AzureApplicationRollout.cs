@@ -8,7 +8,7 @@ namespace Nuplane.Portal.Worker;
 /// that serves. Only when all of them are healthy does the traffic move. Each step looks at what Azure has and skips what is
 /// done, so a run that was interrupted can start again from the top.
 /// </summary>
-internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders folders, AzureCloudScope scope, AzureEnvironment environment,
+internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders folders, AzureDatabases databases, AzureCloudScope scope, AzureEnvironment environment,
     AzureApplicationInput input, Func<AzureApplicationProgress, Task> report, AzureRolloutPace pace)
 {
     private const string Owner = "packboat-application", Place = "packboat-environment";
@@ -28,6 +28,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
         await RequireUnchangedAsync(ct);
         try
         {
+            await databases.PrepareAsync(input, ct);
             foreach (var service in input.Release.Services)
             {
                 await SayAsync(service, AzureServiceState.Starting);
