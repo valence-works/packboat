@@ -16,6 +16,7 @@ internal static class Shell
     public static async Task<(int ExitCode, string Output, string Error)> RunAsync(string program, string[] arguments, string? folder, string? input,
         IReadOnlyDictionary<string, string>? environment, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         using var process = Start(program, arguments, folder, start =>
         {
             foreach (var (name, value) in environment ?? new Dictionary<string, string>()) start.Environment[name] = value;
@@ -24,20 +25,14 @@ internal static class Shell
         });
         var output = process.StandardOutput.ReadToEndAsync(ct);
         var error = process.StandardError.ReadToEndAsync(ct);
-        // A program that refuses to start doesn't read its input. What it says then explains more than the broken pipe.
-        try
-        {
-            await process.StandardInput.WriteAsync(input.AsMemory(), ct);
-            process.StandardInput.Close();
-        }
-        catch (IOException) { }
-        await WaitAsync(process, ct);
+        await WaitAsync(process, ct, input);
         return (process.ExitCode, await output, await error);
     }
 
     /// <summary>Runs a program that reports its progress on the screen.</summary>
     public static async Task<bool> ShowAsync(string program, string[] arguments, string folder, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         using var process = Start(program, arguments, folder, _ => { });
         await WaitAsync(process, ct);
         return process.ExitCode == 0;
@@ -55,9 +50,22 @@ internal static class Shell
         catch (Win32Exception) { throw new CommandException($"The program {program} is not installed on this server."); }
     }
 
-    private static async Task WaitAsync(Process process, CancellationToken ct)
+    private static async Task WaitAsync(Process process, CancellationToken ct, string? input = null)
     {
-        try { await process.WaitForExitAsync(ct); }
+        try
+        {
+            if (process.StartInfo.RedirectStandardInput)
+            {
+                // A program that refuses to start doesn't read its input. What it says then explains more than the broken pipe.
+                try
+                {
+                    await process.StandardInput.WriteAsync(input.AsMemory(), ct);
+                    process.StandardInput.Close();
+                }
+                catch (IOException) { }
+            }
+            await process.WaitForExitAsync(ct);
+        }
         catch (OperationCanceledException)
         {
             process.Kill(entireProcessTree: true);

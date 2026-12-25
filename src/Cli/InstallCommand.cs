@@ -1,3 +1,5 @@
+using System.Net;
+
 namespace Packboat.Cli;
 
 internal sealed record InstallAnswers(string? Address, HttpsFrom? Https, string? Organization, string? Name, string? Email, BackupAnswers Backup);
@@ -22,8 +24,8 @@ internal static class InstallCommand
 
         await BackupCommand.AskPlaceAsync(installation, given.Backup, ct);
 
-        // After an attempt that didn't finish, Packboat itself uses the ports.
-        await RequireMachineAsync(installation.Started ? [] : address.Ports, installation, ct);
+        // After an attempt that didn't finish, Packboat itself can use the ports.
+        await RequireMachineAsync([.. address.Ports.Except(installation.Started ? PublicAddress.From(installation.Settings).Ports : [])], installation, ct);
 
         if (installation.Started && File.Exists(Path.Combine(installation.Data("database"), "portal.db")))
             try { await new Compose(installation).ChangeDatabaseAsync("require-unused", null, ct); }
@@ -31,6 +33,8 @@ internal static class InstallCommand
             {
                 throw new CommandException($"{error.Message}\nNothing was changed. If this Packboat worked before, add the line PACKBOAT_INSTALLED=yes to {installation.Folder}/.env.");
             }
+
+        if (installation.Started) await StartOverAsync(installation, ct);
 
         Console.WriteLine($"\nInstalling Packboat {Installation.Version} in {installation.Folder}");
         await installation.WriteAsync(address, await Machine.DockerGroupAsync(ct), ct);
@@ -40,17 +44,14 @@ internal static class InstallCommand
 
         Console.WriteLine("\nCreating your account and organization");
         var signIn = new SignIn(compose);
-        // Keycloak only reads its settings the first time, and an earlier attempt can have had another address.
-        await signIn.MoveAsync(address, ct);
         var password = Secrets.OneTimePassword();
-        if (await signIn.FindAsync(email, ct) is { } account) await signIn.ResetAsync(account, password, ct);
-        else account = await signIn.AddAsync(email, name, password, ct);
+        var account = await signIn.AddAsync(email, name, password, ct);
         await compose.ChangeDatabaseAsync("create-organization", new { organization, subject = account, name, email }, ct);
 
+        // Nobody sees the password again. So this comes before the installation counts as finished, and before the certificate, which can take minutes.
+        UserCommands.ShowPassword(address, email, password);
         installation.Settings["PACKBOAT_INSTALLED"] = "yes";
         installation.Save();
-        // Everything that nobody may miss comes first, because waiting for the certificate and for the first backup can take minutes.
-        UserCommands.ShowPassword(address, email, password);
         await BackupCommand.PrepareAsync(installation, ct);
         await Front.ReportAsync(address, ct);
         await BackupCommand.FirstAsync(installation, ct);
@@ -59,6 +60,16 @@ internal static class InstallCommand
     public static string OrphanedMessage(Installation installation) => $"There is data of a Packboat in {installation.Data("")}, but its passwords and keys in {installation.Folder}/.env are gone. " +
         "Nothing was changed. If you have a backup, move that folder away and run: sudo packboat restore";
 
+    /// <summary>
+    /// Removes the databases of an attempt that didn't finish. One that was interrupted while it was made can stay broken, and nothing in them is needed.
+    /// </summary>
+    private static async Task StartOverAsync(Installation installation, CancellationToken ct)
+    {
+        if (File.Exists(Path.Combine(installation.Folder, "compose.yaml"))) await new Compose(installation).RunAsync(ct, null, "down", "--remove-orphans");
+        foreach (var name in new[] { "database", "keycloak" })
+            if (Directory.Exists(installation.Data(name))) Directory.Delete(installation.Data(name), recursive: true);
+    }
+
     private static HttpsFrom AskHttps() => Questions.Ask(null, "--https", "Can people open this server from the internet? (yes/no)", value => value.Trim().ToLowerInvariant() switch
     {
         "y" or "yes" => HttpsFrom.Caddy,
@@ -66,7 +77,7 @@ internal static class InstallCommand
         _ => throw new CommandException("Enter yes or no. With no, something like Tailscale Serve has to supply HTTPS.")
     });
 
-    public static async Task RequireMachineAsync(int[] ports, Installation installation, CancellationToken ct)
+    public static async Task RequireMachineAsync(IPEndPoint[] ports, Installation installation, CancellationToken ct)
     {
         var machine = await Machine.InspectAsync(installation.Folder, ports, ct);
         if (machine.Problems().ToArray() is { Length: > 0 } problems)

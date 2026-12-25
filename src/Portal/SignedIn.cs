@@ -1,0 +1,34 @@
+using System.Globalization;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.EntityFrameworkCore;
+using Nuplane.Portal.Persistence;
+
+namespace Nuplane.Portal;
+
+/// <summary>Remembers when someone signed in, so a session can be ended from the server. The time of the cookie itself moves along while it is used.</summary>
+internal static class SignedIn
+{
+    private const string At = "signed_in_at";
+
+    public static void Mark(ClaimsIdentity identity, DateTimeOffset now) =>
+        identity.AddClaim(new(At, now.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture)));
+
+    public static async Task RejectEndedAsync(CookieValidatePrincipalContext context)
+    {
+        var db = context.HttpContext.RequestServices.GetRequiredService<PortalDb>();
+        if (context.Principal is null || !await IsEndedAsync(db, context.Principal, context.HttpContext.RequestAborted)) return;
+        context.RejectPrincipal();
+        await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+    }
+
+    internal static async Task<bool> IsEndedAsync(PortalDb db, ClaimsPrincipal person, CancellationToken ct)
+    {
+        var subject = person.FindFirstValue("sub");
+        var ended = await db.EndedSessions.Where(row => row.Subject == subject).Select(row => (DateTime?)row.EndedUtc).SingleOrDefaultAsync(ct);
+        // A session from before this time was remembered is an old one.
+        return ended is { } moment && (!long.TryParse(person.FindFirstValue(At), CultureInfo.InvariantCulture, out var at) ||
+            DateTimeOffset.FromUnixTimeMilliseconds(at).UtcDateTime <= moment);
+    }
+}

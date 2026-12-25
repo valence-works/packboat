@@ -62,6 +62,7 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         options.Cookie.Name = InstallationNamespace.Of(builder.Configuration) + ".session";
         options.Cookie.HttpOnly = true;
         options.Cookie.SecurePolicy = local ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
+        options.Events.OnValidatePrincipal = SignedIn.RejectEndedAsync;
         options.Events.OnRedirectToLogin = context =>
         {
             context.Response.StatusCode = StatusCodes.Status401Unauthorized;
@@ -105,7 +106,10 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         options.Events.OnTokenValidated = context =>
         {
             if (context.Principal?.Identity is ClaimsIdentity identity)
+            {
                 identity.AddClaim(new Claim(PortalFeature.IssuerClaim, context.SecurityToken.Issuer));
+                SignedIn.Mark(identity, TimeProvider.System.GetUtcNow());
+            }
             return Task.CompletedTask;
         };
     });

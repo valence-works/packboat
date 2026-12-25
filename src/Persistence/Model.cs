@@ -28,6 +28,13 @@ public sealed class Membership
     public int Revision { get; set; }
 }
 
+/// <summary>Everyone who signed in as this person before this moment has to sign in again.</summary>
+public sealed class EndedSession
+{
+    public required string Subject { get; init; }
+    public DateTime EndedUtc { get; set; }
+}
+
 public sealed class OrganizationInvitation
 {
     public Guid Id { get; init; }
@@ -156,6 +163,7 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
     public DbSet<ApplicationSettingsVersion> ApplicationSettings => Set<ApplicationSettingsVersion>();
     public DbSet<Organization> Organizations => Set<Organization>();
     public DbSet<Membership> Memberships => Set<Membership>();
+    public DbSet<EndedSession> EndedSessions => Set<EndedSession>();
     public DbSet<OrganizationInvitation> Invitations => Set<OrganizationInvitation>();
     public DbSet<ImageProject> Projects => Set<ImageProject>();
     public DbSet<ProjectMaintainer> ProjectMaintainers => Set<ProjectMaintainer>();
@@ -277,6 +285,11 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
             entity.HasIndex(x => new { x.OrganizationId, x.ProjectId, x.Kind, x.ParentId }).IsUnique();
             entity.HasIndex(x => new { x.Status, x.CreatedUtc });
             entity.HasIndex(x => new { x.OrganizationId, x.ProjectId, x.Status, x.CreatedUtc });
+        });
+        model.Entity<EndedSession>(entity =>
+        {
+            entity.HasKey(x => x.Subject);
+            entity.Property(x => x.Subject).HasMaxLength(200);
         });
         model.Entity<ProjectPackageWatch>(entity =>
         {

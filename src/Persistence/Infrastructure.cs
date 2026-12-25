@@ -92,7 +92,16 @@ public static class Infrastructure
     {
         await using var scope = host.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PortalDb>();
-        await db.Database.MigrateAsync();
+        await MigrateAsync(db, CancellationToken.None);
         if (seed) await Seed.InitializeAsync(db, issuer);
+    }
+
+    public static async Task MigrateAsync(PortalDb db, CancellationToken ct)
+    {
+        // A portal that was killed while it changed a SQLite database leaves this lock behind, and Entity Framework waits for it forever.
+        // A SQLite database has one portal, and that is this one, so nobody holds the lock now.
+        if (db.Database.IsSqlite() && await db.Database.SqlQuery<int>($"SELECT COUNT(*) AS Value FROM sqlite_master WHERE name = '__EFMigrationsLock'").SingleAsync(ct) > 0)
+            await db.Database.ExecuteSqlAsync($"DELETE FROM __EFMigrationsLock", ct);
+        await db.Database.MigrateAsync(ct);
     }
 }

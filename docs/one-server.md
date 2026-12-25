@@ -25,9 +25,9 @@ Don't share the server with programs that you don't trust. Packboat controls Doc
 ## Install
 
 ```sh
-curl -fsSLO https://github.com/valence-works/packboat/releases/latest/download/packboat
-curl -fsSL https://github.com/valence-works/packboat/releases/latest/download/packboat.sha256 | sha256sum --check
-chmod +x packboat
+curl -fsSLO https://github.com/valence-works/packboat/releases/latest/download/packboat &&
+curl -fsSL https://github.com/valence-works/packboat/releases/latest/download/packboat.sha256 | sha256sum --check &&
+chmod +x packboat &&
 sudo ./packboat install
 ```
 
@@ -64,7 +64,7 @@ The installation puts the command in `/usr/local/bin`, so from then on it works 
 | `sudo packboat status` | Shows whether everything runs, the free disk space and whether a newer release exists. It exits with 1 when something on this server is wrong. It can't see whether a proxy in front of it works. |
 | `sudo packboat azure connect` | Lets Packboat work in a resource group in Azure, or gives its login a new secret. A script passes `--login` and the environment variable `PACKBOAT_AZURE_SECRET`. |
 | `sudo packboat user add <email>` | Creates a sign-in with a one-time password. An owner then invites that person in Packboat. |
-| `sudo packboat user reset <email>` | Gives someone who lost their password or phone a new one-time password. They add an authenticator app again. A browser that is still signed in stays signed in, so after a theft an owner also removes them under **Settings → People and access**. The last owner can't be removed, so have at least two. |
+| `sudo packboat user reset <email>` | Gives someone who lost their password or phone a new one-time password. They add an authenticator app again. Every browser where they are signed in has to sign in again, so this also stops a thief. It takes about a minute, and nobody can sign in meanwhile. |
 | `sudo packboat backup` | Makes a backup now. `--to <place>` changes the place, `--sheet` shows the recovery sheet again, and `--notify <address>` calls a web address after every good backup. |
 | `sudo packboat restore` | Brings Packboat back on an empty server. |
 | `sudo packboat address <name>` | Moves Packboat to another name. Everyone keeps their account and their role. |
