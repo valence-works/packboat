@@ -1,0 +1,40 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+
+namespace Packboat.Cli;
+
+internal static class StatusCommand
+{
+    /// <summary>Returns whether everything works, so a monitoring script can use it too.</summary>
+    public static async Task<bool> RunAsync(CancellationToken ct)
+    {
+        var installation = Installation.Require();
+        var address = PublicAddress.From(installation.Settings);
+        var newest = NewestAsync(ct);
+        var problem = await address.ProblemAsync(ct);
+        var services = await new Compose(installation).StateAsync(ct);
+
+        Console.WriteLine($"Packboat {installation.Settings["PACKBOAT_VERSION"]}");
+        Console.WriteLine(problem is null ? $"  {address.Url} works" : $"  {address.Url} doesn't work: {problem}");
+        foreach (var service in services)
+            Console.WriteLine($"  {service.Name,-18} {(service.Works ? "running" : service.Health is "" ? service.State : service.Health)}");
+        Console.WriteLine($"  {"free disk space",-18} {Machine.FreeDisk(installation.Folder)} GB");
+        Console.WriteLine(await newest switch
+        {
+            null => "  Couldn't check for a newer release.",
+            { } version when Newer(version, installation.Settings["PACKBOAT_VERSION"]) => $"  Packboat {version} is available: https://github.com/valence-works/packboat/releases",
+            _ => "  This is the newest release."
+        });
+        return problem is null && services.All(service => service.Works);
+    }
+
+    internal static bool Newer(string available, string installed) => Machine.ParseVersion(available) > Machine.ParseVersion(installed);
+
+    private static async Task<string?> NewestAsync(CancellationToken ct)
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+        http.DefaultRequestHeaders.Add("User-Agent", "packboat");
+        try { return (await http.GetFromJsonAsync<JsonElement>("https://api.github.com/repos/valence-works/packboat/releases/latest", ct)).GetProperty("tag_name").GetString()?.TrimStart('v'); }
+        catch (Exception error) when (error is HttpRequestException or JsonException or KeyNotFoundException or TaskCanceledException && !ct.IsCancellationRequested) { return null; }
+    }
+}

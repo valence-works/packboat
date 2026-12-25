@@ -1,0 +1,74 @@
+using Microsoft.EntityFrameworkCore;
+using Nuplane.Portal.Persistence;
+
+namespace Packboat.Tests.Installation;
+
+public sealed class InstallationDataTests : IAsyncLifetime
+{
+    private const string Address = "https://packboat.example.com/identity/realms/packboat";
+    private readonly string file = Path.Combine(Path.GetTempPath(), $"packboat-{Guid.NewGuid():N}.db");
+    private SqlitePortalDb db = null!;
+    private static CancellationToken Stop => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task The_first_owner_gets_the_organization()
+    {
+        await InstallationData.CreateOrganizationAsync(db, Address, new("Acme & Sons", "subject-1", "Ann", "ann@example.com"), Stop);
+
+        var organization = await db.Organizations.SingleAsync(Stop);
+        Assert.Equal(("Acme & Sons", "acme-sons"), (organization.Name, organization.Slug));
+        var owner = await db.Memberships.SingleAsync(Stop);
+        Assert.Equal((organization.Id, Address, "subject-1", MembershipRole.Owner, "ann@example.com", "Ann"),
+            (owner.OrganizationId, owner.Issuer, owner.Subject, owner.Role, owner.Email, owner.DisplayName));
+    }
+
+    [Theory]
+    [InlineData("Über Café", "uber-cafe")]
+    [InlineData("日本", "organization")]
+    [InlineData("X", "organization-x")]
+    public async Task Every_name_gets_a_usable_short_name(string name, string slug)
+    {
+        await InstallationData.CreateOrganizationAsync(db, Address, new(name, "subject-1", "Ann", "ann@example.com"), Stop);
+        Assert.Equal(slug, (await db.Organizations.SingleAsync(Stop)).Slug);
+    }
+
+    [Fact]
+    public async Task An_interrupted_installation_can_be_repeated()
+    {
+        FirstOwner owner = new("Acme", "subject-1", "Ann", "ann@example.com");
+        await InstallationData.CreateOrganizationAsync(db, Address, owner, Stop);
+        await InstallationData.CreateOrganizationAsync(db, Address, owner, Stop);
+        Assert.Equal((1, 1), (await db.Organizations.CountAsync(Stop), await db.Memberships.CountAsync(Stop)));
+    }
+
+    [Fact]
+    public async Task Members_and_invitations_follow_a_new_address()
+    {
+        await InstallationData.CreateOrganizationAsync(db, Address, new("Acme", "subject-1", "Ann", "ann@example.com"), Stop);
+        var organization = (await db.Organizations.SingleAsync(Stop)).Id;
+        db.Invitations.Add(new OrganizationInvitation { Id = Guid.NewGuid(), OrganizationId = organization, Email = "bo@example.com", TokenHash = "hash",
+            InvitedByIssuer = Address, InvitedBySubject = "subject-1", RedeemedByIssuer = Address, RedeemedBySubject = "subject-2",
+            CreatedUtc = DateTime.UtcNow, ExpiresUtc = DateTime.UtcNow.AddDays(1) });
+        await db.SaveChangesAsync(Stop);
+        db.ChangeTracker.Clear();
+
+        const string moved = "https://ship.example.com/identity/realms/packboat";
+        await InstallationData.MoveMembersAsync(db, moved, Stop);
+        await InstallationData.MoveMembersAsync(db, moved, Stop);
+
+        Assert.Equal((moved, "subject-1"), await db.Memberships.Select(row => ValueTuple.Create(row.Issuer, row.Subject)).SingleAsync(Stop));
+        Assert.Equal((moved, moved), await db.Invitations.Select(row => ValueTuple.Create(row.InvitedByIssuer, row.RedeemedByIssuer)).SingleAsync(Stop));
+    }
+
+    public async ValueTask InitializeAsync()
+    {
+        db = new SqlitePortalDb(new DbContextOptionsBuilder<SqlitePortalDb>().UseSqlite($"Data Source={file};Pooling=False;Foreign Keys=True").Options);
+        await db.Database.MigrateAsync(Stop);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await db.DisposeAsync();
+        File.Delete(file);
+    }
+}

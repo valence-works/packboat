@@ -1,0 +1,70 @@
+using System.Net.Mail;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Packboat.Cli;
+
+/// <summary>
+/// The accounts in Keycloak. Its administration can't be reached over the network, so this uses the tool inside its container.
+/// Everything secret goes through standard input, because everyone on a server can read the arguments of a program.
+/// </summary>
+internal sealed class SignIn(Compose compose)
+{
+    private const string Prepare = """
+        set -euo pipefail
+        export HOME=$(mktemp -d)
+        trap 'rm -rf "$HOME"' EXIT
+        admin() { /opt/keycloak/bin/kcadm.sh "$@"; }
+        KC_CLI_CLIENT_SECRET=$KC_BOOTSTRAP_ADMIN_CLIENT_SECRET admin config credentials --server http://localhost:8080/identity --realm master --client "$KC_BOOTSTRAP_ADMIN_CLIENT_ID" 2>/dev/null
+
+        """;
+
+    private sealed record Row([property: JsonPropertyName("id")] string Id, [property: JsonPropertyName("type")] string? Type);
+
+    public static string Email(string value) => MailAddress.TryCreate(value.Trim(), out var address) && address.Address == value.Trim() && value.Trim().Length <= 254
+        ? address.Address.ToLowerInvariant() : throw new CommandException($"\"{value}\" is not an email address.");
+
+    public async Task<string?> FindAsync(string email, CancellationToken ct) =>
+        Rows(await RunAsync("admin get users -r packboat -q \"email=$1\" -q exact=true --fields id", ct, null, email)).SingleOrDefault()?.Id;
+
+    /// <summary>Creates an account and returns its ID. The person chooses a password and adds an authenticator app at the first sign-in.</summary>
+    public async Task<string> AddAsync(string email, string name, string password, CancellationToken ct)
+    {
+        var space = name.IndexOf(' ');
+        var user = new
+        {
+            username = email, email, emailVerified = true, enabled = true,
+            firstName = space < 0 ? name : name[..space], lastName = space < 0 ? "" : name[(space + 1)..].Trim(),
+            requiredActions = new[] { "CONFIGURE_TOTP" },
+            credentials = new[] { new { type = "password", value = password, temporary = true } }
+        };
+        return (await RunAsync("admin create users -r packboat -f - -i", ct, user)).Trim();
+    }
+
+    /// <summary>For someone who lost their password or phone. It also ends their sessions.</summary>
+    public async Task ResetAsync(string id, string password, CancellationToken ct)
+    {
+        var codes = Rows(await RunAsync("admin get \"users/$1/credentials\" -r packboat", ct, null, id)).Where(row => row.Type == "otp").Select(row => row.Id);
+        await RunAsync("""
+            user=$1; shift
+            admin update "users/$user/reset-password" -r packboat -f -
+            for code in "$@"; do admin delete "users/$user/credentials/$code" -r packboat; done
+            admin update "users/$user" -r packboat -s 'requiredActions=["UPDATE_PASSWORD","CONFIGURE_TOTP"]'
+            admin delete "attack-detection/brute-force/users/$user" -r packboat
+            admin create "users/$user/logout" -r packboat
+            """, ct, new { type = "password", value = password, temporary = true }, [id, .. codes]);
+    }
+
+    /// <summary>Keycloak only sends people back to an address it knows.</summary>
+    public async Task MoveAsync(PublicAddress address, CancellationToken ct)
+    {
+        var client = Rows(await RunAsync("admin get clients -r packboat -q clientId=packboat --fields id", ct)).Single().Id;
+        await RunAsync("""admin update "clients/$1" -r packboat -s "redirectUris=[\"$2/signin-oidc\"]" -s "attributes.\"post.logout.redirect.uris\"=$2/signout-callback-oidc" """,
+            ct, null, client, address.Url);
+    }
+
+    private Task<string> RunAsync(string script, CancellationToken ct, object? input = null, params string[] arguments) => compose.RunAsync(ct,
+        input is null ? null : JsonSerializer.Serialize(input), ["exec", "-T", "keycloak", "bash", "-c", Prepare + script, "packboat", .. arguments]);
+
+    private static Row[] Rows(string json) => JsonSerializer.Deserialize<Row[]>(json)!;
+}

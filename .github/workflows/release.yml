@@ -1,0 +1,56 @@
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The new version, such as 0.1.0
+        required: true
+concurrency: release
+permissions:
+  contents: read
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: write
+      packages: write
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check that the version is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Use a version such as 0.1.0"; exit 1; }
+          if gh release view "v$VERSION" >/dev/null 2>&1; then echo "Version $VERSION exists already."; exit 1; fi
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: deploy/one-server/build.sh "$VERSION" "$RUNNER_TEMP/command"
+      - run: npm ci && npx playwright install --with-deps chromium
+        working-directory: src/Web
+      - name: Install and use exactly what is released
+        run: node tests/one-server.mjs
+        env:
+          PACKBOAT_COMMAND: ${{ runner.temp }}/command/packboat
+      - name: Publish the images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          for program in portal worker runner; do docker push "ghcr.io/valence-works/packboat-$program:$VERSION"; done
+      - name: Publish the command
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/command"
+          sha256sum packboat > packboat.sha256
+          gh release create "v$VERSION" packboat packboat.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Packboat $VERSION" --generate-notes

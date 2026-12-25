@@ -4,6 +4,10 @@ Packboat helps teams compose, build, deploy and operate software across environm
 
 ![Packboat's Environments page, with Build, Applications, Environments and Settings in the header](docs/reviews/shorter-menu/environments-desktop.png)
 
+## Install it on a server
+
+[Install Packboat on one server](docs/one-server.md) with one command. It is new, and backup and updates are still being built.
+
 ## Run locally
 
 Install .NET 10, Node.js 22, Docker, Docker Buildx with an OCI exporter, and Skopeo. Use a Docker engine with the containerd image store or a Docker Container builder.
@@ -35,6 +39,7 @@ To deploy an image you already have, open **Applications → Deploy an image**. 
 | [Worker](src/Worker) | Background operations through Wolverine, and the Azure integration |
 | [Runner](src/Runner) | Builds images and runs containers on local Docker or Kubernetes |
 | [Persistence](src/Persistence) | EF Core model and migrations, plus contracts shared by the other projects |
+| [Cli](src/Cli) | The `packboat` command that installs and maintains Packboat on one server |
 | [HelloFeature](src/HelloFeature) | Sample package for the walkthrough above |
 
 Local data and build artifacts live under `.artifacts/dev`. EF Core uses SQLite by default and also supports SQL Server. The local runner shares your Docker daemon, so build only inputs you trust.

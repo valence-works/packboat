@@ -1,0 +1,31 @@
+{
+	admin off
+}
+
+# Both programs get the public address, also when something in front of Caddy supplies HTTPS.
+(public) {
+	header_up Host {$PACKBOAT_ADDRESS}
+	header_up X-Forwarded-Host {$PACKBOAT_ADDRESS}
+	header_up X-Forwarded-Proto https
+}
+
+{$PACKBOAT_SITE} {
+	encode zstd gzip
+
+	# Signing in. The administration of the sign-in service stays inside this server.
+	@identity path /identity/realms/packboat/* /identity/resources/*
+	handle @identity {
+		reverse_proxy keycloak:8080 {
+			import public
+		}
+	}
+	@internal path /identity /identity/* /internal/*
+	handle @internal {
+		respond 404
+	}
+	handle {
+		reverse_proxy portal:8080 {
+			import public
+		}
+	}
+}

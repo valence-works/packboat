@@ -11,6 +11,12 @@ using MinimalEndpoints;
 using Nuplane.Portal;
 using Nuplane.Portal.Persistence;
 
+if (args is ["--installation", var command])
+{
+    Environment.ExitCode = await InstallationCommands.RunAsync(command, Console.In);
+    return;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = BuildEndpoints.UploadLimit);
 var local = builder.Environment.IsDevelopment();

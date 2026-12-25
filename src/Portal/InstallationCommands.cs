@@ -1,0 +1,33 @@
+using Nuplane.Portal.Persistence;
+
+namespace Nuplane.Portal;
+
+/// <summary>
+/// The packboat command runs the portal's image with one of these, because only the portal knows its database.
+/// The image has the settings of the running portal.
+/// </summary>
+internal static class InstallationCommands
+{
+    public static async Task<int> RunAsync(string command, TextReader input)
+    {
+        var builder = Host.CreateApplicationBuilder();
+        builder.Logging.SetMinimumLevel(LogLevel.Warning);
+        builder.AddPortalInfrastructure();
+        using var host = builder.Build();
+        await using var scope = host.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PortalDb>();
+        var issuer = builder.Configuration["Identity:Authority"]!.TrimEnd('/');
+        switch (command)
+        {
+            case "create-organization":
+                await InstallationData.CreateOrganizationAsync(db, issuer, PortalJson.Decode<FirstOwner>(await input.ReadToEndAsync()), CancellationToken.None);
+                return 0;
+            case "move-members":
+                await InstallationData.MoveMembersAsync(db, issuer, CancellationToken.None);
+                return 0;
+            default:
+                await Console.Error.WriteLineAsync("Unknown installation command.");
+                return 2;
+        }
+    }
+}

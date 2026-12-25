@@ -1,0 +1,57 @@
+namespace Packboat.Cli;
+
+internal sealed record InstallAnswers(string? Address, HttpsFrom? Https, string? Organization, string? Name, string? Email);
+
+internal static class InstallCommand
+{
+    public static async Task RunAsync(InstallAnswers given, CancellationToken ct)
+    {
+        Installation.RequireRoot();
+        var installation = Installation.Current;
+        if (installation.Finished) throw new CommandException($"Packboat is already installed. It runs at {PublicAddress.From(installation.Settings).Url}");
+        if (installation.Started) Console.WriteLine("Continuing an installation that didn't finish.\n");
+
+        var https = given.Https ?? AskHttps();
+        var address = Questions.Ask(given.Address, "--address", "Name for Packboat, such as packboat.example.com:", value => PublicAddress.Parse(value, https));
+        await address.RequireNameAsync(ct);
+        var organization = Questions.Ask(given.Organization, "--organization", "Name of your organization:", Questions.Text);
+        var name = Questions.Ask(given.Name, "--name", "Your name:", Questions.Text);
+        var email = Questions.Ask(given.Email, "--email", "Your email address:", SignIn.Email);
+
+        // After an attempt that didn't finish, Packboat itself uses the ports.
+        await CheckAsync(installation.Started ? [] : https == HttpsFrom.Caddy ? [80, 443] : [8080, 8443], installation, ct);
+
+        Console.WriteLine($"\nInstalling Packboat {Installation.Version} in {installation.Folder}");
+        await installation.WriteAsync(address, await Machine.DockerGroupAsync(ct), ct);
+        await installation.ProtectDataAsync(ct);
+        var compose = new Compose(installation);
+        await compose.StartAsync(ct);
+
+        Console.WriteLine("\nCreating your account and organization");
+        var signIn = new SignIn(compose);
+        var password = Secrets.OneTimePassword();
+        if (await signIn.FindAsync(email, ct) is { } account) await signIn.ResetAsync(account, password, ct);
+        else account = await signIn.AddAsync(email, name, password, ct);
+        await compose.ChangeDatabaseAsync("create-organization", new { organization, subject = account, name, email }, ct);
+
+        installation.Settings["PACKBOAT_INSTALLED"] = "yes";
+        installation.Save();
+        await Front.ReportAsync(address, ct);
+        UserCommands.ShowPassword(address, email, password);
+    }
+
+    private static HttpsFrom AskHttps() => Questions.Ask(null, "--https", "Can people open this server from the internet? (yes/no)", value => value.Trim().ToLowerInvariant() switch
+    {
+        "y" or "yes" => HttpsFrom.Caddy,
+        "n" or "no" => HttpsFrom.Proxy,
+        _ => throw new CommandException("Enter yes or no. With no, something like Tailscale Serve has to supply HTTPS.")
+    });
+
+    private static async Task CheckAsync(int[] ports, Installation installation, CancellationToken ct)
+    {
+        var machine = await Machine.InspectAsync(installation.Folder, ports, ct);
+        if (machine.Problems().ToArray() is { Length: > 0 } problems)
+            throw new CommandException("Packboat can't be installed yet:\n" + string.Concat(problems.Select(problem => $"  - {problem}\n")).TrimEnd());
+        foreach (var warning in machine.Warnings()) Console.WriteLine("Warning: " + warning);
+    }
+}

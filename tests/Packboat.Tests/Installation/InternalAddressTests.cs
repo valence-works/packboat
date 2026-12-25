@@ -31,6 +31,6 @@ public sealed class InternalAddressTests
     [InlineData(null)]
     [InlineData("runner")]
     [InlineData("http://runner.example.com/")]
-    public void A_program_does_not_start_with_an_address_that_is_not_safe(string? address) => Assert.Contains("Runner:Endpoint",
+    public void The_error_names_the_setting_whose_address_is_not_safe(string? address) => Assert.Contains("Runner:Endpoint",
         Assert.Throws<InvalidOperationException>(() => InternalAddress.Require(Settings.Of(("Runner:Endpoint", address)), "Runner:Endpoint")).Message, StringComparison.Ordinal);
 }

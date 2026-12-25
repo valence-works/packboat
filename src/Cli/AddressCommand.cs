@@ -1,0 +1,24 @@
+namespace Packboat.Cli;
+
+internal static class AddressCommand
+{
+    /// <summary>Every step gives the same result when it runs again, so an interrupted change is finished by repeating it.</summary>
+    public static async Task RunAsync(string name, HttpsFrom? https, CancellationToken ct)
+    {
+        var installation = Installation.Require();
+        var address = PublicAddress.Parse(name, https ?? PublicAddress.From(installation.Settings).Https);
+        await address.RequireNameAsync(ct);
+        address.Save(installation.Settings);
+        installation.Save();
+
+        Console.WriteLine($"Moving Packboat to {address.Url}");
+        var compose = new Compose(installation);
+        await compose.StopAsync(ct, "caddy", "portal", "worker");
+        await compose.StartAsync(ct, "keycloak");
+        await new SignIn(compose).MoveAsync(address, ct);
+        await compose.ChangeDatabaseAsync("move-members", null, ct);
+        await compose.StartAsync(ct);
+        await Front.ReportAsync(address, ct);
+        Console.WriteLine($"\nPackboat is now at {address.Url}. Everyone signs in again, with the same password and authenticator app.");
+    }
+}

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>packboat</AssemblyName>
+    <RootNamespace>Packboat.Cli</RootNamespace>
+    <!-- The release sets the version. It is also the version of the images that the command installs. -->
+    <Version Condition="'$(Version)' == ''">0.0.0-dev</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <!-- The command only runs on Linux, and says so elsewhere. -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Packboat.Tests" />
+    <EmbeddedResource Include="Files/*" LogicalName="%(Filename)%(Extension)" />
+    <PackageReference Include="System.CommandLine" />
+  </ItemGroup>
+</Project>

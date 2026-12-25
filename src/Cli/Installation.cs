@@ -1,0 +1,89 @@
+using System.Reflection;
+
+namespace Packboat.Cli;
+
+/// <summary>The folder on the server that holds everything of Packboat: its settings, the Compose file and the data.</summary>
+internal sealed class Installation
+{
+    public const string Images = "ghcr.io/valence-works";
+    /// <summary>The user inside Packboat's own images.</summary>
+    private const string AppUser = "1654:1654";
+    private static readonly string[] AppFolders = ["database", "artifacts", "pulumi", "portal", "worker", "runner"];
+    private static readonly string[] OtherFolders = ["caddy", "keycloak"];
+
+    public static string Version { get; } = typeof(Installation).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
+    public static Installation Current { get; } = new(Environment.GetEnvironmentVariable("PACKBOAT_HOME") ?? "/opt/packboat");
+
+    private readonly string file;
+
+    public Installation(string folder)
+    {
+        Folder = folder;
+        file = Path.Combine(folder, ".env");
+        Settings = File.Exists(file) ? Settings.Parse(File.ReadAllText(file)) : new();
+    }
+
+    public string Folder { get; }
+    public Settings Settings { get; }
+    public bool Started => Settings.Has("PACKBOAT_VERSION");
+    public bool Finished => Settings.Has("PACKBOAT_INSTALLED");
+    public string Data(string name) => Path.Combine(Folder, "data", name);
+
+    public static Installation Require()
+    {
+        RequireRoot();
+        return Current.Finished ? Current : throw new CommandException("Packboat is not installed on this server. Run: sudo packboat install");
+    }
+
+    public static void RequireRoot()
+    {
+        if (!Environment.IsPrivilegedProcess) throw new CommandException("This command changes the server, so run it with sudo.");
+    }
+
+    /// <summary>Creates what an installation needs. Passwords and keys that exist stay the same.</summary>
+    public async Task WriteAsync(PublicAddress address, string dockerGroup, CancellationToken ct)
+    {
+        address.Save(Settings);
+        Settings["PACKBOAT_VERSION"] = Version;
+        Settings["PACKBOAT_IMAGES"] = Images;
+        Settings["PACKBOAT_DOCKER_GROUP"] = dockerGroup;
+        Settings.Add("PACKBOAT_WORKSPACE_KEY", Secrets.Key);
+        foreach (var secret in new[] { "CLIENT_SECRET", "RUNNER_TOKEN", "PULUMI_PASSPHRASE", "KEYCLOAK_DATABASE_PASSWORD", "KEYCLOAK_ADMIN_SECRET" })
+            Settings.Add("PACKBOAT_" + secret, Secrets.Random);
+
+        Directory.CreateDirectory(Folder);
+        Save();
+        foreach (var name in Files) await File.WriteAllTextAsync(Path.Combine(Folder, name), Read(name), ct);
+        foreach (var name in AppFolders.Concat(OtherFolders)) Directory.CreateDirectory(Data(name));
+    }
+
+    /// <summary>Only the programs in Packboat's own images can open these folders.</summary>
+    public async Task ProtectDataAsync(CancellationToken ct)
+    {
+        await Shell.ReadAsync("chown", ["-R", AppUser, .. AppFolders.Select(Data)], ct: ct);
+        foreach (var name in AppFolders)
+            File.SetUnixFileMode(Data(name), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
+    /// <summary>Replaces .env in one step, so a full disk or a power cut never leaves half a file with the only copy of a key.</summary>
+    public void Save()
+    {
+        var temporary = file + ".new";
+        File.Delete(temporary);
+        using (var stream = new FileStream(temporary, new FileStreamOptions
+            { Mode = FileMode.CreateNew, Access = FileAccess.Write, UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite }))
+        {
+            stream.Write(System.Text.Encoding.UTF8.GetBytes(Settings.ToString()));
+            stream.Flush(flushToDisk: true);
+        }
+        File.Move(temporary, file, overwrite: true);
+    }
+
+    internal static readonly string[] Files = ["compose.yaml", "Caddyfile", "realm.json"];
+
+    internal static string Read(string name)
+    {
+        using var reader = new StreamReader(typeof(Installation).Assembly.GetManifestResourceStream(name)!);
+        return reader.ReadToEnd();
+    }
+}
