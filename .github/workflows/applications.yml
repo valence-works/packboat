@@ -1,0 +1,67 @@
+name: Applications
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  # The signed-in journeys that need only local Docker. The Kubernetes and Linux server journeys stay manual.
+  journey:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Composer
+            flags: --application-composer
+          - name: Guided composer
+            flags: --guided-composer
+          - name: Image catalog
+            flags: --catalog-composer
+          - name: Service gallery
+            flags: --service-gallery
+          - name: Versions, environments, settings and secrets
+            flags: --application-definitions --docker-environments --shared-settings --protected-secrets
+          - name: Design without a runner
+            flags: --design-only
+          - name: Shared connections and combined rollout
+            flags: --shared-connections --combined-rollout
+          - name: Shared connections and database grants
+            flags: --shared-connections --database-grants
+          - name: Web hosting
+            flags: --web-hosting
+            caddy: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: dotnet build Nuplane.Portal.slnx
+      - run: npm ci && npm run build
+        working-directory: src/Web
+      - run: npx playwright install --with-deps chromium
+        working-directory: src/Web
+      - name: Take Caddy 2.11.9 from its official image
+        if: matrix.caddy
+        run: |
+          id=$(docker create caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7)
+          docker cp "$id:/usr/bin/caddy" "$RUNNER_TEMP/caddy"
+          docker rm "$id"
+          echo "PACKBOAT_CADDY=$RUNNER_TEMP/caddy" >> "$GITHUB_ENV"
+      - run: npm --prefix src/Web run test:e2e -- Sqlite ${{ matrix.flags }}
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: applications-${{ strategy.job-index }}
+          path: |
+            .artifacts/tests/*/*.log
+            .artifacts/tests/*/*.png

@@ -99,7 +99,11 @@ export async function proveConnections(ctx) {
     const deploy=async(saved,grant)=>{
       await open('applications','version-'+saved.reference.id+'-1')
       await select()
-      if(combined && saved!==customer)await combo('Secret source for ACCESS_TOKEN').selectOption({label:'Follow NOTES_KEY · v1'})
+      if(combined && saved!==customer) {
+        // Choosing an environment opens the database server. Go to the missing secret from the list of open inputs.
+        await button(saved.definition.services[0].name+' · ACCESS_TOKEN').click()
+        await combo('Secret source for ACCESS_TOKEN').selectOption({label:'Follow NOTES_KEY · v1'})
+      }
       await button('documents · server').click()
       const serverPicker=combo('Database server')
       assert.equal(await serverPicker.locator('option',{hasText:/^shared$/}).count(),0)

@@ -1,5 +1,6 @@
 # Implementation checkpoint
 
+<<<<<<< HEAD
 ## Composed applications on a real server · step 1 of 6
 
 A workspace without a local runner can now compose an application, inspect images, describe them in the image catalog, and save, reopen and revise versions. Before this, **Applications** showed only "Local Docker is unavailable", so a hosted workspace with a paired Linux server had no way to create a version for it. **Deploy** and **Operate** point to the web server when that feature is on and otherwise say that no target is connected. Pages that still need the runner say so.
@@ -7,6 +8,11 @@ A workspace without a local runner can now compose an application, inspect image
 Without a target, inspection reads the registry from the portal. It prefers the paired server's platform, then accepts an AMD64 or ARM64 Linux build. A version pins the source manifest as before. The browser receives variable names, ports and volume paths, never image environment values. Reviewing and deploying to local Docker still require the runner.
 
 `npm --prefix src/Web run test:e2e -- Sqlite --design-only` exercises this signed in, with the runner unconfigured, at desktop and phone widths. The registry needs an organization grant (`Oci:Sources`) or `Oci:PublicDockerHub`, and managed databases appear in Design only with Docker Hub access. The Linux server still accepts one stateless HTTP service per version. Several services, PostgreSQL and storage on the server follow in later steps.
+=======
+## Applications journeys in CI
+
+The [Applications workflow](../../.github/workflows/applications.yml) runs the signed-in journeys that need only local Docker on every pull request and on `main`, using SQLite. Enabling them exposed two outdated tests. The combined rollout now opens the missing secret after choosing an environment, and the image catalog keeps the diagram in view while dragging. Product behavior is unchanged. SQL Server, Kubernetes and the Linux server journeys still run manually.
+>>>>>>> origin/main
 
 ## Bring your own server · dedicated Linux pilot
 
