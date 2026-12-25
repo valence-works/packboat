@@ -8,11 +8,11 @@ const protocols:[RegExp,ServiceKind][] = [
   [/redis|resp\d|valkey|memcache/i,'cache'],[/sql|maria/i,'database'],
 ]
 // Match whole image names, so postgres-exporter doesn't pass for a database.
-const images:Record<string,ServiceKind> = {
+const images = new Map(Object.entries<ServiceKind>({
   postgres:'postgres',postgis:'postgres',mongo:'document',mysql:'database',mariadb:'database',redis:'cache',valkey:'cache',
   memcached:'cache',rabbitmq:'broker',nats:'broker',kafka:'broker','eclipse-mosquitto':'mqtt',mosquitto:'mqtt',emqx:'mqtt',
   nginx:'web',httpd:'web',caddy:'web',
-}
+}))
 const byProtocol = (text:string) => protocols.find(([pattern])=>pattern.test(text))?.[1]
 
 export function descriptorKind(d:Descriptor):ServiceKind {
@@ -21,7 +21,7 @@ export function descriptorKind(d:Descriptor):ServiceKind {
 }
 export function resourceKind(kind:string):ServiceKind {return byProtocol(kind) ?? 'database'}
 export function imageKind(image:string, http:boolean):ServiceKind {
-  return images[(image.split('/').pop() ?? '').split(/[:@]/)[0].toLowerCase()] ?? (http ? 'web' : 'container')
+  return images.get((image.split('/').pop() ?? '').split(/[:@]/)[0].toLowerCase()) ?? (http ? 'web' : 'container')
 }
 export function draftKind(row:Draft, description?:Descriptor):ServiceKind {
   return row.resourceKind ? resourceKind(row.resourceKind) : description ? descriptorKind(description) : imageKind(row.image,row.endpoint==='http')

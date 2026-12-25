@@ -16,7 +16,7 @@ export function paletteItems(catalog:Description[], providers:DatabaseProvider[]
     ...builds.map(build=>({key:'build-'+build.id,name:build.name,note:'Your packages',kind:'web' as const,group:'built' as const,build})),
     ...catalog.map(entry=>{
       const kind=descriptorKind(entry.image), {needs,offers}=entry.image
-      return {key:entry.image.service,name:entry.image.name,kind,group:groupOf(kind),entry,
+      return {key:'catalog-'+entry.image.service,name:entry.image.name,kind,group:groupOf(kind),entry,
         note:needs.length ? 'Needs '+[...new Set(needs.map(n=>n.protocol))].join(', ') : [...new Set(offers.map(o=>o.protocol))].join(', ')}
     }),
     // A described database already has an entry of its own.

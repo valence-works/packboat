@@ -12,16 +12,17 @@ export type Node = { id:string; name:string; image:string; meta:string; state?:s
   sockets?:Socket[]; outlets?:Outlet[]; connectable?:boolean }
 export type Point = {x:number;y:number}
 export type Layout = Record<string,Point>
-const nodeWidth=190, grid=16
+// The server accepts positions up to this edge.
+const nodeWidth=190, grid=16, limit=20000
 // Narrow screens list the blocks, so there is nothing to place.
 const stacked=(node:HTMLElement)=>getComputedStyle(node.parentElement!).position!=='absolute'
 // Move down until nothing overlaps.
 function freeSpot(at:Point,height:number,taken:(Point&{height:number})[]):Point {
   let y=at.y
-  while (taken.some(t=>Math.abs(t.x-at.x)<nodeWidth+24 && y<t.y+t.height && t.y<y+height)) y+=grid
+  while (y<limit && taken.some(t=>Math.abs(t.x-at.x)<nodeWidth+24 && y<t.y+t.height && t.y<y+height)) y+=grid
   return {x:at.x,y}
 }
-const snap=(value:number)=>Math.max(0,Math.round(value/grid)*grid)
+const snap=(value:number)=>Math.min(limit,Math.max(0,Math.round(value/grid)*grid))
 
 export function ServiceGraph({nodes, edges, selection, select, chooseEdge,active,add,layout={},move,link,connectFrom,empty}: {
   nodes: Node[]; edges: Edge[]; selection?: string; select: (id:string) => void; chooseEdge: (index:number) => void
