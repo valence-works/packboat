@@ -4,7 +4,7 @@ using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal.Runner;
 
-internal sealed class KubernetesTarget(NamespaceClient api, ArtifactPaths storage, IConfiguration config)
+internal sealed class KubernetesTarget(NamespaceClient api, ArtifactPaths storage, IConfiguration config, IHostApplicationLifetime lifetime)
 {
     internal static void Register(IServiceCollection services, IConfiguration config)
     {
@@ -130,6 +130,9 @@ internal sealed class KubernetesTarget(NamespaceClient api, ArtifactPaths storag
                 return Results.Conflict();
             var state = new Journal(new(app, "Deploying"), []);
             Save(state, true);
+            // A closed tab or portal timeout must not abandon a create without its acknowledgement.
+            // NamespaceClient bounds each call. Shutdown stops between objects.
+            ct = CancellationToken.None;
             try
             {
                 for (var i = 0; i < app.Members.Length; i++)
@@ -137,6 +140,7 @@ internal sealed class KubernetesTarget(NamespaceClient api, ArtifactPaths storag
                     var name = app.Members[i].NetworkName!;
                     foreach (var (kind, body) in Workload.Objects(plan, i))
                     {
+                        lifetime.ApplicationStopping.ThrowIfCancellationRequested();
                         if ((kind == "deployments" || kind == "pods" && app.Members[i].DatabaseGrant is not null) && !await CurrentAsync(plan, ct))
                             throw new IOException("The database assignment changed.");
                         Save(state with { Pending = kind + "/" + name });

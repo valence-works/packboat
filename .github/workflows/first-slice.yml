@@ -36,6 +36,8 @@ jobs:
           node tests/protected-distribution.mjs
       - run: node tests/berth-lifecycle.mjs
         if: matrix.database == 'Sqlite'
+      - run: node tests/kubernetes-disconnect.mjs
+        if: matrix.database == 'Sqlite'
       - run: node tests/orchard-template.mjs
         if: matrix.database == 'Sqlite'
       - run: npm ci && npm run build
