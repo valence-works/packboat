@@ -180,6 +180,10 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   await intercept(reader, '/azure-applications')
   await reader.page.reload()
   await reader.page.getByText('Azure could not be checked.', { exact: false }).waitFor()
+  for (const value of ['with', 'without']) {
+    await reader.page.getByRole('combobox', { name: 'Applications and services' }).selectOption(value)
+    await reader.page.getByRole('heading', { name: 'Production', exact: true }).waitFor()
+  }
   await reader.page.goto(`${portalUrl}/?view=applications&organization=${org}`)
   await reader.page.getByText('Status unknown', { exact: true }).waitFor()
   assert.equal(await reader.page.getByText('No applications yet', { exact: true }).count(), 0)

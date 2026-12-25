@@ -43,11 +43,12 @@ export default function EnvironmentOverview({ organization, route, navigate, tok
   const azure = useAzure(`/api/orgs/${organization.id}/runtime`, true, reads)
   const inAzure = (environment: string) => azure.applications.filter(application => application.environmentId === environment)
   // Without service placements, only Azure knows whether something runs there.
-  const count = (row: EnvironmentRow, value: number) => row.placements || !azure.loading && !azure.failed && !inAzure(row.id).length ? value : '–'
+  const unknown = (row: EnvironmentRow) => !row.placements && !inAzure(row.id).length && (azure.loading || azure.failed)
+  const count = (row: EnvironmentRow, value: number) => row.placements || !unknown(row) && !inAzure(row.id).length ? value : '–'
   const list = route.environmentList ?? {}
   const query = list.query?.trim().toLocaleLowerCase() ?? ''
   const shown = rows.filter(row => row.name.toLocaleLowerCase().includes(query)
-    && (!list.placements || azure.loading && !row.placements || (row.placements > 0 || inAzure(row.id).length > 0) === (list.placements === 'with')))
+    && (!list.placements || unknown(row) || (row.placements > 0 || inAzure(row.id).length > 0) === (list.placements === 'with')))
   const selected = scope || requested ? context.selection : undefined
   const activeEnvironment = selected?.environment?.id ?? (selected?.selected.kind === 'environment' ? selected.selected.id : undefined)
   const hidden = activeEnvironment && !shown.some(row => row.id === activeEnvironment)

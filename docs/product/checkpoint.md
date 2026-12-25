@@ -16,7 +16,7 @@ The .NET tests cover the format in both directions and the mistakes. `--design-o
 
 **Applications → Environment values** now also sets how many copies of each service run in Azure and how large they are. Production can run three copies of a service while Staging runs one, from the same saved version. The review shows the total that Azure charges for, visitors move only when every copy is ready, and a rollback restores the earlier numbers. A service that keeps files stays at one copy. [Decision 0019](decisions/0019-environment-values.md#copies-and-size)
 
-The .NET tests cover the limits, older saved settings and releases, and a rollout where only some copies start. `--design-only` covers the screen and `--azure-environment` covers the review and the release that the worker gets. Not yet run in a real subscription: several copies. `AzureApplicationProof` now asks for two, so its next run covers it.
+The .NET tests cover the limits, older saved settings and releases, and a rollout where only some copies start. `--design-only` covers the screen and `--azure-environment` covers the review and the release that the worker gets. On 25 December 2026 `AzureApplicationProof` ran a service with two copies in a real subscription through an update, a refused version and a rollback. Both copies were ready before each switch, and none of 1283 visits failed.
 
 ## Orchard Core on Azure · step 4 of 4
 
