@@ -7,6 +7,7 @@
     <PackageReference Include="xunit.v3" />
     <ProjectReference Include="../../src/Portal/Portal.csproj" />
     <ProjectReference Include="../../src/Runner/Runner.csproj" />
+    <ProjectReference Include="../../src/Worker/Worker.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Include="../../docs/reviews/requirements-import/application-requirements.json;../../docs/reviews/requirements-import/split-requirements.json" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

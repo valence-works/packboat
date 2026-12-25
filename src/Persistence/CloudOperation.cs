@@ -1,6 +1,6 @@
 namespace Nuplane.Portal.Persistence;
 
-public enum CloudOperationKind { Registry, Deployment }
+public enum CloudOperationKind { Registry, Deployment, Environment }
 public enum CloudOperationStatus { PreviewQueued, ReadyToApply, ApplyQueued, DeployQueued, Succeeded, Failed, Discarded }
 
 public sealed class CloudOperation
@@ -25,7 +25,10 @@ public sealed class CloudOperation
 }
 
 public sealed record RegistryProvisionInput(string Name, string RegistryName);
-public sealed record CloudPreview(IReadOnlyDictionary<string, int> Changes);
+public sealed record CloudPreview(IReadOnlyDictionary<string, int> Changes, IReadOnlyList<CloudPreviewResource>? NewResources = null);
+public sealed record CloudPreviewResource(string Kind, string Name);
 public sealed record RegistryProvisionResult(string Host, string ResourceId);
 public sealed record DeploymentInput(Guid ProjectId, Guid PublicationId, Guid RegistryId, string Image, string Digest, string? PreviousVersion = null, string? PreviousRevision = null);
 public sealed record DeploymentResult(string Revision, string Image);
+// Both are fixed at the first request, so a repeated attempt continues with the same Azure resources, also after a rename.
+public sealed record EnvironmentProvisionInput(string Name, Guid EnvironmentId);

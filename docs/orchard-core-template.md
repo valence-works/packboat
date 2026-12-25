@@ -39,7 +39,7 @@ dotnet build src/Runner
 node tests/orchard-template.mjs
 ```
 
-To verify the published release metadata directly on any architecture, run `dotnet test --project tests/Packboat.Tests --explicit only`. This uses the production registry resolver and verifies the index, platform manifest and image configuration bytes.
+To verify the published release metadata directly on any architecture, run `dotnet test --project tests/Packboat.Tests --explicit only --filter-class Packboat.Tests.Registry.OciRegistryTests`. This uses the production registry resolver and verifies the index, platform manifest and image configuration bytes.
 
 On Linux AMD64 the runner fixture exercises the actual Packboat runner, stored launch input, fresh Orchard setup, readiness, SQLite file, logs, stop/restart, retained replacement, stale review rejection and loss of retained storage. The test removes only its UUID-scoped fixtures.
 

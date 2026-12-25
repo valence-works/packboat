@@ -75,14 +75,14 @@ internal static partial class CloudEndpoints
     }
 
     private static Task<IResult> ApplyRegistryAsync(Guid org, Guid id, CloudConnections connections, PortalDb db, CancellationToken ct) =>
-        ReviewAsync(org, id, true, connections, db, ct);
+        ReviewAsync(org, id, CloudOperationKind.Registry, true, connections, db, ct);
 
     private static Task<IResult> DiscardRegistryAsync(Guid org, Guid id, CloudConnections connections, PortalDb db, CancellationToken ct) =>
-        ReviewAsync(org, id, false, connections, db, ct);
+        ReviewAsync(org, id, CloudOperationKind.Registry, false, connections, db, ct);
 
-    private static async Task<IResult> ReviewAsync(Guid org, Guid id, bool apply, CloudConnections connections, PortalDb db, CancellationToken ct)
+    private static async Task<IResult> ReviewAsync(Guid org, Guid id, CloudOperationKind kind, bool apply, CloudConnections connections, PortalDb db, CancellationToken ct)
     {
-        var queries = db.CloudOperations.Where(row => row.OrganizationId == org && row.Id == id && row.Kind == CloudOperationKind.Registry);
+        var queries = db.CloudOperations.Where(row => row.OrganizationId == org && row.Id == id && row.Kind == kind);
         var job = await queries.AsNoTracking().SingleOrDefaultAsync(ct);
         if (job is null) return Results.NotFound();
         if (apply && connections.Find(org, job.ConnectionId)?.ScopeHash != job.ScopeHash)
