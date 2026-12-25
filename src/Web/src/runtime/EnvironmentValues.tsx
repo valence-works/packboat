@@ -1,5 +1,5 @@
 import { useEffect, useState, type ChangeEvent } from 'react'
-import { request } from '../api'
+import { HttpError, request } from '../api'
 import { EmptyState, Panel, StatusBadge } from '../design/Primitives'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
@@ -20,11 +20,14 @@ const counts = Array.from({length:30},(_,i)=>i+1)
 const entries = (e:Pick<Environment,'values'|'scales'>):Value[] => [...e.values,...e.scales.flatMap(s=>[
   ...s.copies ? [{service:s.service,name:COPIES,value:String(s.copies)}] : [],
   ...s.size ? [{service:s.service,name:SIZE,value:s.size.cpu+'/'+s.size.memory}] : []])]
+function size(value:string) {
+  const [cpu,memory] = value.split('/').map(Number)
+  return {cpu,memory}
+}
 function split(all:Value[]) {
   const scales = [...new Set(all.filter(v=>v.name===COPIES || v.name===SIZE).map(v=>v.service))].map((service):Scale=>{
     const find = (name:string) => all.find(v=>v.service===service && v.name===name)?.value
-    const [cpu,memory] = find(SIZE)?.split('/').map(Number) ?? []
-    return {service,copies:find(COPIES) ? Number(find(COPIES)) : null,size:cpu ? {cpu,memory} : null}
+    return {service,copies:find(COPIES) ? Number(find(COPIES)) : null,size:find(SIZE) ? size(find(SIZE)!) : null}
   })
   return {values:all.filter(v=>v.name!==COPIES && v.name!==SIZE),scales}
 }
@@ -37,7 +40,8 @@ export function EnvironmentValues({client,id,organization,navigate}:{
   const [snapshot,setSnapshot] = useState<Snapshot>()
   const [edits,setEdits] = useState<Edits>({})
   const [error,setError] = useState('')
-  const [failure,setFailure] = useState<{environment:string;text:string}>()
+  const [failure,setFailure] = useState<{environment:string;text:string;conflict?:boolean}>()
+  const [overlap,setOverlap] = useState<{environment:string;version:number;theirs:{k:string;value?:string}[]}>()
   const [busy,setBusy] = useState('')
   const [saved,setSaved] = useState('')
   const [retry,refresh] = useState(0)
@@ -87,13 +91,17 @@ export function EnvironmentValues({client,id,organization,navigate}:{
     } catch (reason) { setFailure({environment:e.id,text:message(reason)}) }
     finally { setBusy('') }
   }
+  // An earlier version may have had a secret as an ordinary value. A file never shows it, so applying one leaves it alone.
+  const hidden = (e:Environment) => entries(e).filter(v=>rows.some(r=>r.secret && key(r)===key(v)))
   // The file fills in the column. Saving stays the same step as for typed values.
   async function applyFile(e:Environment) {
     setBusy(e.id)
     try {
       const next = entries(await post<Pick<Environment,'values'|'scales'>>(client,filePath(e,'read'),{text:file!.text}))
-      const names = new Set([...editable,...entries(e),...next].map(key))
-      setEdits(all=>({...all,[e.id]:Object.fromEntries([...names].map(k=>[k,next.find(v=>key(v)===k)?.value]))}))
+      const names = new Set([...editable,...entries(e),...next].map(key)), secret = new Set(hidden(e).map(key))
+      // Only what differs is an edit, so newer values from someone else survive next to it.
+      setEdits(all=>({...all,[e.id]:Object.fromEntries([...names].map((k):[string,string|undefined]=>[k,next.find(v=>key(v)===k)?.value])
+        .filter(([k,v])=>!secret.has(k) && v!==stored(e,k)))}))
       setFile(undefined)
     } catch (reason) { setFile({...file!,error:message(reason)}) }
     finally { setBusy('') }
@@ -104,24 +112,32 @@ export function EnvironmentValues({client,id,organization,navigate}:{
       const result = await post<SavedDefinition & {version:number;values:Value[];scales:Scale[]}>(client,path+'/'+e.id,{previous:e.version,...split(shown(e))})
       const {reference,definition,version,values,scales} = result
       setSnapshot(old=>old && {...old,reference,definition,environments:old.environments.map(o=>o.id===e.id ? {...e,version,values,scales} : o)})
-      discard(e.id)
+      discard(e.id); setOverlap(undefined)
       setSaved(e.name+' values v'+result.version+' saved. Deploy to apply them.')
-    } catch (reason) { setFailure({environment:e.id,text:message(reason)}) }
+    } catch (reason) { setFailure({environment:e.id,text:message(reason),conflict:reason instanceof HttpError && reason.status===409}) }
     finally { setBusy('') }
   }
-  async function reload(e:Environment) {
+  async function reload(e:Environment,keep=false) {
     setBusy(e.id)
     try {
       const next = await request<Snapshot>(client.root+'/applications'+path)
       // Keep what other columns show. They may hold unsaved edits, or have been saved since this request started.
       setSnapshot(old=>({...next,environments:next.environments.map(n=>n.id===e.id ? n : old?.environments.find(o=>o.id===n.id) ?? n)}))
-      discard(e.id); setFailure(undefined)
+      setFailure(undefined); setOverlap(undefined)
+      if (!keep) return discard(e.id)
+      const newest = next.environments.find(n=>n.id===e.id)
+      if (!newest) return
+      // Their other changes simply join mine. Where both changed the same value, show what mine would replace.
+      const theirs = Object.entries(edits[e.id] ?? {}).filter(([k,mine])=>stored(newest,k)!==stored(e,k) && stored(newest,k)!==mine)
+        .map(([k])=>({k,value:stored(newest,k)}))
+      if (theirs.length) setOverlap({environment:e.id,version:newest.version,theirs})
     } catch (reason) { setFailure({environment:e.id,text:message(reason)}) }
     finally { setBusy('') }
   }
   const opened = environments.find(e=>e.id===file?.environment)
   // An open file replaces its whole column, so typing there at the same time would be lost.
   const locked = (e:Environment) => busy===e.id || opened?.id===e.id
+  const overlapping = overlap?.theirs.filter(v=>v.k in (edits[overlap.environment] ?? {})) ?? []
   const failed = environments.find(e=>e.id===failure?.environment)
   return <Panel className="pc-fields pa-values-panel">
     <div>
@@ -129,8 +145,11 @@ export function EnvironmentValues({client,id,organization,navigate}:{
       <p>Settings from version {snapshot.reference.version}. A field you leave empty uses the default. Saving never changes a running deployment.</p>
     </div>
     {failed && <div role="alert" className="notice">{failed.name}: {failure!.text}{' '}
+      {failure!.conflict && <button type="button" className="pc-text" disabled={!!busy} onClick={()=>reload(failed,true)}>Reload and keep my changes</button>}{' '}
       <button type="button" className="pc-text" disabled={!!busy} onClick={()=>reload(failed)}>Discard and reload {failed.name}</button></div>}
     {saved && <p role="status">{saved}</p>}
+    {overlapping.length>0 && <div role="status" className="notice">Saving replaces these values of version {overlap!.version}:
+      <ul>{overlapping.map(v=><li key={v.k}>{label(v.k)}: {v.value===undefined ? 'no value' : v.k.endsWith(SIZE) ? sizeText(size(v.value)) : v.value || 'empty text'}</li>)}</ul></div>}
     {environments.filter(e=>lost(e).length>0).map(e=><p role="status" className="notice" key={e.id}>
       The newest version no longer has {lost(e).map(label).join(', ')}, so what you entered for {e.name} can’t be saved.</p>)}
     {opened && <section className="pc-fields" aria-label={'File for '+opened.name}>
@@ -139,6 +158,7 @@ export function EnvironmentValues({client,id,organization,navigate}:{
         setText={text=>setFile({...file!,text,error:''})}/>
       <div className="pa-actions"><button type="button" className="primary" disabled={!!busy} onClick={()=>applyFile(opened)}>Apply to {opened.name}</button>
         <button type="button" className="secondary" disabled={!!busy} onClick={()=>setFile(undefined)}>Close file</button></div>
+      {hidden(opened).length>0 && <small>{hidden(opened).map(v=>label(key(v))).join(', ')} became a secret, so its earlier value isn’t in the file.</small>}
       <small>Applying fills in the column below. Nothing is saved until you choose Save {opened.name}.</small>
     </section>}
     <div className="pa-values" role="region" aria-label="Values by environment" tabIndex={0}>

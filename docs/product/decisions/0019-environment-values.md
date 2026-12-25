@@ -41,7 +41,7 @@ One YAML file describes the application, and a smaller one describes its values 
 - **Values are text.** `1.10` stays `1.10` and `yes` stays `yes`. A name with nothing behind it has no default. `""` is empty text. `null` and `~` are refused, because they could mean either.
 - **Images are exact.** A tag is looked up and the file then shows the tag and the digest. If they disagree, Packboat asks which one was meant. Otherwise somebody who raises a tag and forgets the digest keeps running the old image. The tag is only a label in the saved version.
 - **An environment’s file names its application and environment.** Uploading the values of Staging into Production is refused.
-- **Applying a file saves nothing.** It fills in the canvas or the column, and the usual checks and Save follow. When somebody saved in between, Packboat shows the difference with the newest version. The person then decides line by line and saves on top of it.
+- **Applying a file saves nothing.** It fills in the canvas or the column, and the usual checks and Save follow. When somebody saved the application in between, Packboat shows the difference with the newest version. The person then decides line by line and saves on top of it. For the values of an environment, the changes of both join. Where both changed the same value, Packboat shows the other one before it is replaced.
 - **Comments are not kept.** The screen says so before they disappear. Keeping them would mean storing the text as well as the data, and the two could disagree.
 
 Differences from the approved example:

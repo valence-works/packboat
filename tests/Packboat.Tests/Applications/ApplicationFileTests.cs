@@ -148,6 +148,10 @@ public sealed class ApplicationFileTests
     [InlineData("restart: on-failure", "restart: sometimes", "Line 20: “sometimes” isn’t possible here.")]
     [InlineData("    port: 8080\n", "", "Line 6: Add the port of web")]
     [InlineData("  api:\n", "  API:\n", "Line 15: Use lowercase letters")]
+    [InlineData("[Payments__ApiKey]", "[Payments__ApiKey", "Line 23: This isn’t valid YAML.")]
+    [InlineData("prefix: ORDERS_}", "prefix: ORDERS_", "Line 24: This isn’t valid YAML.")]
+    [InlineData("prefix: ORDERS_", "prefix: ", "Line 24: Fill in a value here.")]
+    [InlineData("health: /health", "health: ~", "Line 7: Fill in a value here.")]
     public void A_mistake_is_refused_with_its_line(string before, string after, string message)
     {
         Assert.Contains(before, Shop);
@@ -163,6 +167,36 @@ public sealed class ApplicationFileTests
     [InlineData("packboat: 1\nname: App\nservices:")]
     [InlineData("\"")]
     public void Something_else_than_an_application_is_refused(string text) => Assert.Throws<ApplicationFileException>(() => ApplicationFile.Read(text));
+
+    [Fact]
+    public void Too_many_services_are_refused_before_any_registry_is_asked()
+    {
+        var services = string.Concat(Enumerable.Range(0, 9_000).Select(index => $"  s{index}: {{image: nginx}}\n"));
+        Assert.Contains("up to 32", Assert.Throws<ApplicationFileException>(() => ApplicationFile.Read("packboat: 1\nname: App\nservices:\n" + services)).Message);
+    }
+
+    [Fact]
+    public void Names_and_settings_that_look_like_nothing_come_back()
+    {
+        var definition = Read(Shop);
+        var (web, api) = (definition.Services[0], definition.Services[1]);
+        definition = definition with { Services = [web with { User = "null" }, api with { Settings = [new("null", true)] }],
+            Connections = [definition.Connections[0], new("api", "orders-db", "HOST", "host", null, new("", "orders"))] };
+        Assert.Null(definition.Validate());
+        var again = Read(ApplicationFile.Write(definition));
+        Assert.Equal(definition.Connections, again.Connections);
+        Assert.Equal(("null", "null"), (again.Services[0].User, again.Services[1].Settings.Single().Name));
+    }
+
+    [Fact]
+    public void The_examples_in_the_documentation_work()
+    {
+        var examples = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "application-file.md")).ReplaceLineEndings("\n").Split("```yaml\n")[1..].Select(part => part.Split("```")[0]).ToArray();
+        var definition = Read(examples[0]);
+        definition = definition with { Services = [.. definition.Services.Select(service => service with { Image = service.Image with { Digest = Digest } })] };
+        Assert.Null(definition.Validate());
+        Assert.Null(ApplicationFile.ReadSettings(examples[1], definition, "Production", ApplicationSettings.Empty).Validate(definition, ApplicationSettings.Empty));
+    }
 
     // Loading YAML is recursive. Without a limit this would end the whole portal.
     [Theory]
@@ -209,6 +243,15 @@ public sealed class ApplicationFileTests
         var again = ApplicationFile.ReadSettings(ApplicationFile.WriteSettings(definition, "Staging", old), definition, "Staging", old);
         Assert.Equal(old.Values.OrderBy(value => value.Name), again.Values.OrderBy(value => value.Name));
         Assert.Null(again.Validate(definition, old));
+    }
+
+    [Fact]
+    public void A_value_that_became_a_secret_is_not_in_the_file()
+    {
+        var old = new ApplicationSettings([new("api", "Payments__ApiKey", "hunter2")]);
+        var text = ApplicationFile.WriteSettings(Read(Shop), "Staging", old);
+        Assert.DoesNotContain("hunter2", text);
+        Assert.Empty(ApplicationFile.ReadSettings(text, Read(Shop), "Staging", old).Values);
     }
 
     private static ApplicationDefinition Read(string text) => ApplicationFile.Read(text).Definition;

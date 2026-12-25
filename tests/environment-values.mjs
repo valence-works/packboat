@@ -63,11 +63,18 @@ export async function proveValues({page,owner,other,org,portalUrl,root,post,imag
   // Two people save at once: one wins, the other is asked to reload and nothing is lost silently.
   const race=await Promise.all(['a','b'].map(name=>save(production,0,[value('MERCHANT',name)])))
   assert.deepEqual(race.map(r=>r.status()).sort(),[200,409])
+  await field('Production · api · MERCHANT').fill('mine')
   await button('Save Production').click()
   await page.getByRole('alert').filter({hasText:'Someone saved newer values'}).waitFor()
   assert.equal(await field('Production · api · CURRENCY').inputValue(),'USD')
-  await button('Discard and reload Production').click()
-  await page.getByRole('alert').waitFor({state:'detached'})
+  // Their other values join mine. Where both changed the same one, theirs is shown before mine replaces it.
+  await button('Reload and keep my changes').click()
+  await page.getByText(/^api · MERCHANT: [ab]$/).waitFor()
+  assert.equal(await field('Production · api · MERCHANT').inputValue(),'mine')
+  assert.equal(await field('Production · api · CURRENCY').inputValue(),'USD')
+  await screen('values-overlap')
+  await button('Discard changes to Production').click()
+  await page.getByText('Saving replaces these values',{exact:false}).waitFor({state:'detached'})
   assert.match(await field('Production · api · MERCHANT').inputValue(),/^[ab]$/)
   assert.equal(await field('Staging · api · MERCHANT').inputValue(),'test-4471')
   // Clearing a field returns to the default, or to "needed" without one.

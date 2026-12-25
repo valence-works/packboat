@@ -5,7 +5,7 @@ import type { ContainerService, RuntimeSources } from './registryImage'
 import { address, blank, compositionSize, connections, imageInput, message, post, suggestedName, type Application, type ImageInfo, type Client, type Draft,
   type DatabaseGrant, type Edge, type Observation, type Member, type SecretOption, type Receipt, type Review, type Target } from './application'
 import { CodeFile, Difference, fileName } from './CodeFile'
-import { assignments, describe, replaceDesign, restore, valuesRoute, versionPath, type Definition, type SavedDefinition, type VersionRef } from './definitions'
+import { assignments, describe, replaceDesign, restore, signature, valuesRoute, versionPath, type Definition, type SavedDefinition, type VersionRef } from './definitions'
 import { readWorkspaceLocation, workspaceHref } from '../workspace/navigation'
 import { AssignResource, ResourcePicker } from './ResourcePicker'
 import { ServiceEditor } from './ServiceEditor'
@@ -161,11 +161,13 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
   const [code,setCode] = useState<{text:string;applied:string}>()
   const [newer,setNewer] = useState<{latest:VersionRef;text:string}>()
   const [onTop,setOnTop] = useState<VersionRef>()
+  const [cleared,setCleared] = useState<string[]>([])
   const [conflict,setConflict] = useState(false)
-  const [pinned,setPinned] = useState(() => saved && JSON.stringify(describe(saved.definition.name,services,edges)))
+  const [pinned,setPinned] = useState(() => saved && signature(describe(saved.definition.name,services,edges)))
+  const unapplied = !!code && code.text!==code.applied
   let changed = false
   if (saved) {
-    try { changed = JSON.stringify(describe(name,services,edges)) !== pinned }
+    try { changed = unapplied || signature(describe(name,services,edges)) !== pinned }
     catch { changed = true }
   }
   const missing = services.flatMap(d => [
@@ -458,16 +460,16 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
     setSaving(true); setError('')
     try {
       const text = chosen.length ? await writeFile(describe(name,chosen,edges)) : STARTER
-      setCode({text,applied:chosen.length ? text : ''});choose('');setUndo(undefined)
+      setCode({text,applied:chosen.length ? text : ''});setCanvas(true);setCleared([]);choose('');setUndo(undefined)
     } catch (reason) {setError(message(reason))}
     finally {setSaving(false)}
   }
   // Puts the file on the canvas. An error leaves both as they were.
   async function applyCode() {
-    if (!code || code.text===code.applied) return {name,rows:chosen,edges}
+    if (!code || !unapplied) return {name,rows:chosen,edges}
     const {definition,text} = await post<{definition:Definition;text:string}>(client,'/definitions/file/read',{text:code.text,parent:saved?.reference})
     const next = replaceDesign(definition,sources,chosen)
-    setName(definition.name);setServices(next.rows);setLinks(next.edges);setUndo(undefined)
+    setName(definition.name);setServices(next.rows);setLinks(next.edges);setUndo(undefined);setCleared(designOnly ? [] : next.cleared)
     setCode({text,applied:text})
     return {name:definition.name,...next}
   }
@@ -498,7 +500,7 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
       const next = await post<SavedDefinition>(client,'/definitions',{definition,parent:onTop ?? saved?.reference,layout:at})
       setNewer(undefined);setOnTop(undefined)
       setStored(JSON.stringify(at));setUndo(undefined)
-      setPinned(JSON.stringify(definition))
+      setPinned(signature(definition))
       // Reassign the server deliberately when a version changes. Never turn a grant into private access silently.
       setServices(rows=>rows.map(d=>({...d,...(d.readOnly?.length || (cluster && d.requirement) ? {readOnly:undefined,launchId:undefined,service:d.requirement!} : {}),
         variables:d.variables.map(v=>v.grant?{...v,grant:undefined,pin:undefined}:v)})))
@@ -567,9 +569,9 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
   }
   const cancel = () => select(base?.id)
   const actions = <div className="pa-actions">
-    {!designOnly && <button className="primary" type="button" disabled={busy || !!code && code.text!==code.applied || !!deploymentOnly && !review && (!!missing.length || needs.some(pending)) || !!confirmRecovery && !keepRunning || selected === 'resource' || !!editing || !!base && services.length === base.members.length}
+    {!designOnly && <button className="primary" type="button" disabled={busy || unapplied || !!deploymentOnly && !review && (!!missing.length || needs.some(pending)) || !!confirmRecovery && !keepRunning || selected === 'resource' || !!editing || !!base && services.length === base.members.length}
       onClick={submit}>{busy ? review ? 'Deploying…' : 'Reviewing…' : review ? 'Deploy application' : 'Review deployment'}</button>}
-    {reusable && !deploymentOnly && !review && <button className={designOnly ? 'primary' : 'secondary'} type="button" disabled={saving || busy || selected === 'resource' || !!editing || !!saved && !changed && !(code && code.text!==code.applied)}
+    {reusable && !deploymentOnly && !review && <button className={designOnly ? 'primary' : 'secondary'} type="button" disabled={saving || busy || selected === 'resource' || !!editing || !!saved && !changed}
       onClick={save}>{saving ? 'Saving…' : saved ? 'Save new version' : 'Save version'}</button>}
     {review && <button className="secondary" type="button" disabled={busy} onClick={() => {setReview(undefined);setError('')}}>{deploymentOnly?'Back to inputs':'Back to editing'}</button>}
     <button className="secondary" type="button" disabled={busy} onClick={cancel}>Cancel</button>
@@ -666,6 +668,7 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
       </div>}
     </div>}
     {error && !code && !(canvas && activeNeed) && <p role="alert" className="notice">{error}</p>}
+    {cleared.length>0 && <p role="status" className="notice">Check the deployment inputs of {cleared.join(', ')}. The file changed what they belong to, so some were cleared.</p>}
     {conflict && <p><button type="button" className="pc-text" onClick={()=>void (code ? compareNewest() : openCode().then(compareNewest))}>Compare with the newest version</button></p>}
     {newer && <section className="pc-fields pa-newer" aria-label="Newer version">
       <h2>What your file changes in version {newer.latest.version}</h2>

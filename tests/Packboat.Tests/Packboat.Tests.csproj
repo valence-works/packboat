@@ -10,7 +10,7 @@
     <ProjectReference Include="../../src/Worker/Worker.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="../../docs/reviews/requirements-import/application-requirements.json;../../docs/reviews/requirements-import/split-requirements.json" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../docs/reviews/requirements-import/application-requirements.json;../../docs/reviews/requirements-import/split-requirements.json;../../docs/application-file.md" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Using Include="Xunit" />
     <Using Include="Packboat.Tests.Support.Expect" Static="true" />
   </ItemGroup>

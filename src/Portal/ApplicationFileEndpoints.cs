@@ -1,3 +1,4 @@
+using System.Net;
 using Microsoft.EntityFrameworkCore;
 using Nuplane.Portal.Persistence;
 
@@ -39,17 +40,30 @@ internal static partial class OciRuntimeEndpoints
         await db.ServiceEnvironments.Where(row => row.OrganizationId == org && row.Id == environment).Select(row => row.Name).SingleOrDefaultAsync(ct) is { } name
             ? new(saved.Definition, name, (await LoadSettings(org, id, environment, null, db, ct))?.Settings ?? ApplicationSettings.Empty) : null;
 
+    private static readonly string AnyDigest = "sha256:" + new string('0', 64);
+
     private static async Task<IResult> ReadFileAsync(Guid org, ReadFile input, PortalDb db, IConfiguration config, OciRegistry registries, CancellationToken ct)
     {
         try
         {
             var (definition, lines) = ApplicationFile.Read(input.Text);
-            var known = input.Parent is { } parent ? (await LoadDefinition(org, parent.Id, parent.Version, db, ct))?.Definition.Services ?? [] : [];
+            // Anything that is wrong without a registry should not cost a call to one.
+            if ((definition with { Services = [.. definition.Services.Select(service => service.Image.Digest.Length > 0 ? service : service with { Image = service.Image with { Digest = AnyDigest } })] })
+                .Validate() is { } mistake) return Results.BadRequest(new { error = mistake });
+            // Somebody who merges a newer version into this file may copy an image from it.
+            WorkloadSpec[] known = input.Parent is { } parent ? [.. (await LoadDefinition(org, parent.Id, parent.Version, db, ct))?.Definition.Services ?? [],
+                .. (await LatestDefinition(org, parent.Id, db, ct))?.Definition.Services ?? []] : [];
             var sources = await GrantedSourcesAsync(org, db, config, ct);
             var services = new List<WorkloadSpec>();
+            var found = new Dictionary<(ImageIdentity, string?), ImageIdentity>();
             foreach (var service in definition.Services)
-                services.Add(known.Any(old => old.Image == service.Image && old.Tag == service.Tag) ? service
-                    : service with { Image = await PinAsync(org, service, sources, registries, lines[service.Name], ct) });
+            {
+                var written = (service.Image, service.Tag);
+                if (!found.TryGetValue(written, out var image))
+                    found[written] = image = known.Any(old => (old.Image, old.Tag) == written) ? service.Image
+                        : await PinAsync(org, service, sources, registries, lines[service.Name], ct);
+                services.Add(service with { Image = image });
+            }
             definition = definition with { Services = [.. services] };
             return definition.Validate() is { } error ? Results.BadRequest(new { error }) : Results.Ok(new { definition, text = ApplicationFile.Write(definition) });
         }
@@ -65,7 +79,16 @@ internal static partial class OciRuntimeEndpoints
         OciArtifact? found;
         try { found = await registries.ReviewAnyAsync(org, source, image.Repository, service.Tag ?? image.Digest, null, ct); }
         catch (InvalidDataException problem) { throw new ApplicationFileException(problem.Message, line); }
-        catch (HttpRequestException) { throw new ApplicationFileException($"Packboat can’t reach {image.Registry} now. Try again.", line); }
+        catch (HttpRequestException problem) when (problem.StatusCode != HttpStatusCode.NotFound)
+        {
+            throw new ApplicationFileException(problem.StatusCode switch
+            {
+                HttpStatusCode.TooManyRequests => $"{image.Registry} doesn’t allow more requests now. Wait before you try again.",
+                HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => $"{image.Registry} doesn’t give Packboat access to {name}.",
+                _ => $"Packboat can’t reach {image.Registry} now. Try again."
+            }, line);
+        }
+        catch (HttpRequestException) { found = null; }
         if (found is null) throw new ApplicationFileException($"{name} has no {(service.Tag is null ? "image with this digest" : "tag " + service.Tag)}.", line);
         // Somebody who changes the tag and forgets the digest would otherwise keep running the old image.
         if (image.Digest.Length > 0 && found.SourceDigest != image.Digest)

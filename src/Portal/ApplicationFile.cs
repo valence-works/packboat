@@ -45,7 +45,7 @@ internal static class ApplicationFile
                     settings.Add(setting.Name, setting.Value is { } value ? Text(value) : new YamlScalarNode((string?)null));
             }
             if (service.Settings.Any(setting => setting.Secret))
-                node.Add("secrets", new YamlSequenceNode(service.Settings.Where(setting => setting.Secret).Select(setting => new YamlScalarNode(setting.Name))) { Style = SequenceStyle.Flow });
+                node.Add("secrets", new YamlSequenceNode(service.Settings.Where(setting => setting.Secret).Select(setting => Text(setting.Name))) { Style = SequenceStyle.Flow });
             var links = definition.Connections.Where(link => link.Consumer == service.Name).ToArray();
             if (links.Any(link => link.Binding is null))
             {
@@ -78,6 +78,9 @@ internal static class ApplicationFile
             if (DatabaseProviders.Find(need.Kind) is null)
                 throw new ApplicationFileException($"Packboat doesn’t know “{need.Kind}”. Use {string.Join(" or ", DatabaseProviders.All.Select(kind => kind.Id))}.", need.Line);
         var rows = file.Required("services").Map().All().ToArray();
+        // Everything after this costs time for each service, and later a call to its registry.
+        if (rows.Length + needs.Length > ContainerApplication.MaxMembers)
+            throw new ApplicationFileException($"An application can have up to {ContainerApplication.MaxMembers} services and databases.");
         var services = new List<WorkloadSpec>();
         var lines = new Dictionary<string, long>();
         var connections = new List<(Section Service, string Consumer)>();
@@ -97,14 +100,15 @@ internal static class ApplicationFile
                 node.Optional("folder")?.Value(), node.Optional("user")?.Value(), node.Optional("restart")?.OneOf(Restarts) ?? Always, tag));
             connections.Add((node, row.Key));
         }
-        var links = connections.SelectMany(row => Links(row.Service, row.Consumer, services, needs.Select(need => need.Key).ToHashSet())).ToArray();
+        var servers = needs.Select(need => need.Key).ToHashSet();
+        var links = connections.SelectMany(row => Links(row.Service, row.Consumer, services, servers)).ToArray();
         return new(new(name, [.. services], [.. needs.Select(need => new ResourceSpec(need.Key, need.Kind))], links), lines);
     }
 
     public static string WriteSettings(ApplicationDefinition definition, string environment, ApplicationSettings settings)
     {
         var file = new YamlMappingNode { { "packboat", Format }, { "app", Text(definition.Name) }, { "environment", Text(environment) } };
-        var names = settings.Scales.Select(scale => scale.Service).Concat(settings.Values.Select(value => value.Service)).ToHashSet();
+        var names = settings.Scales.Select(scale => scale.Service).Concat(settings.Values.Where(value => !IsSecret(definition, value)).Select(value => value.Service)).ToHashSet();
         if (names.Count == 0) return Save(file);
         var services = Add(file, "services");
         // The order of the application, and then services that only an earlier version has.
@@ -116,13 +120,17 @@ internal static class ApplicationFile
                 if (scale.Copies is { } copies) node.Add("copies", Number(copies));
                 if (scale.Size is { } size) node.Add("size", Flow(("cpu", Number(size.Cpu)), ("memory", Number(size.Memory) + Gigabytes)));
             }
-            var values = settings.Values.Where(value => value.Service == service).ToArray();
+            // An earlier version may have had this as an ordinary setting. Its value is a secret now.
+            var values = settings.Values.Where(value => value.Service == service && !IsSecret(definition, value)).ToArray();
             if (values.Length == 0) continue;
             var rows = Add(node, "settings");
             foreach (var value in values) rows.Add(value.Name, Text(value.Value));
         }
         return Save(file);
     }
+
+    private static bool IsSecret(ApplicationDefinition definition, SettingValue value) => definition.Services.Any(service =>
+        service.Name == value.Service && service.Settings.Any(setting => setting.Secret && setting.Name == value.Name));
 
     /// <param name="previous">What this environment has now. It may keep names that the newest version dropped.</param>
     public static ApplicationSettings ReadSettings(string? text, ApplicationDefinition definition, string environment, ApplicationSettings previous)
@@ -177,7 +185,9 @@ internal static class ApplicationFile
             if (!needs.Contains(server.Value())) throw new ApplicationFileException($"Add {server.Value()} under “needs” with its kind, such as {DatabaseProviders.Postgres.Id}.", server.Line);
             var (name, prefix) = (node.Required("name"), node.Required("prefix"));
             if (!ResourceBinding.ValidScope(name.Value())) throw new ApplicationFileException("Use up to 24 lowercase letters, digits and underscores for the database name.", name.Line);
-            links.Add(new(consumer, server.Value(), prefix.Value() + "HOST", "host", null, new(prefix.Value(), name.Value())));
+            // Without a prefix the settings are called HOST, DATABASE, USER and PASSWORD. The file has to say so with "".
+            var before = prefix.Scalar(out var plain) is { Length: 0 } && !plain ? "" : prefix.Value();
+            links.Add(new(consumer, server.Value(), before + "HOST", "host", null, new(before, name.Value())));
         }
         return links;
     }
@@ -262,9 +272,10 @@ internal static class ApplicationFile
     {
         if (string.IsNullOrWhiteSpace(text)) throw new ApplicationFileException("The file is empty.");
         if (text.Length > MaxLength) throw new ApplicationFileException("The file is too large.");
+        var line = 1L;
         try
         {
-            CheckShape(text);
+            CheckShape(text, ref line);
             var stream = new YamlStream();
             stream.Load(new StringReader(text));
             var file = new Field(stream.Documents[0].RootNode, 1).Map(["packboat", .. names]);
@@ -276,17 +287,19 @@ internal static class ApplicationFile
             throw new ApplicationFileException(error.Message.Contains("duplicate key", StringComparison.OrdinalIgnoreCase) ? "This name appears twice."
                 : "This isn’t valid YAML. Check the indentation, colons and quotes here.", error.Start.Line);
         }
+        // The parser gives up this way on a list or a map without its end.
+        catch (InvalidOperationException) { throw new ApplicationFileException("This isn’t valid YAML. Check for a missing ] or } here.", line); }
     }
 
     /// <summary>Loading is recursive, so a file that nests too deeply must stop here. The events themselves are read one by one.</summary>
-    private static void CheckShape(string text)
+    private static void CheckShape(string text, ref long line)
     {
         var parser = new Parser(new StringReader(text));
         var (depth, documents) = (0, 0);
         while (parser.MoveNext())
         {
             depth += parser.Current!.NestingIncrease;
-            var line = parser.Current.Start.Line;
+            line = parser.Current.Start.Line;
             if (depth > 12) throw new ApplicationFileException("This is nested too deeply.", line);
             if (parser.Current is DocumentStart && ++documents > 1) throw new ApplicationFileException("Put one application in a file.", line);
             if (parser.Current is AnchorAlias or NodeEvent { Anchor.IsEmpty: false }) throw new ApplicationFileException("Packboat doesn’t support & and * references. Write the value out.", line);
@@ -305,7 +318,7 @@ internal static class ApplicationFile
             plain = scalar.Style == ScalarStyle.Plain;
             return scalar.Value ?? "";
         }
-        public string Value() => Scalar(out _) is { Length: > 0 } text ? text : throw new ApplicationFileException("Fill in a value here.", Line);
+        public string Value() => Scalar(out var plain) is { Length: > 0 } text && !(plain && IsNothing(text)) ? text : throw new ApplicationFileException("Fill in a value here.", Line);
         public string OneOf(string[] allowed)
         {
             var value = Value();

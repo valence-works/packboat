@@ -69,23 +69,40 @@ export function restore(definition:Definition, sources:RuntimeSources) {
   return {rows, edges:definition.connections.map(e => ({...e,consumer:keys.get(e.consumer)!,provider:keys.get(e.provider)!}))}
 }
 
+// Whether two designs say the same. The file groups connections by service and puts secrets last, which changes nothing.
+export function signature(definition:Definition) {
+  const sorted = <T>(items:T[],key:(item:T)=>string) => [...items].sort((a,b)=>key(a)<key(b) ? -1 : 1)
+  return JSON.stringify({...definition,services:definition.services.map(s=>({...s,settings:sorted(s.settings,v=>v.name)})),
+    connections:sorted(definition.connections,e=>e.consumer+' '+e.variable)})
+}
+
+// How much someone filled in that belongs to a deployment and not to the design.
+const supplied = (d:Draft) => Number(!!d.volume)+Number(!!d.resource || !!d.resourceKind && !!d.launchId)+d.variables.filter(v=>v.secret && (v.value || v.grant)).length
+
 // The file knows no secret values, volumes or servers. Keep what someone already chose for the same service.
 export function replaceDesign(definition:Definition, sources:RuntimeSources, before:Draft[]) {
   const next = restore(definition,sources)
   const keys = new Map<string,string>()
+  // Services whose secrets, volume or server could not be kept.
+  const cleared = new Set(before.filter(d => supplied(d)).map(d => d.requirement ?? d.service))
   const rows = next.rows.map(row => {
     const old = before.find(d => (d.requirement ?? d.service) === (row.requirement ?? row.service) && d.resourceKind === row.resourceKind)
     if (!old) return row
     keys.set(row.key,old.key)
-    if (row.resourceKind) return old
+    if (row.resourceKind) {cleared.delete(row.requirement!);return old}
     const pinned = old.info?.source.sourceDigest ?? old.pin?.digest
     const same = pinned === row.pin!.digest && (old.info?.source.repository ?? old.pin?.repository) === row.pin!.repository
-    return {...row,key:old.key,volume:row.mount === old.mount ? old.volume : '',
+    const kept = {...row,key:old.key,volume:row.mount === old.mount ? old.volume : '',
       ...same && old.info ? {info:{...old.info,source:{...old.info.source,reference:row.tag ?? row.pin!.digest}}} : {},
       variables:row.variables.map(v => (v.secret && same && old.variables.find(o => o.secret && o.name === v.name)) || v)}
+    if (supplied(kept) === supplied(old)) cleared.delete(row.service)
+    return kept
   })
   const key = (id:string) => keys.get(id) ?? id
-  return {rows,edges:next.edges.map(e => ({...e,consumer:key(e.consumer),provider:key(e.provider)}))}
+  // A saved version leaves out the port of a database, but a review of an unsaved design needs it.
+  const port = (e:Edge) => e.binding ? sources.databaseProviders.find(p => p.id === next.rows.find(r => r.key === e.provider)?.resourceKind)?.port ?? e.port : e.port
+  return {rows,cleared:[...cleared].filter(name=>next.rows.some(r=>(r.requirement ?? r.service)===name)),
+    edges:next.edges.map(e => ({...e,port:port(e),consumer:key(e.consumer),provider:key(e.provider)}))}
 }
 
 export function assignments(rows:Draft[], definition:Definition) {
