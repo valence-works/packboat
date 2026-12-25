@@ -140,9 +140,9 @@ internal sealed class KubernetesTarget(NamespaceClient api, ArtifactPaths storag
                     var name = app.Members[i].NetworkName!;
                     foreach (var (kind, body) in Workload.Objects(plan, i))
                     {
-                        lifetime.ApplicationStopping.ThrowIfCancellationRequested();
-                        if ((kind == "deployments" || kind == "pods" && app.Members[i].DatabaseGrant is not null) && !await CurrentAsync(plan, ct))
+                        if ((kind == "deployments" || kind == "pods" && app.Members[i].DatabaseGrant is not null) && !await CurrentAsync(plan, lifetime.ApplicationStopping))
                             throw new IOException("The database assignment changed.");
+                        lifetime.ApplicationStopping.ThrowIfCancellationRequested();
                         Save(state with { Pending = kind + "/" + name });
                         Guid uid;
                         try { uid = await api.CreateAsync(kind, body, ct); }
