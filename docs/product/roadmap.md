@@ -20,7 +20,7 @@ Each step ships as small pull requests. A later step can be designed while an ea
 
 **Between the steps**, when they fit:
 
-- Add a license once the owner has chosen one. The repository is public but has none.
+- Add the MIT license, which the owner chose on 25 December 2026. The repository is public but has no license file yet.
 - Rename Nuplane to Packboat in the code. This gets harder with every feature. Whether and when to do it is still open. Identifiers of existing Azure installations [must keep working](../../deploy/azure/README.md).
 
 ## Frozen until the first real application runs on Azure
@@ -44,8 +44,7 @@ The freeze ends when the site is live, with no trial period. Step 5 is still nex
 
 ## Needed from the owner
 
-- [ ] An empty Azure resource group, and an identity limited to it that can create resources and assign roles. Without them, step 1 can be built but not proven.
-- [ ] A license.
+An empty Azure resource group, and an identity limited to it that can create resources and assign roles. Without them, step 1 can be built but not proven.
 
 ## Choices behind this order
 
