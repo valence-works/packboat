@@ -10,7 +10,7 @@ import { deployRoute, versionPath, versionRoute, type SavedDefinition, type Vers
 type Routes = {location:(id?:string)=>WorkspaceLocation; navigate:(next:WorkspaceLocation, replace?:boolean)=>void}
 type Summary = VersionRef & {name:string;createdUtc:string}
 
-export function SavedApplications({root,location,navigate,deploy}:Routes & {root:string;deploy:boolean}) {
+export function SavedApplications({root,location,navigate,deploy,deployable=true}:Routes & {root:string;deploy:boolean;deployable?:boolean}) {
   const [versions,setVersions] = useState<Summary[]>()
   const [error,setError] = useState('')
   const [retry,refresh] = useState(0)
@@ -42,13 +42,13 @@ export function SavedApplications({root,location,navigate,deploy}:Routes & {root
             </div></div>
             <div className="pa-actions">
               {!deploy && <WorkspaceLink route={location(versionRoute(latest))} navigate={navigate} className="secondary">Open version</WorkspaceLink>}
-              <WorkspaceLink route={location(deployRoute(latest))} navigate={navigate} className={deploy?'primary':'pc-text'}>Deploy version</WorkspaceLink>
+              {deployable && <WorkspaceLink route={location(deployRoute(latest))} navigate={navigate} className={deploy?'primary':'pc-text'}>Deploy version</WorkspaceLink>}
             </div>
           </div>
           {!!older.length && <details><summary>Earlier versions</summary>
             {older.map(row=><div key={row.version} className="pa-row">
               <WorkspaceLink route={location(versionRoute(row))} navigate={navigate} className="pc-text">{row.name} · v{row.version}</WorkspaceLink>
-              <WorkspaceLink route={location(deployRoute(row))} navigate={navigate} className="pc-text">Deploy v{row.version}</WorkspaceLink>
+              {deployable && <WorkspaceLink route={location(deployRoute(row))} navigate={navigate} className="pc-text">Deploy v{row.version}</WorkspaceLink>}
             </div>)}</details>}
         </article>
       })}

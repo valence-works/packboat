@@ -34,7 +34,7 @@ A protected runner can instead inject the matching Owner variables for `seed` an
 
 ## Applications journeys
 
-The [Applications workflow](../.github/workflows/applications.yml) runs the composer, image catalog, service gallery, saved versions, named environments, shared connections, database grants and web hosting journeys on SQLite for every pull request. Run one locally with its flags from that file, for example `npm --prefix src/Web run test:e2e -- Sqlite --service-gallery`. Web hosting also needs Caddy 2.11.9 on `PATH` or in `PACKBOAT_CADDY`.
+The [Applications workflow](../.github/workflows/applications.yml) runs the composer, image catalog, service gallery, saved versions, named environments, design without a runner, shared connections, database grants and web hosting journeys on SQLite for every pull request. Run one locally with its flags from that file, for example `npm --prefix src/Web run test:e2e -- Sqlite --service-gallery`. Web hosting also needs Caddy 2.11.9 on `PATH` or in `PACKBOAT_CADDY`.
 
 ## Opt-in journeys
 

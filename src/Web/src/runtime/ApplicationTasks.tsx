@@ -24,14 +24,15 @@ export function badge(status: string) {
 }
 
 type Props = {
-  websites?:React.ReactNode
+  websites?:React.ReactNode; webServers?:boolean
   task:Task; root:string; sources:RuntimeSources; items:Observation[]; destination?:string
   location:(id?:string)=>WorkspaceLocation; navigate:(next:WorkspaceLocation)=>void
 }
 
-export function ApplicationTasks({task,websites,root,sources,items,destination,location,navigate}:Props) {
+export function ApplicationTasks({task,websites,webServers,root,sources,items,destination,location,navigate}:Props) {
   const organization=location().organization
   const canEdit=sources.canManage
+  const local=sources.enabled
   const [query,search]=useState('')
   const filtered=items.filter(({receipt:{application:app},target,status})=>
     [app.name,target?.name ?? sources.target,status].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
@@ -48,12 +49,20 @@ export function ApplicationTasks({task,websites,root,sources,items,destination,l
         <div className="pa-actions">
           <WorkspaceLink className="primary" route={location('gallery')} navigate={navigate}>Service gallery</WorkspaceLink>
           <WorkspaceLink className="secondary" route={location('compose')} navigate={navigate}>Compose application</WorkspaceLink>
-          <WorkspaceLink className="secondary" route={location('new')} navigate={navigate}>Group services or use an example</WorkspaceLink>
+          {local && <WorkspaceLink className="secondary" route={location('new')} navigate={navigate}>Group services or use an example</WorkspaceLink>}
         </div>
       </div>
       <img src={worldArt.workshop.src} alt="" draggable={false}/>
     </Panel>}
-    {task==='deploy' && <section className="pa-start" aria-label="Deployment sources">
+    {!local && task!=='design' && (webServers ? <section className="pa-start" aria-label="Deployment targets">
+      <WorkspaceLink route={location('server')} navigate={navigate} className="pa-option">
+        <EntityIcon kind="target" size={40}/><span><strong>Web server</strong>
+        <small>{task==='deploy' ? 'Choose a saved version and give it an HTTPS address on your Linux server.' : 'Check your Linux server and the websites it runs.'}</small></span><span aria-hidden="true">→</span>
+      </WorkspaceLink>
+    </section> : <EmptyState title="No deployment target connected" icon="target"
+      action={<WorkspaceLink className="secondary" route={location('design')} navigate={navigate}>Back to Design</WorkspaceLink>}>
+      Saved versions stay in Design until this workspace has somewhere to run them.</EmptyState>)}
+    {local && task==='deploy' && <section className="pa-start" aria-label="Deployment sources">
       <WorkspaceLink route={location('image')} navigate={navigate} className="pa-option">
         <EntityIcon kind="baseImage" size={40}/><span><strong>Deploy an image</strong>
         <small>Choose a registry image and configure one service.</small></span><span aria-hidden="true">→</span>
@@ -64,7 +73,8 @@ export function ApplicationTasks({task,websites,root,sources,items,destination,l
       </WorkspaceLink>
     </section>}
     {task==='operate' && websites}
-    {task!=='operate' ? <>
+    {!local ? task==='design' && <SavedApplications root={root} location={location} navigate={navigate} deploy={false} deployable={false}/>
+    : task!=='operate' ? <>
       <SavedApplications root={root} location={location} navigate={navigate} deploy={task==='deploy'}/>
       {task==='design' && <div className="pa-shortcut">Already have an image?{' '}
         <WorkspaceLink className="pc-text" route={location('image')} navigate={navigate}>Deploy an image</WorkspaceLink></div>}

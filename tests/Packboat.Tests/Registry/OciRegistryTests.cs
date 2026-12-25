@@ -119,11 +119,31 @@ public sealed class OciRegistryTests : IAsyncLifetime
     public async Task Rejects_a_platform_the_image_does_not_provide(string tag, string platform) =>
         await Assert.ThrowsAnyAsync<InvalidDataException>(() => Review(_private, "team/api", tag, platform));
 
+    // Designing has no deployment target, so it accepts any supported platform and still pins the index.
+    [Fact]
+    public async Task Design_review_picks_a_supported_platform_and_pins_the_index()
+    {
+        var artifact = await ReviewAny(_private, "team/api", "stable");
+        Check(artifact is { Platform: "linux/amd64" } && artifact.SourceDigest == Digest(_index) && artifact.Digest == Digest(_manifest));
+    }
+
+    [Fact]
+    public async Task Design_review_falls_back_from_a_platform_the_image_does_not_provide()
+    {
+        var artifact = await ReviewAny(_private, "team/api", "single", "linux/arm64");
+        Check(artifact is { Platform: "linux/amd64" } && artifact.SourceDigest == Digest(_manifest));
+    }
+
+    [Fact]
+    public async Task Design_review_returns_nothing_for_an_unknown_tag() =>
+        Check(await ReviewAny(Public, "samples/web", "missing") is null);
+
     [Fact]
     public async Task Rejects_corrupt_config_bytes()
     {
         _fault = Fault.CorruptConfig;
         await Assert.ThrowsAnyAsync<InvalidDataException>(() => Review(_private, "team/api", "stable"));
+        await Assert.ThrowsAnyAsync<InvalidDataException>(() => ReviewAny(_private, "team/api", "stable"));
     }
 
     [Fact]
@@ -155,6 +175,9 @@ public sealed class OciRegistryTests : IAsyncLifetime
 
     private Task<OciArtifact?> Review(OciSource source, string repository, string tag, string platform = "linux/amd64", Guid? org = null) =>
         _registry.ReviewAsync(org ?? _org, source, repository, tag, platform, TestContext.Current.CancellationToken);
+
+    private Task<OciArtifact?> ReviewAny(OciSource source, string repository, string tag, string? preferredPlatform = null) =>
+        _registry.ReviewAnyAsync(_org, source, repository, tag, preferredPlatform, TestContext.Current.CancellationToken);
 
     private OciRegistry Resolver(HttpClient http) => new(new ClientFactory(http),
         new ContainerRegistryReleases(http, _db, _credentials, _config, HostEnvironment, new(_config, []), new(_config, HostEnvironment)));
