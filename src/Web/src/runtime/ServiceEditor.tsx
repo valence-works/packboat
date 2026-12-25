@@ -5,7 +5,8 @@ import type { RegistrySource } from './registryImage'
 
 const sensitive = (name:string) => /password|secret|token|key|credential/i.test(name)
 
-export function ServiceEditor({metadata, client, sources, draft, change, remove, locked, connect, cluster, deploymentOnly, grants=[]}: {
+export function ServiceEditor({metadata, client, sources, draft, change, remove, locked, connect, cluster, deploymentOnly, designOnly, grants=[]}: {
+  designOnly?:boolean
   deploymentOnly?:boolean; metadata?:ServiceMetadata; grants?:SecretOption[]
   cluster?: boolean
   client: Client; sources: RegistrySource[]; draft: Draft; change: (patch:Partial<Draft>) => void
@@ -16,6 +17,7 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
   const [cleared,setCleared] = useState(false)
   const source = sources.find(s => s.id === draft.sourceId)
   const info = draft.info
+  const scope = designOnly ? '' : cluster ? 'Internal ' : 'Local '
   const declared = metadata?.settings ?? []
   const suggestions = info?.variables.filter(name => !declared.some(s=>s.name===name) && !draft.variables.some(v => v.name === name)) ?? []
   function imageChanged(image:string, sourceId = draft.sourceId) {
@@ -71,7 +73,7 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
       {conflict ? <p role="alert">This input’s protection changed. Reset it and enter a new value.</p>
         : <>
           {v && secretSource(v,index)}
-          {!v?.grant && (s.type==='boolean' ? <select className="field" aria-label={s.title} value={v?.value??''}
+          {designOnly && s.secret ? v && <small>Supply this value when you deploy.</small> : !v?.grant && (s.type==='boolean' ? <select className="field" aria-label={s.title} value={v?.value??''}
             onChange={e=>e.target.value?set(e.target.value):reset()}>
             <option value="">{s.required?'Choose a value':fallback}</option>
             <option value="true">True</option><option value="false">False</option>
@@ -130,7 +132,7 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
           <code>{info.source.digest.slice(0,19)}…</code></div>}
         <label>Service name<input className="field" value={draft.service} maxLength={48} placeholder="web" onChange={e => change({service:e.target.value})}/></label>
         <div className="pc-two"><label>Access<select value={draft.endpoint} className="field" onChange={e => change({endpoint:e.target.value as Draft['endpoint']})}>
-          <option value="none">Private</option><option value="http">{cluster ? 'Internal' : 'Local'} HTTP</option><option value="tcp">{cluster ? 'Internal' : 'Local'} TCP</option>
+          <option value="none">Private</option><option value="http">{scope}HTTP</option><option value="tcp">{scope}TCP</option>
         </select></label>
         {draft.endpoint !== 'none' && <label>Container port<input className="field" type="number" min="1" max="65535" value={draft.port} onChange={e => change({port:e.target.value})}/></label>}</div>
         {!!info?.ports.length && <div className="pc-tags"><small>Exposed TCP</small>{info.ports.map(port =>
@@ -140,6 +142,8 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
           <label>Readiness path<input className="field" placeholder="Optional" value={draft.check} onChange={e => change({check:e.target.value})}/></label>
         </div>}
         <small>{cluster ? 'Kubernetes uses internal addresses. This does not open a public port.' :
+          designOnly ? draft.endpoint === 'none' ? 'Only other services in this application can reach this container.' :
+            'The deployment target assigns the public address.' :
           draft.endpoint === 'none' ? 'Only services on the workspace network can reach this container.' :
           'Docker chooses a free loopback port.' + (draft.check && draft.endpoint === 'http' ? ' Packboat checks this path with HTTP GET.' : '')}</small>
       </fieldset>
@@ -156,19 +160,19 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
             setError(''); edit(i,{name,secret:v.secret || sensitive(name)})
           }}/>
           {secretSource(v,i)}
-          {!v.grant && <input className="field" aria-label={'Variable value '+(i+1)} placeholder={v.secret ? 'Secret' : 'Value'} autoComplete="new-password" type={v.secret ? 'password' : 'text'}
+          {designOnly && v.secret ? <small>Supply at deployment</small> : !v.grant && <input className="field" aria-label={'Variable value '+(i+1)} placeholder={v.secret ? 'Secret' : 'Value'} autoComplete="new-password" type={v.secret ? 'password' : 'text'}
             value={v.value} onChange={e => edit(i,{value:e.target.value})}/>}
           <label className="pa-check"><input type="checkbox" checked={v.secret} onChange={e => edit(i,{secret:e.target.checked})}/>Secret</label>
           <button type="button" className="pc-text" onClick={() => change({variables:draft.variables.filter((_,idx) => i !== idx)})}>Remove variable</button>
         </div>)}
         {connect && <button type="button" className="secondary" onClick={connect}>Connect to a service</button>}
       </section>
-      {draft.mount && !draft.volume && <small role="status">Choose a volume for {draft.mount} before deployment.</small>}
+      {draft.mount && !draft.volume && !designOnly && <small role="status">Choose a volume for {draft.mount} before deployment.</small>}
       <details className="pc-divider"><summary>Persistent storage{draft.volume && ' · '+draft.volume}</summary>
-        <div className="pc-fields"><small>Mount a named volume. It survives removal of the application.</small>
-          <label>Volume name<input className="field" aria-label="Volume name" value={draft.volume} placeholder="app-data" onChange={e => change({volume:e.target.value})}/></label>
+        <div className="pc-fields"><small>{designOnly ? 'Keep files in this path. Choose the volume when you deploy.' : 'Mount a named volume. It survives removal of the application.'}</small>
+          {!designOnly && <label>Volume name<input className="field" aria-label="Volume name" value={draft.volume} placeholder="app-data" onChange={e => change({volume:e.target.value})}/></label>}
           <label>Mount path<input className="field" value={draft.mount} placeholder="/data" onChange={e => change({mount:e.target.value})}/></label>
-          {!!info?.volumes.length && <div className="pc-tags">{info.volumes.map(path => <button type="button" key={path} onClick={() => change({mount:path,volume:draft.volume || draft.service+'-data'})}>{path}</button>)}</div>}
+          {!!info?.volumes.length && <div className="pc-tags">{info.volumes.map(path => <button type="button" key={path} onClick={() => change({mount:path,volume:designOnly ? '' : draft.volume || draft.service+'-data'})}>{path}</button>)}</div>}
         </div>
       </details>
       <details className="pc-divider"><summary>Restart policy and user</summary>

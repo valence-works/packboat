@@ -8,6 +8,16 @@ Keep only the current work here. When a delivery is no longer current, move its 
 
 The header now has four areas: Build, Applications, Environments and Settings. They replace nine side-menu links and three header links. This is the first of three steps towards a [canvas-first composer](../reviews/shorter-menu/README.md). Service icons with the new canvas, and new Deploy and Operate screens, come next.
 
+## Composing without a local runner
+
+A workspace without a local runner can now compose an application, inspect images, describe them in the image catalog, and save, reopen and revise versions. Before this, **Applications** showed only "Local Docker is unavailable", so a hosted workspace with a paired Linux server had no way to create a version for it. **Deploy** and **Operate** point to the web server when that feature is on and otherwise say that no target is connected. Pages that still need the runner say so.
+
+Without a target, inspection reads the registry from the portal. It prefers the paired server's platform, then accepts an AMD64 or ARM64 Linux build. A version pins the source manifest as before. The browser receives variable names, ports and volume paths, never image environment values. Reviewing and deploying to local Docker still require the runner.
+
+`npm --prefix src/Web run test:e2e -- Sqlite --design-only` exercises this signed in, with the runner unconfigured, at desktop and phone widths. The registry needs an organization grant (`Oci:Sources`) or `Oci:PublicDockerHub`, managed databases appear in Design only with Docker Hub access, and the image catalog needs `Composer:Directory`. The Linux server still accepts one stateless HTTP service per version. Composed applications with several services will run on Azure Container Apps first.
+
+This merged in [PR 129](https://github.com/valence-works/packboat/pull/129).
+
 ## Applications journeys in CI
 
 Merged in [PR 128](https://github.com/valence-works/packboat/pull/128) on 25 December 2026.

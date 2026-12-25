@@ -43,6 +43,9 @@ const serverPilot = process.argv.includes('--web-server')
 if (serverPilot) assert.ok(!process.env.NUPLANE_AZURE_PROOF && !process.argv.includes('--local-kubernetes') &&
   !hostingPilot && provider==='Sqlite' && process.env.PACKBOAT_LAB_MACHINE==='pbweb' && process.env.LIMA_HOME)
 if (hostingPilot) assert.ok(!process.env.NUPLANE_AZURE_PROOF && !process.argv.includes('--local-kubernetes'))
+// Compose and save versions with no runner connected, as a hosted workspace does.
+const designPilot = process.argv.includes('--design-only')
+if (designPilot) assert.ok(!process.env.NUPLANE_AZURE_PROOF && !serverPilot && !hostingPilot && !process.argv.includes('--local-kubernetes'))
 const galleryPilot = process.argv.includes('--service-gallery')
 const guidedPilot = galleryPilot || process.argv.includes('--guided-composer') || process.argv.includes('--catalog-composer')
 const profileSettings = process.argv.includes('--profile-settings')
@@ -346,6 +349,10 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     Portal__Seed: 'true', Identity__OperatorSubjects__0: '33333333-3333-4333-8333-333333333333', ASPNETCORE_WEBROOT: resolve(root, 'src/Web/dist'),
   }
   if(serverPilot) Object.assign(portalEnvironment,{WebServers__Directory:resolve(directory,'server-journal'),WebServers__LocalTest:'true'})
+  if (designPilot) {
+    delete portalEnvironment.Berth__Endpoint
+    Object.assign(portalEnvironment,{Composer__Directory:directory,WebServers__Directory:resolve(directory,'server-journal'),WebServers__LocalTest:'true'})
+  }
   let portal = start('Portal', portalPort, portalEnvironment)
   await checkHttp(portalUrl + '/health')
   const marker = resolve(directory, 'accepted-before-crash.txt')
@@ -526,6 +533,17 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     await proveServer({owner,other:contoso,org:owner.project.organizationId,portalUrl,directory,docker,repositoryHost,localImages,until,chromium,signIn,
       offline:async()=>{await stop(runner,'SIGKILL');await stop(portal,'SIGKILL')},
       recover:async()=>{portal=start('Portal',portalPort,portalEnvironment);await checkHttp(portalUrl+'/health')}})
+    break qualification
+  }
+  if (designPilot) {
+    const {proveDesign}=await import('./design-only.mjs')
+    await proveDesign({owner,other:contoso,org:owner.project.organizationId,portalUrl,directory,docker,localImages,
+      withoutServer:async()=>{
+        await stop(portal,'SIGKILL')
+        const {WebServers__Directory,...environment}=portalEnvironment
+        portal=start('Portal',portalPort,environment)
+        await checkHttp(portalUrl+'/health')
+      }})
     break qualification
   }
   if (hostingPilot) {

@@ -39,7 +39,7 @@ export async function proveCatalog({reference,page,source,read,post,submit,scree
   await control('Image reference').fill('order-desk:pilot')
   await action('Inspect image').click()
   await control('Display name').fill(desk.name)
-  await control('Local HTTP port (optional)').fill('8080')
+  await control('HTTP port (optional)').fill('8080')
   for (const [i,n] of desk.needs.entries()) {
     await action('Add requirement').click()
     const area=section('Requirement '+(i+1))

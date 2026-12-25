@@ -47,7 +47,8 @@ internal static partial class OciRuntimeEndpoints
                 return Results.BadRequest(new { error = "Choose one deployment target." });
             var id = requested.Count == 0 ? "local-docker" : requested[0];
             var target = http.RequestServices.GetServices<IApplicationTarget>().SingleOrDefault(t => t.Info.Id == id && t.Info.Enabled);
-            if (target is null) return Results.NotFound();
+            if (target is null && (requested.Count != 0 || http.GetEndpoint()?.Metadata.GetMetadata<WorksWithoutTarget>() is null))
+                return Results.NotFound();
             if (http.Request.Query.TryGetValue("environmentId", out var requestedEnvironment))
             {
                 if (target is not LocalDockerTarget docker || http.GetEndpoint()?.Metadata.GetMetadata<SupportsEnvironment>() is null ||
@@ -66,9 +67,11 @@ internal static partial class OciRuntimeEndpoints
         LocalDockerTarget.MapSecrets(operations);
         static IApplicationTarget Target(HttpContext http) => (IApplicationTarget)http.Items[typeof(IApplicationTarget)]!;
         operations.MapGet("/", (Guid org, HttpContext http, CancellationToken ct) => Target(http).ListAsync(org, ct)).WithMetadata(new SupportsEnvironment());
-        operations.MapPost("/descriptors", SaveDescriptorAsync);
-        operations.MapPost("/inspect", (Guid org, SelectImage image, HttpContext http, CancellationToken ct) =>
-            Target(http).InspectAsync(org, image, http, ct));
+        operations.MapPost("/descriptors", SaveDescriptorAsync).WithMetadata(new WorksWithoutTarget());
+        operations.MapPost("/inspect", (Guid org, SelectImage image, HttpContext http, OciRegistry registries, PortalDb db,
+            IConfiguration config, CancellationToken ct) => http.Items[typeof(IApplicationTarget)] is IApplicationTarget target
+                ? target.InspectAsync(org, image, http, ct) : InspectForDesignAsync(org, image, http, registries, db, config, ct))
+            .WithMetadata(new WorksWithoutTarget());
         operations.MapPost("/review", (Guid org, ApplicationDraft draft, HttpContext http, CancellationToken ct) =>
             Target(http).ReviewAsync(org, draft, http, ct)).WithMetadata(new SupportsEnvironment());
         operations.MapPost("/", (Guid org, ApplyApplication input, HttpContext http, CancellationToken ct) =>
