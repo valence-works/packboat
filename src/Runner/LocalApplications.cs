@@ -4,7 +4,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Nuplane.Portal.Persistence;
-using static Nuplane.Portal.Runner.LocalBerths;
 
 namespace Nuplane.Portal.Runner;
 
@@ -58,7 +57,7 @@ internal static partial class LocalApplications
     private static async Task<IResult> RunAsync(string scope, LocalApplicationRequest input, string registry, string root, ReleaseDatabase? database, CancellationToken ct)
     {
         var command = input.Command;
-        var platform = await PlatformAsync(ct);
+        var platform = await DockerCli.PlatformAsync(ct);
         var owned = await InspectAsync(scope, input, ct);
         var saved = database is null ? null : ReadSwitch(database);
         var instances = saved is null ? owned : [owned.Single(i => i.Container == saved.Active.Container)];
@@ -82,10 +81,10 @@ internal static partial class LocalApplications
         {
             if (command.Approval != Change()) return Results.Ok(new { error = "The running deployment changed. Refresh status." });
             if (previous is not null)
-                await RequireAsync(["container", "rm", "-v", previous.Container], "Could not remove retained container.", ct);
+                await DockerCli.RequireAsync(["container", "rm", "-v", previous.Container], "Could not remove retained container.", ct);
             if (database is not null) File.Delete(SwitchFile(database));
             foreach (var item in instances.Reverse())
-                await RequireAsync(["container", "rm", "-f", "-v", item.Container], "Could not remove container.", ct);
+                await DockerCli.RequireAsync(["container", "rm", "-f", "-v", item.Container], "Could not remove container.", ct);
             return Results.Ok(new { instances = Array.Empty<Instance>() });
         }
         var switching = command.Action is "review-change" or "apply-change";
@@ -140,7 +139,7 @@ internal static partial class LocalApplications
         try
         {
             foreach (var image in input.Images)
-                await RequireAsync(["image", "pull", image.Reference], "Could not pull a pinned image.", deadline.Token);
+                await DockerCli.RequireAsync(["image", "pull", image.Reference], "Could not pull a pinned image.", deadline.Token);
             if (database is not null)
             {
                 var confirmed = await database.ResolveAsync(input, "sha256:" + Hash(settings), profile.RequiredSettings!, profile.ConnectionVariable!, true, deadline.Token);
@@ -165,7 +164,7 @@ internal static partial class LocalApplications
         using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var created = await OwnedAsync(scope, attempt, cleanup.Token);
         if (created.Length > 0)
-            await RequireAsync(["container", "rm", "-f", "-v", .. created], "Refresh the deployment to remove remaining containers.", cleanup.Token);
+            await DockerCli.RequireAsync(["container", "rm", "-f", "-v", .. created], "Refresh the deployment to remove remaining containers.", cleanup.Token);
         return Results.Ok(new { error = "The images could not start and pass readiness together. This attempt was removed. Check the registry and local settings, then review again." });
     }
 
@@ -214,13 +213,13 @@ internal static partial class LocalApplications
                     environment = environment.Concat(binding.Inputs.Environment);
                 }
                 ports.GetValueOrDefault(target.Id)?.Stop();
-                var created = await CreateWithEnvironmentAsync(args, images[target.Id].Reference, "bridge", environment, ct);
+                var created = await DockerCli.CreateWithEnvironmentAsync(args, images[target.Id].Reference, "bridge", environment, ct);
                 var id = created.Out.Trim();
                 // Docker only publishes the loopback port on a non-internal network.
                 if (binding is not null)
-                    await RequireAsync(["network", "connect", binding.Inputs.NetworkId!, id], "Could not attach the database network.", ct);
-                await RequireAsync(["container", "start", id], "Could not start target.", ct);
-                var address = await RequireAsync(["container", "inspect", "--format",
+                    await DockerCli.RequireAsync(["network", "connect", binding.Inputs.NetworkId!, id], "Could not attach the database network.", ct);
+                await DockerCli.RequireAsync(["container", "start", id], "Could not start target.", ct);
+                var address = await DockerCli.RequireAsync(["container", "inspect", "--format",
                     "{{.NetworkSettings.Networks.bridge.IPAddress}}", id], "Could not identify target.", ct);
                 urls["{internal:" + target.Id + "}"] = $"http://{address.Out.Trim()}:{target.Port}";
             }
@@ -232,7 +231,7 @@ internal static partial class LocalApplications
     {
         List<string> args = ["container", "ls", "-aq", "--no-trunc", "--filter", $"label={Owner}={scope}"];
         if (attempt is not null) args.AddRange(["--filter", $"label=packboat.attempt={attempt}"]);
-        var result = await RequireAsync(args.ToArray(), "Could not list deployment.", ct);
+        var result = await DockerCli.RequireAsync(args.ToArray(), "Could not list deployment.", ct);
         return result.Out.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
     }
 
@@ -241,7 +240,7 @@ internal static partial class LocalApplications
         var result = new List<Instance>();
         foreach (var id in await OwnedAsync(scope, null, ct))
         {
-            var json = await RequireAsync(["container", "inspect", id], "Could not inspect deployment.", ct);
+            var json = await DockerCli.RequireAsync(["container", "inspect", id], "Could not inspect deployment.", ct);
             using var doc = JsonDocument.Parse(json.Out);
             var container = doc.RootElement[0];
             var config = container.GetProperty("Config");

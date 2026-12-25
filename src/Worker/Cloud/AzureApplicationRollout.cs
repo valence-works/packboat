@@ -9,7 +9,7 @@ namespace Nuplane.Portal.Worker;
 /// that serves. Only when all of them are healthy does the traffic move. Each step looks at what Azure has and skips what is
 /// done, so a run that was interrupted can start again from the top.
 /// </summary>
-internal sealed class AzureApplicationRollout(ContainerApps apps, AzureCloudScope scope, AzureEnvironment environment,
+internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders folders, AzureDatabases databases, AzureCloudScope scope, AzureEnvironment environment,
     AzureApplicationInput input, Func<AzureApplicationProgress, Task> report, AzureRolloutPace pace)
 {
     private const string Owner = "packboat-application", Place = "packboat-environment";
@@ -29,6 +29,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureCloudScop
         await RequireUnchangedAsync(ct);
         try
         {
+            await databases.PrepareAsync(input, ct);
             foreach (var service in input.Release.Services)
             {
                 await SayAsync(service, AzureServiceState.Starting);
@@ -155,6 +156,13 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureCloudScop
         var app = await apps.FindAsync(service.App, ct);
         var existing = app is null ? null : await apps.RevisionAsync(service.App, name, ct);
         var configuration = await ConfigurationAsync(service, app, keepsTemplate: existing is not null, ct);
+        if (service.Folder is { } folder && (bool?)existing?["properties"]?["active"] != true)
+        {
+            // This version may change files that the one before it can't read, and a rollback doesn't bring them back.
+            // The files can also be from before the application was removed.
+            await folders.SnapshotAsync(folder.Share, ct);
+            await folders.PrepareAsync(folder.Share, ct);
+        }
         if (existing is not null)
         {
             // A rollback, or a run that continues.
@@ -267,11 +275,17 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureCloudScop
                     ["periodSeconds"] = 5, ["timeoutSeconds"] = 5, ["failureThreshold"] = 6
                 } : Open("Readiness", 5, 6));
         }
-        return new()
+        var template = new JsonObject
         {
             ["revisionSuffix"] = suffix, ["containers"] = new JsonArray(container),
             ["scale"] = new JsonObject { ["minReplicas"] = service.Copies, ["maxReplicas"] = service.Copies }
         };
+        if (service.Folder is { } folder)
+        {
+            container["volumeMounts"] = new JsonArray(new JsonObject { ["volumeName"] = "files", ["mountPath"] = folder.Path });
+            template["volumes"] = new JsonArray(new JsonObject { ["name"] = "files", ["storageType"] = "AzureFile", ["storageName"] = folder.Share });
+        }
+        return template;
     }
 
     private async Task WaitUntilHealthyAsync(AzureRelease release, CancellationToken ct)

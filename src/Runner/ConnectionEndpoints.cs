@@ -28,7 +28,7 @@ internal sealed partial class LocalBerths
             if (await ReadAsync(org, Guid.Empty, ct, serviceName:member.Service) is not { Status:"Running", ContainerId:{ } id } run ||
                 run.Launch != member.Launch) return null;
             var mount = ContainerVolume.DockerName(org, volume.Name, env);
-            var info = await RequireAsync(["container","inspect","--format",
+            var info = await DockerCli.RequireAsync(["container","inspect","--format",
                 "{{index .Config.Labels \"io.packboat.launch\"}} {{index .Config.Labels \"io.packboat.environment\"}} {{json .Mounts}}",id],
                 "Cannot verify the database container.", ct);
             var prefix = $"{server:D} {env:D} ";
@@ -37,14 +37,14 @@ internal sealed partial class LocalBerths
             if (!mounts.RootElement.EnumerateArray().Any(m => m.GetProperty("Type").GetString() == "volume" &&
                 m.GetProperty("Destination").GetString() == volume.MountPath && m.GetProperty("Name").GetString() == mount)) return null;
             var network = await ServiceNetworkAsync(org, ct, createIfMissing:false);
-            var endpoints = await RequireAsync(["network","inspect","--format","{{json .Containers}}",network],
+            var endpoints = await DockerCli.RequireAsync(["network","inspect","--format","{{json .Containers}}",network],
                 "Cannot verify the database network.", ct);
             using var peers = JsonDocument.Parse(endpoints.Out);
             if (!peers.RootElement.TryGetProperty(id, out _)) return null;
             var aliases = connection.Aliases;
             foreach (var peer in peers.RootElement.EnumerateObject())
             {
-                var response = await RequireAsync(["container","inspect","--format","{{json .NetworkSettings.Networks}}",peer.Name],
+                var response = await DockerCli.RequireAsync(["container","inspect","--format","{{json .NetworkSettings.Networks}}",peer.Name],
                     "Cannot verify private endpoints.", ct);
                 using var networks = JsonDocument.Parse(response.Out);
                 var endpoint = networks.RootElement.EnumerateObject().Single(e => e.Value.GetProperty("NetworkID").GetString() == network).Value;

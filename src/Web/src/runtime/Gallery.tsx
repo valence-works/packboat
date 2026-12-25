@@ -4,6 +4,7 @@ import { bindings, inspectChoice, match, mismatch, requirements, type Descriptio
 import type { Client, Draft, Edge } from './application'
 import type { RuntimeSources } from './registryImage'
 import { ServiceInputs } from './ServiceInputs'
+import { descriptorKind } from './serviceKind'
 import './gallery.css'
 
 export type Profile = { name:string; values:Record<string,string>; include?:string[] }
@@ -63,7 +64,7 @@ export function Gallery({catalog,busy,error,empty,close,add,resource,deployable=
       <section className="pg-choices" aria-label="Available services">
         {visible.map(({image:d,workspace})=><button type="button" key={d.service} aria-pressed={image===d}
           onClick={()=>{select(d.service);profile(0)}}>
-          <EntityIcon kind={d.resource?'database':d.needs.length ? d.httpPort?'deployment':'runner' : d.offers.some(o=>o.roles.includes('publish'))?'feed':'storage'} size={38}/>
+          <EntityIcon kind={descriptorKind(d)} size={38}/>
           <strong>{d.name}</strong>
           <small>{d.gallery?.version ?? (workspace?'Workspace':'Operator')} · {d.offers[0]?.protocol ?? 'Worker'}</small>
         </button>)}

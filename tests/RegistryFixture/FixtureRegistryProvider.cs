@@ -31,7 +31,7 @@ internal sealed class FixtureRegistryProvider(IConfiguration configuration, Fixt
         if (input.Name == "Refused") throw new CloudOperationException("Fixture rejected the environment preview.");
         var names = AzureEnvironmentNames.For(input.Name, input.EnvironmentId);
         return (Plan(connection, input), new(new Dictionary<string, int> { ["Create"] = 3 },
-            [new("Private network", names.Network), new("Container Apps environment", names.Environment), new("Key Vault for secrets", names.Vault)]));
+            [new("Private network", names.Network), new("Container Apps environment", names.Environment), new("Key Vault for secrets", names.Vault), .. input.Postgres ? new CloudPreviewResource[] { new("PostgreSQL server", names.Databases) } : []]));
     }
 
     public async Task<AzureEnvironment> ProvisionEnvironmentAsync(CloudConnection connection, EnvironmentProvisionInput input,
@@ -44,8 +44,12 @@ internal sealed class FixtureRegistryProvider(IConfiguration configuration, Fixt
             await File.WriteAllTextAsync(calls + ".repaired", "", ct);
             throw new CloudOperationException("Fixture stopped halfway through creating the environment.");
         }
+        if (input is { Name: "Oversized", Postgres: true }) throw new CloudOperationException("Fixture has no PostgreSQL server of this size.");
         var id = connection.Scope.EnvironmentTarget(input.Name, input.EnvironmentId).Id;
-        return new(id, "fixture.westus.azurecontainerapps.io", id + "/network", id + "/logs", "https://fixture.vault.azure.net/", id + "/apps", Guid.NewGuid());
+        return new(id, "fixture.westus.azurecontainerapps.io", id + "/network", id + "/logs", "https://fixture.vault.azure.net/", id + "/apps", Guid.NewGuid(),
+            // One environment stands for those from before file storage.
+            input.Name.Equals("Staging", StringComparison.OrdinalIgnoreCase) ? null : AzureEnvironmentNames.For(input.Name, input.EnvironmentId).Files,
+            input.Postgres ? new("fixture.postgres.database.azure.com", id + "/setup", Guid.NewGuid(), "setup") : null);
     }
 
     public Task<DeploymentResult> DeployAsync(CloudConnection connection, DeploymentInput input, Guid operation, CancellationToken ct) =>

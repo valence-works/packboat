@@ -156,6 +156,35 @@ public sealed class AzureEnvironmentStackTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_database_server_is_added_later_without_touching_what_exists()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await RunAsync(ct);
+        var before = azure.Resources.Keys.ToArray();
+        azure.Writes.Clear();
+        var (plan, summary) = await stacks.PreviewAsync(Stack(postgres: true), ct);
+        Assert.Equal(["DNS link", "Identity for database setup", "Permission", "PostgreSQL server", "Private DNS zone", "Subnet for databases"], summary.NewResources!.Select(row => row.Kind).Order(StringComparer.Ordinal));
+        azure.Refuse = "/administrators/";
+        await Assert.ThrowsAsync<CloudOperationException>(() => stacks.ApplyAsync(Stack(postgres: true), Guid.NewGuid(), plan, ct));
+        azure.Refuse = null;
+        (plan, _) = await stacks.PreviewAsync(Stack(postgres: true), ct);
+        var result = AzureEnvironmentStack.Read(await stacks.ApplyAsync(Stack(postgres: true), Guid.NewGuid(), plan, ct), postgres: true);
+        Assert.Empty(azure.Writes.Intersect(before, StringComparer.OrdinalIgnoreCase));
+
+        var names = AzureEnvironmentNames.For(input.Name, input.EnvironmentId);
+        Assert.Equal(new(names.Databases + ".postgres.simulated.example", Resource("/userAssignedIdentities/" + names.SetupIdentity)["id"]!.ToString(), SimulatedAzure.AppsClient, names.SetupIdentity), result.Databases);
+        var server = Resource("/flexibleServers/", "/administrators/")["properties"]!;
+        Assert.Null(server["administratorLoginPassword"]);
+        Assert.Equal(result.NetworkId + "/subnets/databases", (string?)server["network"]!["delegatedSubnetResourceId"]);
+
+        // Packboat allows passwords after this, and Azure adds storage when it runs out. Neither may block a later plan.
+        server["authConfig"]!["passwordAuth"] = "Enabled";
+        server["administratorLogin"] = "packboat_admin";
+        server["storage"]!["storageSizeGB"] = 64;
+        Assert.Equal(["Same"], (await stacks.PreviewAsync(Stack(postgres: true), ct)).Summary.Changes.Keys);
+    }
+
+    [Fact]
     public async Task A_refused_resource_gives_a_reason_and_the_next_attempt_continues()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -260,7 +289,7 @@ public sealed class AzureEnvironmentStackTests : IAsyncLifetime
         Assert.Equal((await RunAsync(ct)).NewResources!.Count, azure.Resources.Count);
     }
 
-    private JsonObject Resource(string id) => azure.Resources.Single(row => row.Key.Contains(id) && !row.Key.Contains("/roleAssignments/")).Value;
+    private JsonObject Resource(string id, string except = "/roleAssignments/") => azure.Resources.Single(row => row.Key.Contains(id) && !row.Key.Contains(except)).Value;
 
     /// <summary>Stops the worker while Azure creates the Container Apps environment. Azure finishes without it.</summary>
     private async Task<(Guid Operation, string Plan, CloudPreview Summary)> InterruptAsync(CancellationToken ct)
@@ -287,7 +316,7 @@ public sealed class AzureEnvironmentStackTests : IAsyncLifetime
         return summary;
     }
 
-    private PulumiStack Stack() => AzureEnvironmentStack.For(connection, input, new(Deployer, IsUser: false), new()
+    private PulumiStack Stack(bool postgres = false) => AzureEnvironmentStack.For(connection, input with { Postgres = postgres }, new(Deployer, IsUser: false), new()
     {
         ["ARM_SUBSCRIPTION_ID"] = Scope.SubscriptionId.ToString(), ["ARM_TENANT_ID"] = Scope.TenantId.ToString(),
         ["ARM_CLIENT_ID"] = Scope.ClientId.ToString(), ["ARM_CLIENT_SECRET"] = "simulated-secret",

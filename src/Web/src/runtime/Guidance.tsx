@@ -68,16 +68,24 @@ export function requirements(rows:Draft[], edges:Edge[], catalog:Description[]) 
 
 export const pending = (r:Requirement) => !r.provider || !!r.reason
 export const needKey = (r:Pick<Requirement,'row'|'need'>) => 'need-'+r.row.key+'-'+r.need.host
-export function Needs({items,choose}:{items:Requirement[];choose:(id:string)=>void}) {
-  if (!items.length) return null
+// Only what still needs a decision. The canvas shows the rest.
+export function Needs({items,rows,catalog,choose,connect}:{items:Requirement[];rows:Draft[];catalog:Description[];choose:(id:string)=>void;connect:Connect}) {
+  const open=items.filter(pending)
+  if (!open.length) return null
   return <section className="pc-needs" aria-label="Connection requirements">
-    {items.map(r=><div className="pa-row" key={needKey(r)} role="group" aria-label={(r.row.service || r.description.image.name)+' · '+r.need.name}>
-      <span><strong>{r.row.service || r.description.image.name}</strong> · {r.need.name}
-        <small>{r.reason || (r.provider ? 'Connected to '+(r.provider.requirement ?? r.provider.service) : 'Needs a provider')}</small>
+    {open.map(r=>{
+      const {existing,additions}=providers(r,rows,catalog)
+      const single=!r.provider && !existing.length && additions.length===1 ? additions[0] : undefined
+      return <div className="pa-row" key={needKey(r)} role="group" aria-label={(r.row.service || r.description.image.name)+' · '+r.need.name}>
+      <span><strong>{r.row.service || r.description.image.name}</strong> needs {r.need.name}
+        <small>{r.reason || r.need.protocol}</small>
       </span>
-      <button className={pending(r)?'secondary':'pc-text'} type="button" onClick={()=>choose(needKey(r))}>
-        {pending(r)?'Choose provider':'Inspect connection'}</button>
-    </div>)}
+      <span className="pa-actions">
+        {single && <button className="primary" type="button" aria-label={'Add '+single.label+' for '+(r.row.service || r.description.image.name)}
+          onClick={()=>connect(single.entry,single.offer,r)}>Add {single.label}</button>}
+        <button className={single?'pc-text':'secondary'} type="button" onClick={()=>choose(needKey(r))}>Choose provider</button>
+      </span>
+    </div>})}
   </section>
 }
 
@@ -130,16 +138,19 @@ export function bindings(req:Requirement,provider:Draft,description:Description,
 }
 
 export type Connect = (entry:Description,offer:Offer,req:Requirement,row?:Draft)=>void
-export function ProviderPicker({item,rows,catalog,connect,close,disconnect}:{
-  item:Requirement;rows:Draft[];catalog:Description[];connect:Connect;close:()=>void;disconnect:()=>void
-}) {
-  const {need,row,shared,provider,reason} = item
+function providers(item:Requirement,rows:Draft[],catalog:Description[]) {
   const options = catalog.flatMap(entry=>entry.image.offers.map(offer=>({entry,offer,
     label:entry.image.name+(entry.image.offers.length>1?' · '+offer.protocol+' '+offer.port:''),
     key:entry.image.service+'-'+offer.port,reason:mismatch(item,entry,offer)})))
   const existing = rows.flatMap(p=>options.filter(o=>o.entry===match(p,catalog) &&
     !mismatch(item,o.entry,o.offer,p)).map(o=>({...o,p})))
-  const additions = options.filter(o=>!o.reason && !existing.some(e=>e.key===o.key))
+  return {options,existing,additions:options.filter(o=>!o.reason && !existing.some(e=>e.key===o.key))}
+}
+export function ProviderPicker({item,rows,catalog,connect,close,disconnect}:{
+  item:Requirement;rows:Draft[];catalog:Description[];connect:Connect;close:()=>void;disconnect:()=>void
+}) {
+  const {need,row,shared,provider,reason} = item
+  const {options,existing,additions} = providers(item,rows,catalog)
   return <div className="pc-fields">
     <h3>{need.name}</h3>
     <span>{row.service} · {need.role}{need.shared && <> · <code>{need.shared}</code></>}</span>
@@ -149,8 +160,7 @@ export function ProviderPicker({item,rows,catalog,connect,close,disconnect}:{
     {reason && <p role="alert">{reason}</p>}
     {provider ? <>
       <strong>{provider.requirement ?? provider.service} · {item.port ?? 'check port'}</strong>
-      <small>{provider.resourceKind ? 'Disconnecting removes the unused resource from this draft.' :
-        'Disconnect to change providers. The provider stays on the canvas.'}</small>
+      <small>Disconnect to change providers. The provider stays on the canvas.</small>
       <button type="button" className="secondary" onClick={disconnect}>Disconnect</button>
     </> : <>
       {shared && <small>Use the same provider as the other services on this connection.</small>}

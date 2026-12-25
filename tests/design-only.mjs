@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import {mkdir,writeFile} from 'node:fs/promises'
 import {resolve} from 'node:path'
+import {proveCanvas} from './canvas.mjs'
 
-export async function proveDesign({owner,other,org,portalUrl,directory,docker,localImages,withoutServer}) {
+export async function proveDesign({owner,other,org,portalUrl,directory,docker,localImages,publish,withoutServer}) {
   const page=await owner.context.newPage()
   const root=portalUrl+'/api/orgs/'+org+'/runtime'
   const post=(path,data,headers={'X-CSRF':owner.csrfToken})=>page.request.post(root+path,{data,headers})
@@ -70,6 +71,7 @@ COPY Dockerfile /
   assert.equal(await page.getByText('Local Docker is unavailable').count(),0)
   assert.equal(await page.getByRole('link',{name:/Group services|Deploy an image/}).count(),0)
   await link('Compose application').press('Enter')
+  await button('+ Add image').click()
   await choice('Registry').selectOption('local')
   await field('Image').fill('notes:amd64')
   await field('Image').press('Enter')
@@ -126,6 +128,8 @@ COPY Dockerfile /
   await page.goto(portalUrl+'/?view=applications&organization='+org+'&application=deploy-'+saved.id+'-2')
   await page.getByText('This page needs a local runner.',{exact:false}).waitFor()
 
+  await proveCanvas({page,other,csrf:owner.csrfToken,org,project:owner.project,portalUrl,directory,docker,localImages,publish,
+    registry:source.registry,image:source.registry+'/'+source.namespace+'/notes:amd64'})
   await page.setViewportSize({width:1366,height:900})
   const {proveValues}=await import('./environment-values.mjs')
   await proveValues({page,owner,other,org,portalUrl,root,post,image:{registry,repository,digest},screen})

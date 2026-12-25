@@ -11,10 +11,10 @@ internal static class AzureReleasePlan
     /// <summary>What Azure can't run yet, in words that say what to change.</summary>
     public static string? Problem(ApplicationDefinition definition)
     {
-        if (definition.Resources.Length > 0) return "This version needs a database. Databases in Azure come in a later version of Packboat.";
+        if (definition.Resources.FirstOrDefault(resource => resource.Kind != DatabaseProviders.Postgres.Id) is { } other)
+            return $"This version needs {DatabaseProviders.Find(other.Kind)?.Name ?? other.Kind}. Packboat only offers PostgreSQL in Azure.";
         foreach (var service in definition.Services)
         {
-            if (service.Mount is not null) return $"{service.Name} keeps files. File storage in Azure comes in a later version of Packboat.";
             if (service.Path is null && service.Port is 80 or 443 or 36985)
                 return $"{service.Name} listens on port {service.Port}, which Azure only offers to HTTP services. Set it to HTTP or use another port.";
             if (service.User is not null) return $"{service.Name} sets a user. Container Apps always uses the user of the image, so clear it in a new version.";
@@ -33,34 +33,53 @@ internal static class AzureReleasePlan
     /// <param name="known">The last release that Packboat tried in this environment. App names and secret values carry over from it.</param>
     /// <param name="images">The AMD64 image of each service.</param>
     /// <param name="scales">How many copies this environment runs, and how large.</param>
+    /// <param name="current">What serves now. A failed attempt after it may have left out a service or its database.</param>
     /// <returns>The release, without the secrets that have no value yet.</returns>
     public static AzureRelease Build(SavedDefinition saved, int? settings, string? site, AzureRelease? known, Guid environment, string domain,
-        IReadOnlyDictionary<string, string> images, ServiceScale[]? scales = null)
+        IReadOnlyDictionary<string, string> images, string? databaseHost = null, AzureRelease? current = null, ServiceScale[]? scales = null)
     {
         var definition = saved.Definition;
         var id = saved.Reference.Id;
         var services = new Dictionary<string, AzureService>();
         foreach (var spec in ProvidersFirst(definition))
         {
-            var before = known?.Services.FirstOrDefault(service => service.Name == spec.Name);
-            var links = definition.Connections.Where(link => link.Consumer == spec.Name)
+            var serving = current?.Services.FirstOrDefault(service => service.Name == spec.Name);
+            var before = known?.Services.FirstOrDefault(service => service.Name == spec.Name) ?? serving;
+            // The version that serves signs in with this password, so a new version must never replace it.
+            var stored = before?.Database is null ? serving : before;
+            var links = definition.Connections.Where(link => link.Consumer == spec.Name && link.Binding is null)
                 .Select(link => new AzureVariable(link.Variable, AzureApplication.Address(link, services[link.Provider], domain)));
             var scale = scales?.FirstOrDefault(scale => scale.Service == spec.Name);
             var size = scale?.Size ?? ServiceSize.Default;
-            services.Add(spec.Name, new(spec.Name, before?.App ?? AzureApplication.AppName(environment, id, definition.Name, spec.Name), images[spec.Name],
+            var app = before?.App ?? AzureApplication.AppName(environment, id, definition.Name, spec.Name);
+            var secrets = spec.Settings.Where(setting => setting.Secret).Select(setting => setting.Name);
+            AzureDatabase? database = null;
+            if (definition.Connections.FirstOrDefault(link => link.Consumer == spec.Name && link.Binding is not null)?.Binding is { Prefix: var prefix })
+            {
+                // PostgreSQL reads a name with a hyphen only in quotes.
+                database = new(stored?.Database?.Name ?? app.Replace('-', '_'), prefix + "PASSWORD");
+                links = links.Concat([new(prefix + "HOST", databaseHost!), new(prefix + "DATABASE", database.Name), new(prefix + "USER", database.Name)]);
+                secrets = secrets.Append(database.Password);
+            }
+            services.Add(spec.Name, new(spec.Name, app, images[spec.Name],
                 spec.Port, spec.Path is not null, spec.Readiness, spec.Name == site,
                 [.. spec.Settings.Where(setting => !setting.Secret).Select(setting => new AzureVariable(setting.Name, setting.Value!)), .. links],
-                [.. spec.Settings.Where(setting => setting.Secret).Select(setting => before?.Secrets.FirstOrDefault(secret => secret.Name == setting.Name)).OfType<AzureSecret>()],
+                [.. secrets.Select(name => name == database?.Password ? Password(stored, name) : before?.Secrets.FirstOrDefault(secret => secret.Name == name)).OfType<AzureSecret>()],
+                spec.Mount is { } path ? new(path, before?.Folder?.Share ?? app) : null, database,
                 scale?.Copies ?? 1, size.Cpu, size.Memory));
         }
         return new(Guid.NewGuid(), saved.Reference, definition.Name, settings, [.. services.Values]);
     }
 
+    // The setting may have another name now.
+    private static AzureSecret? Password(AzureService? stored, string name) =>
+        stored?.Database is { } database && stored.Secrets.FirstOrDefault(secret => secret.Name == database.Password) is { } password ? password with { Name = name } : null;
+
     public static AzureSecretSlot[] Secrets(ApplicationDefinition definition, AzureRelease release) =>
         [.. from service in definition.Services from setting in service.Settings where setting.Secret
             select new AzureSecretSlot(service.Name, setting.Name, release.Services.Single(planned => planned.Name == service.Name).Secrets.Any(secret => secret.Name == setting.Name))];
 
-    /// <summary>The names of what differs, never a value: "image", "settings", "secrets", "public address", "copies", "size" or "port".</summary>
+    /// <summary>The names of what differs, never a value: "image", "settings", "secrets", "public address", "database", "kept folder", "copies", "size" or "port".</summary>
     public static string[] Differences(AzureService before, AzureService after)
     {
         var changes = new List<string>();
@@ -69,6 +88,8 @@ internal static class AzureReleasePlan
         if (!before.Secrets.ToHashSet().SetEquals(after.Secrets)) changes.Add("secrets");
         if (before.Port != after.Port || before.Http != after.Http || before.Readiness != after.Readiness) changes.Add("port or health check");
         if (before.Public != after.Public) changes.Add("public address");
+        if (before.Database != after.Database) changes.Add("database");
+        if (before.Folder != after.Folder) changes.Add("kept folder");
         if (before.Copies != after.Copies) changes.Add("copies");
         if (before.Cpu != after.Cpu || before.Memory != after.Memory) changes.Add("size");
         return [.. changes];

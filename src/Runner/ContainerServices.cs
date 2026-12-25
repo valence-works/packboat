@@ -68,7 +68,7 @@ internal sealed partial class LocalBerths
             throw new InvalidOperationException("The selected environment uses a different Docker engine.");
         var name = $"packboat-services-{org:N}" + (environmentId is { } id ? $"-{id:N}" : "");
         var inspect = new[] { "network", "inspect", name };
-        var network = await DockerAsync(inspect, ct);
+        var network = await DockerCli.RunAsync(inspect, ct);
         if (!network.Success)
         {
             if (!createIfMissing || !network.Error.Contains("not found", StringComparison.OrdinalIgnoreCase) &&
@@ -77,17 +77,17 @@ internal sealed partial class LocalBerths
             // Another service can create it at the same time. Verify ownership in both cases.
             List<string> create = ["network", "create", "--driver", "bridge", "--label", $"io.packboat.services={org:D}"];
             if (environmentId.HasValue) create.AddRange(["--label", $"io.packboat.environment={environmentId:D}"]);
-            var created = await DockerAsync([..create, name], ct);
+            var created = await DockerCli.RunAsync([..create, name], ct);
             // Some development engines have exhausted the default Docker pool. Only the operator
             // can supply additional bridge subnets. Docker arbitrates overlapping allocations.
             if (environmentId.HasValue && !created.Success && created.Error.Contains("address pools", StringComparison.OrdinalIgnoreCase))
                 foreach (var subnet in configuration.GetSection("Runner:Docker:EnvironmentSubnets").Get<string[]>() ?? [])
                 {
                     if (!System.Net.IPNetwork.TryParse(subnet, out _)) continue;
-                    created = await DockerAsync([..create, "--subnet", subnet, name], ct);
+                    created = await DockerCli.RunAsync([..create, "--subnet", subnet, name], ct);
                     if (created.Success || !created.Error.Contains("overlap", StringComparison.OrdinalIgnoreCase)) break;
                 }
-            network = await RequireAsync(inspect,
+            network = await DockerCli.RequireAsync(inspect,
                 created.Error.Contains("address pools", StringComparison.OrdinalIgnoreCase)
                     ? "Docker has no free network address pools. Ask the local operator to allocate a workspace subnet."
                     : "Cannot create the workspace network.", ct);

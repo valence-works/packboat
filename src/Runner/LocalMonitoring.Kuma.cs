@@ -37,7 +37,7 @@ internal sealed partial class LocalMonitoring
                 return ("Conflict", null, null);
         }
 
-        var query = await LocalBerths.DockerAsync(["exec", monitor.Receipt!, "node", "-e", MonitoringContract.KumaObservation], ct);
+        var query = await DockerCli.RunAsync(["exec", monitor.Receipt!, "node", "-e", MonitoringContract.KumaObservation], ct);
         if (!query.Success) return ("Unknown", null, null);
         var database = PortalJson.Decode<KumaDatabase>(query.Out.Trim());
         if (database.Uninitialized || database.Rows == null || database.Rows.Length == 0) return ("AwaitingSetup", null, null);
