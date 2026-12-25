@@ -11,6 +11,7 @@
 | [Deployment templates](deployment-template-contract.md) | Add or change an application template |
 | [Protected distribution](protected-distribution.md) | Separate publisher and reader access to a registry |
 | [Orchard Core template](orchard-core-template.md) | Run or recover the Orchard site |
+| [Orchard Core on Azure](orchard-core-azure.md) | Compose and deploy an Orchard Core site with PostgreSQL |
 | [Cross-host capability](cross-host-capability.md) | See how one package runs in two hosts |
 
 The other folders hold evidence rather than instructions. [reviews](reviews) has walkthroughs and screenshots for each delivery, [discovery](discovery) has early design studies, and `acceptance` and [release-evidence](release-evidence/README.md) have test records.

@@ -12,7 +12,7 @@ export type Member = {
   resourceKind?: string | null; service: string; owned: boolean; create: boolean; readinessPath?: string | null
   launch: { id: string; name: string; source: ExternalImage; containerPort: number | null; appPath: string | null }
 }
-export type Binding = { id?:string; grantId?:string|null; requirement?:string; scope:string; prefix:string; database?:string; username?:string; previousScope?:string | null; allocation?:{id:string} }
+export type Binding = { id?:string; grantId?:string|null; requirement?:string; scope:string; prefix:string; connectionString?:string | null; database?:string; username?:string; previousScope?:string | null; allocation?:{id:string} }
 export type Edge = { binding?:Binding | null; consumer: string; provider: string; variable: string; format: 'host'|'host-port'|'port'|'http'|'https'|'tcp'; port: number | null }
 export type SecretOption = { id:string; name:string; service:string; variable:string; current:number; following:boolean; versions:number[] }
 export type SecretLink = { service:string; variable:string; grant:string; source:string; sourceName:string; version:number; pinned:boolean }

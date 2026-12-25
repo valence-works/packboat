@@ -62,5 +62,6 @@ public sealed partial record ContainerSettings(string Restart, string? User, str
     [GeneratedRegex(@"\A[a-z0-9][a-z0-9-]{0,47}\z")] private static partial Regex VolumePattern();
     [GeneratedRegex(@"\A(?:/[a-zA-Z0-9_][a-zA-Z0-9_.-]*)+\z")] private static partial Regex PathPattern();
     [GeneratedRegex(@"\A[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}\z")] private static partial Regex UserPattern();
-    [GeneratedRegex(@"\A[A-Za-z_][A-Za-z0-9_]{0,63}\z")] private static partial Regex KeyPattern();
+    // .NET programs join the parts of a setting with "__", so real names get long. Orchard Core has one of 72 characters.
+    [GeneratedRegex(@"\A[A-Za-z_][A-Za-z0-9_]{0,127}\z")] private static partial Regex KeyPattern();
 }

@@ -48,7 +48,14 @@ public sealed record ResourceBinding(string Scope, string Prefix, Guid Id = defa
 {
     public static bool ValidScope(string? value) => value is { Length: > 0 and <= 24 } &&
         Regex.IsMatch(value, @"\A[a-z][a-z0-9_]*\z");
-    public bool ValidInput() => ValidScope(Scope) && Prefix is { Length: <= 40 } && ContainerSettings.ValidKey(Prefix + "HOST");
+    public bool ValidInput() => ValidScope(Scope) && Prefix is { Length: <= 40 } && ContainerSettings.ValidKey(Prefix + "HOST") &&
+        (ConnectionString is null || ContainerSettings.ValidKey(ConnectionString));
+
+    /// <summary>The setting that also gets the complete connection string, if the program wants one.</summary>
+    public string? ConnectionString { get; init; }
+    /// <summary>What Npgsql reads. The names and passwords that Packboat makes need no quotes.</summary>
+    public static string PostgresConnection(string host, string database, string user, string password) =>
+        $"Host={host};Database={database};Username={user};Password={password}";
 
     // Keep the historical name for a receipt written before explicit allocations.
     public string Database { get; init; } = Scope + "_" + Id.ToString("N");
@@ -90,7 +97,8 @@ public sealed record ResourceBinding(string Scope, string Prefix, Guid Id = defa
     public ContainerVariable[] Variables(string host, string password) =>
     [
         new(Prefix + "HOST", host), new(Prefix + "DATABASE", Database),
-        new(Prefix + "USER", Username), new(Prefix + "PASSWORD", password, true)
+        new(Prefix + "USER", Username), new(Prefix + "PASSWORD", password, true),
+        .. ConnectionString is { } name ? [new ContainerVariable(name, PostgresConnection(host, Database, Username, password), true)] : Array.Empty<ContainerVariable>()
     ];
 }
 

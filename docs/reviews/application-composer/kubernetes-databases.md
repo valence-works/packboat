@@ -21,7 +21,7 @@ Follow the [local runner setup](kubernetes.md). The existing namespace operator 
 | `id`, `allocation` | Grant and database UUIDs |
 | `definition` | Exact saved reference with `id` and `version` |
 | `consumer`, `image` | Service name and saved image object, including registry, repository and source manifest digest |
-| `requirement`, `kind`, `binding` | Saved resource name, `mongodb` and the connection’s original prefix and scope |
+| `requirement`, `kind`, `binding` | Saved resource name, `mongodb` and the connection’s original prefix and scope, and its `connectionString` when the version has one |
 | `access` | `read` or `readWrite` matching the actual account |
 | `host`, `serviceUid`, `serviceVersion` | Service name, UID and resourceVersion in this namespace |
 

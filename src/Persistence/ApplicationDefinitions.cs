@@ -38,7 +38,8 @@ public sealed record SettingSpec(string Name, bool Secret, string? Value = null)
 public sealed record WorkloadSpec(string Name, ImageIdentity Image, SettingSpec[] Settings, int? Port = null,
     string? Path = null, string? Readiness = null, string? Mount = null, string? User = null, string Restart = "never");
 public sealed record ResourceSpec(string Name, string Kind);
-public sealed record DatabaseIntent(string Prefix, string Scope);
+/// <param name="ConnectionString">A setting that gets the complete .NET connection string, for a program that can't put one together itself.</param>
+public sealed record DatabaseIntent(string Prefix, string Scope, string? ConnectionString = null);
 public sealed record LinkSpec(string Consumer, string Provider, string Variable, string Format, int? Port, DatabaseIntent? Binding = null);
 public sealed record ApplicationDefinition(string Name, WorkloadSpec[] Services, ResourceSpec[] Resources, LinkSpec[] Connections)
 {
@@ -90,6 +91,12 @@ public sealed record ApplicationDefinition(string Name, WorkloadSpec[] Services,
                     edge.Variable != binding.Prefix + "HOST" || !new ResourceBinding(binding.Scope, binding.Prefix).ValidInput() ||
                     new[] { "HOST", "DATABASE", "USER", "PASSWORD" }.Any(s => !variables.Add(binding.Prefix + s)))
                     return "Use one scoped database per service with an unused variable prefix.";
+                if (binding.ConnectionString is { } whole)
+                {
+                    if (Resources.First(r => r.Name == edge.Provider).Kind != DatabaseProviders.Postgres.Id) return "Only PostgreSQL offers a complete connection string.";
+                    if (!ContainerSettings.ValidKey(whole)) return "The setting for the connection string needs a name with only letters, digits and underscores, up to 128 characters.";
+                    if (!variables.Add(whole)) return $"{edge.Consumer} already has a setting {whole}. Remove it, or use another one for the connection string.";
+                }
             }
             else if (!keys.ContainsKey(edge.Provider) || !variables.Add(edge.Variable))
                 return "Use a unique setting for each service connection. Database requirements need a scoped binding.";

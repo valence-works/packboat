@@ -11,12 +11,17 @@ The owner approved this order on 25 December 2026. It replaces the [Connected Ha
 | 1 | **Deploy to Azure.** Run a composed application, with its PostgreSQL database, on Azure Container Apps. | Built and tested in a real subscription | Several connected services and their database can be deployed, updated, rolled back and removed in a real Azure subscription. A service can keep files, which Orchard Core needs. |
 | 2 | **Settings per environment.** Use the same setting and secret names everywhere, with values and secrets that belong to each environment. Describe the application in a file as well as on the canvas. | Design approved in [decision 0019](decisions/0019-environment-values.md), being built in this order: values per environment and their use on Azure (both work, including copies and size), then the application file | One saved version runs in two environments with different values, and no secret value is stored in the version. |
 | 3 | **Packboat's own backup and restore.** Packboat will hold access to a cloud account and the history of every application. | Not started, needs a design | A lost Packboat installation is restored from a backup, and it can still manage the applications it deployed. The limits of rolling back data are written down. |
-| 4 | **First real application live on Azure.** An Orchard Core site that the owner hosts. | Needs steps 1 to 3 and the Azure access below | Packboat deployed the site and has updated it and rolled it back once. The blog posts and uploaded files are still there. Azure's own address is enough. A custom domain name can follow. The freeze ends earlier, as soon as the site is live. |
+| 4 | **First real application live on Azure.** An Orchard Core site that the owner hosts. | The site is online since 25 December 2026. Its update and rollback are next. It runs before step 3, so its Packboat has no backup yet | Packboat deployed the site and has updated it and rolled it back once. The blog posts and uploaded files are still there. Azure's own address is enough. A custom domain name can follow. The freeze ends earlier, as soon as the site is live. |
 | 5 | **Smoke on the canvas.** Show which service is degraded or down, and which version it started after. | Not started, needs a design | A failing service in a running application shows up on the canvas without opening the Azure portal. |
 
 Each step ships as small pull requests. A later step can be designed while an earlier one is being built.
 
-**After step 4: a public API and a .NET SDK,** so that another application can do everything the portal can. Whether this comes before or after step 5 is still open.
+**After step 4, in this order:**
+
+- **Packboat on one server.** A simple installation for a team that runs its own Packboat. It is done when someone installs it on one Linux server from one page, signs in with their own account, builds an image, deploys it to an Azure environment, and updates Packboat without losing data. It needs its own design, and step 3 has to cover it.
+- **A public API and a .NET SDK,** so that another application can do everything the portal can.
+
+Whether these come before or after step 5 is still open.
 
 **The new menu and canvas** are approved and are being built alongside step 1, in three pull requests: the menu, the service icons and canvas, then the Deploy and Operate screens. Both build on [PR 129](https://github.com/valence-works/packboat/pull/129), merged on 25 December, which saves versions without the local runner.
 

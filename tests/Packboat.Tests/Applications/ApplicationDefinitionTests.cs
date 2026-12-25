@@ -32,6 +32,19 @@ public sealed class ApplicationDefinitionTests
         Check((Definition with { Services = [Service with { Settings = [new("MONGO_PASSWORD", false, "collision")] }] }).Validate() is not null);
 
     [Fact]
+    public void Only_PostgreSQL_offers_a_connection_string_and_its_setting_must_be_free()
+    {
+        string? Validate(string kind, string setting) => (Definition with { Resources = [Definition.Resources[0] with { Kind = kind }],
+            Connections = [Edge with { Binding = Edge.Binding! with { ConnectionString = setting } }] }).Validate();
+        Check(Validate("postgresql", "ConnectionStrings__Notes") is null);
+        Check(Validate("postgresql", "OrchardCore__OrchardCore_AutoSetup__Tenants__0__DatabaseConnectionString") is null);
+        Check(Validate("mongodb", "ConnectionStrings__Notes") is not null);
+        Check(Validate("postgresql", "API_KEY") is not null);
+        Check(Validate("postgresql", "MONGO_PASSWORD") is not null);
+        Check(Validate("postgresql", "NOT VALID") is not null);
+    }
+
+    [Fact]
     public void Rejects_an_image_without_a_digest() =>
         Check((Definition with { Services = [Service with { Image = Image with { Digest = "latest" } }] }).Validate() is not null);
 
@@ -57,6 +70,8 @@ public sealed class ApplicationDefinitionTests
         Check(a.Services[1].LaunchId == SharedDatabase.Resources[0].ExistingId && a.Services[1].RequiredKind == "mongodb");
         Check(b.Services[1].Resource?.Password == DedicatedDatabase.Resources[0].Password && b.Services[1].LaunchId is null);
         Check(a.Connections[0].Provider == "shared" && b.Connections[0].Provider == "dedicated");
+        var whole = Definition with { Resources = [new("store", "postgresql")], Connections = [Edge with { Binding = Edge.Binding! with { ConnectionString = "Site__Connection" } }] };
+        Check(DefinitionInputs.Bind(whole, DedicatedDatabase, [Source], out _)!.Connections[0].Binding!.ConnectionString == "Site__Connection");
         Check(a.Connections[0].Binding!.Prefix == "MONGO_" && a.Connections[0].Port == DatabaseProviders.Mongo.Port);
     }
 
@@ -99,6 +114,7 @@ public sealed class ApplicationDefinitionTests
         Check(!(grant with { Image = Image with { Repository = "other/notes" } }).Matches(saved));
         Check(!(grant with { Binding = new("OTHER_", "notes") }).Matches(saved));
         Check(!(grant with { Binding = new("MONGO_", "private") }).Matches(saved));
+        Check(!(grant with { Binding = Edge.Binding! with { ConnectionString = "Site__Connection" } }).Matches(saved));
         Check(!grant.Matches(saved with { Definition = Definition with { Connections = [Edge, Edge with { Consumer = "another" }] } }));
     }
 }

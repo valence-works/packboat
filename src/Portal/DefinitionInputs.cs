@@ -69,7 +69,7 @@ internal static class DefinitionInputs
         }
         var links = definition.Connections.Select(e => e.Binding is { } b
             ? new ApplicationConnection(e.Consumer, resources[e.Provider].Service, e.Variable, e.Format,
-                resources[e.Provider].Port, new(b.Scope, b.Prefix))
+                resources[e.Provider].Port, new(b.Scope, b.Prefix) { ConnectionString = b.ConnectionString })
             : new ApplicationConnection(e.Consumer, e.Provider, e.Variable, e.Format, e.Port)).ToArray();
         error = null;
         return new(definition.Name, members.ToArray(), links);
