@@ -51,7 +51,7 @@ internal static partial class CloudEndpoints
                     Description = changed ? null : connection!.Scope.EnvironmentTarget(input.Name, input.EnvironmentId).Description,
                     Resources = job.Status == CloudOperationStatus.ReadyToApply && job.Result is not null
                         ? PortalJson.Decode<CloudPreview>(job.Result).NewResources : null,
-                    created?.Domain, CanAddPostgres = !input.Postgres && created?.StorageAccount is not null
+                    created?.Domain, Files = created?.StorageAccount is not null, CanAddPostgres = !input.Postgres && created?.StorageAccount is not null
                 };
             })
         });

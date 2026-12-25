@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { EmptyState, EntityIcon, Panel, StatusBadge } from '../design/Primitives'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
-import { azurePlace, azureStatus, type AzurePlaces } from './azurePlaces'
+import { azurePlace, azureStatus, azureVersion, type AzurePlaces } from './azurePlaces'
 import { compositionSize, type Observation } from './application'
 import { azureRoute, deployRoute, versionRoute, type VersionSummary } from './definitions'
 import type { RuntimeSources } from './registryImage'
@@ -29,7 +29,7 @@ export function ApplicationList({azure,websites,webServers,sources,items,complet
     ...items.map(({receipt:{application:app},target,status})=>({key:app.id,route:app.id,name:app.name,size:compositionSize(app.members),
       definition:app.definition?.id,version:app.definition?.version,status,place:target?.name ?? sources.target})),
     ...azure.applications.map(row=>({key:row.environmentId+row.definitionId,route:azureRoute(),name:row.name,size:'',
-      definition:row.definitionId,version:row.current?.version.version,status:azureStatus(row),place:azurePlace(row)}))
+      definition:row.definitionId,version:azureVersion(row),status:azureStatus(row),place:azurePlace(row)}))
   ]
   const groups=new Map<string,VersionSummary[]>()
   for (const row of versions) groups.set(row.id,[...groups.get(row.id) ?? [],row].sort((a,b)=>b.version-a.version))
