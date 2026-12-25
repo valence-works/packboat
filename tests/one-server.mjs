@@ -238,7 +238,7 @@ try {
   run('docker', ['tag', image('portal', 'kept'), image('portal', version)])
   // The server stops while the new release starts. Only a person can decide to go back then.
   await killed('update', () => settings().includes(`PACKBOAT_VERSION=${version}`))
-  assert.match(packboat('update', '--go-back'), /Packboat 0\.0\.0 works again/)
+  assert.match(packboat('update', '--go-back', '--yes'), /Packboat 0\.0\.0 works again/)
   packboat('status')
   const works = new RegExp(`Packboat ${version.replaceAll('.', '\\.')} works`)
   assert.match(packboat('update'), works)

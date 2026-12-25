@@ -38,28 +38,42 @@ internal sealed class Update(Installation installation)
     }
 
     /// <summary>
-    /// Continues an update that was interrupted. The new release may already have run for a while, so going back could lose work, and
+    /// Continues an update that was interrupted. The new release may already have run for days, so going back could lose work, and
     /// only a person can decide that.
     /// </summary>
-    public async Task ContinueAsync(bool goBack, CancellationToken ct)
+    /// <param name="yes">Whether that person already agreed to lose it.</param>
+    public async Task ContinueAsync(bool goBack, bool yes, CancellationToken ct)
     {
-        // The release in .env is the first thing that changes in an update, and the last thing when going back.
-        var version = installation.Settings["PACKBOAT_VERSION"];
-        if (!goBack && version == Installation.Version && version != VersionBefore)
+        if (!Started)
         {
-            Console.WriteLine($"Finishing the update to Packboat {version}");
-            try { await StartAsync(checkAddress: false, ct); }
-            catch (CommandException error)
-            {
-                throw new CommandException($"{error.Message}\nTo go back to Packboat {VersionBefore} as it was at {Directory.GetLastWriteTimeUtc(installation.BeforeUpdate):yyyy-MM-dd HH:mm} UTC, " +
-                    "run: sudo packboat update --go-back\nWhat changed in Packboat after that moment is lost then.");
-            }
-            await FinishAsync();
+            await GoBackAsync();
+            if (!goBack) Console.WriteLine("To try the update again, run: sudo packboat update");
             return;
         }
-        await GoBackAsync();
-        if (!goBack) Console.WriteLine("To try the update again, run: sudo packboat update");
+        var version = installation.Settings["PACKBOAT_VERSION"];
+        var copied = $"{Directory.GetLastWriteTimeUtc(installation.BeforeUpdate):yyyy-MM-dd HH:mm} UTC";
+        if (goBack)
+        {
+            if (!yes) Questions.Ask<bool>(null, "--yes", $"Packboat {VersionBefore} comes back as it was at {copied}. What changed in Packboat after that moment is lost. Go back? (yes)",
+                answer => answer.Trim().Equals("yes", StringComparison.OrdinalIgnoreCase) ? true : throw new CommandException("Enter yes, or press Ctrl+C to change nothing."));
+            await GoBackAsync();
+            return;
+        }
+        Console.WriteLine($"Finishing the update to Packboat {version}");
+        try { await StartAsync(checkAddress: true, ct); }
+        catch (CommandException error)
+        {
+            throw new CommandException($"{error.Message}\nSolve this and run the same command again. Or go back to Packboat {VersionBefore} as it was at {copied}: sudo packboat update --go-back\n" +
+                "What changed in Packboat after that moment is lost then.");
+        }
+        await FinishAsync();
     }
+
+    /// <summary>
+    /// Whether the new release may have run. The version in .env changes right before it starts, and going back restores that version
+    /// before it touches any data.
+    /// </summary>
+    public bool Started => installation.Settings["PACKBOAT_VERSION"] != VersionBefore;
 
     /// <summary>The worker comes last. It can change Azure, and that can't be undone.</summary>
     private async Task StartAsync(bool checkAddress, CancellationToken ct)
@@ -68,9 +82,13 @@ internal sealed class Update(Installation installation)
         await installation.WriteAsync(address, await Machine.DockerGroupAsync(ct), ct);
         await installation.ProtectDataAsync(ct);
         await compose.StartAsync(ct, [.. Compose.Services.Where(name => name != "worker")]);
-        if (checkAddress && await address.WaitAsync(ct) is { } problem) throw new CommandException($"{address.Url} doesn't work any more: {problem}");
+        if (checkAddress && await address.WaitAsync(ct) is { } problem) throw new CommandException($"{address.Url} doesn't work: {problem}");
+        await File.WriteAllTextAsync(WorkerStarted, "", ct);
         await compose.StartAsync(ct);
     }
+
+    /// <summary>A file that says that the new worker may have changed something in Azure.</summary>
+    private string WorkerStarted => Path.Combine(installation.BeforeUpdate, "worker-started");
 
     private async Task FinishAsync()
     {
@@ -86,32 +104,49 @@ internal sealed class Update(Installation installation)
     {
         var ct = CancellationToken.None;
         var before = Before;
-        Console.WriteLine($"Going back to Packboat {VersionBefore}");
+        var version = VersionBefore;
+        var workerStarted = File.Exists(WorkerStarted);
+        Console.WriteLine($"Going back to Packboat {version}");
         try
         {
-            // First the files, because Docker Compose can't do anything with one that is half written.
-            foreach (var name in Files)
+            if (workerStarted)
             {
-                var file = Path.Combine(installation.Folder, name);
-                await CopyAsync(Path.Combine(before.Folder, name), file + ".new", ct);
-                File.Move(file + ".new", file, overwrite: true);
+                // A new release that is broken may not be able to say what it is doing.
+                try { await new Worker(compose).StopAsync(ct); }
+                catch (CommandException error) { Console.WriteLine(error.Message); }
             }
+            // First these files, because Docker Compose can't do anything with one that is half written.
+            foreach (var name in Installation.Files) await PutBackAsync(name);
             await compose.RunAsync(ct, null, "down", "--remove-orphans");
+            // From here on the data is incomplete, and the old version in this file says that it has to be put back.
+            await PutBackAsync(Installation.SettingsFile);
+            await SyncAsync();
             foreach (var folder in Directory.GetDirectories(before.Data("")))
             {
                 var data = installation.Data(Path.GetFileName(folder));
                 if (Directory.Exists(data)) Directory.Delete(data, recursive: true);
                 await CopyAsync(folder, data, ct);
             }
-            await compose.StartAsync(ct);
+            // The new worker may have done this work, or half of it. Doing it again could undo what happened since.
+            if (workerStarted) await compose.ChangeDatabaseAsync("stop-unfinished-work", null, ct);
+            // Before the old release starts, because putting the copy back once more would lose what people do in it.
+            await ForgetAsync();
         }
         catch (Exception error) when (error is CommandException or IOException or UnauthorizedAccessException)
         {
             throw new CommandException($"{error.Message}\nPackboat is down until this is solved. Then run: sudo packboat update");
         }
-        var version = VersionBefore;
-        await ForgetAsync();
+        var restored = Installation.Require();
+        await new Compose(restored).StartAsync(ct);
         Console.WriteLine($"Packboat {version} works again, as it was before the update.");
+        if (workerStarted) await AzureCommand.ReportUnknownAsync(restored, ct);
+
+        async Task PutBackAsync(string name)
+        {
+            var file = Path.Combine(installation.Folder, name);
+            await CopyAsync(Path.Combine(before.Folder, name), file + ".new", ct);
+            File.Move(file + ".new", file, overwrite: true);
+        }
     }
 
     private static IEnumerable<string> Files => Installation.Files.Append(Installation.SettingsFile);

@@ -44,14 +44,16 @@ public sealed class InstallationDataTests : IAsyncLifetime
             Done(CloudOperationKind.Environment, new EnvironmentProvisionInput("Production", known, true)),
             Done(CloudOperationKind.Registry, new RegistryProvisionInput("Images", "acmeimages")),
             Done(CloudOperationKind.Application, new AzureApplicationInput(application, known, "Shop", AzureApplicationAction.Remove, null, null)),
-            Done(CloudOperationKind.Application, new AzureApplicationInput(lost, known, "Blog", AzureApplicationAction.Remove, null, null), CloudOperationStatus.Failed));
+            Done(CloudOperationKind.Application, new AzureApplicationInput(lost, known, "Blog", AzureApplicationAction.Remove, null, null), CloudOperationStatus.Discarded),
+            // It can have made the registry before it failed, and Packboat can try it again.
+            Done(CloudOperationKind.Registry, new RegistryProvisionInput("Halfway", "acmehalfway"), CloudOperationStatus.Failed));
         await db.SaveChangesAsync(Stop);
 
         var found = await InstallationData.ListCloudAsync(db, Stop);
         Assert.Equal([known], found.Environments);
         Assert.Equal([known], found.Databases);
         Assert.Equal([$"{known}/{application}"], found.Applications);
-        Assert.Equal(["acmeimages"], found.Registries);
+        Assert.Equal(["acmehalfway", "acmeimages"], found.Registries.Order());
 
         CloudOperation Done(CloudOperationKind kind, object input, CloudOperationStatus status = CloudOperationStatus.Succeeded) => new()
         {

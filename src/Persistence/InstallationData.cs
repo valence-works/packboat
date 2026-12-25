@@ -59,7 +59,8 @@ public static class InstallationData
     public static async Task<KnownInCloud> ListCloudAsync(PortalDb db, CancellationToken ct)
     {
         var environments = await db.ServiceEnvironments.Where(row => row.ExecutionTargetId != null).Select(row => new { row.Id, row.ExecutionTargetId }).ToListAsync(ct);
-        var done = await db.CloudOperations.Where(row => row.Status == CloudOperationStatus.Succeeded).Select(row => new { row.Kind, row.Input }).ToListAsync(ct);
+        // Also what failed halfway, because Packboat can try that again.
+        var done = await db.CloudOperations.Where(row => row.Status != CloudOperationStatus.Discarded).Select(row => new { row.Kind, row.Input }).ToListAsync(ct);
         return new(
             [.. environments.Where(row => row.ExecutionTargetId == AzureEnvironment.TargetId(row.Id)).Select(row => row.Id)],
             [.. done.Where(row => row.Kind == CloudOperationKind.Environment).Select(row => PortalJson.Decode<EnvironmentProvisionInput>(row.Input)).Where(input => input.Postgres).Select(input => input.EnvironmentId).Distinct()],

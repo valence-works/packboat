@@ -49,8 +49,10 @@ connect.SetAction((input, ct) => AzureCommand.ConnectAsync(input.GetValue(login)
 
 var update = new Command("update", "Install the newest release. When it doesn't start, the current one comes back with its data.");
 var goBack = new Option<bool>("--go-back") { Description = "Gives up an update that was interrupted, and brings back the release and the data from before it" };
+var yes = new Option<bool>("--yes") { Description = "Goes back without asking" };
 update.Add(goBack);
-update.SetAction((input, ct) => UpdateCommand.RunAsync(input.GetValue(goBack), ct));
+update.Add(yes);
+update.SetAction((input, ct) => UpdateCommand.RunAsync(input.GetValue(goBack), input.GetValue(yes), ct));
 
 var root = new RootCommand("Installs and maintains Packboat on one server. Applications are managed in Packboat itself.")
     { install, new Command("azure", "Manage the access to Azure") { connect }, status, new Command("user", "Manage who can sign in") { add, reset }, move, backup, restore, update };
