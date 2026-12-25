@@ -1,6 +1,6 @@
 # Packboat product review
 
-Start here for a discovery conversation or architecture review. [Vision](vision.md) defines the approved product boundaries. [Roadmap](roadmap.md) gives issue order and acceptance. [Implementation checkpoint](checkpoint.md) gives the last examined revision, evidence and next question. The [decision register](decisions/README.md) records why a boundary exists. The [field guide](https://packboat-field-guide.sfmskywalker.chatgpt.site/) illustrates the experience.
+Start here for a discovery conversation or architecture review. [Roadmap](roadmap.md) gives the order of work, what is frozen and when each step is done. [Vision](vision.md) defines the approved product boundaries. [Implementation checkpoint](checkpoint.md) gives the last examined revision, evidence and next question. The [decision register](decisions/README.md) records why a boundary exists. The [field guide](https://packboat-field-guide.sfmskywalker.chatgpt.site/) illustrates the experience.
 
 ## Bring the implementation into the conversation
 
@@ -9,7 +9,7 @@ Start here for a discovery conversation or architecture review. [Vision](vision.
 3. The reviewer follows the affected journey from the current product through its API and tests. Post findings in the linked issue or PR with the revision reviewed, observed behavior, evidence, uncertainty and one concrete question. A response in chat can be brought back by the owner. Distinguish a proposal, a human decision, a merged change and a qualified deployment.
 4. The owner resolves consequential choices in the issue or PR. Record the accepted choice, alternatives, consequences and evidence in a decision record. The implementer links it from the roadmap or checkpoint and ships the smallest verifiable increment. Routine implementation details stay in the PR.
 
-## Start the next architecture review
+## Two-portal review
 
 > Open the [two-portal staging checkpoint](../reviews/two-business-portals/README.md#azure-staging-releases) at this revision. Compare the dependencies both portals load with the settings and release records each owns. Follow the Beacon upgrade while Linden is still on its original revision. Which evidence shows the same capability was reused, and which proves the releases were independent?
 
