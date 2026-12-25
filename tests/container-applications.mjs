@@ -52,7 +52,7 @@ export async function proveApplications({ owner, other, directory, root, read, p
   const created = new Set()
   async function remember() {
     for (const name of created) {
-      const run = await current(name)
+      const run = await current(name).catch(()=>null)
       if (run?.containerId && !containers.includes(run.containerId)) containers.push(run.containerId)
     }
   }
