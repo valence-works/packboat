@@ -36,6 +36,7 @@ If the installation stops halfway, run `sudo packboat install` again. It continu
 | `sudo packboat user add <email>` | Creates a sign-in with a one-time password. An owner then invites that person in Packboat. |
 | `sudo packboat user reset <email>` | Gives someone who lost their password or phone a new one-time password. They add an authenticator app again. Every browser where they are signed in has to sign in again, so this also stops a thief. It takes about a minute, and nobody can sign in meanwhile. |
 | `sudo packboat address <name>` | Moves Packboat to another name. Everyone keeps their account and their role. |
+| `packboat licenses` | Shows the licenses of the software in the command itself. Each image has its own in `/app/THIRD-PARTY-NOTICES.txt` and `/usr/share/doc`. |
 
 The command manages the installation only. Applications are managed in the browser.
 

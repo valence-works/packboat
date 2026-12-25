@@ -12,4 +12,10 @@ for program in portal worker runner; do
     --label org.opencontainers.image.licenses=MIT \
     --tag "ghcr.io/valence-works/packboat-$program:$version" .
 done
-dotnet publish src/Cli -c Release -r linux-x64 -p:Version="$version" -o "$output"
+
+# The command is one file, so the licenses of what it contains go inside. The first round finds out what that is.
+publish() { dotnet publish src/Cli -c Release -r linux-x64 -p:Version="$version" -o "$output" "$@"; }
+publish
+notices=$PWD/src/Cli/obj/THIRD-PARTY-NOTICES.txt
+dotnet run --project tools/ThirdPartyNotices -- "$notices" --packages src/Cli/obj/Release/net10.0/linux-x64/packboat.deps.json
+publish -p:ThirdPartyNotices="$notices"
