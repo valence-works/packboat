@@ -25,8 +25,8 @@ export default function ProjectDelivery({ project, owner, token, subject, route,
     ...projectRoute, view:'project-runtime', harbor:{ launch:id, berthTab:open ? 'history' : undefined },
   })
 
-  return <section className="placement-deployment grid min-w-0 gap-3" aria-label="Project delivery">
-    <nav aria-label="Project delivery tasks" className="flex flex-wrap gap-2">
+  return <section className="placement-deployment grid min-w-0 gap-3" aria-label="Service delivery">
+    <nav aria-label="Service delivery tasks" className="flex flex-wrap gap-2">
       <WorkspaceLink route={{...projectRoute, view:'workshop'}} navigate={navigate} className="secondary">Build and publish</WorkspaceLink>
       {route.view === 'project-runtime'
         ? <WorkspaceLink route={{...projectRoute, view:'project-images'}} navigate={navigate} className="secondary">Published images</WorkspaceLink>

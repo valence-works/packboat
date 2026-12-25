@@ -26,8 +26,8 @@ function environmentRows(environments: Identity[], graph: MapGraph): Environment
     services: counts.get(environment.id)?.services.size ?? 0 }))
 }
 
-export default function EnvironmentOverview({ organization, route, navigate, webServers }: {
-  organization: Organization; route: WorkspaceLocation; navigate: Navigate; webServers?: boolean
+export default function EnvironmentOverview({ organization, route, navigate }: {
+  organization: Organization; route: WorkspaceLocation; navigate: Navigate
 }) {
   const scope = route.business?.environment
   const requested = route.business?.node
@@ -90,8 +90,6 @@ export default function EnvironmentOverview({ organization, route, navigate, web
     <header className="env-heading">
       <div><h1 id="env-overview-heading" ref={pageHeading} tabIndex={-1}>Environments</h1><p>Find environments and inspect their configured service placements.</p></div>
       <div className="env-actions">
-        {webServers && <WorkspaceLink route={{view:'applications', organization:organization.id, runtimeApplication:'server'}}
-          className="secondary" navigate={navigate}>Web server</WorkspaceLink>}
         {data?.canManage && <WorkspaceLink route={{ ...route, view: 'system-configuration', operation: undefined }}
           className="secondary" navigate={navigate}>Configure environments and services</WorkspaceLink>}
         <button type="button" className="secondary" aria-disabled={loading} onClick={() => {

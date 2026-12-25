@@ -1,3 +1,4 @@
+import { openArea, openPage } from './navigation.mjs'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
@@ -27,10 +28,9 @@ export async function checkBusinessMap({ owner, developer, outsider, portalUrl, 
   const url = (view, params={}) => portalUrl + '/?' + new URLSearchParams({ view, organization:organizationId, project:project.id, ...params })
   const node = (kind,id) => kind + ':' + id
   const inspect = page.getByRole('complementary',{name:'Dependency inspector'}), map = page.getByRole('region',{name:'Configured dependency map'})
-  const top = page.getByRole('navigation',{name:'Packboat'})
   try {
     await page.goto(url('projects'))
-    await top.getByRole('link',{name:'Business map'}).click()
+    await openPage(page,'Environments','Business map')
     await page.getByRole('combobox',{name:'Inspect resource',exact:true}).selectOption(node('service',logical.id))
     await inspect.getByText(logical.id,{exact:true}).waitFor()
     for (const p of associated) await inspect.getByRole('link', {name:data.environments.find(e => e.id === p.environmentId).name + ' · ' + data.projects.find(item => item.id === p.projectId).name,exact:true}).waitFor()
@@ -47,14 +47,14 @@ export async function checkBusinessMap({ owner, developer, outsider, portalUrl, 
     await inspect.getByText(placement.id,{exact:true}).waitFor()
     await inspect.getByText('Hosted operation details require owner access.').waitFor()
     assert.equal(await inspect.getByRole('link',{name:'Open project in Harbor'}).count(),0)
-    await inspect.getByRole('link',{name:'Open project in Workbench'}).click()
+    await inspect.getByRole('link',{name:'Open in Build'}).click()
     const current = new URL(page.url()).searchParams
     assert.equal(current.get('project'),project.id)
     assert.equal(current.has('view'),false)
-    await top.getByRole('link',{name:'Business map'}).click()
+    await openPage(page,'Environments','Business map')
     await inspect.getByText(placement.id,{exact:true}).waitFor()
     assert.equal(page.url(),exact)
-    await page.getByRole('navigation',{name:'Workspace',exact:true}).getByRole('link',{name:'Projects',exact:true}).click()
+    await openArea(page,'Build')
     await page.goBack()
     await inspect.getByText(placement.id,{exact:true}).waitFor()
     await page.getByRole('combobox',{name:'Environment',exact:true}).selectOption('')

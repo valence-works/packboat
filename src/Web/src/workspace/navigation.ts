@@ -1,16 +1,39 @@
 import type { OperationKind } from '../api'
 
 export const sections = [
-  { view: 'applications', label: 'Applications' },
-  { view: 'resources', label: 'Resources' },
-  { view: 'projects', label: 'Projects' },
-  { view: 'base-images', label: 'Base images' },
-  { view: 'packages', label: 'Packages' },
-  { view: 'feeds', label: 'Package feeds' },
-  { view: 'registries', label: 'Container registries' },
-  { view: 'deployments', label: 'Deployments' },
-  { view: 'environments', label: 'Environments' },
+  { view: 'projects', label: 'Build', area: 'build' },
+  { view: 'packages', label: 'Packages', area: 'build' },
+  { view: 'applications', label: 'Applications', area: 'applications' },
+  { view: 'deployments', label: 'Deployments', area: 'applications' },
+  { view: 'marketplace', label: 'Templates', area: 'applications' },
+  { view: 'environments', label: 'Environments', area: 'environments' },
+  { view: 'resources', label: 'Databases', area: 'environments' },
+  { view: 'business-map', label: 'Business map', area: 'environments' },
+  { view: 'feeds', label: 'Package feeds', area: 'settings' },
+  { view: 'base-images', label: 'Base images', area: 'settings' },
+  { view: 'registries', label: 'Container registries', area: 'settings' },
+  { view: 'access', label: 'People and access', area: 'settings' },
 ] as const
+
+// The first page listed for an area is where its menu link goes.
+export const areas = [
+  { id: 'build', label: 'Build' },
+  { id: 'applications', label: 'Applications' },
+  { id: 'environments', label: 'Environments' },
+  { id: 'settings', label: 'Settings' },
+] as const
+export type Area = typeof areas[number]['id']
+
+const applicationViews: WorkspaceView[] = ['connected-services', 'deployment-preview']
+const environmentViews: WorkspaceView[] = ['business-connected-services', 'system-configuration']
+export function areaOf(route: WorkspaceLocation): Area {
+  if (isWebServer(route)) return 'environments'
+  const section = sections.find(item => item.view === route.view)
+  if (section) return section.area
+  return applicationViews.includes(route.view) ? 'applications' : environmentViews.includes(route.view) ? 'environments' : 'build'
+}
+
+export const isWebServer = (route: WorkspaceLocation) => route.view === 'applications' && route.runtimeApplication === 'server'
 
 export const projectViews = [
   { view: 'project', label: 'Build plan', kind: 'Plan' },
@@ -21,12 +44,12 @@ export const projectViews = [
 export type ProjectView = typeof projectViews[number]['view']
 export const resourceSections = { 'base-images': 'BaseImage', feeds: 'Feed', registries: 'Registry' } as const
 export type ResourceView = keyof typeof resourceSections
-export const connectedViews = { 'connected-services': 'Workbench', 'harbor-connected-services': 'Harbor', 'business-connected-services': 'Business map' } as const
+export const connectedViews = { 'connected-services': 'Services', 'harbor-connected-services': 'Harbor', 'business-connected-services': 'Business map' } as const
 export type ConnectedView = keyof typeof connectedViews
 export function isConnectedView(view: string | null): view is ConnectedView {
   return view !== null && Object.hasOwn(connectedViews, view)
 }
-export type WorkspaceView = ConnectedView | typeof sections[number]['view'] | ProjectView | 'profile' | 'releases' | 'workshop' | 'harbor-review' | 'hosted-deployment' | 'project-runtime' | 'project-images' | 'business-map' | 'deployment-preview' | 'harbor-change-preview' | 'system-configuration' | 'blueprint' | 'world' | 'marketplace' | 'access'
+export type WorkspaceView = ConnectedView | typeof sections[number]['view'] | ProjectView | 'profile' | 'releases' | 'workshop' | 'harbor-review' | 'hosted-deployment' | 'project-runtime' | 'project-images' | 'deployment-preview' | 'harbor-change-preview' | 'system-configuration' | 'blueprint' | 'world'
 export type HarborLocation = {
   facility?: string; resource?: string; registry?: string; digest?: string; publication?: string
   zoom?: number; study?: 'studies' | 'construction'; launch?: string; berthTab?: 'history'
@@ -75,7 +98,7 @@ export function readWorkspaceLocation(): WorkspaceLocation {
   const defaultView = !view && !query.has('project') && !query.has('operation') ? 'applications' : 'project'
   const template = query.get('template')
   return conventionalLocation({
-    view: isConnectedView(view) || isPreviewView(view) || view === 'profile' || view === 'business-map' || view === 'system-configuration' || view === 'blueprint' || view === 'world' || view === 'marketplace' || view === 'access' || view === 'harbor-review' || view === 'hosted-deployment' || view === 'project-runtime' || view === 'project-images' || view === 'workshop' || view === 'releases' ? view
+    view: isConnectedView(view) || isPreviewView(view) || view === 'profile' || view === 'system-configuration' || view === 'blueprint' || view === 'world' || view === 'harbor-review' || view === 'hosted-deployment' || view === 'project-runtime' || view === 'project-images' || view === 'workshop' || view === 'releases' ? view
       : projectViews.find(item => item.view === view)?.view ?? sections.find(section => section.view === view)?.view ?? defaultView,
     ...((view === 'business-map' || isConnectedView(view)) && { mapLayer: mapLayers.find(layer => layer === query.get('mapLayer')) }),
     ...(view === 'environments' && { environmentList: readEnvironmentList(query) }),

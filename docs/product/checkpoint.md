@@ -14,6 +14,10 @@ A saved application can have settings without a default. **Applications → Envi
 
 `npm --prefix src/Web run test:e2e -- Sqlite --design-only` covers composing, editing, conflicts and the phone layout. The `--docker-environments` journey deploys the values of Staging and refuses Production. Not covered: Azure, which does not deploy composed applications yet, and SQL Server for these journeys. Their use on Azure follows, then the application file.
 
+## Shorter menu
+
+The header now has four areas: Build, Applications, Environments and Settings. They replace nine side-menu links and three header links. This is the first of three steps towards a [canvas-first composer](../reviews/shorter-menu/README.md). Service icons with the new canvas, and new Deploy and Operate screens, come next.
+
 ## Composing without a local runner
 
 A workspace without a local runner can now compose an application, inspect images, describe them in the image catalog, and save, reopen and revise versions. Before this, **Applications** showed only "Local Docker is unavailable", so a hosted workspace with a paired Linux server had no way to create a version for it. **Deploy** and **Operate** point to the web server when that feature is on and otherwise say that no target is connected. Pages that still need the runner say so.

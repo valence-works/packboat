@@ -41,7 +41,7 @@ export async function proveServer({owner,other,org,portalUrl,directory,docker,re
   assert.equal((await post('/server/register',{name:'test',domain:'apps.example.org'})).status(),409)
   await page.setViewportSize({width:1366,height:850})
   await page.goto(portalUrl+'/?view=environments&organization='+org)
-  await page.getByRole('link',{name:'Web server',exact:true}).click({timeout:14000})
+  await page.getByRole('navigation',{name:'Workspace',exact:true}).getByRole('link',{name:'Web server',exact:true}).click({timeout:14000})
   await page.getByLabel('Server name').fill('Harbor demo')
   await page.getByLabel('DNS zone').fill(zone)
   await screen('add')

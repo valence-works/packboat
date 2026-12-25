@@ -1,8 +1,9 @@
-import { useEffect, useState, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, type MouseEvent, type ReactNode } from 'react'
 import { Brand, EntityIcon } from '../design/Primitives'
+import type { EntityArtKey } from '../design/art/art'
 import { AppearanceControl } from '../AppearanceControl'
 import type { Organization, Project, Session } from '../api'
-import { isConnectedView, isProjectView, projectViews, sections, workspaceHref, type WorkspaceLocation, type WorkspaceView } from './navigation'
+import { areaOf, areas, isConnectedView, isProjectView, isWebServer, projectViews, sections, workspaceHref, type Area, type WorkspaceLocation, type WorkspaceView } from './navigation'
 
 export function AccountControls({ session }: { session?: Session | null }) {
   const name = session?.name || 'Account'
@@ -29,33 +30,40 @@ export function WorkspaceLink({ route, navigate, children, current, className }:
   return <a href={workspaceHref(route)} onClick={follow} className={className} aria-current={current ? 'page' : undefined}>{children}</a>
 }
 
-const sectionIcons = { projects: 'project', 'base-images': 'baseImage', packages: 'package', feeds: 'feed', registries: 'registry', applications: 'blueprint', resources: 'database', deployments: 'deployment', environments: 'environment', access: 'organization' } as const
-const projectNavigation = [...projectViews, { view: 'workshop', label: 'Build and publish' }, { view: 'releases', label: 'Releases' }] as const
+const settingIcons = { feeds: 'feed', 'base-images': 'baseImage', registries: 'registry', access: 'organization' } as const
+const projectNavigation = [projectViews[0], { view: 'packages', label: 'Packages' }, ...projectViews.slice(1),
+  { view: 'workshop', label: 'Build and publish' }, { view: 'releases', label: 'Releases' }] as const
+const sceneLabels: Partial<Record<WorkspaceView, string>> = { 'deployment-preview': 'Monitoring change', profile: 'Build plan', 'project-images': 'Published images',
+  'project-runtime': 'Local runtime', 'system-configuration': 'Environments and services', blueprint: 'Blueprint', 'hosted-deployment': 'Hosted deployment' }
 
 export function WorkspaceShell({ session, organization, organizations, project, route, navigate, children }: {
   session: Session; organization?: Organization; organizations: Organization[]; project?: Project;
   route: WorkspaceLocation; navigate: (next: WorkspaceLocation) => void; children: ReactNode
 }) {
-  const [menuOpen,setMenuOpen] = useState(false)
-  const inProject = route.view === 'profile' || isProjectView(route.view) || route.view === 'workshop' || route.view === 'releases'
-  const activeSection = inProject ? 'projects' : route.view === 'deployment-preview' ? 'deployments' : route.view
-  const sceneLabels: Partial<Record<WorkspaceView, string>> = { 'deployment-preview': 'Monitoring change', 'harbor-change-preview': 'Harbor construction preview', profile: 'Build plan', 'project-images':'Published images', 'project-runtime':'Local runtime', 'business-map': 'Business map', 'system-configuration': 'Environments and services', blueprint: 'Blueprint', marketplace: 'Application templates', 'hosted-deployment': 'Hosted deployment', access: 'Organization access' }
-  const label = (isConnectedView(route.view) ? 'Connected services' : sceneLabels[route.view])
-    ?? projectNavigation.find(item => item.view === route.view)?.label ?? sections.find(item => item.view === route.view)?.label ?? 'Projects'
+  const area = areaOf(route)
+  const inProject = !!project && (route.view === 'profile' || route.view === 'packages' || isProjectView(route.view) || route.view === 'workshop' || route.view === 'releases')
   const inProjectContext = inProject || route.view === 'project-runtime' || route.view === 'project-images' || route.view === 'hosted-deployment' || route.view === 'blueprint'
+  const label = isWebServer(route) ? 'Web server' : (isConnectedView(route.view) ? 'Connected services' : sceneLabels[route.view])
+    ?? projectNavigation.find(item => item.view === route.view)?.label ?? sections.find(item => item.view === route.view)?.label ?? 'Build'
   const pageTitle = [label, inProjectContext && project?.name, 'Packboat'].filter(Boolean).join(' · ')
   useEffect(() => {
     document.title = pageTitle
     return () => { document.title = 'Packboat' }
   }, [pageTitle])
   const canManageAccess = session.canProvisionOrganizations || organization?.role === 'Owner'
-  const inspectingRun = isConnectedView(route.view)
-  const inspectingResource = route.business?.node && ['business-map', 'releases'].includes(route.view)
-  const topLinks: {label: string; view: WorkspaceView; current: boolean}[] = [
-    {label:'Workbench',view:inspectingRun ? 'connected-services' : project ? inspectingResource ? 'releases' : 'project' : 'applications',current:inProject || route.view==='connected-services' || route.view==='deployment-preview' || route.view==='system-configuration' || sections.some(item => item.view === route.view)},
-    {label:'Business map',view:inspectingRun ? 'business-connected-services' : 'business-map',current:route.view==='business-map' || route.view==='business-connected-services'},
-    {label:'Marketplace',view:'marketplace',current:route.view==='marketplace'},
-  ]
+  const pages: { label: string; route: WorkspaceLocation; current: boolean; icon?: EntityArtKey }[] = sections
+    .filter(item => item.area === area && item.view !== 'packages' && (item.view === 'access' ? canManageAccess : organization))
+    .map(item => ({ label: item.label, route: navigateTo(item.view), current: item.view === route.view && !isWebServer(route),
+      icon: item.area === 'settings' ? settingIcons[item.view] : undefined }))
+  if (area === 'environments' && organization && session.webServers) pages.splice(2, 0, { label: 'Web server', current: isWebServer(route),
+    route: { view: 'applications', organization: organization.id, runtimeApplication: 'server' } })
+  const listed = pages.some(item => item.current)
+
+  function openArea(next: Area): WorkspaceLocation {
+    // Keep the recorded run when moving to its map.
+    if (next === 'environments' && isConnectedView(route.view) && area !== 'environments') return navigateTo('business-connected-services')
+    return navigateTo(next === 'settings' && !organization ? 'access' : sections.find(item => item.area === next)!.view)
+  }
   function navigateTo(view: WorkspaceView): WorkspaceLocation {
     if (isConnectedView(view)) return { ...route, view }
     if ((view === 'environments' || view === 'business-map') && view === route.view) return route
@@ -64,8 +72,7 @@ export function WorkspaceShell({ session, organization, organizations, project, 
   }
 
   function followSection(next: WorkspaceLocation) {
-    setMenuOpen(false)
-    if (next.view !== route.view || next.organization !== route.organization) {
+    if (next.view !== route.view || areaOf(next) !== area || next.organization !== route.organization) {
       document.getElementById('workspace-main')?.focus({ preventScroll: true })
     }
     navigate(next)
@@ -76,7 +83,7 @@ export function WorkspaceShell({ session, organization, organizations, project, 
     <header className="pb-masthead">
       <WorkspaceLink route={navigateTo(organization ? 'applications' : 'access')} navigate={followSection} className="pb-brand-link"><Brand/></WorkspaceLink>
       {organization && <nav aria-label="Packboat" className="pb-primary-nav">
-        {topLinks.map(item => <WorkspaceLink key={item.label} route={navigateTo(item.view)} current={item.current} navigate={followSection}>{item.label}</WorkspaceLink>)}
+        {areas.map(item => <WorkspaceLink key={item.id} route={openArea(item.id)} current={item.id === area} navigate={followSection}>{item.label}</WorkspaceLink>)}
       </nav>}
       <div className="pb-session">
         {organizations.length > 1 ? <select aria-label="Workspace organization" value={organization?.id ?? ''} onChange={event => followSection({ view:'applications', organization:event.target.value })}>
@@ -85,22 +92,18 @@ export function WorkspaceShell({ session, organization, organizations, project, 
         <AccountControls session={session}/>
       </div>
     </header>
-    <div className="pb-layout">
-      <nav className="pb-rail" aria-label="Workspace">
-        <button className="pb-menu-toggle" aria-expanded={menuOpen}
-          onClick={()=>setMenuOpen(open=>!open)}><span aria-hidden="true">{menuOpen?'×':'☰'}</span> Workspace menu</button>
-        {organization && sections.map(item => <WorkspaceLink key={item.view} className="pb-rail-link" route={navigateTo(item.view)}
-          navigate={followSection} current={activeSection === item.view}><EntityIcon kind={sectionIcons[item.view]} size={28}/><span>{item.label}</span></WorkspaceLink>)}
-        {canManageAccess && <WorkspaceLink className="pb-rail-link" route={navigateTo('access')} navigate={followSection}
-          current={activeSection === 'access'}><EntityIcon kind="organization" size={28}/><span>Organization access</span></WorkspaceLink>}
-      </nav>
+    <div className="pb-layout" data-area={area}>
+      {pages.length > 1 && <nav className="pb-pages" aria-label="Workspace">
+        {pages.map(item => <WorkspaceLink key={item.label} route={item.route} navigate={followSection} current={item.current}>
+          {item.icon && <EntityIcon kind={item.icon} size={28}/>}{item.label}</WorkspaceLink>)}
+      </nav>}
       <main className="pb-main" id="workspace-main" tabIndex={-1}>
-        <div className="pb-crumb" aria-label="Current location">
-          <span>Workspaces</span>{organization && <><i>/</i><WorkspaceLink route={navigateTo('projects')} navigate={followSection}>{organization.name}</WorkspaceLink></>}
+        {!listed && organization && <div className="pb-crumb" aria-label="Current location">
+          <WorkspaceLink route={openArea(area)} navigate={followSection}>{areas.find(item => item.id === area)!.label}</WorkspaceLink>
           {inProjectContext && project && <><i>/</i><span>{project.name}</span></>}
           <i>/</i><strong>{label}</strong>
-        </div>
-        {inProject && project && <nav aria-label="Project workspace" className="pb-project-tabs">
+        </div>}
+        {inProject && <nav aria-label="Service pages" className="pb-project-tabs">
           {projectNavigation.map(item => <WorkspaceLink key={item.view} navigate={navigate} current={item.view === route.view || (item.view === 'project' && route.view === 'profile')}
             route={item.view === 'project' && route.view === 'profile' ? { ...route, planSection: 'packages', packageQuery: undefined } : { ...navigateTo(item.view), operation: item.view === route.view ? route.operation : undefined }}>{item.label}</WorkspaceLink>)}
         </nav>}
