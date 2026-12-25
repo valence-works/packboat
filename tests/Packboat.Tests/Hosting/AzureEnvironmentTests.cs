@@ -161,7 +161,7 @@ public sealed class AzureEnvironmentStackTests : IAsyncLifetime
         azure.Refuse = "/managedEnvironments/";
         var (plan, first) = await stacks.PreviewAsync(Stack(), ct);
         var error = await Assert.ThrowsAsync<CloudOperationException>(() => stacks.ApplyAsync(Stack(), Guid.NewGuid(), plan, ct));
-        Assert.StartsWith("Container Apps environment could not be created.", error.Message);
+        Assert.StartsWith("Container Apps environment: ", error.Message);
         Assert.Contains("The simulated Azure refused this resource.", error.Message);
         var created = azure.Resources.Count;
         Assert.InRange(created, 1, first.NewResources!.Count - 1);
@@ -175,9 +175,10 @@ public sealed class AzureEnvironmentStackTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_stopped_worker_leaves_a_run_that_can_continue(bool samePlan)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task A_stopped_worker_leaves_a_run_that_can_continue(bool samePlan, bool failsAgain)
     {
         var ct = TestContext.Current.CancellationToken;
         azure.Creation = "InProgress";
@@ -193,6 +194,12 @@ public sealed class AzureEnvironmentStackTests : IAsyncLifetime
         foreach (var row in azure.Resources.Values.Where(row => (string?)row["properties"]?["provisioningState"] == "InProgress"))
             row["properties"]!["provisioningState"] = "Succeeded";
         azure.Creation = "Succeeded";
+        if (failsAgain)
+        {
+            azure.Unreadable = true;
+            Assert.Contains("doesn't let you read this", (await Assert.ThrowsAsync<CloudOperationException>(() => stacks.PreviewAsync(Stack(), ct))).Message);
+            azure.Unreadable = false;
+        }
         if (samePlan) await stacks.ApplyAsync(Stack(), operation, plan, ct);
         else await RunAsync(ct);
         Assert.Equal(summary.NewResources!.Count, azure.Resources.Count);

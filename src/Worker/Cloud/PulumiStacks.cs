@@ -29,7 +29,8 @@ internal sealed class PulumiStacks(IConfiguration configuration)
         {
             using var stack = await StackAsync(definition, directory.FullName, ct);
             // An interrupted run leaves creations behind that Pulumi started but never saw finish.
-            if (Pending(await ExportAsync(stack, ct)).Length > 0) await RefreshAsync(definition, stack, ct);
+            var state = await ExportAsync(stack, ct);
+            if (Pending(state).Length > 0 || Unread(definition, state).Length > 0) await RefreshAsync(definition, stack, ct);
             var planPath = Path.Combine(directory.FullName, "preview.json");
             var resources = new List<CloudPreviewResource>();
             var preview = await RunAsync(definition, report => stack.PreviewAsync(new PreviewOptions
@@ -106,8 +107,7 @@ internal sealed class PulumiStacks(IConfiguration configuration)
         // Without earlier outputs to compare with, a refresh takes every default that the cloud filled in for something the
         // program asked for, and the next plan would want to remove them. Put back what the program did ask for. A shutdown
         // doesn't stop this, because after a crash right here only an administrator can repair the state.
-        var requested = Resources(state).OfType<JsonNode>().Where(item => item["outputs"] is null && Resource(definition, (string)item["urn"]!) is not null)
-            .ToDictionary(item => (string)item["urn"]!, item => item["inputs"]);
+        var requested = Unread(definition, state).ToDictionary(item => (string)item["urn"]!, item => item["inputs"]);
         if (requested.Count == 0) return;
         state = await ExportAsync(stack, CancellationToken.None);
         foreach (var resource in Resources(state).OfType<JsonNode>())
@@ -128,6 +128,10 @@ internal sealed class PulumiStacks(IConfiguration configuration)
 
     private static Task ImportAsync(WorkspaceStack stack, JsonNode state, CancellationToken ct) =>
         stack.ImportStackAsync(StackDeployment.FromJsonString(state.ToJsonString()), ct);
+
+    /// <summary>Resources that were recorded after an interruption but never read from the cloud, also when that refresh failed.</summary>
+    private static JsonNode[] Unread(PulumiStack definition, JsonNode state) => Resources(state).OfType<JsonNode>()
+        .Where(item => item["outputs"] is null && Resource(definition, (string)item["urn"]!) is not null).ToArray();
 
     private static JsonArray Resources(JsonNode state) => state["deployment"]?["resources"] as JsonArray ?? [];
 
@@ -159,7 +163,7 @@ internal sealed class PulumiStacks(IConfiguration configuration)
                 throw new CloudOperationException($"The infrastructure of this {definition.Subject} changed after the plan was made. Request a new plan.");
             // The engine also complains about everything that depended on the failed resource.
             if (messages.FirstOrDefault(item => !item.Text.StartsWith("expected resource operations", StringComparison.Ordinal)) is not { Urn: { } failed } first) throw;
-            throw new CloudOperationException($"{Resource(definition, failed)?.Kind ?? "A resource"} could not be created. {first.Text}");
+            throw new CloudOperationException($"{Resource(definition, failed)?.Kind ?? "A resource"}: {first.Text}");
         }
     }
 
