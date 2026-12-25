@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace Packboat.Cli;
 
 /// <summary>What the database knows about in Azure. An application is the ID of its environment and its own.</summary>
-internal sealed record KnownInAzure(string[] Environments, string[] Applications, string[] Registries);
+internal sealed record KnownInAzure(string[] Environments, string[] Databases, string[] Applications, string[] Registries);
 
 internal static class AzureCommand
 {
@@ -11,12 +11,11 @@ internal static class AzureCommand
 
     public static async Task ConnectAsync(string? given, CancellationToken ct)
     {
-        var (only, installation) = await Installation.ChangeAsync(finished: true, ct);
-        using var _ = only;
-        var connections = new AzureConnections(installation);
-        if (given is null && !Console.IsInputRedirected) Console.WriteLine(Instructions(PublicAddress.From(installation.Settings).Name, connections.All));
+        // The questions come before the lock, because making a login can take a while and a backup shouldn't wait for that.
+        var connections = new AzureConnections(Installation.Require());
+        if (given is null && !Console.IsInputRedirected) Console.WriteLine(Instructions(PublicAddress.From(Installation.Require().Settings).Name, connections.All));
         var login = Questions.Ask(given, "--login", "Login:", AzureLogin.Parse);
-        var existing = connections.Existing(login);
+        connections.Existing(login);
         var secret = Questions.Secret(SecretVariable, "Secret:");
 
         Console.WriteLine("Trying the login");
@@ -24,14 +23,30 @@ internal static class AzureCommand
         var account = new AzureAccount(http, login, secret);
         var (principal, region) = await WaitAsync(async () => (await account.SignInAsync(ct), await account.CheckAsync(ct)), ct);
 
+        var (only, installation) = await Installation.ChangeAsync(finished: true, ct);
+        using var _ = only;
+        connections = new AzureConnections(installation);
+        var existing = connections.Existing(login);
         var compose = new Compose(installation);
         if (existing is not null) connections.Renew(existing, secret);
         else connections.Add(login, secret, principal, region, (await compose.ChangeDatabaseAsync("organization", null, ct)).Trim());
-        connections.Save();
-        await compose.StartAsync(ct);
+        // A new login restarts the worker, and that must not cut off a deployment.
+        var worker = new Worker(compose);
+        try
+        {
+            await worker.StopAsync(ct);
+            connections.Save();
+            await compose.StartAsync(ct);
+        }
+        catch
+        {
+            await worker.ResumeAsync();
+            throw;
+        }
         Console.WriteLine(existing is null
             ? $"\nPackboat can now work in the resource group {login.Group} ({region}). Create a registry under Settings and an environment under Environments."
             : $"\nPackboat now uses the new secret for the resource group {login.Group}.");
+        await ReportUnknownAsync(installation, ct);
     }
 
     /// <summary>Someone who just made the login would otherwise see an error that solves itself.</summary>
@@ -80,13 +95,13 @@ internal static class AzureCommand
             {
                 await account.SignInAsync(ct);
                 if (Unknown(await account.ListAsync(ct), known) is not { Length: > 0 } unknown) continue;
-                Console.WriteLine($"\nThe resource group {connection.Login.Group} in Azure has more than this backup knows about:");
+                Console.WriteLine($"\nThe resource group {connection.Login.Group} in Azure has more than this Packboat knows about:");
                 foreach (var line in unknown) Console.WriteLine($"  {line}");
-                Console.WriteLine("Packboat doesn't manage these any more, and they keep running and costing money. Look at them in the Azure portal, and delete there what you don't need.");
+                Console.WriteLine("Packboat doesn't manage these. They keep running and costing money. They were made after the backup that was restored, or by another Packboat. Look at them in the Azure portal, and delete there what you don't need. Everything of one environment has the same tag packboat-environment.");
             }
             catch (AzureException error)
             {
-                Console.WriteLine($"\nWarning: couldn't compare this backup with the resource group {connection.Login.Group}. {error.Message}\nTo give Packboat a login that works, run: sudo packboat azure connect");
+                Console.WriteLine($"\nWarning: couldn't compare Packboat with the resource group {connection.Login.Group}. {error.Message}\nTo give Packboat a login that works, run: sudo packboat azure connect");
             }
         }
     }
@@ -97,6 +112,7 @@ internal static class AzureCommand
         return resource.Type.ToLowerInvariant() switch
         {
             "microsoft.app/managedenvironments" when environment is not null && !known.Environments.Contains(environment) => $"environment {resource.Name}",
+            "microsoft.dbforpostgresql/flexibleservers" when environment is not null && !known.Databases.Contains(environment) => $"PostgreSQL server {resource.Name}",
             "microsoft.app/containerapps" when resource.Tag("packboat-application") is { } application && !known.Applications.Contains($"{environment}/{application}") =>
                 $"application service {resource.Name}",
             "microsoft.containerregistry/registries" when resource.Tag("managed-by") == "packboat" && !known.Registries.Contains(resource.Name) => $"container registry {resource.Name}",

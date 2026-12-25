@@ -66,11 +66,11 @@ internal static class InstallCommand
         _ => throw new CommandException("Enter yes or no. With no, something like Tailscale Serve has to supply HTTPS.")
     });
 
-    public static async Task RequireMachineAsync(int[] ports, Installation installation, CancellationToken ct)
+    public static async Task RequireMachineAsync(int[] ports, Installation installation, CancellationToken ct, int disk = 20)
     {
         var machine = await Machine.InspectAsync(installation.Folder, ports, ct);
-        if (machine.Problems().ToArray() is { Length: > 0 } problems)
-            throw new CommandException("Packboat can't be installed yet:\n" + string.Concat(problems.Select(problem => $"  - {problem}\n")).TrimEnd());
+        if (machine.Problems(disk).ToArray() is { Length: > 0 } problems)
+            throw new CommandException("This server isn't ready yet:\n" + string.Concat(problems.Select(problem => $"  - {problem}\n")).TrimEnd());
         foreach (var warning in machine.Warnings()) Console.WriteLine("Warning: " + warning);
     }
 }

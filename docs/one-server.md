@@ -78,7 +78,7 @@ The command manages the installation only. Applications are managed in the brows
 2. It stops Packboat, copies its databases on the server itself, and starts the new release. That usually takes one or two minutes. Your applications in Azure keep running.
 3. If the new release doesn't start, the current one comes back with that copy, so nothing is lost.
 
-If the server stops in the middle of this, run `sudo packboat update` again. It first goes back to how it was before the update.
+If the server stops in the middle of this, run `sudo packboat update` again. It goes back to how it was before the update, or finishes the update when the new release had already started. If the new release can't start then, `sudo packboat update --go-back` brings back the old one. What changed in Packboat since the update is lost then, so that is never done without asking you.
 
 An update replaces `compose.yaml`, `Caddyfile` and `realm.json`. A release can't go back to an older one later, because older ones can't read its data. For that, restore a backup from before the update. Updates of Ubuntu and Docker are up to you.
 

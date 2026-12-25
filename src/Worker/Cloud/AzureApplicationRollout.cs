@@ -201,18 +201,20 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
     }
 
     /// <summary>Azure pulls the image before it accepts an app, and new access to a registry takes a moment to work.</summary>
+    /// <param name="change">Returns why Azure could not finish what it had accepted, or null.</param>
     private async Task<string?> WhenPullWorksAsync(Func<Task<string?>> change, CancellationToken ct)
     {
         while (true)
         {
-            try { return await change(); }
-            catch (CloudOperationException error) when (error.Message.Contains("UNAUTHORIZED", StringComparison.OrdinalIgnoreCase) || error.Message.Contains("unable to pull", StringComparison.OrdinalIgnoreCase))
-            {
-                if (registries.Refused is { } name)
-                    throw new CloudOperationException($"This environment has no pull access to {name}, and Packboat’s Azure login may not give it. Give the login the role for that, or give the access in Azure.", error);
-                if (registries.Since is not { } since || pace.Clock.GetUtcNow() > since + pace.Patience) throw;
-                await Task.Delay(pace.Interval, ct);
-            }
+            string? refusal;
+            CloudOperationException? error = null;
+            try { refusal = await change(); }
+            catch (CloudOperationException caught) { (error, refusal) = (caught, caught.Message); }
+            var pull = refusal?.Contains("UNAUTHORIZED", StringComparison.OrdinalIgnoreCase) == true || refusal?.Contains("unable to pull", StringComparison.OrdinalIgnoreCase) == true;
+            if (pull && registries.Refused is { } name)
+                throw new CloudOperationException($"This environment has no pull access to {name}, and Packboat’s Azure login may not give it. Give the login the role for that, or give the access in Azure.", error);
+            if (!pull || registries.Since is not { } since || pace.Clock.GetUtcNow() > since + pace.Patience) return error is null ? refusal : throw error;
+            await Task.Delay(pace.Interval, ct);
         }
     }
 

@@ -48,7 +48,9 @@ var connect = new Command("connect", "Let Packboat work in a resource group in A
 connect.SetAction((input, ct) => AzureCommand.ConnectAsync(input.GetValue(login), ct));
 
 var update = new Command("update", "Install the newest release. When it doesn't start, the current one comes back with its data.");
-update.SetAction((_, ct) => UpdateCommand.RunAsync(ct));
+var goBack = new Option<bool>("--go-back") { Description = "Gives up an update that was interrupted, and brings back the release and the data from before it" };
+update.Add(goBack);
+update.SetAction((input, ct) => UpdateCommand.RunAsync(input.GetValue(goBack), ct));
 
 var root = new RootCommand("Installs and maintains Packboat on one server. Applications are managed in Packboat itself.")
     { install, new Command("azure", "Manage the access to Azure") { connect }, status, new Command("user", "Manage who can sign in") { add, reset }, move, backup, restore, update };
@@ -57,6 +59,10 @@ using var closed = new CancellationTokenSource();
 using var hangup = PosixSignalRegistration.Create(PosixSignal.SIGHUP, signal =>
 {
     signal.Cancel = true;
+    // Writing to a terminal that is gone is an error, and that would stop what still has to be done.
+    Shell.HasTerminal = false;
+    Console.SetOut(TextWriter.Null);
+    Console.SetError(TextWriter.Null);
     closed.Cancel();
 });
 try { return await root.Parse(args).InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false, ProcessTerminationTimeout = TimeSpan.FromMinutes(10) }, closed.Token); }

@@ -10,55 +10,64 @@ internal static class UpdateCommand
 {
     private const string Releases = "https://github.com/valence-works/packboat/releases";
 
-    public static async Task<int> RunAsync(CancellationToken ct)
+    /// <param name="goBack">Gives up an update that was interrupted.</param>
+    public static async Task RunAsync(bool goBack, CancellationToken ct)
     {
-        var installed = Installation.Require();
-        if (!installed.Updating && !Newer(Installation.Version, installed.Settings["PACKBOAT_VERSION"]))
+        var current = Installation.Require();
+        var version = current.Settings["PACKBOAT_VERSION"];
+        // An update that was interrupted can leave an older command here. The one of the newer release knows how to finish.
+        if (!goBack && StatusCommand.Newer(version, Installation.Version))
         {
-            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
-            http.DefaultRequestHeaders.Add("User-Agent", "packboat");
-            var newest = await StatusCommand.NewestAsync(http, ct) ?? throw new CommandException($"Couldn't find the newest release. This server has to reach {Releases}");
-            if (Newer(newest, installed.Settings["PACKBOAT_VERSION"]))
-            {
-                var command = await DownloadAsync(http, newest, installed.Folder, ct);
-                // It stops by itself after Ctrl+C, because it may have to go back first.
-                var worked = await Shell.ShowAsync(command, ["update"], installed.Folder, CancellationToken.None);
-                Directory.Delete(Path.GetDirectoryName(command)!, recursive: true);
-                return worked ? 0 : 1;
-            }
-            // An update that stopped at its very end left the old command here.
-            if (Installation.Version == installed.Settings["PACKBOAT_VERSION"]) await Machine.InstallCommandAsync(ct);
-            Console.WriteLine($"Packboat {installed.Settings["PACKBOAT_VERSION"]} is the newest release.");
-            return 0;
+            await HandOverAsync(version, current, ct);
+            return;
+        }
+        if (goBack && !current.Updating) throw new CommandException("There is no unfinished update. To go back to an older release, restore a backup from before the update.");
+        if (!current.Updating && !StatusCommand.Newer(Installation.Version, version))
+        {
+            await Machine.InstallCommandAsync(ct);
+            var newest = await StatusCommand.NewestAsync(ct) ?? throw new CommandException("Couldn't find the newest release. This server has to reach api.github.com");
+            if (StatusCommand.Newer(newest, version)) await HandOverAsync(newest, current, ct);
+            else Console.WriteLine($"Packboat {version} is the newest release.");
+            return;
         }
 
         var (only, installation) = await Installation.ChangeAsync(finished: true, ct, updating: true);
         using var _ = only;
         if (installation.Updating)
         {
-            Console.WriteLine("An earlier update didn't finish.");
-            await new Update(installation).GoBackAsync();
-            Console.WriteLine("To try the update again, run: sudo packboat update");
-            return 1;
+            await new Update(installation).ContinueAsync(goBack, ct);
+            return;
         }
-        var before = installation.Settings["PACKBOAT_VERSION"];
-        if (!Newer(Installation.Version, before)) return 0;
-        await InstallCommand.RequireMachineAsync([], installation, ct);
-        Console.WriteLine($"Updating Packboat from {before} to {Installation.Version}");
+        version = installation.Settings["PACKBOAT_VERSION"];
+        if (!StatusCommand.Newer(Installation.Version, version)) return;
+        await InstallCommand.RequireMachineAsync([], installation, ct, disk: 5);
+        Console.WriteLine($"Updating Packboat from {version} to {Installation.Version}");
         var backup = new Backup(installation);
         if (backup.Place is null) Console.WriteLine("Warning: there are no backups. An update that doesn't start is undone, but nothing helps when this server breaks.");
-        else await backup.RunAsync(ct);
+        else
+        {
+            // An earlier attempt can have stopped right after it turned everything off.
+            await new Compose(installation).StartAsync(ct, "keycloak-database");
+            await backup.RunAsync(ct);
+        }
         await new Update(installation).RunAsync(ct);
-        await BackupCommand.RefreshAsync(installation, ct);
         Console.WriteLine($"\nPackboat {Installation.Version} works.");
-        return 0;
     }
 
-    private static bool Newer(string available, string installed) => StatusCommand.Newer(available, installed);
+    /// <summary>Lets the command of another release do its own update.</summary>
+    private static async Task HandOverAsync(string version, Installation installation, CancellationToken ct)
+    {
+        var command = await DownloadAsync(version, installation.Folder, ct);
+        // It stops by itself after Ctrl+C, because it may have to go back first.
+        var worked = await Shell.ShowAsync(command, ["update"], installation.Folder, CancellationToken.None);
+        Directory.Delete(Path.GetDirectoryName(command)!, recursive: true);
+        if (!worked) throw new CommandException($"Packboat {version} was not installed.");
+    }
 
-    private static async Task<string> DownloadAsync(HttpClient http, string version, string folder, CancellationToken ct)
+    private static async Task<string> DownloadAsync(string version, string folder, CancellationToken ct)
     {
         Console.WriteLine($"Downloading Packboat {version}");
+        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
         var target = Path.Combine(Directory.CreateDirectory(Path.Combine(folder, "update", "command"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute).FullName, "packboat");
         try
         {

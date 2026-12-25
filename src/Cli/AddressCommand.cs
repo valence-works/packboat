@@ -16,7 +16,8 @@ internal static class AddressCommand
         var compose = new Compose(installation);
         try
         {
-            await compose.StopAsync(ct, "caddy", "portal", "worker");
+            await new Worker(compose).StopAsync(ct);
+            await compose.StopAsync(ct, "caddy", "portal");
             await compose.StartAsync(ct, "keycloak");
             await new SignIn(compose).MoveAsync(address, ct);
             await compose.ChangeDatabaseAsync("move-members", null, ct);

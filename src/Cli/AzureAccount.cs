@@ -57,6 +57,8 @@ internal sealed class AzureAccount(HttpClient http, AzureLogin login, string sec
         {
             // Such as "AADSTS7000222: The provided client secret keys for app '...' are expired. Visit ... Trace ID: ...".
             var reason = Text(body, "error_description")?.Split('\n', '\r')[0].Split(" Trace ID")[0] ?? $"HTTP {(int)status}";
+            if (reason.StartsWith("AADSTS7000215", StringComparison.Ordinal)) reason += " If you made this secret just now, try again in a minute.";
+            if (reason.StartsWith("AADSTS7000222", StringComparison.Ordinal)) reason += " To renew the login, run: sudo packboat azure connect";
             throw new AzureException($"Azure doesn't accept the login. {reason}", early: reason.StartsWith("AADSTS700016", StringComparison.Ordinal));
         }
         token = Text(body, "access_token") ?? throw new AzureException("Azure returned no access token.");

@@ -207,6 +207,19 @@ try {
     console.log('The hourly backup works.')
   }
 
+  // Runs a command, and kills it as soon as something is the case.
+  const killed = async (name, when) => {
+    const [program, ...args] = [...sudo, command, name]
+    const running = spawn(program, args, { stdio: 'ignore' })
+    const ended = new Promise(resolve => running.on('exit', resolve))
+    while (!when()) {
+      assert.equal(running.exitCode, null, `packboat ${name} ended by itself`)
+      await setTimeout(200)
+    }
+    root('pkill', '-KILL', '-x', 'packboat')
+    await ended
+  }
+
   // A release that doesn't start gives way to the one before it. The images of an older release are the same ones under another name.
   const settings = () => root('cat', base + '/.env')
   const version = /^PACKBOAT_VERSION=(.+)$/m.exec(settings())[1]
@@ -223,7 +236,16 @@ try {
   assert.match(settings(), /^PACKBOAT_VERSION=0\.0\.0$/m)
   packboat('status')
   run('docker', ['tag', image('portal', 'kept'), image('portal', version)])
-  assert.match(packboat('update'), new RegExp(`Packboat ${version.replaceAll('.', '\\.')} works`))
+  // The server stops while the new release starts. Only a person can decide to go back then.
+  await killed('update', () => settings().includes(`PACKBOAT_VERSION=${version}`))
+  assert.match(packboat('update', '--go-back'), /Packboat 0\.0\.0 works again/)
+  packboat('status')
+  const works = new RegExp(`Packboat ${version.replaceAll('.', '\\.')} works`)
+  assert.match(packboat('update'), works)
+  assert.match(refused('update', '--go-back'), /There is no unfinished update/)
+  older()
+  await killed('update', () => settings().includes(`PACKBOAT_VERSION=${version}`))
+  assert.match(packboat('update'), /Finishing the update to Packboat/)
   packboat('status')
   await visit(address, async page => {
     await returnVisit(page, owner.email, owner.password, owner.secret)
@@ -232,10 +254,7 @@ try {
   console.log('An update that fails is undone, and one that works keeps everything.')
 
   // A backup that is killed halfway leaves the worker off, and the next one repairs everything.
-  const killed = spawn([...sudo, command][0], [...sudo, command, 'backup'].slice(1), { stdio: 'ignore' })
-  while (compose('ps', 'worker', '--quiet').trim()) await setTimeout(200)
-  root('pkill', '-KILL', '-x', 'packboat')
-  await new Promise(resolve => killed.exitCode === null && killed.signalCode === null ? killed.on('exit', resolve) : resolve())
+  await killed('backup', () => !compose('ps', 'worker', '--quiet').trim())
   packboat('backup')
   packboat('status')
 
@@ -268,7 +287,7 @@ try {
   process.env.PACKBOAT_RECOVERY_KEY = 'wrong'
   assert.match(refused(...restore), /doesn't belong to these backups/)
   process.env.PACKBOAT_RECOVERY_KEY = recoveryKey
-  assert.match(packboat(...restore), /couldn't compare this backup with the resource group test-group/)
+  assert.match(packboat(...restore), /couldn't compare Packboat with the resource group test-group/)
   assert.match(refused(...restore), /already a Packboat/)
   await visit(address, async page => {
     await returnVisit(page, owner.email, owner.password, owner.secret)

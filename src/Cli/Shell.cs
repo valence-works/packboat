@@ -35,9 +35,12 @@ internal static class Shell
         return (process.ExitCode, await output, await error);
     }
 
+    public static bool HasTerminal { get; set; } = true;
+
     /// <summary>Runs a program that reports its progress on the screen.</summary>
     public static async Task<bool> ShowAsync(string program, string[] arguments, string folder, CancellationToken ct)
     {
+        if (!HasTerminal) return await RunAsync(program, arguments, folder, null, null, ct) is { ExitCode: 0 };
         using var process = Start(program, arguments, folder, _ => { });
         await WaitAsync(process, ct);
         return process.ExitCode == 0;
@@ -48,7 +51,7 @@ internal static class Shell
         var start = new ProcessStartInfo(program) { UseShellExecute = false, WorkingDirectory = folder ?? "" };
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
         // Compose prefers these over .env.
-        foreach (var name in start.Environment.Keys.Where(name => name.StartsWith("PACKBOAT_", StringComparison.Ordinal) || name.StartsWith("COMPOSE_", StringComparison.Ordinal)).ToArray())
+        foreach (var name in start.Environment.Keys.Where(name => name.StartsWith("PACKBOAT_", StringComparison.Ordinal) && name != Installation.HomeVariable || name.StartsWith("COMPOSE_", StringComparison.Ordinal)).ToArray())
             start.Environment.Remove(name);
         configure(start);
         try { return Process.Start(start)!; }

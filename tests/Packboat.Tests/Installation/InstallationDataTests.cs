@@ -41,6 +41,7 @@ public sealed class InstallationDataTests : IAsyncLifetime
         db.AddRange(
             new ServiceEnvironment { Id = known, OrganizationId = organization, Name = "Production", NameKey = "production", ExecutionTargetId = AzureEnvironment.TargetId(known) },
             new ServiceEnvironment { Id = Guid.NewGuid(), OrganizationId = organization, Name = "Laptop", NameKey = "laptop" },
+            Done(CloudOperationKind.Environment, new EnvironmentProvisionInput("Production", known, true)),
             Done(CloudOperationKind.Registry, new RegistryProvisionInput("Images", "acmeimages")),
             Done(CloudOperationKind.Application, new AzureApplicationInput(application, known, "Shop", AzureApplicationAction.Remove, null, null)),
             Done(CloudOperationKind.Application, new AzureApplicationInput(lost, known, "Blog", AzureApplicationAction.Remove, null, null), CloudOperationStatus.Failed));
@@ -48,6 +49,7 @@ public sealed class InstallationDataTests : IAsyncLifetime
 
         var found = await InstallationData.ListCloudAsync(db, Stop);
         Assert.Equal([known], found.Environments);
+        Assert.Equal([known], found.Databases);
         Assert.Equal([$"{known}/{application}"], found.Applications);
         Assert.Equal(["acmeimages"], found.Registries);
 

@@ -172,7 +172,7 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
     private async Task<HttpResponseMessage> AdmitAsync(HttpRequestMessage request, string path, CancellationToken ct)
     {
         if (Registry is null) return new(HttpStatusCode.NotFound);
-        if (path.EndsWith("/registries/shop", StringComparison.Ordinal)) return Json(new JsonObject { ["properties"] = new JsonObject { ["roleAssignmentMode"] = Registry } });
+        if (path.EndsWith("/registries/shop", StringComparison.Ordinal)) return Json(new JsonObject { ["properties"] = new JsonObject { ["roleAssignmentMode"] = Registry, ["loginServer"] = "shop.azurecr.io" } });
         if (request.Method != HttpMethod.Put) return Json(new JsonObject { ["value"] = new JsonArray([.. Access.Select(row => row.DeepClone())]) });
         if (!MayGiveAccess) return new(HttpStatusCode.Forbidden);
         var given = (await request.Content!.ReadFromJsonAsync<JsonObject>(ct))!;

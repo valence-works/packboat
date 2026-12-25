@@ -57,7 +57,7 @@ internal sealed class Restic(string folder, BackupPlace place, string recoveryKe
         await RequireAsync(["forget", "--quiet", "--host", Host, "--tag", Unfinished, "--unsafe-allow-remove-all"], ct);
         await RequireAsync(["backup", "--quiet", "--host", Host, "--tag", Unfinished,
             // Built images are large and can be built again. The others only exist while an image is being built.
-            .. new[] { "verified-image.tar", "checked-image.tar", "*.tmp", "dependency-cache", "prepare-" + new string('?', 32) }.SelectMany(name => new[] { "--exclude", name }),
+            .. new[] { "verified-image.tar", "checked-image.tar", "*.oci.tar", "*.tmp", "dependency-cache", "prepare-" + new string('?', 32) }.SelectMany(name => new[] { "--exclude", name }),
             "/source"], ct, folders.SelectMany(row => new[] { "--volume", $"{row.Value}:/source/{row.Key}:ro" }).ToArray());
         await RequireAsync(["tag", "--quiet", "--host", Host, "--tag", Unfinished, "--set", "packboat-" + version], ct);
     }

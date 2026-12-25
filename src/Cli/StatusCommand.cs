@@ -10,9 +10,7 @@ internal static class StatusCommand
     {
         var installation = Installation.Require();
         var address = PublicAddress.From(installation.Settings);
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
-        http.DefaultRequestHeaders.Add("User-Agent", "packboat");
-        var newest = NewestAsync(http, ct);
+        var newest = NewestAsync(ct);
         var azure = AzureCommand.StateAsync(installation, ct);
         var problem = await address.ProblemAsync(ct);
         var services = await new Compose(installation).StateAsync(ct);
@@ -31,7 +29,7 @@ internal static class StatusCommand
         Console.WriteLine($"  {"last backup",-18} {(backup?.LastUtc is { } last ? $"{last:yyyy-MM-dd HH:mm} UTC at {backup.Place}" : "never")}{(backup?.Late ?? true ? ". Run: sudo packboat backup" : "")}");
         if (backup?.Damaged == true) Console.WriteLine($"  {"",-18} The check of the backups failed. To see why, run: sudo packboat backup");
         foreach (var (group, trouble) in await azure)
-            Console.WriteLine($"  {"Azure",-18} {(trouble is null ? $"signed in to the resource group {group}" : $"{group}: {trouble} To renew the login, run: sudo packboat azure connect")}");
+            Console.WriteLine($"  {"Azure",-18} {(trouble is null ? $"signed in to the resource group {group}" : $"{group}: {trouble}")}");
         Console.WriteLine($"  {"free disk space",-18} {Machine.FreeDisk(installation.Folder)} GB");
         Console.WriteLine(await newest switch
         {
@@ -44,8 +42,10 @@ internal static class StatusCommand
 
     internal static bool Newer(string available, string installed) => Machine.ParseVersion(available) > Machine.ParseVersion(installed);
 
-    public static async Task<string?> NewestAsync(HttpClient http, CancellationToken ct)
+    public static async Task<string?> NewestAsync(CancellationToken ct)
     {
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+        http.DefaultRequestHeaders.Add("User-Agent", "packboat");
         try { return (await http.GetFromJsonAsync<JsonElement>("https://api.github.com/repos/valence-works/packboat/releases/latest", ct)).GetProperty("tag_name").GetString()?.TrimStart('v'); }
         catch (Exception error) when (error is HttpRequestException or JsonException or KeyNotFoundException or TaskCanceledException && !ct.IsCancellationRequested) { return null; }
     }

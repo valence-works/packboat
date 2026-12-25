@@ -12,8 +12,9 @@ internal sealed class Installation
     private static readonly string[] OtherFolders = ["caddy", "keycloak"];
 
     public static string Version { get; } = typeof(Installation).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
-    private static string Home => Environment.GetEnvironmentVariable("PACKBOAT_HOME") ?? "/opt/packboat";
+    private static string Home => Environment.GetEnvironmentVariable(HomeVariable) ?? "/opt/packboat";
 
+    public const string HomeVariable = "PACKBOAT_HOME";
     public const string SettingsFile = ".env", OverrideFile = "compose.override.yaml";
     /// <summary>In .env while a restore is going on. It says that the data here can be thrown away.</summary>
     public const string Restoring = "PACKBOAT_RESTORING";
@@ -84,7 +85,13 @@ internal sealed class Installation
 
         Directory.CreateDirectory(Folder);
         Save();
-        foreach (var name in Files) await File.WriteAllTextAsync(Path.Combine(Folder, name), Read(name), ct);
+        foreach (var name in Files)
+        {
+            // In one step, so an interruption never leaves half a file.
+            var target = Path.Combine(Folder, name);
+            await File.WriteAllTextAsync(target + ".new", Read(name), ct);
+            File.Move(target + ".new", target, overwrite: true);
+        }
         CreateDataFolder();
         foreach (var name in AppFolders.Concat(OtherFolders)) Directory.CreateDirectory(Data(name));
         Backup.CreateFolders(Folder);
