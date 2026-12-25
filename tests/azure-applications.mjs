@@ -42,7 +42,7 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
     { name: 'cache', image, port: 6379, path: null, settings: [], restart: 'always' }],
     connections: [{ consumer: 'web', provider: 'cache', variable: 'CACHE_ADDRESS', format: 'host-port', port: 6379 }] })
   const stored = definition => ({ ...definition, resources: [{ name: 'store', kind: 'postgresql' }], connections: [...definition.connections,
-    { consumer: 'web', provider: 'store', variable: 'DB_HOST', format: 'host', port: null, binding: { prefix: 'DB_', scope: 'main' } }] })
+    { consumer: 'web', provider: 'store', variable: 'DB_HOST', format: 'host', port: null, binding: { prefix: 'DB_', scope: 'main', connectionString: 'Site__Connection' } }] })
   let parent
   const save = async definition => parent = (await body(await post(owner, root + '/applications/definitions', { definition, parent }))).reference
   const v1 = await save(shop())
@@ -149,6 +149,7 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   const updated = (await sent()).at(-1).release.services[1]
   assert.deepEqual(updated.variables.filter(item => item.name.startsWith('DB_')).map(item => item.name), ['DB_HOST', 'DB_DATABASE', 'DB_USER'])
   assert.match(updated.secrets.find(item => item.name === 'DB_PASSWORD').id, /\/secrets\/.+\/[0-9a-f]{32}$/, 'Packboat makes the password itself')
+  assert.match(updated.secrets.find(item => item.name === 'Site__Connection').id, /\/secrets\/.+\/[0-9a-f]{32}$/)
 
   // An unhealthy version leaves the old one serving and says which service failed.
   await open(`azure-${broken.id}-${broken.version}`)

@@ -12,6 +12,7 @@ public sealed record KubernetesGrant(Guid Id, DefinitionReference Definition, st
         Definition is { Version: > 0 } && Definition.Id != Guid.Empty && Image is not null &&
         ContainerSettings.ValidService(Consumer) && ContainerSettings.ValidService(Requirement) &&
         DatabaseProviders.Find(Kind) is not null && Binding is not null && new ResourceBinding(Binding.Scope, Binding.Prefix).ValidInput() &&
+        (Binding.ConnectionString is null || Kind == DatabaseProviders.Postgres.Id && ContainerSettings.ValidKey(Binding.ConnectionString)) &&
         Access is "read" or "readWrite" && Host is { Length: > 0 and <= 63 } &&
         Regex.IsMatch(Host, @"\A[a-z](?:[a-z0-9-]*[a-z0-9])?\z") && ServiceVersion is { Length: > 0 and <= 128 };
 

@@ -69,6 +69,10 @@ internal static class Workload
             foreach (var key in new[] { "USER", "PASSWORD", "DATABASE" })
                 env.Add(new JsonObject { ["name"] = prefix + key, ["valueFrom"] = new JsonObject {
                     ["secretKeyRef"] = new JsonObject { ["name"] = $"pb-binding-{grant.Id:N}", ["key"] = key } } });
+            // Kubernetes fills in the values of the variables above it.
+            if (grant.Binding.ConnectionString is { } whole)
+                env.Add(new JsonObject { ["name"] = whole, ["value"] = ResourceBinding.PostgresConnection(
+                    $"$({prefix}HOST)", $"$({prefix}DATABASE)", $"$({prefix}USER)", $"$({prefix}PASSWORD)") });
             container["env"] = env;
         }
         if (member.ReadinessPath is { } path)

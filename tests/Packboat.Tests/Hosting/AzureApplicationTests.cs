@@ -537,7 +537,7 @@ public sealed class AzureApplicationRolloutTests
     {
         Services = [release.Services[0], release.Services[1] with
         {
-            Database = new("orders_web", "DB_PASSWORD"),
+            Database = new("orders_web", "DB_PASSWORD", null, "https://vault.example/secrets/password/1", "https://vault.example/secrets/connection/1"),
             Secrets = [.. release.Services[1].Secrets, new("DB_PASSWORD", "https://vault.example/secrets/password/1")]
         }]
     };

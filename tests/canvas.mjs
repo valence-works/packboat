@@ -31,7 +31,7 @@ export async function proveCanvas({page,other,csrf,org,project,portalUrl,directo
   await block(project.name).waitFor()
   assert.equal(await page.getByLabel('Image',{exact:true}).isVisible(),false,'Image details open by default')
   assert.equal(await page.getByLabel('Container port',{exact:true}).inputValue(),'8080')
-  const store=palette.getByRole('group',{name:'Data'}).getByRole('button').first()
+  const store=palette.getByRole('group',{name:'Data'}).getByRole('button',{name:/^PostgreSQL/})
   await store.press('Enter')
   await block('store').waitFor()
 
@@ -57,6 +57,10 @@ export async function proveCanvas({page,other,csrf,org,project,portalUrl,directo
   await handle.dragTo(block('store'))
   await diagram.getByRole('button',{name:new RegExp('^Inspect '+project.name+' to store')}).waitFor()
   assert.equal(await diagram.locator('.pc-wire').innerText(),'database')
+  // Some programs want one complete connection string. The setting is optional and part of the saved version.
+  await diagram.locator('.pc-wire').click()
+  await page.getByLabel('Connection string setting').fill('ConnectionStrings__Orders')
+  await screen('connection-string')
 
   // Removing takes the links along. Undo brings both back and keeps what changed since.
   await block(new RegExp('^'+project.name+'(?!-2)')).click()
@@ -82,6 +86,7 @@ export async function proveCanvas({page,other,csrf,org,project,portalUrl,directo
   // Moving a block keeps version 1 and survives a reload.
   const [{id}]=(await read('/definitions')).filter(d=>d.name==='Order desk')
   const path='/definitions/'+id+'/1'
+  assert.equal((await read(path)).definition.connections[0].binding.connectionString,'ConnectionStrings__Orders')
   const saved=()=>page.waitForResponse(r=>r.url()===root+path+'/layout')
   const grip=await block('store').boundingBox()
   let write=saved()

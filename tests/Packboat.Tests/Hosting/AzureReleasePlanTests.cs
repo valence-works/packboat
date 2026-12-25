@@ -87,12 +87,20 @@ public sealed class AzureReleasePlanTests
         // Nobody is asked for a password.
         Assert.DoesNotContain(AzureReleasePlan.Secrets(stored, release), secret => secret.Name.EndsWith("PASSWORD"));
 
-        web = release.Services[2] = web with { Secrets = [new("DB_PASSWORD", "https://vault.example/secrets/password/1")] };
+        const string password = "https://vault.example/secrets/password/1", connection = "https://vault.example/secrets/connection/1";
+        web = release.Services[2] = web.SignsInWith(password, connection);
+        Assert.Equal([new("DB_PASSWORD", password)], web.Secrets);
         var renamed = Build(stored with { Name = "Webshop" }, release).Services[2];
         Assert.Equal((web.Database, web.Secrets.Single()), (renamed.Database, renamed.Secrets.Single()));
-        // The serving version still signs in with this password, so another prefix must not replace it.
-        var moved = Build(stored with { Connections = [new("web", "store", "SQL_HOST", "host", null, new("SQL_", "main"))] }, release).Services.Single(service => service.Name == "web");
-        Assert.Equal((web.Database.Name, web.Secrets.Single() with { Name = "SQL_PASSWORD" }), (moved.Database!.Name, moved.Secrets.Single()));
+        // The serving version still signs in with this password, so other settings must not replace it.
+        var moved = Build(stored with { Connections = [new("web", "store", "SQL_HOST", "host", null, new("SQL_", "main", "Site__Connection"))] }, release).Services.Single(service => service.Name == "web");
+        Assert.Equal(web.Database!.Name, moved.Database!.Name);
+        Assert.Equal([new("SQL_PASSWORD", password), new("Site__Connection", connection)], moved.Secrets);
+        // An own secret with the name of the old connection string starts empty.
+        var own = Shop with { Services = [.. Shop.Services.Select(service => service.Name != "web" ? service : service with { Settings = [new("Site__Connection", true)] })] };
+        release.Services[2] = moved;
+        Assert.Contains(new AzureSecretSlot("web", "Site__Connection", false), AzureReleasePlan.Secrets(own, Build(own, release)));
+        release.Services[2] = web;
         // Also when a failed version in between had no database, or not even the service.
         foreach (var failed in new[] { Build(Shop, release), Build(new("Other", [Cache], [], []), release, null) })
         {
