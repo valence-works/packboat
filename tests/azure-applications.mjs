@@ -137,7 +137,12 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   await open(`deploy-${v1.id}-1`)
   await page.getByText('Azure is unavailable', { exact: true }).waitFor()
   await page.unroute('**/runtime/azure-applications')
+  // An environment that lost its cloud connection is no place to deploy to.
+  await intercept(owner, '/azure-applications', { environments: [] })
   await button('Retry').click()
+  await page.getByText('No deployment target connected', { exact: true }).waitFor()
+  await page.unroute('**/runtime/azure-applications')
+  await page.reload()
   await page.getByRole('radio', { name: 'Production' }).waitFor()
   await page.unroute('**/runtime/sources')
   // Somebody who may not deploy still sees Azure while the local runner is down.
@@ -146,6 +151,11 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   await reader.page.getByRole('link', { name: /Production · Azure · v1\s*Deployed/ }).waitFor()
   await reader.page.goto(`${portalUrl}/?view=applications&organization=${org}&application=operate-${v1.id}`)
   await reader.page.getByRole('heading', { name: 'Shop', exact: true }).waitFor()
+  await intercept(reader, '/azure-applications')
+  await reader.page.goto(`${portalUrl}/?view=applications&organization=${org}`)
+  await reader.page.getByText('Status unknown', { exact: true }).waitFor()
+  assert.equal(await reader.page.getByText('No applications yet', { exact: true }).count(), 0)
+  await reader.page.unroute('**/runtime/azure-applications')
   await reader.page.unroute('**/runtime/applications')
   await open('azure')
 

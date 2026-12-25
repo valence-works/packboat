@@ -43,7 +43,9 @@ export function ApplicationList({azure,websites,webServers,sources,items,complet
   return <>
     {(rows.length>4 || query) && <input className="field pa-filter" type="search" aria-label="Find an application"
       placeholder="Search by name, place or status" value={query} onChange={e=>search(e.target.value)}/>}
-    {!rows.length ? <EmptyState title="No applications yet" icon="blueprint">
+    {!rows.length && !complete && !canManage ? azure.loading ? <p role="status">Checking Azure…</p>
+      : <EmptyState title="Status unknown" icon="target">Not every place could be checked. Applications may still be running there.</EmptyState>
+    : !rows.length ? <EmptyState title="No applications yet" icon="blueprint">
       {canManage ? 'Put services you built, databases and other images together, then deploy them as one application.' : 'Running applications and their health will appear here.'}
     </EmptyState> : !found.length ? <p role="status">No applications match your search. <button className="pc-text" onClick={()=>search('')}>Clear search</button></p>
     : <Panel className="pa-saved"><ul className="pa-apps" aria-label="Your applications">

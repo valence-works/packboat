@@ -233,7 +233,7 @@ export default function Applications({ organization, route, token, navigate, web
           destination={organization.role==='Owner' && sources.canManage ? destination : undefined} location={location} navigate={navigate}/>
       : (deploying && !deployable || operating && !selected) && azure.loading ? <p role="status">Checking Azure…</p>
       : deploying && !deployable && azure.failed ? <EmptyState title="Azure is unavailable" icon="environment">You can choose where to deploy once Azure answers.</EmptyState>
-      : (operating && !selected && !inAzure.length) || (deploying && !deployable) ? <NotRunning version={history[0]} enabled={connected} known={known} webServers={webServers} location={location} navigate={navigate}/>
+      : (operating && !selected && !inAzure.length) || (deploying && !deployable) ? <NotRunning version={history[0]} enabled={deploying ? deployable : connected} known={known} webServers={webServers} location={location} navigate={navigate}/>
       : id === 'requirements' ? <ApplicationImport owner={organization.role==='Owner'} client={{root,token}} sources={sources}
           status={placement=>navigate({view:'deployments',organization:organization.id,runtimePlacement:placement})}/>
       : secrets ? organization.role === 'Owner' && environments.some(e=>e.id===id!.slice(8))
@@ -246,7 +246,7 @@ export default function Applications({ organization, route, token, navigate, web
         : <EmptyState title="Shared settings unavailable">A workspace owner can manage settings for a connected Docker environment.</EmptyState>
       : editing && !selected ? <EmptyState title="Application unavailable"/>
       : id === 'new' ? <CreateApplication client={{root,token}} sources={sources} items={items} select={select}/>
-      : creating ? <>{deploying && !sources.enabled && webServers && <p><WorkspaceLink route={location('server')} navigate={navigate} className="pc-text">Deploy to your web server instead</WorkspaceLink></p>}
+      : creating ? <>{deploying && !sources.enabled && webServers && <p><WorkspaceLink route={location('server')} navigate={leave} className="pc-text">Deploy to your web server instead</WorkspaceLink></p>}
         <VersionEditor azure={azure.environments} openAzure={(ref,environment)=>navigate(location(azureRoute(ref,environment)))} onDraft={setDraft} added={(row,here)=>{
           setVersions(rows=>rows && [...rows.filter(v=>v.id!==row.id || v.version!==row.version),row])
           if (!here) setRefresh(x=>x+1)
@@ -266,7 +266,7 @@ export default function Applications({ organization, route, token, navigate, web
             if (phase === 'Removed') select()
             else { if (phase === 'Removing') setRemoving(selected.receipt.application.id); setRefresh(x => x+1) }
           }}/>
-          : inAzure.length ? <EmptyState title={inAzure.some(row=>row.current) ? 'Runs in Azure' : inAzure.some(row=>row.busy) ? 'Deploying to Azure' : 'Not running in Azure'} icon="environment" action={<WorkspaceLink className="primary" route={location(azureRoute())} navigate={navigate}>Open in Azure</WorkspaceLink>}>
+          : inAzure.length ? <EmptyState title={inAzure.some(row=>row.current) ? 'Runs in Azure' : inAzure.some(row=>row.busy && row.operation.action==='Deploy') ? 'Deploying to Azure' : 'Not running in Azure'} icon="environment" action={<WorkspaceLink className="primary" route={location(azureRoute())} navigate={navigate}>Open in Azure</WorkspaceLink>}>
             Progress, updates and going back to an earlier version are on its Azure page.</EmptyState>
           : <EmptyState title="Application unavailable">Check the destination or return to the deployment list.</EmptyState>}
       </>}
