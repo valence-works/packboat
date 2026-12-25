@@ -50,42 +50,7 @@ internal sealed class ContainerApps(AzureManagement azure, AzureCloudScope scope
     {
         using var response = await azure.SendAsync(method, Url($"{Apps}/{app}"), body, ct);
         await AzureManagement.RequireAsync(response, action, ct);
-        string? problem = null;
-        // Azure sends one of these two, or none when it is done at once.
-        if (response.Headers.TryGetValues("Azure-AsyncOperation", out var links) && links.First() is { } link)
-        {
-            AzureManagement.RequireAzure(link);
-            while (true)
-            {
-                using var answer = await azure.SendAsync(HttpMethod.Get, link, null, ct);
-                await AzureManagement.RequireAsync(answer, action, ct);
-                var operation = await answer.Content.ReadFromJsonAsync<JsonObject>(ct);
-                var status = (string?)operation?["status"];
-                if (status == "Succeeded") break;
-                if (status is "Failed" or "Canceled")
-                {
-                    problem = AzureManagement.Message(operation) ?? "Azure did not finish the change.";
-                    break;
-                }
-                await Task.Delay(azure.Interval, ct);
-            }
-        }
-        else if (response.Headers.Location is { } location)
-        {
-            AzureManagement.RequireAzure(location.OriginalString);
-            while (true)
-            {
-                using var answer = await azure.SendAsync(HttpMethod.Get, location.OriginalString, null, ct);
-                if (answer.StatusCode == HttpStatusCode.Accepted)
-                {
-                    await Task.Delay(azure.Interval, ct);
-                    continue;
-                }
-                // Azure forgets a finished operation after a while. The app itself then tells how it ended.
-                if (!answer.IsSuccessStatusCode && answer.StatusCode != HttpStatusCode.NotFound) problem = await AzureManagement.ReasonAsync(answer, ct) ?? "Azure did not finish the change.";
-                break;
-            }
-        }
+        var problem = await azure.FinishAsync(response, action, ct);
         while (true)
         {
             var found = await FindAsync(app, ct);
@@ -97,5 +62,4 @@ internal sealed class ContainerApps(AzureManagement azure, AzureCloudScope scope
             await Task.Delay(azure.Interval, ct);
         }
     }
-
 }

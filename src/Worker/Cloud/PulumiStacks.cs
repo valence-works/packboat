@@ -16,7 +16,8 @@ internal sealed record PulumiStack(string Project, string Name, string Subject, 
     public IReadOnlyDictionary<string, PulumiResource>? Resources { get; init; }
 }
 
-/// <param name="Id">The provider's ID. It is known in advance, so an interrupted run can find what it already created.</param>
+/// <param name="Id">The provider's ID. It is known in advance, so an interrupted run can find what it already created. A name in braces
+/// stands for that setting of the resource.</param>
 internal sealed record PulumiResource(string Kind, string Name, string Id);
 
 /// <summary>Previews a stack, then applies exactly the plan that was previewed.</summary>
@@ -96,7 +97,7 @@ internal sealed class PulumiStacks(IConfiguration configuration)
         foreach (var operation in pending)
         {
             var resource = operation["resource"]!.DeepClone();
-            resource["id"] = Resource(definition, (string)resource["urn"]!)!.Id;
+            resource["id"] = Regex.Replace(Resource(definition, (string)resource["urn"]!)!.Id, @"\{(\w+)\}", input => (string)resource["inputs"]![input.Groups[1].Value]!);
             Resources(state).Add(resource);
             state["deployment"]!["pending_operations"]!.AsArray().Remove(operation);
         }

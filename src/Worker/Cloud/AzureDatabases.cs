@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using Nuplane.Portal.Persistence;
 
@@ -18,6 +19,34 @@ internal sealed class AzureDatabases(AzureManagement azure, AzureCloudScope scop
         using var reader = new StreamReader(typeof(AzureDatabases).Assembly.GetManifestResourceStream("create-databases.sh")!);
         return reader.ReadToEnd();
     });
+
+    /// <summary>
+    /// Lets logins use a password, because most images only support that. Azure then demands an administrator with a password too.
+    /// Packboat never signs in as that one, so it makes up a password and forgets it. Neither Pulumi nor the database ever sees it.
+    /// </summary>
+    public async Task AllowPasswordsAsync(CancellationToken ct)
+    {
+        const string Version = "2025-08-01";
+        var server = $"{scope.SubscriptionPath}/resourceGroups/{scope.ResourceGroup}/providers/Microsoft.DBforPostgreSQL/flexibleServers/{environment.Databases!.Host.Split('.')[0]}";
+        if (await AllowedAsync()) return;
+        using var response = await azure.SendAsync(HttpMethod.Patch, AzureManagement.Url(server, Version), new()
+        {
+            ["properties"] = new JsonObject
+            {
+                ["administratorLogin"] = "packboat_admin", ["administratorLoginPassword"] = "Aa1" + RandomNumberGenerator.GetHexString(60),
+                ["authConfig"] = new JsonObject { ["activeDirectoryAuth"] = "Enabled", ["passwordAuth"] = "Enabled", ["tenantId"] = scope.TenantId.ToString("D") }
+            }
+        }, ct);
+        await AzureManagement.RequireAsync(response, "allow passwords for the database logins", ct);
+        if (await azure.FinishAsync(response, "allow passwords for the database logins", ct) is { } problem) throw new CloudOperationException($"PostgreSQL server: {problem}");
+        while (!await AllowedAsync()) await Task.Delay(azure.Interval, ct);
+
+        async Task<bool> AllowedAsync()
+        {
+            var found = (await azure.ReadAsync(server, Version, ct))?["properties"];
+            return (string?)found?["authConfig"]?["passwordAuth"] == "Enabled" && (string?)found["state"] == "Ready";
+        }
+    }
 
     /// <summary>Makes sure that every service of the new release can sign in. Nothing runs when the serving release has the same databases.</summary>
     public async Task PrepareAsync(AzureApplicationInput input, CancellationToken ct)

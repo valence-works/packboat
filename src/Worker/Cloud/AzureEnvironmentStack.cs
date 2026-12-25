@@ -39,11 +39,11 @@ internal static class AzureEnvironmentStack
         var scope = connection.AzureScope();
         var names = AzureEnvironmentNames.For(input.Name, input.EnvironmentId);
         return new("packboat-environments", $"{connection.Provider}-{connection.Id:N}-{input.EnvironmentId:N}", "environment",
-            PulumiFn.Create(() => Program(scope, names, input.EnvironmentId, deployer)), providerEnvironment)
-        { Resources = Resources(scope, names, input.EnvironmentId) };
+            PulumiFn.Create(() => Program(scope, names, input, deployer)), providerEnvironment)
+        { Resources = Resources(scope, names, input) };
     }
 
-    private static Dictionary<string, PulumiResource> Resources(AzureCloudScope scope, AzureEnvironmentNames names, Guid environment)
+    private static Dictionary<string, PulumiResource> Resources(AzureCloudScope scope, AzureEnvironmentNames names, EnvironmentProvisionInput input)
     {
         var group = $"{scope.SubscriptionPath}/resourceGroups/{scope.ResourceGroup}/providers";
         var network = $"{group}/Microsoft.Network/virtualNetworks/{names.Network}";
@@ -64,18 +64,19 @@ internal static class AzureEnvironmentStack
             [WriteGrant] = new("Permission", "This cloud connection may write secrets in this Key Vault", Grant(WriteGrant))
         };
         if (scope.Reader is not null) resources[PortalGrant] = new("Permission", "Packboat's portal may write secrets in this Key Vault", Grant(PortalGrant));
+        if (input.Postgres) AzureDatabaseStack.Describe(resources, group, network, names);
         return resources;
 
-        string Grant(string name) => $"{vault}/providers/Microsoft.Authorization/roleAssignments/{AssignmentName(environment, name)}";
+        string Grant(string name) => $"{vault}/providers/Microsoft.Authorization/roleAssignments/{AssignmentName(input.EnvironmentId, name)}";
     }
 
     // Azure names an assignment with a GUID. A fixed one keeps the approved plan and a repeated run identical.
     private static string AssignmentName(Guid environment, string name) =>
         new Guid(SHA256.HashData(Encoding.UTF8.GetBytes($"{environment:N}/{name}")).AsSpan(0, 16)).ToString();
 
-    internal static Dictionary<string, object?> Program(AzureCloudScope scope, AzureEnvironmentNames names, Guid environmentId, AzurePrincipal deployer)
+    internal static Dictionary<string, object?> Program(AzureCloudScope scope, AzureEnvironmentNames names, EnvironmentProvisionInput input, AzurePrincipal deployer)
     {
-        var tags = new InputMap<string> { ["managed-by"] = "packboat", ["packboat-environment"] = environmentId.ToString("D") };
+        var tags = new InputMap<string> { ["managed-by"] = "packboat", ["packboat-environment"] = input.EnvironmentId.ToString("D") };
         var keep = new CustomResourceOptions { Protect = true };
 
         // Azure fixes an environment's network when it is created. The rest of this range stays free for a database subnet.
@@ -152,7 +153,7 @@ internal static class AzureEnvironmentStack
         // A hosted portal has an identity of its own, which receives the values that people type.
         if (scope.Reader is { } portal) Grant(PortalGrant, portal.PrincipalId.ToString(), "ServicePrincipal", SecretsOfficer);
 
-        return new()
+        var outputs = new Dictionary<string, object?>
         {
             [nameof(AzureEnvironment.EnvironmentId)] = environment.Id, [nameof(AzureEnvironment.Domain)] = environment.DefaultDomain,
             [nameof(AzureEnvironment.NetworkId)] = network.Id, [nameof(AzureEnvironment.LogWorkspaceId)] = logs.Id,
@@ -160,17 +161,20 @@ internal static class AzureEnvironmentStack
             [nameof(AzureEnvironment.AppsIdentityId)] = identity.Id, [nameof(AzureEnvironment.AppsIdentityClientId)] = identity.ClientId,
             [nameof(AzureEnvironment.StorageAccount)] = files.Name
         };
+        if (input.Postgres) AzureDatabaseStack.Add(outputs, scope, names, network, apps, tags, keep);
+        return outputs;
 
         void Grant(string name, Input<string> principal, string type, string role) => _ = new RoleAssignment(name, new()
         {
-            RoleAssignmentName = AssignmentName(environmentId, name),
+            RoleAssignmentName = AssignmentName(input.EnvironmentId, name),
             Scope = vault.Id, PrincipalId = principal, PrincipalType = type,
             RoleDefinitionId = $"{scope.SubscriptionPath}/providers/Microsoft.Authorization/roleDefinitions/{role}"
         });
     }
 
-    public static AzureEnvironment Read(Func<string, string> output) => new(output(nameof(AzureEnvironment.EnvironmentId)),
+    public static AzureEnvironment Read(Func<string, string> output, bool postgres = false) => new(output(nameof(AzureEnvironment.EnvironmentId)),
         output(nameof(AzureEnvironment.Domain)), output(nameof(AzureEnvironment.NetworkId)), output(nameof(AzureEnvironment.LogWorkspaceId)),
         output(nameof(AzureEnvironment.VaultUri)), output(nameof(AzureEnvironment.AppsIdentityId)),
-        Guid.Parse(output(nameof(AzureEnvironment.AppsIdentityClientId))), output(nameof(AzureEnvironment.StorageAccount)));
+        Guid.Parse(output(nameof(AzureEnvironment.AppsIdentityClientId))), output(nameof(AzureEnvironment.StorageAccount)),
+        postgres ? AzureDatabaseStack.Read(output) : null);
 }

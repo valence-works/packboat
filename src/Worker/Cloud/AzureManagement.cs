@@ -55,7 +55,42 @@ internal sealed class AzureManagement(HttpClient http, TokenCredential credentia
         throw new CloudOperationException($"Azure refused to {action} (HTTP {(int)response.StatusCode}).{(reason is { Length: > 0 } ? $" {reason}" : "")}");
     }
 
-    public static async Task<string?> ReasonAsync(HttpResponseMessage response, CancellationToken ct)
+    /// <summary>Follows a change that Azure accepted until it is done.</summary>
+    /// <returns>Why Azure could not finish it, or null.</returns>
+    public async Task<string?> FinishAsync(HttpResponseMessage response, string action, CancellationToken ct)
+    {
+        const string Unfinished = "Azure did not finish the change.";
+        // Azure sends one of these two, or none when it is done at once.
+        if (response.Headers.TryGetValues("Azure-AsyncOperation", out var links) && links.First() is { } link)
+        {
+            RequireAzure(link);
+            while (true)
+            {
+                using var answer = await SendAsync(HttpMethod.Get, link, null, ct);
+                await RequireAsync(answer, action, ct);
+                var operation = await answer.Content.ReadFromJsonAsync<JsonObject>(ct);
+                var status = (string?)operation?["status"];
+                if (status == "Succeeded") return null;
+                if (status is "Failed" or "Canceled") return Message(operation) ?? Unfinished;
+                await Task.Delay(Interval, ct);
+            }
+        }
+        if (response.Headers.Location is not { } location) return null;
+        RequireAzure(location.OriginalString);
+        while (true)
+        {
+            using var answer = await SendAsync(HttpMethod.Get, location.OriginalString, null, ct);
+            if (answer.StatusCode == HttpStatusCode.Accepted)
+            {
+                await Task.Delay(Interval, ct);
+                continue;
+            }
+            // Azure forgets a finished operation after a while. The resource itself then tells how it ended.
+            return answer.IsSuccessStatusCode || answer.StatusCode == HttpStatusCode.NotFound ? null : await ReasonAsync(answer, ct) ?? Unfinished;
+        }
+    }
+
+    private static async Task<string?> ReasonAsync(HttpResponseMessage response, CancellationToken ct)
     {
         try { return Message(await response.Content.ReadFromJsonAsync<JsonObject>(ct)); }
         catch (Exception error) when (error is System.Text.Json.JsonException or InvalidOperationException) { return null; }

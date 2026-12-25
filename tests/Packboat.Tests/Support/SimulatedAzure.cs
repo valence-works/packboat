@@ -155,6 +155,10 @@ internal sealed class SimulatedAzure : IAsyncDisposable
                  "kedaConfiguration":{"version":"2"},"daprConfiguration":{"version":"1"},"customDomainConfiguration":{"customDomainVerificationId":"test"}}
                 """,
             "vaults" => """{"softDeleteRetentionInDays":90,"publicNetworkAccess":"Enabled","accessPolicies":[],"enabledForDeployment":false}""",
+            "flexibleServers" => """
+                {"state":"Ready","availabilityZone":"2","minorVersion":"12","replicationRole":"Primary","replicaCapacity":5,"maintenanceWindow":{"customWindow":"Disabled","dayOfWeek":0}}
+                """,
+            "privateDnsZones" => """{"maxNumberOfRecordSets":25000,"numberOfRecordSets":1}""",
             "virtualNetworks" => """{"enableDdosProtection":false,"privateEndpointVNetPolicies":"Disabled","virtualNetworkPeerings":[]}""",
             "subnets" => """{"privateEndpointNetworkPolicies":"Disabled","privateLinkServiceNetworkPolicies":"Enabled"}""",
             "storageAccounts" => """{"accessTier":"Hot","supportsHttpsTrafficOnly":true,"primaryLocation":"westeurope","encryption":{"keySource":"Microsoft.Storage"}}""",
@@ -187,6 +191,7 @@ internal sealed class SimulatedAzure : IAsyncDisposable
         switch (type)
         {
             case "Microsoft.App/managedEnvironments": properties["defaultDomain"] = "calm-sea.westeurope.simulated.example"; break;
+            case "Microsoft.DBforPostgreSQL/flexibleServers": properties["fullyQualifiedDomainName"] = $"{resource["name"]}.postgres.simulated.example"; break;
             case "Microsoft.KeyVault/vaults": properties["vaultUri"] = $"https://{resource["name"]}.vault.simulated.example/"; break;
             case "Microsoft.ManagedIdentity/userAssignedIdentities":
                 properties["principalId"] = AppsPrincipal.ToString();

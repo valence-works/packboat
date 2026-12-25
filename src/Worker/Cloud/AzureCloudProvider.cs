@@ -47,10 +47,12 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
         Guid operation, string plan, CancellationToken ct)
     {
         await SettleAsync(connection, input, ct);
-        var result = AzureEnvironmentStack.Read(await stacks.ApplyAsync(await EnvironmentStackAsync(connection, input, ct), operation, plan, ct));
+        var result = AzureEnvironmentStack.Read(await stacks.ApplyAsync(await EnvironmentStackAsync(connection, input, ct), operation, plan, ct), input.Postgres);
         if (!result.EnvironmentId.Equals(connection.Scope.EnvironmentTarget(input.Name, input.EnvironmentId).Id, StringComparison.OrdinalIgnoreCase) ||
             !await SettleAsync(connection, input, ct))
             throw new InvalidDataException("The Pulumi outputs do not match the approved environment.");
+        if (result.Databases is not null)
+            await new AzureDatabases(new(http, authentication.Credential(connection), TimeSpan.FromSeconds(5)), connection.AzureScope(), result).AllowPasswordsAsync(ct);
         return result;
     }
 
