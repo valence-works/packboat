@@ -11,6 +11,7 @@ internal static class StatusCommand
         var installation = Installation.Require();
         var address = PublicAddress.From(installation.Settings);
         var newest = NewestAsync(ct);
+        var azure = AzureCommand.StateAsync(installation, ct);
         var problem = await address.ProblemAsync(ct);
         var services = await new Compose(installation).StateAsync(ct);
 
@@ -26,6 +27,8 @@ internal static class StatusCommand
         var backup = new Backup(installation).Status;
         Console.WriteLine($"  {"last backup",-18} {(backup?.LastUtc is { } last ? $"{last:yyyy-MM-dd HH:mm} UTC at {backup.Place}" : "never")}{(backup?.Late ?? true ? ". Run: sudo packboat backup" : "")}");
         if (backup?.Damaged == true) Console.WriteLine($"  {"",-18} The check of the backups failed. To see why, run: sudo packboat backup");
+        foreach (var (group, trouble) in await azure)
+            Console.WriteLine($"  {"Azure",-18} {(trouble is null ? $"signed in to the resource group {group}" : $"{group}: {trouble} To renew the login, run: sudo packboat azure connect")}");
         Console.WriteLine($"  {"free disk space",-18} {Machine.FreeDisk(installation.Folder)} GB");
         Console.WriteLine(await newest switch
         {
@@ -33,7 +36,7 @@ internal static class StatusCommand
             { } version when Newer(version, installation.Settings["PACKBOAT_VERSION"]) => $"  Packboat {version} is available: https://github.com/valence-works/packboat/releases",
             _ => "  This is the newest release."
         });
-        return problem is null && services.All(service => service.Works) && backup is not { Late: true } and not { Damaged: true };
+        return problem is null && services.All(service => service.Works) && backup is not { Late: true } and not { Damaged: true } && (await azure).All(login => login.Problem is null);
     }
 
     internal static bool Newer(string available, string installed) => Machine.ParseVersion(available) > Machine.ParseVersion(installed);

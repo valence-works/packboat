@@ -87,7 +87,7 @@ internal sealed class Backup(Installation installation)
             File.Move(Path.Combine(installation.Data("database"), "copy.db"), Path.Combine(Copy, "portal.db"));
             await Shell.ReadAsync("cp", ["-a", installation.Data("pulumi"), Path.Combine(Copy, "pulumi")], ct: ct);
             await File.WriteAllTextAsync(Path.Combine(Copy, "keycloak.sql"), await compose.RunAsync(ct, null, "exec", "-T", "keycloak-database", "pg_dump", "-U", "keycloak", "keycloak"), ct);
-            foreach (var name in new[] { Installation.SettingsFile, Installation.OverrideFile })
+            foreach (var name in new[] { Installation.SettingsFile, Installation.OverrideFile, AzureConnections.FileName })
                 if (File.Exists(Path.Combine(installation.Folder, name))) File.Copy(Path.Combine(installation.Folder, name), Path.Combine(Copy, name));
         }
         finally { await compose.ResumeAsync("worker"); }

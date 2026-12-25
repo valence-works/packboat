@@ -53,6 +53,20 @@ public static class InstallationData
     /// <summary>Whether a worker changes something in the cloud right now. A worker that was stopped keeps its claim for two minutes.</summary>
     public static Task<bool> IsDeployingAsync(PortalDb db, DateTime now, CancellationToken ct) => db.CloudOperations.AnyAsync(row => row.LeaseUntilUtc > now, ct);
 
+    public static Task<Guid> OrganizationAsync(PortalDb db, CancellationToken ct) => db.Organizations.Select(row => row.Id).SingleAsync(ct);
+
+    /// <summary>What this Packboat made in the cloud, as far as its database knows.</summary>
+    public static async Task<KnownInCloud> ListCloudAsync(PortalDb db, CancellationToken ct)
+    {
+        var environments = await db.ServiceEnvironments.Where(row => row.ExecutionTargetId != null).Select(row => new { row.Id, row.ExecutionTargetId }).ToListAsync(ct);
+        var done = await db.CloudOperations.Where(row => row.Status == CloudOperationStatus.Succeeded).Select(row => new { row.Kind, row.Input }).ToListAsync(ct);
+        return new(
+            [.. environments.Where(row => row.ExecutionTargetId == AzureEnvironment.TargetId(row.Id)).Select(row => row.Id)],
+            [.. done.Where(row => row.Kind == CloudOperationKind.Application).Select(row => PortalJson.Decode<AzureApplicationInput>(row.Input))
+                .Select(input => $"{input.EnvironmentId}/{input.DefinitionId}").Distinct()],
+            [.. done.Where(row => row.Kind == CloudOperationKind.Registry).Select(row => PortalJson.Decode<RegistryProvisionInput>(row.Input).RegistryName).Distinct()]);
+    }
+
     /// <summary>Copies the database to another file while the portal keeps working.</summary>
     public static async Task CopyAsync(PortalDb db, string file, CancellationToken ct)
     {
@@ -93,3 +107,6 @@ public static class InstallationData
         return value.Length switch { 0 => "organization", < 3 => "organization-" + value, _ => value };
     }
 }
+
+/// <param name="Applications">The ID of the environment and the ID of the application, with a slash between them.</param>
+public sealed record KnownInCloud(Guid[] Environments, string[] Applications, string[] Registries);

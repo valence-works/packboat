@@ -33,6 +33,32 @@ public sealed class InstallationDataTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_database_knows_what_it_made_in_the_cloud()
+    {
+        await InstallationData.CreateOrganizationAsync(db, Address, new("Acme", "subject-1", "Ann", "ann@example.com"), Stop);
+        var organization = await InstallationData.OrganizationAsync(db, Stop);
+        var (known, application, lost) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        db.AddRange(
+            new ServiceEnvironment { Id = known, OrganizationId = organization, Name = "Production", NameKey = "production", ExecutionTargetId = AzureEnvironment.TargetId(known) },
+            new ServiceEnvironment { Id = Guid.NewGuid(), OrganizationId = organization, Name = "Laptop", NameKey = "laptop" },
+            Done(CloudOperationKind.Registry, new RegistryProvisionInput("Images", "acmeimages")),
+            Done(CloudOperationKind.Application, new AzureApplicationInput(application, known, "Shop", AzureApplicationAction.Remove, null, null)),
+            Done(CloudOperationKind.Application, new AzureApplicationInput(lost, known, "Blog", AzureApplicationAction.Remove, null, null), CloudOperationStatus.Failed));
+        await db.SaveChangesAsync(Stop);
+
+        var found = await InstallationData.ListCloudAsync(db, Stop);
+        Assert.Equal([known], found.Environments);
+        Assert.Equal([$"{known}/{application}"], found.Applications);
+        Assert.Equal(["acmeimages"], found.Registries);
+
+        CloudOperation Done(CloudOperationKind kind, object input, CloudOperationStatus status = CloudOperationStatus.Succeeded) => new()
+        {
+            Id = Guid.NewGuid(), OrganizationId = organization, ConnectionId = Guid.NewGuid(), ScopeHash = "hash", Kind = kind, Status = status,
+            Target = Guid.NewGuid().ToString(), Input = System.Text.Json.JsonSerializer.Serialize(input, PortalJson.Options), Actor = "Ann", RequestedUtc = DateTime.UtcNow
+        };
+    }
+
+    [Fact]
     public async Task An_interrupted_installation_can_be_repeated()
     {
         FirstOwner owner = new("Acme", "subject-1", "Ann", "ann@example.com");
