@@ -193,7 +193,6 @@ internal static class WorkspaceEndpoints
         if (name is not { Length: > 0 and <= 120 }) return Bad("Enter a project name.");
         if (request.RegistryId.HasValue ? !WorkspaceAddresses.IsRepository(repository) : repository.Length != 0)
             return Bad("Choose a destination registry and a lowercase OCI repository path, or leave both blank.");
-        if (OciSources.BelongsToAnother(project.OrganizationId, repository)) return Bad("That repository belongs to another workspace.");
         if (project.BaseImageId.HasValue && !request.BaseImageId.HasValue)
             return Bad("Choose a base image.");
         if (project.RegistryId.HasValue && !request.RegistryId.HasValue)
@@ -218,6 +217,9 @@ internal static class WorkspaceEndpoints
 
         if (registry?.CloudConnectionId is not null && !ManagedRegistry.IsRepository(repository))
             return Bad("Choose a repository under nuplane/ for a provisioned registry.");
+
+        if (OciSources.Local(registry?.Address) && OciSources.BelongsToAnother(project.OrganizationId, repository))
+            return Bad("That repository belongs to another workspace.");
 
         project.Name = name;
         if (baseImage is not null) project.BaseImage = baseImage.Address;
