@@ -21,7 +21,7 @@ export function EnvironmentValues({client,id,organization,navigate}:{
   const [edits,setEdits] = useState<Edits>({})
   const [error,setError] = useState('')
   const [failure,setFailure] = useState<{environment:string;text:string}>()
-  const [saving,setSaving] = useState('')
+  const [busy,setBusy] = useState('')
   const [saved,setSaved] = useState('')
   const [retry,refresh] = useState(0)
   useEffect(()=>{
@@ -57,7 +57,7 @@ export function EnvironmentValues({client,id,organization,navigate}:{
     discard(next.id)
   }
   async function save(e:Environment) {
-    setSaving(e.id); setFailure(undefined); setSaved('')
+    setBusy(e.id); setFailure(undefined); setSaved('')
     try {
       const values = [...retained(e).filter(v=>value(e,key(v))!==undefined),...ordinary.flatMap(r=>{
         const text = value(e,key(r))
@@ -67,15 +67,17 @@ export function EnvironmentValues({client,id,organization,navigate}:{
       replace({...e,...result})
       setSaved(e.name+' values v'+result.version+' saved. Deploy to apply them.')
     } catch (reason) { setFailure({environment:e.id,text:message(reason)}) }
-    finally { setSaving('') }
+    finally { setBusy('') }
   }
   async function reload(e:Environment) {
+    setBusy(e.id)
     try {
       const next = await request<Snapshot>(client.root+'/applications'+path)
       // Keep what other columns show. They may hold unsaved edits, or have been saved since this request started.
       setSnapshot(old=>({...next,environments:next.environments.map(n=>n.id===e.id ? n : old?.environments.find(o=>o.id===n.id) ?? n)}))
       discard(e.id); setFailure(undefined)
     } catch (reason) { setFailure({environment:e.id,text:message(reason)}) }
+    finally { setBusy('') }
   }
   const failed = environments.find(e=>e.id===failure?.environment)
   return <Panel className="pc-fields pa-values-panel">
@@ -84,7 +86,7 @@ export function EnvironmentValues({client,id,organization,navigate}:{
       <p>Settings from version {snapshot.reference.version}. An empty field uses the default. Saving never changes a running deployment.</p>
     </div>
     {failed && <div role="alert" className="notice">{failed.name}: {failure!.text}{' '}
-      <button type="button" className="pc-text" disabled={!!saving} onClick={()=>reload(failed)}>Discard and reload {failed.name}</button></div>}
+      <button type="button" className="pc-text" disabled={!!busy} onClick={()=>reload(failed)}>Discard and reload {failed.name}</button></div>}
     {saved && <p role="status">{saved}</p>}
     <div className="pa-values" role="region" aria-label="Values by environment" tabIndex={0}>
       <table>
@@ -102,18 +104,19 @@ export function EnvironmentValues({client,id,organization,navigate}:{
               {environments.map(e=>{
                 const current = value(e,k)
                 return <td key={e.id}><input className="field" aria-label={e.name+' · '+r.service+' · '+r.name} maxLength={2048}
-                  disabled={saving===e.id} value={current ?? ''} aria-invalid={r.value===null && current===undefined}
+                  disabled={busy===e.id} value={current ?? ''} aria-invalid={r.value===null && current===undefined}
                   placeholder={current==='' ? 'Empty text' : r.value===null ? 'Needs a value' : 'Default'}
                   onChange={x=>edit(e.id,k,x.target.value || undefined)}/>
-                  {current==='' && <button type="button" className="pc-text" onClick={()=>edit(e.id,k)}>{r.value===null ? 'Clear' : 'Use default'}</button>}</td>
+                  {current==='' && <button type="button" className="pc-text" disabled={busy===e.id} onClick={()=>edit(e.id,k)}>{r.value===null ? 'Clear' : 'Use default'}</button>}</td>
               })}
             </>}
           </tr>
         })}</tbody>
         <tfoot><tr><td colSpan={2}/>{environments.map(e=><td key={e.id}>
-          <button type="button" className="primary" disabled={!!saving || !dirty(e)} onClick={()=>save(e)}>{saving===e.id ? 'Saving…' : 'Save '+e.name}</button>
+          <button type="button" className="primary" disabled={!!busy || !dirty(e)} onClick={()=>save(e)}>{busy===e.id && !failed ? 'Saving…' : 'Save '+e.name}</button>
+          {dirty(e) && <button type="button" className="pc-text" disabled={!!busy} aria-label={'Discard changes to '+e.name} onClick={()=>discard(e.id)}>Discard changes</button>}
           {retained(e).filter(v=>value(e,key(v))!==undefined).map(v=><small key={key(v)}>Kept for earlier versions: {v.service} · {v.name}{' '}
-            <button type="button" className="pc-text" aria-label={'Remove '+v.name+' from '+e.name} onClick={()=>edit(e.id,key(v))}>Remove</button></small>)}
+            <button type="button" className="pc-text" disabled={busy===e.id} aria-label={'Remove '+v.name+' from '+e.name} onClick={()=>edit(e.id,key(v))}>Remove</button></small>)}
         </td>)}</tr></tfoot>
       </table>
     </div>

@@ -80,6 +80,8 @@ export async function proveValues({page,owner,other,org,portalUrl,root,post,imag
   assert.equal((await post('/applications/definitions',{definition:saved.definition,parent:saved.reference})).status(),200)
   await page.reload()
   await button('Remove MERCHANT from Staging').click()
+  await button('Discard changes to Staging').click()
+  await button('Remove MERCHANT from Staging').click()
   await button('Save Staging').click()
   await page.getByText('Staging values v2 saved. Deploy to apply them.',{exact:true}).waitFor()
   await field('Production · api · CURRENCY').fill('GBP')
