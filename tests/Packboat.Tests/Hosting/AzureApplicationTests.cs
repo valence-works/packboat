@@ -160,14 +160,20 @@ public sealed class AzureApplicationRolloutTests
         var (first, second) = (Release(), Release(secret: "2"));
         await RunAsync(AzureApplicationAction.Deploy, first, null);
         await RunAsync(AzureApplicationAction.Deploy, second, first);
-        await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, Release("broken", "3"), second));
+        var broken = Release("broken", "3");
+        await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, broken, second));
         await RunAsync(AzureApplicationAction.Rollback, first, second);
         Assert.Equal(first.Revision(first.Services[1]), azure.Serving("orders-web"));
 
-        // Somebody removed the secret from the app, so it has to come back before the old revision starts.
-        azure.Apps["orders-web"]["properties"]!["configuration"]!["secrets"] = new JsonArray();
+        // Azure lets somebody remove a secret that only a stopped revision uses, so it has to come back before that one starts.
+        var secrets = azure.Apps["orders-web"]["properties"]!["configuration"]!["secrets"]!.AsArray();
+        secrets.Remove(secrets.Single(secret => (string?)secret!["name"] == second.Services[1].Secrets[0].Key));
         await RunAsync(AzureApplicationAction.Rollback, second, first);
         Assert.Equal(second.Revision(second.Services[1]), azure.Serving("orders-web"));
+
+        // A new version replaces the template of the failed attempt, so its secret goes.
+        await RunAsync(AzureApplicationAction.Deploy, Release(secret: "4"), second);
+        Assert.DoesNotContain(azure.Apps["orders-web"]["properties"]!["configuration"]!["secrets"]!.AsArray(), secret => (string?)secret!["name"] == broken.Services[1].Secrets[0].Key);
     }
 
     [Theory]
@@ -261,7 +267,16 @@ public sealed class AzureApplicationRolloutTests
 
         // A failed attempt from an Azure registry doesn't look like somebody else's change either.
         await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, FromAzure(Release("broken")), second));
-        await RunAsync(AzureApplicationAction.Deploy, Release(), second);
+        var third = Release();
+        await RunAsync(AzureApplicationAction.Deploy, third, second);
+        Assert.Empty(Registries());
+
+        // A rollback sends no template, so the app still names the image of the failed attempt.
+        await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, FromAzure(Release("broken")), third));
+        await RunAsync(AzureApplicationAction.Rollback, second, third);
+        Assert.Equal("shop.azurecr.io", (string?)Assert.Single(Registries())!["server"]);
+
+        JsonArray Registries() => azure.Apps["orders-web"]["properties"]!["configuration"]!["registries"]!.AsArray();
 
         static AzureRelease FromAzure(AzureRelease release) =>
             release with { Services = [.. release.Services.Select(service => service with { Image = service.Image.Replace("docker.io", "shop.azurecr.io") })] };

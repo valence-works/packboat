@@ -153,7 +153,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureCloudScop
         var name = input.Release!.Revision(service);
         var app = await apps.FindAsync(service.App, ct);
         var existing = app is null ? null : await apps.RevisionAsync(service.App, name, ct);
-        var configuration = await ConfigurationAsync(service, app, ct);
+        var configuration = await ConfigurationAsync(service, app, keepsTemplate: existing is not null, ct);
         if (existing is not null)
         {
             // A rollback, or a run that continues.
@@ -188,11 +188,13 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureCloudScop
     /// The revisions of an app share its secrets and registries. A revision that still runs needs its own when Azure restarts it, so
     /// those stay. What only stopped revisions used goes, because a value that was withdrawn must not block later deployments.
     /// </summary>
-    private async Task<JsonObject> ConfigurationAsync(AzureService service, JsonObject? app, CancellationToken ct)
+    private async Task<JsonObject> ConfigurationAsync(AzureService service, JsonObject? app, bool keepsTemplate, CancellationToken ct)
     {
-        var running = app is null ? [] : (await apps.RevisionsAsync(service.App, ct)).Where(revision => (bool?)revision["properties"]?["active"] == true)
-            .SelectMany(revision => revision["properties"]?["template"]?["containers"]?.AsArray() ?? []).ToArray();
-        var used = running.SelectMany(container => container?["env"]?.AsArray() ?? []).Select(variable => (string?)variable?["secretRef"]).ToHashSet();
+        var containers = app is null ? [] : (await apps.RevisionsAsync(service.App, ct)).Where(revision => (bool?)revision["properties"]?["active"] == true)
+            // Azure also checks the app's own template, which is the one of the last attempt, even when that failed and stopped.
+            .Concat(keepsTemplate ? [app] : [])
+            .SelectMany(source => source["properties"]?["template"]?["containers"]?.AsArray() ?? []).ToArray();
+        var used = containers.SelectMany(container => container?["env"]?.AsArray() ?? []).Select(variable => (string?)variable?["secretRef"]).ToHashSet();
         // Azure returns the address of a secret, not its value.
         var kept = (app?["properties"]?["configuration"]?["secrets"]?.AsArray() ?? [])
             .Where(secret => AzureSecret.IsKey((string?)secret?["name"]) && used.Contains((string?)secret!["name"]) && secret["keyVaultUrl"] is not null)
@@ -200,7 +202,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureCloudScop
         return new()
         {
             ["activeRevisionsMode"] = "Multiple",
-            ["registries"] = new JsonArray([.. running.Select(container => (string?)container?["image"]).Append(service.Image).OfType<string>()
+            ["registries"] = new JsonArray([.. containers.Select(container => (string?)container?["image"]).Append(service.Image).OfType<string>()
                 .Select(image => image.Split('/')[0]).Where(host => host.EndsWith(".azurecr.io", StringComparison.Ordinal)).Distinct()
                 .Select(host => new JsonObject { ["server"] = host, ["identity"] = environment.AppsIdentityId })]),
             ["secrets"] = new JsonArray([.. Secrets(service).Select(secret => (secret.Key, Url: secret.Id)).Concat(kept).DistinctBy(secret => secret.Key)
