@@ -27,11 +27,7 @@ jobs:
           node-version: '22'
       - run: dotnet build Nuplane.Portal.slnx
       - run: node --experimental-strip-types --test tests/berth-observation.mjs tests/district-scene.mjs tests/hosted-routes.mjs tests/business-graph.mjs
-      - run: dotnet run --project tests/HostedBerthChecks
-        if: matrix.database == 'Sqlite'
-      - run: dotnet run --project tests/OciRegistryChecks
-        if: matrix.database == 'Sqlite'
-      - run: dotnet run --project tests/RunnerSecretChecks
+      - run: dotnet test --project tests/Packboat.Tests --no-build
         if: matrix.database == 'Sqlite'
       - name: Verify protected publication and pull scopes
         if: matrix.database == 'Sqlite'

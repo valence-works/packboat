@@ -46,7 +46,7 @@ The initial Docker network allocation failed because the default pool was full. 
 Use the [local import prerequisites](../requirements-import/README.md#reproduce) including the absolute `ACS` and `RIVETLINE_REQUIREMENTS` paths and the [catalog prerequisites](catalog.md). Run from the repository root with the web client and release pilot built. For the Kubernetes run install kind and kubectl and cache the node image pinned in the script.
 
 ```sh
-dotnet run --project tests/OciRegistryChecks
+dotnet test --project tests/Packboat.Tests
 npm --prefix src/Web run test:e2e -- Sqlite --requirements-import
 python3 -B tools/RequirementsPilot/reconfigure.py "$ACS" "$PWD/.artifacts/split.json" "$PWD/docs/reviews/requirements-import/split-requirements.json"
 npm --prefix src/Web run test:e2e -- Sqlite --application-composer
