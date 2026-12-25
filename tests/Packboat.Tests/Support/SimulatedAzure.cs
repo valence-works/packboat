@@ -156,7 +156,8 @@ internal sealed class SimulatedAzure : IAsyncDisposable
                 """,
             "vaults" => """{"softDeleteRetentionInDays":90,"publicNetworkAccess":"Enabled","accessPolicies":[],"enabledForDeployment":false}""",
             "virtualNetworks" => """{"enableDdosProtection":false,"privateEndpointVNetPolicies":"Disabled","virtualNetworkPeerings":[]}""",
-            "subnets" => """{"privateEndpointNetworkPolicies":"Disabled","privateLinkServiceNetworkPolicies":"Enabled","serviceEndpoints":[]}""",
+            "subnets" => """{"privateEndpointNetworkPolicies":"Disabled","privateLinkServiceNetworkPolicies":"Enabled"}""",
+            "storageAccounts" => """{"accessTier":"Hot","supportsHttpsTrafficOnly":true,"primaryLocation":"westeurope","encryption":{"keySource":"Microsoft.Storage"}}""",
             "workspaces" => """
                 {"publicNetworkAccessForIngestion":"Enabled","publicNetworkAccessForQuery":"Enabled","features":{"legacy":0},"workspaceCapping":{"dailyQuotaGb":-1.0}}
                 """,
@@ -165,7 +166,11 @@ internal sealed class SimulatedAzure : IAsyncDisposable
         foreach (var (name, value) in JsonNode.Parse(defaults)!.AsObject()) answer["properties"]![name] = value?.DeepClone();
         // A real subscription returns this version stamp as if it were a setting, and changes it when the subnet gets its environment.
         if (path.Split('/')[^2] == "subnets")
+        {
             foreach (var delegation in answer["properties"]!["delegations"]!.AsArray()) delegation!["etag"] = $"W/\"{Writes.Count}\"";
+            foreach (var endpoint in answer["properties"]!["serviceEndpoints"]?.AsArray() ?? [])
+                (endpoint!["provisioningState"], endpoint["locations"]) = ("Succeeded", new JsonArray("westeurope", "northeurope"));
+        }
         if (path.Split('/')[^2] == "virtualNetworks")
             answer["properties"]!["subnets"] = new JsonArray([.. Resources.Where(row => row.Key.StartsWith(path + "/subnets/", StringComparison.OrdinalIgnoreCase))
                 .Select(row => row.Value.DeepClone())]);

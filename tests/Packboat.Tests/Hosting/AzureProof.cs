@@ -77,12 +77,13 @@ public sealed class AzureEnvironmentProof(ITestOutputHelper output) : AzureProof
 
 /// <summary>
 /// Deploys three connected services to the environment that <see cref="AzureEnvironmentProof"/> made: a public site, an internal
-/// HTTP service and a Redis cache. It updates, fails, rolls back and removes them. Only the test's secret stays in the Key Vault.
+/// HTTP service and a Redis cache. It updates, fails, rolls back and removes them. The test's secret and its file share stay in the environment.
 /// </summary>
 public sealed class AzureApplicationProof(ITestOutputHelper output) : AzureProof
 {
     private readonly Guid definition = Guid.NewGuid();
     private AzureEnvironment environment = null!;
+    private string? kept;
 
     [Fact(Explicit = true)]
     public async Task A_real_environment_runs_updates_and_rolls_back_connected_services()
@@ -106,6 +107,11 @@ public sealed class AzureApplicationProof(ITestOutputHelper output) : AzureProof
             write.EnsureSuccessStatusCode();
             Assert.Equal("cached", await Http.GetStringAsync(address + "cache/packboat", Stop));
 
+            // The site runs as a user without rights, and its files must outlive every version.
+            using var stored = await Http.PostAsync(address + "store", new StringContent("kept"), Stop);
+            stored.EnsureSuccessStatusCode();
+            kept = "store/" + (string?)(await stored.Content.ReadFromJsonAsync<JsonObject>(Stop))?["hash"];
+
             // Visitors must not notice an update or a failure.
             using var visiting = CancellationTokenSource.CreateLinkedTokenSource(Stop);
             var visitors = VisitAsync(address, visiting.Token);
@@ -118,6 +124,7 @@ public sealed class AzureApplicationProof(ITestOutputHelper output) : AzureProof
             await ExpectAsync(address, "second");
             await RunAsync(AzureApplicationAction.Rollback, first, second);
             await ExpectAsync(address, "first");
+            Assert.Equal("kept", await Http.GetStringAsync(address + kept, Stop));
             await visiting.CancelAsync();
             var (visits, failures) = await visitors;
             output.WriteLine($"{visits} visits, failed: {string.Join(", ", failures)}");
@@ -125,6 +132,14 @@ public sealed class AzureApplicationProof(ITestOutputHelper output) : AzureProof
 
             var (_, again) = await Provider.PreviewEnvironmentAsync(Connection, Input, Stop);
             Assert.Equal(["Same"], again.Changes.Keys);
+        }
+        finally { await RunAsync(AzureApplicationAction.Remove, null, first); }
+        // The files are still there for a new deployment.
+        try
+        {
+            var address = (await RunAsync(AzureApplicationAction.Deploy, first with { Id = Guid.NewGuid() }, null)).Address!;
+            await ExpectAsync(address, "first");
+            Assert.Equal("kept", await Http.GetStringAsync(address + kept, Stop));
         }
         finally { await RunAsync(AzureApplicationAction.Remove, null, first); }
         Assert.Empty((await RunAsync(AzureApplicationAction.Remove, null, first)).Services);
@@ -143,7 +158,8 @@ public sealed class AzureApplicationProof(ITestOutputHelper output) : AzureProof
             AzureApplication.SecretName(definition, "web", "PODINFO_UI_MESSAGE"), message, Stop);
         return new(Guid.NewGuid(), new(definition, 1), "Proof", null, [api, cache,
             new("web", App("web"), "docker.io/stefanprodan/podinfo:6.7.1", 9898, true, "/readyz", true,
-                [new("PODINFO_BACKEND_URL", To(api, "http") + "/echo"), new("PODINFO_CACHE_SERVER", To(cache, "tcp"))], [new("PODINFO_UI_MESSAGE", secret)])]);
+                [new("PODINFO_BACKEND_URL", To(api, "http") + "/echo"), new("PODINFO_CACHE_SERVER", To(cache, "tcp")), new("PODINFO_DATA_PATH", "/files")],
+                [new("PODINFO_UI_MESSAGE", secret)], new("/files", App("web")))]);
     }
 
     private async Task<AzureApplicationProgress> RunAsync(AzureApplicationAction action, AzureRelease? release, AzureRelease? current)

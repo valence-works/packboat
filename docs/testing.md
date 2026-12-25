@@ -8,7 +8,7 @@ The Azure environment tests run the real Pulumi provider against a simulated Azu
 
 One test creates an environment in a real subscription, stops the worker halfway and lets it continue. It runs only on request, costs money and leaves the environment in place. Set `PACKBOAT_AZURE_PROOF` to a JSON file outside the repository with the worker's `Cloud` settings (one connection, `PulumiBackend` and `PulumiPassphrase`) and `Environment:Name` and `Environment:Id`. Keep the file and the Pulumi state, so a second run continues with the same environment. Then run `dotnet test --project tests/Packboat.Tests --explicit only --filter-class Packboat.Tests.Hosting.AzureEnvironmentProof`.
 
-`Packboat.Tests.Hosting.AzureApplicationProof` uses the same file and deploys three connected services to that environment. It updates them, tries a broken version, rolls back and removes them, while a visitor keeps requesting the site. It leaves only its test secret in the Key Vault.
+`Packboat.Tests.Hosting.AzureApplicationProof` uses the same file and deploys three connected services to that environment. It updates them, tries a broken version, rolls back and removes them, while a visitor keeps requesting the site. It leaves its test secret and one file share in the environment.
 
 Another test runs only on request because it reads the published Orchard Core image from Docker Hub: `dotnet test --project tests/Packboat.Tests --explicit only --filter-class Packboat.Tests.Registry.OciRegistryTests`.
 

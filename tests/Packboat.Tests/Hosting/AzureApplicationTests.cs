@@ -49,7 +49,8 @@ public sealed class AzureApplicationTests
 public sealed class AzureApplicationRolloutTests
 {
     private static readonly AzureCloudScope Scope = new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.Empty, "packboat-test", "westeurope", null, false, null, null);
-    private static readonly AzureEnvironment Place = new("/environments/staging", "calm-sea.example", "/network", "/logs", "https://vault.example", "/identity", Guid.NewGuid());
+    private static readonly AzureEnvironment Place = new("/environments/staging", "calm-sea.example", "/network", "/logs", "https://vault.example", "/identity", Guid.NewGuid(), "pbstaging");
+    private AzureManagement Management => new(new(azure), new Credential(), TimeSpan.Zero);
     private readonly SimulatedContainerApps azure = new();
     private readonly Guid definition = Guid.NewGuid(), environment = Guid.NewGuid();
     private readonly List<AzureApplicationProgress> reports = [];
@@ -324,6 +325,46 @@ public sealed class AzureApplicationRolloutTests
     }
 
     [Fact]
+    public async Task Every_version_of_a_service_uses_the_same_files_and_an_update_starts_with_a_snapshot()
+    {
+        AzureRelease Keeping(string image = "ok")
+        {
+            var release = Release(image);
+            return release with { Services = [release.Services[0], release.Services[1] with { Folder = new("/app/App_Data", "orders-web") }] };
+        }
+        var (first, second) = (Keeping(), Keeping());
+        await RunAsync(AzureApplicationAction.Deploy, first, null);
+        Assert.Equal("storage-key", azure.Connected["orders-web"]);
+        Assert.Empty(azure.Shares["orders-web"]);
+        var template = azure.Apps["orders-web"]["properties"]!["template"]!;
+        Assert.Equal("/app/App_Data", (string?)template["containers"]![0]!["volumeMounts"]![0]!["mountPath"]);
+        Assert.Null(azure.Apps["orders-api"]["properties"]!["template"]!["volumes"]);
+
+        azure.Log.Clear();
+        await RunAsync(AzureApplicationAction.Deploy, second, first);
+        var web = second.Services[1];
+        Assert.True(azure.Log.IndexOf("snapshot orders-web") < azure.Log.IndexOf($"start {second.Revision(web)}"));
+        await RunAsync(AzureApplicationAction.Rollback, first, second);
+        Assert.Equal(2, azure.Shares["orders-web"].Count);
+
+        // Azure stops making snapshots at 200, so the oldest ones go.
+        var current = first;
+        for (var update = 0; update < 20; update++)
+        {
+            var next = Keeping();
+            await RunAsync(AzureApplicationAction.Deploy, next, current);
+            current = next;
+        }
+        Assert.Equal(20, azure.Shares["orders-web"].Count);
+        Assert.DoesNotContain(azure.Log, change => change.Contains("orders-api") && change.StartsWith("snapshot", StringComparison.Ordinal));
+
+        // The files stay when the application goes, and a new deployment finds them.
+        await RunAsync(AzureApplicationAction.Remove, null, current);
+        await RunAsync(AzureApplicationAction.Deploy, Keeping(), null);
+        Assert.Equal(20, azure.Shares["orders-web"].Count);
+    }
+
+    [Fact]
     public async Task A_rollout_that_takes_too_long_stops_and_changes_nothing()
     {
         var first = Release();
@@ -425,7 +466,7 @@ public sealed class AzureApplicationRolloutTests
 
     private Task<AzureApplicationProgress> RunAsync(AzureApplicationAction action, AzureRelease? release, AzureRelease? current,
         CancellationToken? ct = null, bool replace = false) =>
-        new AzureApplicationRollout(new ContainerApps(new(azure), Scope, new Credential(), TimeSpan.Zero), Scope, Place,
+        new AzureApplicationRollout(new(Management, Scope), new(Management, Scope, Place), Scope, Place,
             new(definition, environment, "Orders", action, release, current, replace, failed),
             progress => { reports.Add(progress); return Task.CompletedTask; },
             pace).RunAsync(ct ?? Stop);

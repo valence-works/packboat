@@ -18,6 +18,16 @@ Each service of an application is one Container App in the environment. An appli
 - **Changes made in Azure.** Packboat stops before it touches anything and names the service. The owner can review again and choose to replace the change. This covers the image, variables, secrets, registries, ports, addresses and traffic. Settings that Packboat doesn't manage, such as a custom domain, are left alone and are no reason to stop.
 - **Remove.** The Container Apps go, the secret values stay. An app that doesn't carry this application's tag is never touched.
 
+## Files
+
+A service that keeps a folder gets an Azure Files share of its own. The share belongs to the environment and stays when somebody removes the application, so a new deployment of the same application finds its files again.
+
+- **Every update and rollback starts with a snapshot of the share.** The new version may change files that the old one can't read. Packboat keeps the last 20 snapshots of its own and leaves those of people alone. Restoring one happens in Azure. A rollback never brings old files back by itself.
+- **Only the environment's subnet reaches the storage account.** Packboat creates the shares through Azure's management API, which the account's firewall doesn't cover.
+- **Container Apps signs in with the account's key.** Signing in with an identity isn't in the stable version of Azure's API. The worker asks Azure for the key at each deployment and hands it to the environment. Packboat doesn't store it.
+- During an update the old and new version use the same files for a moment.
+- An environment that was created before this has no storage account. Adding one changes the network of the environment, and Packboat never changes existing infrastructure. Create a new environment instead.
+
 ## Secrets
 
 The person types a value once. The portal writes it straight to the environment's Key Vault and keeps the address of that exact version, which is all that reaches Packboat's database and the worker. The services read the value with the environment's own identity. An empty field keeps the value from the last attempt.
@@ -32,7 +42,7 @@ The portal needs permission to write to that Key Vault. A hosted portal uses the
 - Old and new services run next to each other for a moment. During the switch, a new service can still reach an old one, because services call each other by app name. A version must be able to work with the one before it.
 - Azure publishes internal HTTP services on port 80, whatever port the container uses. Packboat adjusts the addresses it fills in. An address that somebody typed as a setting is not adjusted.
 - Images must have a Linux AMD64 build that Azure can pull: a public image, or an Azure container registry on which the environment's identity has pull access. Packboat doesn't hand its other registry passwords to Azure.
-- Databases, file storage and a custom container user are refused in the review. The first two follow in the next step.
+- Databases and a custom container user are refused in the review. Databases follow in the next step.
 - Names of Container Apps and secrets stay the same when somebody renames the application.
 - Azure's own history of an application is not used. Packboat's journal says what runs, which is why a change outside Packboat needs a decision.
 

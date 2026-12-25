@@ -18,9 +18,12 @@ public sealed record AzureRelease(Guid Id, DefinitionReference Version, string N
 }
 
 /// <param name="App">The name of the Container App. Other services in the environment use it as host name.</param>
+/// <param name="Folder">The files that every version of this service shares.</param>
 /// <param name="Readiness">The path that must answer before this service gets traffic. Without one, an open port is enough.</param>
 public sealed record AzureService(string Name, string App, string Image, int? Port, bool Http, string? Readiness, bool Public,
-    AzureVariable[] Variables, AzureSecret[] Secrets);
+    AzureVariable[] Variables, AzureSecret[] Secrets, AzureFolder? Folder = null);
+/// <summary>A folder whose files outlive the containers. The share belongs to the environment and stays when the application goes.</summary>
+public sealed record AzureFolder(string Path, string Share);
 public sealed record AzureVariable(string Name, string Value);
 /// <param name="Id">The Key Vault address of one exact version, never the value.</param>
 public sealed record AzureSecret(string Name, string Id)

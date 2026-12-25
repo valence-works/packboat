@@ -8,7 +8,7 @@ import './applications.css'
 import './webServer.css'
 
 type Version = VersionRef & { name: string }
-type Release = { id: string; version: VersionRef; settings?: number; services: { name: string; app: string; public: boolean }[] }
+type Release = { id: string; version: VersionRef; settings?: number; services: { name: string; app: string; public: boolean; folder?: string }[] }
 type State = 'Waiting' | 'Starting' | 'Healthy' | 'Serving' | 'Stopped' | 'Failed'
 type Operation = {
   id: string; action: 'Deploy' | 'Rollback' | 'Remove'; version?: VersionRef; actor: string; requestedUtc: string; completedUtc?: string
@@ -22,7 +22,7 @@ type Directory = { canManage: boolean; environments: { id: string; name: string;
 type Review = {
   ticket: string; environment: string; name: string; version: number; from?: number; site?: string; sites: string[]; address?: string
   secrets: { service: string; name: string; saved: boolean }[]; values: { service: string; name: string; value: string; fromEnvironment: boolean }[]
-  services: { name: string; image: string; public: boolean; changes?: string[] }[]; stops: string[]; changed?: string[]
+  services: { name: string; image: string; public: boolean; folder?: string; changes?: string[] }[]; stops: string[]; changed?: string[]
 }
 type Choice = { version: string; environment: string; site?: string; replace?: boolean }
 
@@ -146,10 +146,12 @@ export default function AzureApplications({ organization, token, route, navigate
           </select></label>}
           {review.address && <p>{review.address}</p>}
           <ul className="ws-services">{review.services.map(service => <li key={service.name} className="pa-row">
-            <div><strong>{service.name}</strong> <small>{service.image.split('@')[0]}</small></div>
+            <div><strong>{service.name}</strong> <small>{service.image.split('@')[0]}</small>
+              {service.folder && <p>Keeps the files in <code>{service.folder}</code> in Azure</p>}</div>
             <StatusBadge tone={service.changes?.length ? 'warning' : 'neutral'}>{!service.changes ? 'New' : service.changes.length ? 'Changes: ' + service.changes.join(', ') : 'No change'}</StatusBadge>
           </li>)}
           {review.stops.map(name => <li key={name} className="pa-row"><strong>{name}</strong><StatusBadge tone="warning">Stops</StatusBadge></li>)}</ul>
+          {review.from && review.services.some(service => service.folder) && <p>Packboat makes a snapshot of the files first. A rollback doesn’t bring old files back. You can restore a snapshot in Azure.</p>}
           {review.values.some(value => value.fromEnvironment) && <details><summary>Values for {review.environment}</summary>
             {review.values.filter(value => value.fromEnvironment).map(value => <p key={secretKey(value)}>{value.service} · <code>{value.name}={value.value}</code></p>)}</details>}
         </Panel>
@@ -204,6 +206,7 @@ function Deployed({ row, canManage, pending, update, confirm, ask, change }: {
 }) {
   const [replace, setReplace] = useState(false)
   const { operation, current, previous } = row
+  const files = !!current?.services.some(service => service.folder)
   // After a success the services all serve, so only a running or failed change needs the details.
   const details = operation.status !== 'Succeeded' && operation.services.length > 0
   return <Panel className="pa-detail">
@@ -223,8 +226,8 @@ function Deployed({ row, canManage, pending, update, confirm, ask, change }: {
         <p>{operation.actor} · {new Date(operation.requestedUtc).toLocaleString()} · Request ID <code>{operation.id}</code></p>
         {(current?.services ?? []).map(service => <p key={service.name}>{service.name} · Container App <code>{service.app}</code></p>)}</details>
       {canManage && !row.busy && row.environment && (confirm ? <div className="pa-detail">
-        <p>{confirm === 'remove' ? 'Deletes the Container Apps of this application. The secrets stay in the Key Vault, so you can deploy it again.'
-          : `Starts v${previous?.version.version} again with the settings and secrets it had. Visitors switch over when it is healthy.`}</p>
+        <p>{confirm === 'remove' ? 'Deletes the Container Apps of this application. ' + (files ? 'The files and secrets stay' : 'The secrets stay') + ' in Azure, so you can deploy it again.'
+          : `Starts v${previous?.version.version} again with the settings and secrets it had. ${files ? 'Its files stay as they are now. ' : ''}Visitors switch over when it is healthy.`}</p>
         {!!operation.changed?.length && <label className="pa-check"><input type="checkbox" checked={replace} onChange={event => setReplace(event.target.checked)}/>
           Replace what somebody changed in Azure ({operation.changed.join(', ')})</label>}
         <div className="pa-actions">

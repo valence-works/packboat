@@ -41,6 +41,18 @@ public sealed class AzureReleasePlanTests
     }
 
     [Fact]
+    public void A_service_keeps_its_folder_in_the_same_share()
+    {
+        var blog = Shop with { Services = [Web with { Mount = "/app/App_Data" }, Api, Cache] };
+        var before = Build(blog);
+        Assert.Equal(new AzureFolder("/app/App_Data", before.Services[2].App), before.Services[2].Folder);
+        Assert.Null(before.Services[1].Folder);
+        var moved = Build(blog with { Name = "Blog", Services = [Web with { Mount = "/data" }, Api, Cache] }, before);
+        Assert.Equal(new AzureFolder("/data", before.Services[2].App), moved.Services[2].Folder);
+        Assert.Contains("kept folder", AzureReleasePlan.Differences(before.Services[2], moved.Services[2]));
+    }
+
+    [Fact]
     public void The_public_address_is_proposed_only_when_there_is_one_candidate_and_stays_where_it_was()
     {
         Assert.Equal("web", AzureReleasePlan.Site(Shop, null));
@@ -56,7 +68,6 @@ public sealed class AzureReleasePlanTests
     {
         Assert.Null(AzureReleasePlan.Problem(Shop));
         Assert.Contains("database", AzureReleasePlan.Problem(Shop with { Resources = [new("store", "postgres")] }));
-        Assert.StartsWith("api keeps files", AzureReleasePlan.Problem(Shop with { Services = [Web, Api with { Mount = "/data" }] }));
         Assert.StartsWith("cache listens on port 443", AzureReleasePlan.Problem(Shop with { Services = [Web, Api, Cache with { Port = 443 }] }));
         Assert.StartsWith("api sets a user", AzureReleasePlan.Problem(Shop with { Services = [Web, Api with { User = "1000" }] }));
     }

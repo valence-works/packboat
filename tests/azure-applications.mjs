@@ -44,7 +44,7 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   let parent
   const save = async definition => parent = (await body(await post(owner, root + '/applications/definitions', { definition, parent }))).reference
   const v1 = await save(shop())
-  const v2 = await save(shop([{ name: 'THEME', secret: false, value: 'dark' }]))
+  const v2 = await save(shop([{ name: 'THEME', secret: false, value: 'dark' }], { mount: '/data' }))
   const broken = await save(shop([{ name: 'FIXTURE', secret: false, value: 'fail' }]))
   const { environments } = await read()
   assert.deepEqual(environments.map(item => item.name).sort(), ['Acceptance', 'Production'])
@@ -56,7 +56,10 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   await refused(v1, /No value for .*GREETING.* Production/)
   await body(await post(owner, `${root}/applications/definitions/${v1.id}/settings/${production}`, { previous: 0,
     values: [{ service: 'web', name: 'GREETING', value: 'Hello from production' }] }))
-  await refused(await save(shop([], { mount: '/data' })), /keeps files/)
+  const older = environments.find(item => item.name === 'Acceptance').id
+  await body(await post(owner, `${root}/applications/definitions/${v1.id}/settings/${older}`, { previous: 0,
+    values: [{ service: 'web', name: 'GREETING', value: 'Hello' }] }))
+  assert.match((await body(await post(owner, azure + '/review', { version: v2, environmentId: older }), 400)).error, /created before Packboat had file storage/)
   await refused(await save(shop([], { user: '1000' })), /sets a user/)
   await refused(await save(shop([], { image: pins.arm64 })), /Linux AMD64 build of web/)
   assert.equal((await post(outsider, azure + '/review', { version: v1, environmentId: production })).status(), 404)
@@ -129,7 +132,9 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   await choice('Saved version').selectOption({ label: 'Shop · v2' })
   assert.equal(await choice('Environment').inputValue(), production)
   await button('Review').click()
-  await page.getByText('Changes: settings', { exact: true }).waitFor()
+  await page.getByText('Changes: settings, kept folder', { exact: true }).waitFor()
+  await page.getByText('Keeps the files in /data in Azure', { exact: true }).waitFor()
+  await page.getByText('Packboat makes a snapshot of the files first.', { exact: false }).waitFor()
   await page.getByText('No change', { exact: true }).waitFor()
   await screen('update')
   await button('Deploy').click()
@@ -155,6 +160,7 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   assert.equal((await post(owner, target + '/rollback', { release: crypto.randomUUID() })).status(), 409)
   assert.equal((await post(outsider, target + '/remove', { release })).status(), 404)
   await card('Production').getByRole('button', { name: 'Roll back', exact: true }).click()
+  await page.getByText('Its files stay as they are now.', { exact: false }).waitFor()
   await button('Go back to v1').click()
   await card('Production').getByRole('heading', { name: /Shop · v1/ }).waitFor()
   const back = (await sent()).at(-1)

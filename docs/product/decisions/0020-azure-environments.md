@@ -6,7 +6,7 @@
 
 | | Pulumi | Packboat's rollout |
 | --- | --- | --- |
-| Owns | Network, Container Apps environment, logs, Key Vault, identities, later the PostgreSQL server | Container Apps, their versions, traffic and settings, databases and logins |
+| Owns | Network, Container Apps environment, logs, Key Vault, storage account, identities, later the PostgreSQL server | Container Apps, their versions, traffic and settings, file shares, databases and logins |
 | Runs when | An owner creates or changes an environment | Someone deploys, updates, rolls back or removes an application |
 | Approved by | Reviewing the Pulumi plan | Reviewing the application change |
 
@@ -35,7 +35,7 @@ Creating takes minutes, and a worker can stop halfway. Packboat therefore saves 
 - The Azure resource names contain the environment's first name and never change. Renaming an environment changes only what Packboat shows.
 - Azure answers with version stamps (`etag`) that change by themselves, and Pulumi records them as settings. Packboat removes them from the saved state after every refresh. Otherwise a next plan looks like a change and is refused. A real change that somebody made in Azure is still refused.
 - Creating an environment has its own queue, so registries and deployments don't wait for it.
-- Removing an environment is not part of Packboat yet. Its network, Container Apps environment, Key Vault and identity are protected against deletion by Pulumi.
+- Removing an environment is not part of Packboat yet. Its network, Container Apps environment, Key Vault, storage account and identity are protected against deletion by Pulumi.
 
 ## Evidence
 

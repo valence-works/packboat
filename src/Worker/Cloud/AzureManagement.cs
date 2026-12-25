@@ -1,0 +1,87 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using Azure.Core;
+
+namespace Nuplane.Portal.Worker;
+
+/// <summary>Calls Azure Resource Manager as one cloud connection. It repeats a call that Azure was too busy for.</summary>
+/// <param name="interval">How long to wait before asking again.</param>
+internal sealed class AzureManagement(HttpClient http, TokenCredential credential, TimeSpan interval)
+{
+    private static readonly TokenRequestContext Arm = new(["https://management.azure.com/.default"]);
+    public TimeSpan Interval => interval;
+    public static string Url(string path, string version) => $"https://management.azure.com{path}?api-version={version}";
+
+    /// <returns>The resource, or null when it doesn't exist.</returns>
+    public async Task<JsonObject?> ReadAsync(string path, string version, CancellationToken ct)
+    {
+        using var response = await SendAsync(HttpMethod.Get, Url(path, version), null, ct);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        await RequireAsync(response, "read the resources", ct);
+        return await response.Content.ReadFromJsonAsync<JsonObject>(ct);
+    }
+
+    public async Task<HttpResponseMessage> SendAsync(HttpMethod method, string url, JsonObject? body, CancellationToken ct, params (string Name, string Value)[] headers)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            using var request = new HttpRequestMessage(method, url);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", (await credential.GetTokenAsync(Arm, ct)).Token);
+            foreach (var (name, value) in headers) request.Headers.Add(name, value);
+            if (body is not null) request.Content = JsonContent.Create(body);
+            HttpResponseMessage response;
+            try { response = await http.SendAsync(request, ct); }
+            // The client also cancels a request that takes too long.
+            catch (Exception error) when (error is HttpRequestException or OperationCanceledException && !ct.IsCancellationRequested)
+            {
+                if (attempt >= 5) throw new CloudOperationException("Azure did not answer.");
+                await Task.Delay(Interval, ct);
+                continue;
+            }
+            // Every call here can be repeated. A conflict means that Azure is still busy with an earlier change of the same app.
+            var again = response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.TooManyRequests || (int)response.StatusCode >= 500;
+            if (!again || attempt >= 5) return response;
+            response.Dispose();
+            await Task.Delay(Interval * attempt, ct);
+        }
+    }
+
+    public static async Task RequireAsync(HttpResponseMessage response, string action, CancellationToken ct)
+    {
+        if (response.IsSuccessStatusCode) return;
+        var reason = await ReasonAsync(response, ct);
+        throw new CloudOperationException($"Azure refused to {action} (HTTP {(int)response.StatusCode}).{(reason is { Length: > 0 } ? $" {reason}" : "")}");
+    }
+
+    public static async Task<string?> ReasonAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        try { return Message(await response.Content.ReadFromJsonAsync<JsonObject>(ct)); }
+        catch (Exception error) when (error is System.Text.Json.JsonException or InvalidOperationException) { return null; }
+    }
+
+    /// <summary>The link comes from a response, and the request carries a token.</summary>
+    public static void RequireAzure(string link)
+    {
+        if (!link.StartsWith("https://management.azure.com/", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Azure returned an unexpected link.");
+    }
+
+    public static string? Message(JsonObject? answer) => (string?)answer?["error"]?["message"];
+
+    /// <summary>Every row of a list. Azure returns them in pages.</summary>
+    public async Task<IReadOnlyList<JsonObject>> PagesAsync(string path, string version, CancellationToken ct, string query = "")
+    {
+        var rows = new List<JsonObject>();
+        for (var next = Url(path, version) + query; next is not null;)
+        {
+            RequireAzure(next);
+            using var response = await SendAsync(HttpMethod.Get, next, null, ct);
+            await RequireAsync(response, "list the resources", ct);
+            var page = await response.Content.ReadFromJsonAsync<JsonObject>(ct);
+            rows.AddRange(page?["value"]?.AsArray().OfType<JsonObject>() ?? []);
+            next = (string?)page?["nextLink"];
+        }
+        return rows;
+    }
+}

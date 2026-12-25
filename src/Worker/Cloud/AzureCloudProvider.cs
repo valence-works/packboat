@@ -101,8 +101,9 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
         Func<AzureApplicationProgress, Task> report, CancellationToken ct)
     {
         var pace = new AzureRolloutPace(TimeSpan.FromSeconds(4), TimeSpan.FromMinutes(6), TimeSpan.FromMinutes(12), TimeProvider.System);
-        var apps = new ContainerApps(http, connection.AzureScope(), authentication.Credential(connection), pace.Interval);
-        return new AzureApplicationRollout(apps, connection.AzureScope(), environment, input, report, pace).RunAsync(ct);
+        var azure = new AzureManagement(http, authentication.Credential(connection), pace.Interval);
+        return new AzureApplicationRollout(new(azure, connection.AzureScope()), new(azure, connection.AzureScope(), environment),
+            connection.AzureScope(), environment, input, report, pace).RunAsync(ct);
     }
 
     public async Task<DeploymentResult> DeployAsync(CloudConnection connection, DeploymentInput input, Guid operation, CancellationToken ct)

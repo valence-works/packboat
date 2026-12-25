@@ -71,7 +71,7 @@ internal static partial class CloudEndpoints
         static object? Summary(AzureRelease? release) => release is null ? null : new
         {
             release.Id, release.Version, Settings = release.SettingsVersion,
-            Services = release.Services.Select(service => new { service.Name, service.App, service.Public })
+            Services = release.Services.Select(service => new { service.Name, service.App, service.Public, Folder = service.Folder?.Path })
         };
         static object Describe(CloudOperation row)
         {
@@ -123,6 +123,8 @@ internal static partial class CloudEndpoints
         var state = await StateAsync(db, org, place.Id, version.Id, ct);
         if (state.Busy) return Conflict("A change to this application is still running. Wait until it is done.");
         if (AzureReleasePlan.Problem(saved.Definition) is { } problem) return Invalid(problem);
+        if (place.Azure.StorageAccount is null && saved.Definition.Services.FirstOrDefault(service => service.Mount is not null) is { } keeper)
+            return Invalid($"{keeper.Name} keeps files, and {place.Name} was created before Packboat had file storage in Azure. Create a new environment.");
         var settings = await OciRuntimeEndpoints.LoadSettings(org, version.Id, place.Id, null, db, ct);
         var resolved = (settings?.Settings ?? ApplicationSettings.Empty).Resolve(saved.Definition);
         if (resolved.Missing is { Length: > 0 } missing) return Invalid($"No value for {string.Join(", ", missing)}. Add it under Environment values for {place.Name}.");
@@ -164,7 +166,7 @@ internal static partial class CloudEndpoints
             Secrets = secrets, Values = resolved.Values,
             Services = release.Services.Select(service => new
             {
-                service.Name, service.Image, service.Public,
+                service.Name, service.Image, service.Public, Folder = service.Folder?.Path,
                 Changes = state.Current?.Services.FirstOrDefault(old => old.Name == service.Name) is { } before ? AzureReleasePlan.Differences(before, service) : null
             }),
             Stops = state.Current?.Services.Where(old => release.Services.All(service => service.Name != old.Name)).Select(old => old.Name) ?? [],
