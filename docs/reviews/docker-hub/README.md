@@ -7,7 +7,7 @@ Local pilot on Packboat base `370eeb0` with the cel-shaded UI. The [journey](../
 With local Docker, Node, Chromium and the .NET SDK, follow the [build and browser setup](../../../README.md#exercise-the-first-slice), then run these checks. The browser test needs public Docker Hub access and an available pull quota.
 
 ```sh
-dotnet run --project tests/OciRegistryChecks
+dotnet test --project tests/Packboat.Tests
 npm --prefix src/Web run test:e2e -- Sqlite --docker-hub
 ```
 
