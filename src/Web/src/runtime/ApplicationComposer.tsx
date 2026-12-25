@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { request } from '../api'
+import { HttpError, request } from '../api'
 import { EntityIcon, Panel } from '../design/Primitives'
 import type { ContainerService, RuntimeSources } from './registryImage'
 import { address, blank, compositionSize, connections, imageInput, message, post, suggestedName, type Application, type ImageInfo, type Client, type Draft,
   type DatabaseGrant, type Edge, type Observation, type Member, type SecretOption, type Receipt, type Review, type Target } from './application'
-import { assignments, describe, restore, valuesRoute, versionPath, type SavedDefinition } from './definitions'
+import { CodeFile, Difference, fileName } from './CodeFile'
+import { assignments, describe, replaceDesign, restore, valuesRoute, versionPath, type Definition, type SavedDefinition, type VersionRef } from './definitions'
 import { readWorkspaceLocation, workspaceHref } from '../workspace/navigation'
 import { AssignResource, ResourcePicker } from './ResourcePicker'
 import { ServiceEditor } from './ServiceEditor'
@@ -103,6 +104,14 @@ export function ReviewPlan({app, target, readiness, settings}: {app: Application
   </div>
 }
 
+const STARTER = `packboat: 1
+name: my-app
+services:
+  web:
+    image: nginx:1.29
+    port: 80
+    path: /
+`
 type Props = { gallery?:boolean; openResource?:(provider:string)=>void; onSetup?:(ref:SavedDefinition['reference'])=>void; deploymentOnly?:boolean; owner?:boolean; saved?:SavedDefinition; onSaved?:(saved:SavedDefinition)=>void; items:Observation[]; client:Client; sources:RuntimeSources; base?:Application; quick:boolean; select:(id?:string) => void }
 export function ApplicationComposer({client, gallery, openResource, deploymentOnly, onSetup, items, owner, sources:access, base, quick, select, saved, onSaved, targets=[]}: Props & {targets?:Target[]}) {
   const [target,setTarget] = useState('local-docker')
@@ -148,6 +157,11 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
   const [busy,setBusy] = useState(false)
   const [saving,setSaving] = useState(false)
   const [inspecting,setInspecting] = useState(false)
+  // The file shows the same design as the canvas. Only one of them is open, so they can't disagree.
+  const [code,setCode] = useState<{text:string;applied:string}>()
+  const [newer,setNewer] = useState<{latest:VersionRef;text:string}>()
+  const [onTop,setOnTop] = useState<VersionRef>()
+  const [conflict,setConflict] = useState(false)
   const [pinned,setPinned] = useState(() => saved && JSON.stringify(describe(saved.definition.name,services,edges)))
   let changed = false
   if (saved) {
@@ -439,19 +453,61 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
     setServices(rows=>rows.map(d=>({...d,volume:'',launchId:undefined,resource:undefined,readOnly:undefined,
       service:d.requirement ?? d.service,variables:d.variables.map(v=>v.secret ? {...v,value:'',grant:undefined,pin:undefined} : v)})))
   }
-  async function save() {
+  const writeFile = (definition:Definition) => post<{text:string}>(client,'/definitions/file/write',{definition}).then(r=>r.text)
+  async function openCode() {
     setSaving(true); setError('')
     try {
-      const definition = describe(name,services,edges)
-      const next = await post<SavedDefinition>(client,'/definitions',{definition,parent:saved?.reference,layout:positions()})
-      setStored(placed);setUndo(undefined)
+      const text = chosen.length ? await writeFile(describe(name,chosen,edges)) : STARTER
+      setCode({text,applied:chosen.length ? text : ''});choose('');setUndo(undefined)
+    } catch (reason) {setError(message(reason))}
+    finally {setSaving(false)}
+  }
+  // Puts the file on the canvas. An error leaves both as they were.
+  async function applyCode() {
+    if (!code || code.text===code.applied) return {name,rows:chosen,edges}
+    const {definition,text} = await post<{definition:Definition;text:string}>(client,'/definitions/file/read',{text:code.text,parent:saved?.reference})
+    const next = replaceDesign(definition,sources,chosen)
+    setName(definition.name);setServices(next.rows);setLinks(next.edges);setUndo(undefined)
+    setCode({text,applied:text})
+    return {name:definition.name,...next}
+  }
+  async function openCanvas() {
+    setSaving(true); setError('')
+    try {
+      await applyCode()
+      setCode(undefined);setNewer(undefined)
+    } catch (reason) {setError(message(reason))}
+    finally {setSaving(false)}
+  }
+  async function compareNewest() {
+    setSaving(true); setError('')
+    try {
+      const all = await request<VersionRef[]>(client.root+'/applications/definitions')
+      const latest = all.filter(v=>v.id===saved!.reference.id).sort((a,b)=>b.version-a.version)[0]
+      const {definition} = await request<SavedDefinition>(client.root+'/applications'+versionPath(latest))
+      setNewer({latest:{id:latest.id,version:latest.version},text:await writeFile(definition)});setConflict(false)
+    } catch (reason) {setError(message(reason))}
+    finally {setSaving(false)}
+  }
+  async function save() {
+    setSaving(true); setError('');setConflict(false)
+    try {
+      const draft = code ? await applyCode() : {name,rows:services,edges}
+      const definition = describe(draft.name,draft.rows,draft.edges)
+      const at = Object.fromEntries(draft.rows.flatMap(s=>layout[s.key] ? [[s.requirement ?? s.service,layout[s.key]]] : []))
+      const next = await post<SavedDefinition>(client,'/definitions',{definition,parent:onTop ?? saved?.reference,layout:at})
+      setNewer(undefined);setOnTop(undefined)
+      setStored(JSON.stringify(at));setUndo(undefined)
       setPinned(JSON.stringify(definition))
       // Reassign the server deliberately when a version changes. Never turn a grant into private access silently.
       setServices(rows=>rows.map(d=>({...d,...(d.readOnly?.length || (cluster && d.requirement) ? {readOnly:undefined,launchId:undefined,service:d.requirement!} : {}),
         variables:d.variables.map(v=>v.grant?{...v,grant:undefined,pin:undefined}:v)})))
       setName(definition.name)
       onSaved?.(next)
-    } catch (reason) {setError(message(reason))}
+    } catch (reason) {
+      setError(message(reason))
+      setConflict(!!saved && reason instanceof HttpError && reason.status===409 && reason.message.startsWith('A newer version'))
+    }
     finally {setSaving(false)}
   }
   async function submit() {
@@ -511,9 +567,9 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
   }
   const cancel = () => select(base?.id)
   const actions = <div className="pa-actions">
-    {!designOnly && <button className="primary" type="button" disabled={busy || !!deploymentOnly && !review && (!!missing.length || needs.some(pending)) || !!confirmRecovery && !keepRunning || selected === 'resource' || !!editing || !!base && services.length === base.members.length}
+    {!designOnly && <button className="primary" type="button" disabled={busy || !!code && code.text!==code.applied || !!deploymentOnly && !review && (!!missing.length || needs.some(pending)) || !!confirmRecovery && !keepRunning || selected === 'resource' || !!editing || !!base && services.length === base.members.length}
       onClick={submit}>{busy ? review ? 'Deploying…' : 'Reviewing…' : review ? 'Deploy application' : 'Review deployment'}</button>}
-    {reusable && !deploymentOnly && !review && <button className={designOnly ? 'primary' : 'secondary'} type="button" disabled={saving || busy || selected === 'resource' || !!editing || !!saved && !changed}
+    {reusable && !deploymentOnly && !review && <button className={designOnly ? 'primary' : 'secondary'} type="button" disabled={saving || busy || selected === 'resource' || !!editing || !!saved && !changed && !(code && code.text!==code.applied)}
       onClick={save}>{saving ? 'Saving…' : saved ? 'Save new version' : 'Save version'}</button>}
     {review && <button className="secondary" type="button" disabled={busy} onClick={() => {setReview(undefined);setError('')}}>{deploymentOnly?'Back to inputs':'Back to editing'}</button>}
     <button className="secondary" type="button" disabled={busy} onClick={cancel}>Cancel</button>
@@ -590,8 +646,11 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
     connect={chosen.length>1 && consumers.includes(current) ? ()=>connect() : undefined}/>
   return <fieldset className="pc-compose" disabled={busy || saving || inspecting}>
     <div className="pa-row pc-top">
-      <label>Application name<input className="field" placeholder={services[0]?.service || 'Defaults to service name'} disabled={!!base} value={name} onChange={e => setName(e.target.value)}/></label>
+      <label>Application name<input className="field" placeholder={services[0]?.service || 'Defaults to service name'} disabled={!!base || !!code} value={name} onChange={e => setName(e.target.value)}/></label>
       {targetFields}
+      {reusable && canvas && !deploymentOnly && <div className="pa-tabs" role="group" aria-label="View">
+        <button type="button" aria-pressed={!code} disabled={!!editing || selected==='resource'} onClick={()=>{if (code) void openCanvas()}}>Canvas</button>
+        <button type="button" aria-pressed={!!code} disabled={!!editing || selected==='resource'} onClick={()=>{if (!code) void openCode()}}>Code</button></div>}
       {canvas && actions}
     </div>
     {reusable && <div className="pc-version">
@@ -606,8 +665,19 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
         {missing.map(item => <button type="button" key={item.label} className="pc-text" onClick={()=>choose(item.key)}>{item.label}</button>)}
       </div>}
     </div>}
-    {error && !(canvas && activeNeed) && <p role="alert" className="notice">{error}</p>}
-    {canvas ? <div className="pc-flex" data-inspecting={!!selected || undefined}>
+    {error && !code && !(canvas && activeNeed) && <p role="alert" className="notice">{error}</p>}
+    {conflict && <p><button type="button" className="pc-text" onClick={()=>void (code ? compareNewest() : openCode().then(compareNewest))}>Compare with the newest version</button></p>}
+    {newer && <section className="pc-fields pa-newer" aria-label="Newer version">
+      <h2>What your file changes in version {newer.latest.version}</h2>
+      <p>Lines with − are in version {newer.latest.version} and not in yours. Change your file below until this is what you want.</p>
+      <Difference before={newer.text} after={code?.text ?? ''} label={'Changes to version '+newer.latest.version}/>
+      {onTop?.version===newer.latest.version ? <p role="status">Your next save follows version {newer.latest.version}.</p>
+        : <div className="pa-actions"><button type="button" className="secondary" onClick={()=>{setOnTop(newer.latest);setError('')}}>Save mine after version {newer.latest.version}</button></div>}
+    </section>}
+    {code ? <div className="pc-code"><CodeFile label="Application file" name={fileName(name || 'application')} text={code.text}
+      setText={text=>{setCode({...code,text});setError('')}} error={error} busy={saving}/>
+      <small>Settings and secret names are in the file. Secret values, volumes and servers are not. A setting without a value has to be filled in per environment.</small></div>
+    : canvas ? <div className="pc-flex" data-inspecting={!!selected || undefined}>
       <Palette items={base || editing ? [] : paletteItems(catalog,cluster ? [] : sources.databaseProviders ?? [],builds)} checking={inspecting}
         add={item=>void addItem(item)} actions={[
           {label:'+ Add image',run:addImage},

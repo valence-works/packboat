@@ -33,6 +33,7 @@ internal static partial class OciRuntimeEndpoints
         library.MapGet("/{id:guid}/{version:int}", async (Guid org, Guid id, int version, PortalDb db, CancellationToken ct) =>
             await LoadDefinition(org, id, version, db, ct) is { } saved ? Results.Ok(saved) : Results.NotFound());
         library.MapPost("/", SaveVersionAsync);
+        MapFiles(library);
         library.MapPut("/{id:guid}/{version:int}/layout", SaveLayoutAsync);
         applications.MapGet("/builds", PublishedBuildsAsync).AddEndpointFilter((context, next) =>
             BerthEndpoints.CanManage(context.HttpContext) ? next(context) :

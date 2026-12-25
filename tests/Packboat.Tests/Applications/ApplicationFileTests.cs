@@ -1,0 +1,216 @@
+using Nuplane.Portal;
+using Nuplane.Portal.Persistence;
+
+namespace Packboat.Tests.Applications;
+
+public sealed class ApplicationFileTests
+{
+    private static readonly string Digest = "sha256:" + new string('4', 64);
+    private static readonly string Shop = $$"""
+        packboat: 1
+        name: Webshop
+        services:
+          web:
+            image: ghcr.io/acme/webshop-web:2.3.0@{{Digest}}
+            port: 8080
+            health: /health
+            settings:
+              ASPNETCORE_ENVIRONMENT: Production
+              Release: 1.10
+              Debug: yes
+              Note: ""
+            connections:
+              Services__Api: {to: api, as: http}
+          api:
+            image: ghcr.io/acme/webshop-api@{{Digest}}
+            port: 5000
+            path: /v1
+            folder: /data
+            restart: on-failure
+            settings:
+              Payments__MerchantId:
+            secrets: [Payments__ApiKey]
+            database: {server: orders-db, name: orders, prefix: ORDERS_}
+        needs:
+          orders-db: postgresql
+
+        """.ReplaceLineEndings("\n");
+    private const string Staging = """
+        packboat: 1
+        app: Webshop
+        environment: Staging
+        services:
+          web:
+            copies: 2
+            settings:
+              Note: ""
+          api:
+            size: {cpu: 1, memory: 2Gi}
+            settings:
+              Payments__MerchantId: 0042
+
+        """;
+
+    [Fact]
+    public void The_file_says_everything_that_a_version_holds()
+    {
+        var definition = Read(Shop);
+        Assert.Null(definition.Validate());
+        var (web, api) = (definition.Services[0], definition.Services[1]);
+        Assert.Equal(("ghcr.io", "acme/webshop-web", Digest, "2.3.0"), (web.Image.Registry, web.Image.Repository, web.Image.Digest, web.Tag));
+        Assert.Equal((8080, "/", "/health", "always"), (web.Port, web.Path, web.Readiness, web.Restart));
+        Assert.Equal(["Production", "1.10", "yes", ""], web.Settings.Select(setting => setting.Value));
+        Assert.Equal(("/v1", null, "/data", "on-failure", null), (api.Path, api.Readiness, api.Mount, api.Restart, api.Tag));
+        Assert.Equal([new("Payments__MerchantId", false), new("Payments__ApiKey", true)], api.Settings);
+        Assert.Equal([new("web", "api", "Services__Api", "http", 5000), new("api", "orders-db", "ORDERS_HOST", "host", null, new("ORDERS_", "orders"))], definition.Connections);
+        Assert.Equal([new("orders-db", "postgresql")], definition.Resources);
+        Assert.Equal(Shop, ApplicationFile.Write(definition));
+    }
+
+    [Theory]
+    [InlineData("plain")]
+    [InlineData("")]
+    [InlineData("null")]
+    [InlineData("~")]
+    [InlineData(" padded ")]
+    [InlineData("a: b # c")]
+    [InlineData("- [x, {y}]")]
+    [InlineData("it's \"quoted\" \\ and %d")]
+    [InlineData("---")]
+    [InlineData("...")]
+    [InlineData("*x &y !z @ `")]
+    [InlineData("Zoë 🚢 漢字")]
+    [InlineData("ends with dots...")]
+    [InlineData("0x1F")]
+    public void A_value_comes_back_exactly_as_it_was(string value)
+    {
+        var definition = new ApplicationDefinition("App " + value.Trim() + "x", [new("web", new("docker.io", "library/nginx", Digest), [new("A", false, value)])], [], []);
+        var again = Read(ApplicationFile.Write(definition));
+        Assert.Equal(value, again.Services[0].Settings[0].Value);
+        Assert.Equal(definition.Name, again.Name);
+        var settings = new ApplicationSettings([new("web", "A", value)]);
+        Assert.Equal(settings.Values, ApplicationFile.ReadSettings(ApplicationFile.WriteSettings(definition, "Production", settings), definition, "Production", ApplicationSettings.Empty).Values);
+        var last = "A".PadRight(3, 'x') + value.Trim();
+        Assert.Equal(last, Read(ApplicationFile.Write(definition with { Services = [definition.Services[0] with { Settings = [new("A", false, last)] }] })).Services[0].Settings[0].Value);
+    }
+
+    [Theory]
+    [InlineData("x...")]
+    [InlineData("...")]
+    [InlineData("x:")]
+    [InlineData("x: ")]
+    [InlineData("")]
+    public void The_last_line_of_the_file_is_kept(string value)
+    {
+        var definition = new ApplicationDefinition("App", [new("web", new("docker.io", "library/nginx", Digest), [new("A", false, value)], Restart: "always")], [], []);
+        Assert.Equal(value, Read(ApplicationFile.Write(definition)).Services[0].Settings[0].Value);
+    }
+
+    [Fact]
+    public void A_long_value_stays_on_one_line()
+    {
+        var value = string.Join(' ', Enumerable.Repeat("word", 400));
+        var text = ApplicationFile.Write(new("App", [new("web", new("docker.io", "library/nginx", Digest), [new("A", false, value)])], [], []));
+        Assert.Contains("A: " + value + "\n", text);
+    }
+
+    [Theory]
+    [InlineData("nginx", "docker.io", "library/nginx", "latest", "")]
+    [InlineData("nginx:1.29", "docker.io", "library/nginx", "1.29", "")]
+    [InlineData("acme/shop:v2", "docker.io", "acme/shop", "v2", "")]
+    [InlineData("127.0.0.1:5000/acme/shop:v2", "127.0.0.1:5000", "acme/shop", "v2", "")]
+    [InlineData("ghcr.io/acme/shop@DIGEST", "ghcr.io", "acme/shop", null, "DIGEST")]
+    public void An_image_can_be_written_the_short_way(string text, string registry, string repository, string? tag, string digest)
+    {
+        var service = Read($"packboat: 1\nname: App\nservices:\n  web:\n    image: {text.Replace("DIGEST", Digest)}\n").Services[0];
+        Assert.Equal((new(registry, repository, digest.Replace("DIGEST", Digest)), tag), (service.Image, service.Tag));
+    }
+
+    [Theory]
+    [InlineData("packboat: 1", "packboat: 2", "Line 1: This Packboat reads")]
+    [InlineData("    port: 5000", "    prot: 5000", "Line 17: Packboat doesn’t know “prot” here.")]
+    [InlineData("needs:", "public: web\nneeds:", "Line 25: Packboat doesn’t know “public” here.")]
+    [InlineData("    port: 8080", "    port: 80800", "Line 6: Use a port from 1 to 65535.")]
+    [InlineData("    port: 8080", "    port: 8_080", "Line 6: Use a whole number.")]
+    [InlineData("      Release: 1.10", "      Release: 1.10\n      Release: 1.11", "Line 11: This name appears twice.")]
+    [InlineData("      Release: 1.10", "      Release: null", "Line 10: Write nothing after Release")]
+    [InlineData("      Release: 1.10", "      Release: [1]", "Line 10: Write one value here.")]
+    [InlineData("      Release: 1.10", "      Release: &a 1.10", "Line 10: Packboat doesn’t support &")]
+    [InlineData("      Release: 1.10", "      Release: !!int 1", "Line 10: Packboat doesn’t support !")]
+    [InlineData("      Release: 1.10", "      Rel ease: 1.10", "Line 10: “Rel ease” can’t be the name of a setting.")]
+    [InlineData("      Release: 1.10", "     Release: 1.10", "Line 10: This isn’t valid YAML.")]
+    [InlineData("to: api, as: http", "to: mail, as: http", "Line 14: There is no other service named mail.")]
+    [InlineData("to: api, as: http", "to: api, as: ftp", "Line 14: “ftp” isn’t possible here.")]
+    [InlineData("to: api, as: http", "to: api", "Line 14: Add “as” here.")]
+    [InlineData("server: orders-db", "server: orders", "Line 24: Add orders under “needs”")]
+    [InlineData(", prefix: ORDERS_", "", "Line 24: Add “prefix” here.")]
+    [InlineData("orders-db: postgresql", "orders-db: oracle", "Line 26: Packboat doesn’t know “oracle”.")]
+    [InlineData("restart: on-failure", "restart: sometimes", "Line 20: “sometimes” isn’t possible here.")]
+    [InlineData("    port: 8080\n", "", "Line 6: Add the port of web")]
+    [InlineData("  api:\n", "  API:\n", "Line 15: Use lowercase letters")]
+    public void A_mistake_is_refused_with_its_line(string before, string after, string message)
+    {
+        Assert.Contains(before, Shop);
+        Assert.StartsWith(message, Assert.Throws<ApplicationFileException>(() => ApplicationFile.Read(Shop.Replace(before, after))).Message);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("# only a comment")]
+    [InlineData("just text")]
+    [InlineData("- 1")]
+    [InlineData("packboat: 1\n---\npackboat: 1")]
+    [InlineData("packboat: 1\nname: App\nservices:")]
+    [InlineData("\"")]
+    public void Something_else_than_an_application_is_refused(string text) => Assert.Throws<ApplicationFileException>(() => ApplicationFile.Read(text));
+
+    // Loading YAML is recursive. Without a limit this would end the whole portal.
+    [Theory]
+    [InlineData("[")]
+    [InlineData("- ")]
+    [InlineData("{a: ")]
+    public void A_deeply_nested_file_is_refused(string part) =>
+        Assert.Contains("nested too deeply", Assert.Throws<ApplicationFileException>(() => ApplicationFile.Read(string.Concat(Enumerable.Repeat(part, 60_000)))).Message);
+
+    [Fact]
+    public void An_environment_has_a_file_of_its_own()
+    {
+        var definition = Read(Shop);
+        var settings = ReadSettings(Staging);
+        Assert.Null(settings.Validate(definition, ApplicationSettings.Empty));
+        Assert.Equal([new("web", "Note", ""), new("api", "Payments__MerchantId", "0042")], settings.Values);
+        Assert.Equal([new("web", 2), new("api", null, new(1, 2))], settings.Scales);
+        Assert.Equal(Staging, ApplicationFile.WriteSettings(definition, "Staging", settings));
+        var nothing = ApplicationFile.WriteSettings(definition, "Staging", ApplicationSettings.Empty);
+        Assert.Empty(ReadSettings(nothing).Values);
+    }
+
+    [Theory]
+    [InlineData("environment: Staging", "environment: Production", "Line 3: This file is for Production, not for Staging.")]
+    [InlineData("app: Webshop", "app: Other", "Line 2: This file is for Other")]
+    [InlineData("  web:", "  www:", "Line 5: This application has no service named www.")]
+    [InlineData("      Note:", "      Noot:", "Line 8: web has no setting named Noot.")]
+    [InlineData("Payments__MerchantId: 0042", "Payments__ApiKey: leak", "Line 12: Payments__ApiKey is a secret.")]
+    [InlineData("Payments__MerchantId: 0042", "Payments__MerchantId:", "Line 12: Give Payments__MerchantId a value")]
+    [InlineData("copies: 2", "image: nginx", "Line 6: Packboat doesn’t know “image” here.")]
+    [InlineData("copies: 2", "copies: two", "Line 6: Use a whole number.")]
+    [InlineData("memory: 2Gi", "memory: 2", "Line 10: Write the size as")]
+    public void An_environment_cannot_change_the_application(string before, string after, string message)
+    {
+        Assert.Contains(before, Staging);
+        Assert.StartsWith(message, Assert.Throws<ApplicationFileException>(() => ReadSettings(Staging.Replace(before, after))).Message);
+    }
+
+    [Fact]
+    public void An_environment_keeps_names_that_the_newest_version_dropped()
+    {
+        var definition = Read(Shop);
+        var old = new ApplicationSettings([new("gone", "REGION", "eu"), new("web", "OLD", "x")], [new("gone", 2)]);
+        var again = ApplicationFile.ReadSettings(ApplicationFile.WriteSettings(definition, "Staging", old), definition, "Staging", old);
+        Assert.Equal(old.Values.OrderBy(value => value.Name), again.Values.OrderBy(value => value.Name));
+        Assert.Null(again.Validate(definition, old));
+    }
+
+    private static ApplicationDefinition Read(string text) => ApplicationFile.Read(text).Definition;
+    private static ApplicationSettings ReadSettings(string text) => ApplicationFile.ReadSettings(text, Read(Shop), "Staging", ApplicationSettings.Empty);
+}

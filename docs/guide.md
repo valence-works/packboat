@@ -12,7 +12,7 @@ Start with **Compose application** for a connected deployment. Select or drag se
 
 Use **Environments → Databases** to create a workspace database server. In **Compose application → Add resource**, connect to that server or create a dedicated one. Packboat gives each connection a separate database and scoped account. [Try the two-application walkthrough](reviews/workspace-resources/README.md) to review impact, change a binding and recover the original data.
 
-To reuse a design, inspect each image and choose **Save version**. Reopen it under **Saved applications** and supply the deployment's secrets, volumes and database servers. **Save new version** leaves running containers unchanged. Mark a setting **Set per environment** when it has no sensible default. Then open **Environment values** to fill it in and compare Staging with Production. [See the version walkthrough](reviews/application-composer/versions.md).
+To reuse a design, inspect each image and choose **Save version**. Reopen it under **Saved applications** and supply the deployment's secrets, volumes and database servers. **Save new version** leaves running containers unchanged. Mark a setting **Set per environment** when it has no sensible default. Then open **Environment values** to fill it in and compare Staging with Production. Prefer text? Choose **Code** to edit the same design as a [YAML file](application-file.md), or to download and upload it. [See the version walkthrough](reviews/application-composer/versions.md).
 
 Composing and saving versions also work without a local runner, for example on a hosted portal. Controls that need one, such as **Review deployment** and **Use existing**, are then hidden.
 

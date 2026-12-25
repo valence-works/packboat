@@ -3,6 +3,7 @@ import { request } from '../api'
 import { EmptyState, Panel, StatusBadge } from '../design/Primitives'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
+import { CodeFile, fileName } from './CodeFile'
 import { message, post, type Client } from './application'
 import { copiesText, sizeText, type SavedDefinition, type Scale } from './definitions'
 
@@ -16,7 +17,7 @@ const label = (k:string) => k.replace('/#','/').replace('/',' · ')
 const COPIES = '#copies', SIZE = '#size'
 const sizes = Array.from({length:16},(_,i)=>({cpu:(i+1)/4,memory:(i+1)/2}))
 const counts = Array.from({length:30},(_,i)=>i+1)
-const entries = (e:Environment):Value[] => [...e.values,...e.scales.flatMap(s=>[
+const entries = (e:Pick<Environment,'values'|'scales'>):Value[] => [...e.values,...e.scales.flatMap(s=>[
   ...s.copies ? [{service:s.service,name:COPIES,value:String(s.copies)}] : [],
   ...s.size ? [{service:s.service,name:SIZE,value:s.size.cpu+'/'+s.size.memory}] : []])]
 function split(all:Value[]) {
@@ -40,6 +41,7 @@ export function EnvironmentValues({client,id,organization,navigate}:{
   const [busy,setBusy] = useState('')
   const [saved,setSaved] = useState('')
   const [retry,refresh] = useState(0)
+  const [file,setFile] = useState<{environment:string;text:string;error:string}>()
   useEffect(()=>{
     const controller = new AbortController()
     request<Snapshot>(client.root+'/applications'+path,{signal:controller.signal}).then(setSnapshot)
@@ -71,14 +73,35 @@ export function EnvironmentValues({client,id,organization,navigate}:{
     setFailure(undefined); setSaved('')
     setEdits(all=>({...all,[environment]:{...all[environment],[k]:next}}))
   }
+  // What this column shows, saved or not.
+  const shown = (e:Environment) => [...retained(e).filter(v=>value(e,key(v))!==undefined),...editable.flatMap(r=>{
+    const text = value(e,key(r))
+    return text===undefined ? [] : [{service:r.service,name:r.name,value:text}]
+  })]
+  const filePath = (e:Environment,action:string) => path+'/'+e.id+'/file/'+action
+  async function openFile(e:Environment) {
+    setBusy(e.id); setFailure(undefined); setSaved('')
+    try {
+      const {text} = await post<{text:string}>(client,filePath(e,'write'),{previous:e.version,...split(shown(e))})
+      setFile({environment:e.id,text,error:''})
+    } catch (reason) { setFailure({environment:e.id,text:message(reason)}) }
+    finally { setBusy('') }
+  }
+  // The file fills in the column. Saving stays the same step as for typed values.
+  async function applyFile(e:Environment) {
+    setBusy(e.id)
+    try {
+      const next = entries(await post<Pick<Environment,'values'|'scales'>>(client,filePath(e,'read'),{text:file!.text}))
+      const names = new Set([...editable,...entries(e),...next].map(key))
+      setEdits(all=>({...all,[e.id]:Object.fromEntries([...names].map(k=>[k,next.find(v=>key(v)===k)?.value]))}))
+      setFile(undefined)
+    } catch (reason) { setFile({...file!,error:message(reason)}) }
+    finally { setBusy('') }
+  }
   async function save(e:Environment) {
     setBusy(e.id); setFailure(undefined); setSaved('')
     try {
-      const all = [...retained(e).filter(v=>value(e,key(v))!==undefined),...editable.flatMap(r=>{
-        const text = value(e,key(r))
-        return text===undefined ? [] : [{service:r.service,name:r.name,value:text}]
-      })]
-      const result = await post<SavedDefinition & {version:number;values:Value[];scales:Scale[]}>(client,path+'/'+e.id,{previous:e.version,...split(all)})
+      const result = await post<SavedDefinition & {version:number;values:Value[];scales:Scale[]}>(client,path+'/'+e.id,{previous:e.version,...split(shown(e))})
       const {reference,definition,version,values,scales} = result
       setSnapshot(old=>old && {...old,reference,definition,environments:old.environments.map(o=>o.id===e.id ? {...e,version,values,scales} : o)})
       discard(e.id)
@@ -96,6 +119,9 @@ export function EnvironmentValues({client,id,organization,navigate}:{
     } catch (reason) { setFailure({environment:e.id,text:message(reason)}) }
     finally { setBusy('') }
   }
+  const opened = environments.find(e=>e.id===file?.environment)
+  // An open file replaces its whole column, so typing there at the same time would be lost.
+  const locked = (e:Environment) => busy===e.id || opened?.id===e.id
   const failed = environments.find(e=>e.id===failure?.environment)
   return <Panel className="pc-fields pa-values-panel">
     <div>
@@ -107,6 +133,14 @@ export function EnvironmentValues({client,id,organization,navigate}:{
     {saved && <p role="status">{saved}</p>}
     {environments.filter(e=>lost(e).length>0).map(e=><p role="status" className="notice" key={e.id}>
       The newest version no longer has {lost(e).map(label).join(', ')}, so what you entered for {e.name} can’t be saved.</p>)}
+    {opened && <section className="pc-fields" aria-label={'File for '+opened.name}>
+      <h3>{opened.name} as a file</h3>
+      <CodeFile label={'File for '+opened.name} name={fileName(definition.name,opened.name)} text={file!.text} error={file!.error} busy={!!busy}
+        setText={text=>setFile({...file!,text,error:''})}/>
+      <div className="pa-actions"><button type="button" className="primary" disabled={!!busy} onClick={()=>applyFile(opened)}>Apply to {opened.name}</button>
+        <button type="button" className="secondary" disabled={!!busy} onClick={()=>setFile(undefined)}>Close file</button></div>
+      <small>Applying fills in the column below. Nothing is saved until you choose Save {opened.name}.</small>
+    </section>}
     <div className="pa-values" role="region" aria-label="Values by environment" tabIndex={0}>
       <table>
         <thead><tr><th scope="col">Setting</th><th scope="col">Default</th>{environments.map(e=>{
@@ -123,10 +157,10 @@ export function EnvironmentValues({client,id,organization,navigate}:{
               {environments.map(e=>{
                 const current = value(e,k)
                 return <td key={e.id}><input className="field" aria-label={e.name+' · '+r.service+' · '+r.name} maxLength={2048}
-                  disabled={busy===e.id} value={current ?? ''} aria-invalid={r.value===null && current===undefined}
+                  disabled={locked(e)} value={current ?? ''} aria-invalid={r.value===null && current===undefined}
                   placeholder={current==='' ? 'Empty text' : r.value===null ? 'Needs a value' : 'Default'}
                   onChange={x=>edit(e.id,k,x.target.value || undefined)}/>
-                  {current==='' && <button type="button" className="pc-text" disabled={busy===e.id} onClick={()=>edit(e.id,k)}>{r.value===null ? 'Clear' : 'Use default'}</button>}</td>
+                  {current==='' && <button type="button" className="pc-text" disabled={locked(e)} onClick={()=>edit(e.id,k)}>{r.value===null ? 'Clear' : 'Use default'}</button>}</td>
               })}
             </>}
           </tr>
@@ -142,19 +176,20 @@ export function EnvironmentValues({client,id,organization,navigate}:{
               const copies = value(e,s.name+'/'+COPIES), size = value(e,s.name+'/'+SIZE)
               const pick = (name:string,x:ChangeEvent<HTMLSelectElement>) => edit(e.id,s.name+'/'+name,x.target.value || undefined)
               return <td key={e.id}><div className="pa-scale">
-                {(!s.mount || [copies,stored(e,s.name+'/'+COPIES)].some(n=>Number(n)>1)) && <select className="field" aria-label={e.name+' · '+s.name+' · copies'} disabled={busy===e.id} aria-invalid={!!s.mount && Number(copies)>1}
+                {(!s.mount || [copies,stored(e,s.name+'/'+COPIES)].some(n=>Number(n)>1)) && <select className="field" aria-label={e.name+' · '+s.name+' · copies'} disabled={locked(e)} aria-invalid={!!s.mount && Number(copies)>1}
                   value={copies ?? ''} onChange={x=>pick(COPIES,x)}>
                   <option value="">Default copies</option>{counts.map(n=><option key={n} value={n}>{copiesText(n)}</option>)}</select>}
-                <select className="field" aria-label={e.name+' · '+s.name+' · size'} disabled={busy===e.id} value={size ?? ''} onChange={x=>pick(SIZE,x)}>
+                <select className="field" aria-label={e.name+' · '+s.name+' · size'} disabled={locked(e)} value={size ?? ''} onChange={x=>pick(SIZE,x)}>
                   <option value="">Default size</option>{sizes.map(z=><option key={z.cpu} value={z.cpu+'/'+z.memory}>{sizeText(z)}</option>)}</select>
               </div></td>
             })}
           </tr>)}</tbody>
         <tfoot><tr><td colSpan={2}/>{environments.map(e=><td key={e.id}>
-          <button type="button" className="primary" disabled={!!busy || !dirty(e)} onClick={()=>save(e)}>{busy===e.id && !failed ? 'Saving…' : 'Save '+e.name}</button>
-          {(dirty(e) || lost(e).length>0) && <button type="button" className="pc-text" disabled={!!busy} aria-label={'Discard changes to '+e.name} onClick={()=>discard(e.id)}>Discard changes</button>}
+          <button type="button" className="primary" disabled={!!busy || locked(e) || !dirty(e)} onClick={()=>save(e)}>{busy===e.id && !failed ? 'Saving…' : 'Save '+e.name}</button>
+          {(dirty(e) || lost(e).length>0) && <button type="button" className="pc-text" disabled={!!busy || locked(e)} aria-label={'Discard changes to '+e.name} onClick={()=>discard(e.id)}>Discard changes</button>}
+          {!opened && <button type="button" className="pc-text" disabled={!!busy} aria-label={'Edit '+e.name+' as a file'} onClick={()=>openFile(e)}>Edit as file</button>}
           {retained(e).filter(v=>value(e,key(v))!==undefined).map(v=><small key={key(v)}>Kept for earlier versions: {label(key(v))}{' '}
-            <button type="button" className="pc-text" disabled={busy===e.id} aria-label={'Remove '+(v.name.startsWith('#') ? label(key(v)) : v.name)+' from '+e.name} onClick={()=>edit(e.id,key(v))}>Remove</button></small>)}
+            <button type="button" className="pc-text" disabled={locked(e)} aria-label={'Remove '+(v.name.startsWith('#') ? label(key(v)) : v.name)+' from '+e.name} onClick={()=>edit(e.id,key(v))}>Remove</button></small>)}
         </td>)}</tr></tfoot>
       </table>
     </div>

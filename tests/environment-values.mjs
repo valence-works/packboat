@@ -84,6 +84,34 @@ export async function proveValues({page,owner,other,org,portalUrl,root,post,imag
     [['Production',2,['live-9002']],['Staging',1,['test-4471']]])
   assert.deepEqual(environments.map(e=>e.scales),[[{service:'api',copies:3,size:{cpu:1,memory:2}}],[]])
   await screen('copies')
+  // The same column as a file. It belongs to one environment and fills in the fields without saving them.
+  await button('Edit Production as a file').press('Enter')
+  const file=field('File for Production').and(page.locator('textarea'))
+  assert.equal(await file.inputValue(),`packboat: 1
+app: Shop
+environment: Production
+services:
+  api:
+    copies: 3
+    size: {cpu: 1, memory: 2Gi}
+    settings:
+      MERCHANT: live-9002
+`)
+  assert.ok(await field('Production · api · MERCHANT').isDisabled())
+  const text=await file.inputValue()
+  await file.fill(text.replace('environment: Production','environment: Staging'))
+  await button('Apply to Production').click()
+  await page.getByRole('alert').getByText('Line 3: This file is for Staging, not for Production.',{exact:true}).waitFor()
+  await file.fill(text.replace('copies: 3','copies: 4').replace('MERCHANT: live-9002','MERCHANT: 0042\n      CURRENCY: ""'))
+  await screen('values-file')
+  await button('Apply to Production').click()
+  await file.waitFor({state:'detached'})
+  assert.equal(await field('Production · api · MERCHANT').inputValue(),'0042')
+  assert.equal(await field('Production · api · CURRENCY').getAttribute('placeholder'),'Empty text')
+  assert.equal(await field('Production · api · copies').inputValue(),'4')
+  assert.equal((await (await page.request.get(root+path)).json()).environments[0].version,2,'Applying a file must not save it')
+  assert.equal((await other.context.request.post(root+path+'/'+production.id+'/file/read',{data:{text},headers:{'X-CSRF':other.csrfToken}})).status(),404)
+  await button('Discard changes to Production').click()
   // A value whose name the newest version dropped stays until someone removes it.
   const saved=await (await page.request.get(root+'/applications/definitions/'+id+'/2')).json()
   saved.definition.services[0].settings=saved.definition.services[0].settings.filter(s=>s.name!=='MERCHANT')

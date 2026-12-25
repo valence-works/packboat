@@ -6,11 +6,17 @@ The [roadmap](roadmap.md) decides what comes next. A next step named in a sectio
 
 Keep only the current work here. When a delivery is no longer current, move its section to the top of the [delivery history](history.md).
 
+## The application file
+
+A saved application can be read and edited as YAML. **Canvas | Code** in the composer switches between the two views of one design, with download and upload. Mistakes are named with their line, tags become exact images, and a conflict shows the difference with the newest version. **Environment values → Edit as file** does the same for the values, copies and size of one environment. [Format](../application-file.md) · [Decision 0019](decisions/0019-environment-values.md#the-file)
+
+The .NET tests cover the format in both directions and the mistakes. `--design-only` writes, saves, downloads, uploads and merges a file in the browser, also on a phone width. Not in the file yet: the public service and a database connection string.
+
 ## Copies and size per environment
 
 **Applications → Environment values** now also sets how many copies of each service run in Azure and how large they are. Production can run three copies of a service while Staging runs one, from the same saved version. The review shows the total that Azure charges for, visitors move only when every copy is ready, and a rollback restores the earlier numbers. A service that keeps files stays at one copy. [Decision 0019](decisions/0019-environment-values.md#copies-and-size)
 
-The .NET tests cover the limits, older saved settings and releases, and a rollout where only some copies start. `--design-only` covers the screen and `--azure-environment` covers the review and the release that the worker gets. Not yet run in a real subscription: several copies. `AzureApplicationProof` now asks for two, so its next run covers it. The application file follows.
+The .NET tests cover the limits, older saved settings and releases, and a rollout where only some copies start. `--design-only` covers the screen and `--azure-environment` covers the review and the release that the worker gets. Not yet run in a real subscription: several copies. `AzureApplicationProof` now asks for two, so its next run covers it.
 
 ## Applications in Azure · step 2 of 4
 

@@ -50,7 +50,8 @@ public static partial class OciSources
     internal static bool IsRegistryHost(string host) => PublicHost().IsMatch(host);
     public static bool Local(string? value) => value is not null && Uri.TryCreate("http://" + value, UriKind.Absolute, out var host) &&
         host.IsLoopback && host.Authority == value && host.UserInfo.Length == 0;
-    public static bool Reference(string? value) => value is not null && (TagPattern().IsMatch(value) || ContainerRegistryReleases.IsDigest(value));
+    public static bool IsTag(string value) => TagPattern().IsMatch(value);
+    public static bool Reference(string? value) => value is not null && (IsTag(value) || ContainerRegistryReleases.IsDigest(value));
     [GeneratedRegex(@"\A(?:nuplane|packboat/external)/([0-9a-f]{32})(?:/|\z)")] private static partial Regex LocalNamespace();
     [GeneratedRegex(@"\A[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}\z")] private static partial Regex TagPattern();
     [GeneratedRegex(@"\A[a-z0-9][a-z0-9-]{0,62}\z")] private static partial Regex KeyPattern();

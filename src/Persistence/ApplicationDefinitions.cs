@@ -35,8 +35,9 @@ public sealed record SettingSpec(string Name, bool Secret, string? Value = null)
 {
     public static bool Accepts(string? value) => value is { Length: <= 2048 } && !value.Any(char.IsControl);
 }
+/// <param name="Tag">The tag that pointed at <paramref name="Image"/> when somebody chose it. Only the digest decides what runs.</param>
 public sealed record WorkloadSpec(string Name, ImageIdentity Image, SettingSpec[] Settings, int? Port = null,
-    string? Path = null, string? Readiness = null, string? Mount = null, string? User = null, string Restart = "never");
+    string? Path = null, string? Readiness = null, string? Mount = null, string? User = null, string Restart = "never", string? Tag = null);
 public sealed record ResourceSpec(string Name, string Kind);
 public sealed record DatabaseIntent(string Prefix, string Scope);
 public sealed record LinkSpec(string Consumer, string Provider, string Variable, string Format, int? Port, DatabaseIntent? Binding = null);
@@ -60,6 +61,7 @@ public sealed record ApplicationDefinition(string Name, WorkloadSpec[] Services,
                 !(OciSources.IsRegistryHost(image.Registry) || OciSources.Local(image.Registry)) ||
                 !WorkspaceAddresses.IsRepository(image.Repository) || !ContainerRegistryReleases.IsDigest(image.Digest))
                 return "Inspect each image to pin its manifest before saving.";
+            if (service.Tag is not null && !OciSources.IsTag(service.Tag)) return $"Check the image tag of {service.Name}.";
             if (service.Port is < 1 or > 65535 || service.Path is not null && (service.Port is null || !ValidPath(service.Path)) ||
                 service.Readiness is { } check && (service.Path is null || !ValidPath(check) || check.Length > 240 || check.Contains('?') || check.Contains('#')) ||
                 service.Mount is not null && !ContainerSettings.ValidMount(service.Mount) ||

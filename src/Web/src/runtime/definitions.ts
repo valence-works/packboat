@@ -5,7 +5,7 @@ export type VersionRef = {id:string; version:number}
 export type ImagePin = {registry:string; repository:string; digest:string}
 type ServiceSpec = {
   name:string; image:ImagePin; settings:{name:string;secret:boolean;value:string|null}[]
-  port:number|null; path:string|null; readiness:string|null; mount:string|null; user:string|null; restart:string
+  port:number|null; path:string|null; readiness:string|null; mount:string|null; user:string|null; restart:string; tag?:string|null
 }
 export type Definition = {name:string; services:ServiceSpec[]; resources:{name:string;kind:string}[]; connections:Edge[]}
 export type SavedDefinition = {reference:VersionRef; definition:Definition; layout?:Record<string,{x:number;y:number}> | null}
@@ -32,7 +32,9 @@ export function describe(name:string, rows:Draft[], edges:Edge[]):Definition {
     if (d.volume && !d.mount.trim()) throw Error('Enter a mount path for '+d.service+'.')
     if (d.endpoint !== 'none' && !Number(d.port)) throw Error('Enter the container port for '+d.service+'.')
     names.set(d.key,d.service)
-    return {name:d.service,image,settings:d.variables.map(v => ({name:v.name,secret:v.secret,value:v.secret || v.perEnvironment ? null : v.value})),
+    // Inspecting a pinned image again reads its digest. The tag it came from still holds.
+    const tag = source && !source.reference.startsWith('sha256:') ? source.reference : !source || source.sourceDigest === d.pin?.digest ? d.tag ?? null : null
+    return {name:d.service,image,tag,settings:d.variables.map(v => ({name:v.name,secret:v.secret,value:v.secret || v.perEnvironment ? null : v.value})),
       port:d.endpoint === 'none' ? null : Number(d.port),path:d.endpoint === 'http' ? d.path.trim() : null,
       readiness:d.endpoint === 'http' && d.check.trim() || null,mount:d.mount.trim() || null,user:d.user.trim() || null,
       restart:d.restart === 'no' ? 'never' : d.restart === 'unless-stopped' ? 'always' : d.restart}
@@ -55,7 +57,7 @@ export function restore(definition:Definition, sources:RuntimeSources) {
       (!r.namespace || s.image.repository === r.namespace || s.image.repository.startsWith(r.namespace+'/')))
     const display = source?.namespace && s.image.repository.startsWith(source.namespace+'/')
       ? s.image.repository.slice(source.namespace.length+1) : s.image.repository
-    return {...blank(source?.id ?? ''), service:s.name, pin:s.image, image:display+'@'+s.image.digest,
+    return {...blank(source?.id ?? ''), service:s.name, pin:s.image, tag:s.tag, image:display+'@'+s.image.digest,
       endpoint:s.path ? 'http' : s.port ? 'tcp' : 'none',port:String(s.port ?? ''),path:s.path ?? '/',check:s.readiness ?? '',
       mount:s.mount ?? '',user:s.user ?? '',restart:s.restart === 'never' ? 'no' : s.restart === 'always' ? 'unless-stopped' : s.restart,
       variables:s.settings.map(v => ({name:v.name,secret:v.secret,value:v.value ?? '',perEnvironment:!v.secret && v.value===null || undefined}))}
@@ -65,6 +67,25 @@ export function restore(definition:Definition, sources:RuntimeSources) {
       image:sources.databaseProviders.find(p => p.id === r.kind)?.name ?? r.kind})
   const keys = new Map(rows.map(d => [d.service,d.key]))
   return {rows, edges:definition.connections.map(e => ({...e,consumer:keys.get(e.consumer)!,provider:keys.get(e.provider)!}))}
+}
+
+// The file knows no secret values, volumes or servers. Keep what someone already chose for the same service.
+export function replaceDesign(definition:Definition, sources:RuntimeSources, before:Draft[]) {
+  const next = restore(definition,sources)
+  const keys = new Map<string,string>()
+  const rows = next.rows.map(row => {
+    const old = before.find(d => (d.requirement ?? d.service) === (row.requirement ?? row.service) && d.resourceKind === row.resourceKind)
+    if (!old) return row
+    keys.set(row.key,old.key)
+    if (row.resourceKind) return old
+    const pinned = old.info?.source.sourceDigest ?? old.pin?.digest
+    const same = pinned === row.pin!.digest && (old.info?.source.repository ?? old.pin?.repository) === row.pin!.repository
+    return {...row,key:old.key,volume:row.mount === old.mount ? old.volume : '',
+      ...same && old.info ? {info:{...old.info,source:{...old.info.source,reference:row.tag ?? row.pin!.digest}}} : {},
+      variables:row.variables.map(v => (v.secret && same && old.variables.find(o => o.secret && o.name === v.name)) || v)}
+  })
+  const key = (id:string) => keys.get(id) ?? id
+  return {rows,edges:next.edges.map(e => ({...e,consumer:key(e.consumer),provider:key(e.provider)}))}
 }
 
 export function assignments(rows:Draft[], definition:Definition) {

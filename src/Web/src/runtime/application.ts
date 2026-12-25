@@ -32,7 +32,7 @@ export type ImageInfo = { source: ExternalImage; ports: number[]; volumes: strin
 export type Variable = { name: string; value: string; secret: boolean; perEnvironment?:boolean; grant?:string; pin?:number }
 export type Draft = {
   readOnly?: {consumer:string;grantId:string}[]
-  pin?: ImagePin; requirement?:string
+  pin?: ImagePin; tag?:string|null; requirement?:string
   resource?: { kind:string; password:string }; resourceKind?:string
   key: string; service: string; image: string; sourceId: string; info?: ImageInfo; launchId?: string
   endpoint: 'none'|'http'|'tcp'; port: string; path: string; check: string; user: string

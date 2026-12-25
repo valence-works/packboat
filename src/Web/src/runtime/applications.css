@@ -193,6 +193,19 @@
 .pa-resolved dt {font-family:var(--font-mono,monospace)}
 .pa-resolved dd {margin:0}
 .pc-variable .pa-check {flex-wrap:nowrap}
+.pa-tabs {display:flex;border:1px solid var(--pb-line);border-radius:.5rem;overflow:hidden}
+.pa-tabs button {padding:.45rem .9rem;font-weight:600;cursor:pointer}
+.pa-tabs button[aria-pressed=true] {background:var(--pb-teal);color:var(--pb-panel)}
+.pa-tabs button:focus-visible {outline-offset:-3px}
+.pc-code,.pa-newer {padding:1rem 1.15rem;display:grid;gap:.8rem}
+.pa-code {display:grid;gap:.8rem;min-width:0}
+.pa-code textarea {width:100%;height:auto;resize:vertical;font:.9rem/1.5 var(--pb-mono);white-space:pre;overflow:auto;tab-size:2}
+.pa-upload input {position:absolute;opacity:0;width:1px;height:1px}
+.pa-upload:focus-within {outline:2px solid var(--pb-teal);outline-offset:3px}
+.pa-difference {margin:0;max-height:24rem;overflow:auto;padding:.8rem;border:1px solid var(--pb-line);border-radius:.5rem;font-size:.85rem;line-height:1.5}
+.pa-difference [data-change] {font-weight:700}
+.pa-difference [data-change='-'] {color:var(--pb-danger)}
+.pa-difference [data-change='+'] {color:var(--pb-teal)}
 .pa-values-panel {padding:1.15rem}
 .pa-values {overflow-x:auto}
 .pa-values table {width:100%;border-collapse:collapse}
