@@ -98,11 +98,29 @@ export async function proveValues({page,owner,other,org,portalUrl,root,post,imag
   await field('Production · api · CURRENCY').fill('CHF')
   await button('Save Production').click()
   await button('Discard and reload Production').click()
-  const lost=page.getByText('The newest version no longer has api · CURRENCY, so your unsaved value for Staging can’t be saved.')
+  const lost=page.getByText('The newest version no longer takes a value for api · CURRENCY, so your unsaved value for Staging can’t be saved.')
   await lost.waitFor()
   assert.ok(await button('Save Staging').isDisabled())
   await button('Discard changes to Staging').click()
   await lost.waitFor({state:'detached'})
+  let emptied=false
+  // The same holds when no setting and no saved value is left to show.
+  await page.route('**'+path,async route=>{
+    if(route.request().method()!=='GET') return route.continue()
+    const response=await route.fetch(),body=await response.json()
+    await route.fulfill({response,json:{...body,environments:body.environments.map(e=>({...e,values:[]})),definition:emptied
+      ? body.definition : {...body.definition,services:[{...body.definition.services[0],settings:[{name:'CURRENCY',secret:false,value:'EUR'}]}]}}})
+  })
+  await page.reload()
+  await field('Staging · api · CURRENCY').fill('SEK')
+  await field('Production · api · CURRENCY').fill('CHF')
+  await button('Save Production').click()
+  emptied=true
+  await button('Discard and reload Production').click()
+  await lost.waitFor()
+  await button('Discard changes to Staging').click()
+  await page.getByText('No settings yet',{exact:true}).waitFor()
+  await page.unroute('**'+path)
   // Values stay reachable without any setting left, and while the local runner is unavailable.
   await page.route('**/runtime/sources',async route=>{
     const response=await route.fetch()
