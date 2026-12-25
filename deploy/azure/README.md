@@ -118,7 +118,7 @@ Use a dedicated resource group. Give the connection's identity these roles on th
 
 An administrator registers these resource providers in the subscription once, because the identity can't: `Microsoft.App`, `Microsoft.ContainerService`, `Microsoft.Network`, `Microsoft.OperationalInsights`, `Microsoft.Insights`, `Microsoft.KeyVault` and `Microsoft.ManagedIdentity`. For example: `az provider register --namespace Microsoft.App`.
 
-An environment costs money without any app: Azure bills one load balancer and two public IP addresses. Packboat doesn't remove environments yet. To remove one by hand, delete only the resources whose tag `packboat-environment` has its ID. Other environments and registries of the same connection share the resource group, so don't delete the group while they are in use. Azure keeps the name of a deleted Key Vault reserved until its retention period ends.
+An environment costs money without any app: Azure bills a load balancer and at least one public IP address. Packboat doesn't remove environments yet. To remove one by hand, delete only the resources whose tag `packboat-environment` has its ID. Other environments and registries of the same connection share the resource group, so don't delete the group while they are in use. Azure keeps the name of a deleted Key Vault reserved until its retention period ends.
 
 ### Verify against Azure
 

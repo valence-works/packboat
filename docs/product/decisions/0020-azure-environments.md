@@ -29,10 +29,11 @@ Creating takes minutes, and a worker can stop halfway. Packboat therefore saves 
 
 ## Consequences
 
-- The environment gets its own network, because Azure can't change that later and a private database needs it. Azure then bills a load balancer and two public IP addresses for as long as the environment exists. [Azure documentation](https://learn.microsoft.com/azure/container-apps/custom-virtual-networks)
+- The environment gets its own network, because Azure can't change that later and a private database needs it. Azure then bills a load balancer and at least one public IP address for as long as the environment exists. [Azure documentation](https://learn.microsoft.com/azure/container-apps/custom-virtual-networks)
 - Logs go through Azure Monitor, so no workspace key ends up in the plan or in Pulumi's state.
 - Apps get one shared identity that can read secrets in this environment's Key Vault. Applications that must not read each other's secrets need separate environments.
 - The Azure resource names contain the environment's first name and never change. Renaming an environment changes only what Packboat shows.
+- Azure answers with version stamps (`etag`) that change by themselves, and Pulumi records them as settings. Packboat removes them from the saved state after every refresh. Otherwise a next plan looks like a change and is refused. A real change that somebody made in Azure is still refused.
 - Creating an environment has its own queue, so registries and deployments don't wait for it.
 - Removing an environment is not part of Packboat yet. Its network, Container Apps environment, Key Vault and identity are protected against deletion by Pulumi.
 

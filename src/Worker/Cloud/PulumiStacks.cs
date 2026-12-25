@@ -28,14 +28,13 @@ internal sealed class PulumiStacks(IConfiguration configuration)
         try
         {
             using var stack = await StackAsync(definition, directory.FullName, ct);
-            // An interrupted run leaves creations behind that Pulumi started but never saw finish.
-            var state = await ExportAsync(stack, ct);
-            if (Pending(state).Length > 0 || Unread(definition, state).Length > 0) await RefreshAsync(definition, stack, ct);
+            // Pulumi can refresh within a preview, but then the plan contains values that only the cloud filled in.
+            await RefreshAsync(definition, stack, ct);
             var planPath = Path.Combine(directory.FullName, "preview.json");
             var resources = new List<CloudPreviewResource>();
             var preview = await RunAsync(definition, report => stack.PreviewAsync(new PreviewOptions
             {
-                Plan = planPath, Refresh = true,
+                Plan = planPath,
                 OnEvent = change =>
                 {
                     report(change);
@@ -101,18 +100,27 @@ internal sealed class PulumiStacks(IConfiguration configuration)
             Resources(state).Add(resource);
             state["deployment"]!["pending_operations"]!.AsArray().Remove(operation);
         }
+        if (Resources(state).Count == 0) return;
         if (pending.Length > 0) await UnlockedAsync(() => ImportAsync(stack, state, ct));
         await UnlockedAsync(() => RunAsync(definition, report => stack.RefreshAsync(new RefreshOptions { ShowSecrets = false, OnEvent = report }, ct)));
 
-        // Without earlier outputs to compare with, a refresh takes every default that the cloud filled in for something the
-        // program asked for, and the next plan would want to remove them. Put back what the program did ask for. A shutdown
-        // doesn't stop this, because after a crash right here only an administrator can repair the state.
+        // A refresh takes a changed version stamp for something the program asked for. Without earlier outputs to compare with, it
+        // does that with every default that the cloud filled in. The next plan would want to remove those values, so put back
+        // what the program did ask for. A shutdown doesn't stop this, because after a crash right here only an administrator can
+        // repair the defaults.
         var requested = Unread(definition, state).ToDictionary(item => (string)item["urn"]!, item => item["inputs"]);
-        if (requested.Count == 0) return;
         state = await ExportAsync(stack, CancellationToken.None);
+        var repaired = false;
         foreach (var resource in Resources(state).OfType<JsonNode>())
-            if (requested.TryGetValue((string)resource["urn"]!, out var inputs)) resource["inputs"] = inputs?.DeepClone();
-        await ImportAsync(stack, state, CancellationToken.None);
+        {
+            if (requested.TryGetValue((string)resource["urn"]!, out var inputs))
+            {
+                resource["inputs"] = inputs?.DeepClone();
+                repaired = true;
+            }
+            repaired |= RemoveStamps(resource["inputs"]);
+        }
+        if (repaired) await ImportAsync(stack, state, CancellationToken.None);
 
         async Task UnlockedAsync(Func<Task> run)
         {
@@ -125,6 +133,14 @@ internal sealed class PulumiStacks(IConfiguration configuration)
             }
         }
     }
+
+    /// <summary>Azure gives each part of a resource an etag that changes with every update. No program sets one.</summary>
+    private static bool RemoveStamps(JsonNode? inputs) => inputs switch
+    {
+        JsonObject values => values.Remove("etag") | values.Aggregate(false, (found, value) => RemoveStamps(value.Value) | found),
+        JsonArray items => items.Aggregate(false, (found, item) => RemoveStamps(item) | found),
+        _ => false
+    };
 
     private static Task ImportAsync(WorkspaceStack stack, JsonNode state, CancellationToken ct) =>
         stack.ImportStackAsync(StackDeployment.FromJsonString(state.ToJsonString()), ct);

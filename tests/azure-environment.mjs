@@ -40,7 +40,7 @@ export async function proveAzureEnvironment({ owner, outsider, org, portalUrl, d
   await name.press('Enter')
   await row('Staging').getByText('Waiting for your approval', { exact: true }).waitFor()
   await row('Staging').getByText('Key Vault for secrets', { exact: true }).waitFor()
-  await row('Staging').getByText('two public IP addresses', { exact: false }).waitFor()
+  await row('Staging').getByText('at least one public IP address', { exact: false }).waitFor()
   assert.deepEqual(await calls(), ['preview environment Staging'])
   assert.deepEqual(await environments(), [])
   assert.equal((await post(owner, '', { connectionId, name: 'staging' })).status(), 409, 'One request per environment, whatever the casing')

@@ -163,6 +163,9 @@ internal sealed class SimulatedAzure : IAsyncDisposable
             _ => "{}"
         };
         foreach (var (name, value) in JsonNode.Parse(defaults)!.AsObject()) answer["properties"]![name] = value?.DeepClone();
+        // A real subscription returns this version stamp as if it were a setting, and changes it when the subnet gets its environment.
+        if (path.Split('/')[^2] == "subnets")
+            foreach (var delegation in answer["properties"]!["delegations"]!.AsArray()) delegation!["etag"] = $"W/\"{Writes.Count}\"";
         if (path.Split('/')[^2] == "virtualNetworks")
             answer["properties"]!["subnets"] = new JsonArray([.. Resources.Where(row => row.Key.StartsWith(path + "/subnets/", StringComparison.OrdinalIgnoreCase))
                 .Select(row => row.Value.DeepClone())]);

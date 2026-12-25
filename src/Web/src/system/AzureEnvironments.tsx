@@ -112,7 +112,7 @@ export function AzureEnvironments({ organization, token, onReady }: { organizati
             <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">{(row.resources ?? []).map(resource => <div className="contents" key={resource.kind + resource.name}>
               <dt className="font-semibold">{resource.kind}</dt><dd className="mb-2 wrap-anywhere sm:mb-0">{resource.name}</dd></div>)}</dl>
             {!row.resources?.length && <p className="text-sm">Everything already exists. Approving connects it to this environment.</p>}
-            <p className="text-sm">Azure charges for a load balancer and two public IP addresses for as long as this environment exists, even when no app runs. Apps, stored logs and secrets are charged by use.</p>
+            <p className="text-sm">Azure charges for a load balancer and at least one public IP address for as long as this environment exists, even when no app runs. Apps, stored logs and secrets are charged by use.</p>
           </>}
           <div className="flex flex-wrap gap-2">
             <button type="button" className="primary" disabled={pending || row.scopeChanged} onClick={() => void send(`/${row.id}/apply`)}>Approve and create</button>
