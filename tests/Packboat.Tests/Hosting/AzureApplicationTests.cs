@@ -86,7 +86,7 @@ public sealed class AzureApplicationRolloutTests
             $"stop {first.Revision(api)}", $"stop {first.Revision(web)}"], azure.Log);
         // The previous version needs its own value when it starts again.
         Assert.Equal(["https://vault.example/secrets/key/1", "https://vault.example/secrets/key/2"],
-            azure.Apps["orders-web"]["properties"]!["configuration"]!["secrets"]!.AsArray().Select(secret => (string)secret!["keyVaultUrl"]!));
+            azure.Apps["orders-web"]["properties"]!["configuration"]!["secrets"]!.AsArray().Select(secret => (string)secret!["keyVaultUrl"]!).Order());
 
         await RunAsync(AzureApplicationAction.Rollback, first, second);
         Assert.Equal([first.Revision(web)], azure.Active("orders-web"));
@@ -230,8 +230,18 @@ public sealed class AzureApplicationRolloutTests
     public async Task A_first_switch_that_fails_closes_the_public_address()
     {
         var first = Release();
+        first = first with { Services = [first.Services[1], first.Services[0]] };
+        // The site opens first. The api then gets a reason to change, and Azure refuses that.
+        var opened = false;
         azure.Refused = $"traffic {first.Revision(first.Services[1])}";
+        azure.Moved = app =>
+        {
+            if (app != "orders-web" || opened) return;
+            opened = true;
+            azure.Apps["orders-api"]["properties"]!["configuration"]!["ingress"]!["targetPort"] = 1;
+        };
         await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, first, null));
+        Assert.True(opened);
         Assert.False((bool)azure.Apps["orders-web"]["properties"]!["configuration"]!["ingress"]!["external"]!);
     }
 
@@ -268,7 +278,7 @@ public sealed class AzureApplicationRolloutTests
             current = next;
         }
         Assert.Equal(["https://vault.example/secrets/key/4", "https://vault.example/secrets/key/5"],
-            azure.Apps["orders-web"]["properties"]!["configuration"]!["secrets"]!.AsArray().Select(secret => (string)secret!["keyVaultUrl"]!));
+            azure.Apps["orders-web"]["properties"]!["configuration"]!["secrets"]!.AsArray().Select(secret => (string)secret!["keyVaultUrl"]!).Order());
     }
 
     [Fact]
@@ -280,6 +290,7 @@ public sealed class AzureApplicationRolloutTests
         var configuration = azure.Apps["orders-web"]["properties"]!["configuration"]!;
         configuration["activeRevisionsMode"] = "Single";
         configuration["secrets"]!.AsArray().Add(new JsonObject { ["name"] = "typed-in-azure" });
+        azure.EditInPortal("orders-web");
         await RunAsync(AzureApplicationAction.Rollback, first, second, replace: true);
         await RunAsync(AzureApplicationAction.Deploy, Release(), first);
     }
@@ -295,6 +306,21 @@ public sealed class AzureApplicationRolloutTests
         var third = Release();
         await RunAsync(AzureApplicationAction.Deploy, third, second);
         Assert.Equal([third.Revision(third.Services[1])], azure.Active("orders-web"));
+    }
+
+    [Fact]
+    public async Task A_service_that_left_and_could_not_be_stopped_stops_with_the_next_deployment()
+    {
+        var first = Release();
+        var second = Release();
+        second = second with { Services = [second.Services[1]] };
+        await RunAsync(AzureApplicationAction.Deploy, first, null);
+        azure.Before = change => { if (change.StartsWith("stop", StringComparison.Ordinal)) throw new CloudOperationException("Azure refused."); };
+        await RunAsync(AzureApplicationAction.Deploy, second, first);
+        Assert.NotEmpty(azure.Active("orders-api"));
+        azure.Before = null;
+        await RunAsync(AzureApplicationAction.Deploy, second with { Id = Guid.NewGuid() }, second);
+        Assert.Empty(azure.Active("orders-api"));
     }
 
     [Fact]
@@ -342,6 +368,7 @@ public sealed class AzureApplicationRolloutTests
     [InlineData("ingress/external", "false")]
     [InlineData("activeRevisionsMode", "\"Single\"")]
     [InlineData("secrets", """[{ "name": "typed-in-azure" }]""")]
+    [InlineData("secret address", "")]
     [InlineData("registries", """[{ "server": "registry.example.org" }]""")]
     [InlineData("older revision", "")]
     public async Task A_changed_setting_of_an_app_needs_a_new_review(string setting, string value)
@@ -357,6 +384,7 @@ public sealed class AzureApplicationRolloutTests
         Assert.NotNull(configuration["ingress"]!["customDomains"]);
 
         if (setting == "older revision") configuration["ingress"]!["traffic"]![0]!["revisionName"] = first.Revision(first.Services[1]);
+        else if (setting == "secret address") configuration["secrets"]![0]!["keyVaultUrl"] = "https://vault.example/secrets/key/9";
         else if (setting.Split('/') is [_, var field]) configuration["ingress"]![field] = JsonNode.Parse(value);
         else configuration[setting] = JsonNode.Parse(value);
         azure.Log.Clear();
@@ -364,6 +392,7 @@ public sealed class AzureApplicationRolloutTests
         Assert.Equal(["web"], reports[^1].Changed!);
         Assert.Empty(azure.Log);
         await RunAsync(AzureApplicationAction.Deploy, Release(), third, replace: true);
+        Assert.Equal("https://vault.example/secrets/key/1", (string?)configuration["secrets"]![0]!["keyVaultUrl"]);
     }
 
     [Fact]

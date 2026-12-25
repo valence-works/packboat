@@ -22,6 +22,8 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
     public List<string> Log { get; } = [];
     /// <summary>Throws before a change is made. Used to stop a worker or to refuse one call.</summary>
     public Action<string>? Before { get; set; }
+    /// <summary>Runs after the traffic of an app moved.</summary>
+    public Action<string>? Moved { get; set; }
     /// <summary>Names a change that Azure accepts and then fails to make.</summary>
     public string? Refused { get; set; }
     /// <summary>Azure tells how a change ends at one of two addresses. This picks the "Location" one.</summary>
@@ -80,11 +82,18 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
                 app["properties"]!["template"] = template.DeepClone();
                 Revise(name);
             }
+            if (change is not null) Moved?.Invoke(name);
             return Json(app);
         }
         if (parts.Length == 1) return Json(app);
         if (parts.Length == 2)
-            return Json(new JsonObject { ["value"] = new JsonArray([.. revisions[name].Keys.Select(revision => Revision(name, revision))]) });
+        {
+            // One revision per page.
+            var page = int.TryParse(request.RequestUri.Query.Split("page=").ElementAtOrDefault(1), out var number) ? number : 0;
+            var rows = new JsonObject { ["value"] = new JsonArray([.. revisions[name].Keys.Skip(page).Take(1).Select(revision => Revision(name, revision))]) };
+            if (page + 1 < revisions[name].Count) rows["nextLink"] = $"https://management.azure.com{path}?page={page + 1}";
+            return Json(rows);
+        }
         if (!revisions[name].TryGetValue(parts[2], out var active)) return new(HttpStatusCode.NotFound);
         if (parts.Length == 3) return Json(Revision(name, parts[2]));
         switch (parts[3])

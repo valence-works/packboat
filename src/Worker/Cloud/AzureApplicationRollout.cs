@@ -94,20 +94,25 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureCloudScop
                 !string.Equals((string?)app["properties"]?["managedEnvironmentId"] ?? (string?)app["properties"]?["environmentId"],
                     environment.EnvironmentId, StringComparison.OrdinalIgnoreCase))
                 throw new CloudOperationException($"A Container App named {service.App} already exists and doesn't belong to this application.");
-            if (!input.Replace && IsChanged(app["properties"]!, service)) changed.Add(service.Name);
+            if (!input.Replace && (await IsEditedAsync(app, service, ct) || IsChanged(app["properties"]!, service))) changed.Add(service.Name);
         }
         if (changed.Count == 0) return;
         await report(Progress with { Changed = [.. changed] });
         throw new CloudOperationException($"Somebody changed {string.Join(", ", changed)} in Azure outside Packboat. Nothing was changed. Review again to replace those changes.");
     }
 
+    /// <summary>Every edit of an image, a variable or a size creates a revision that Azure names itself. Once it stopped, it no longer matters.</summary>
+    private async Task<bool> IsEditedAsync(JsonObject app, AzureService service, CancellationToken ct) =>
+        (string?)app["properties"]?["latestRevisionName"] is { Length: > 0 } latest && !AzureRelease.IsRevision(latest) &&
+        (bool?)(await apps.RevisionAsync(service.App, latest, ct))?["properties"]?["active"] == true;
+
     private bool IsChanged(JsonNode app, AzureService service)
     {
-        // Every edit of an image, a variable or a size creates a revision that Azure names itself.
-        if ((string?)app["latestRevisionName"] is { Length: > 0 } latest && !AzureRelease.IsRevision(latest)) return true;
         var configuration = app["configuration"];
         if (!Same((string?)configuration?["activeRevisionsMode"], "Multiple")) return true;
-        if (configuration?["secrets"]?.AsArray().Any(secret => !AzureSecret.IsKey((string?)secret?["name"])) == true) return true;
+        var addresses = Secrets(service).DistinctBy(secret => secret.Key).ToDictionary(secret => secret.Key, secret => secret.Id);
+        if (configuration?["secrets"]?.AsArray().Any(secret => (string?)secret?["name"] is not { } name || !AzureSecret.IsKey(name) ||
+            addresses.TryGetValue(name, out var address) && !Same((string?)secret["keyVaultUrl"], address)) == true) return true;
         // Packboat only ever signs in with the environment's own identity.
         if (configuration?["registries"]?.AsArray().Any(registry => !Same((string?)registry?["identity"], environment.AppsIdentityId)) == true) return true;
 
@@ -138,6 +143,8 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureCloudScop
     /// <summary>A failed attempt whose switch could not be undone still has visitors. That is Packboat's own doing.</summary>
     private bool IsLeftover(string? revision) =>
         input.Failed?.Any(release => revision?.EndsWith("--" + AzureRelease.SuffixOf(release), StringComparison.Ordinal) == true) == true;
+
+    private IEnumerable<AzureSecret> Secrets(AzureService service) => Services().Where(other => other.App == service.App).SelectMany(other => other.Secrets);
 
     private static bool Same(string? left, string? right) => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
 
@@ -196,7 +203,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureCloudScop
             ["registries"] = new JsonArray([.. running.Select(container => (string?)container?["image"]).Append(service.Image).OfType<string>()
                 .Select(image => image.Split('/')[0]).Where(host => host.EndsWith(".azurecr.io", StringComparison.Ordinal)).Distinct()
                 .Select(host => new JsonObject { ["server"] = host, ["identity"] = environment.AppsIdentityId })]),
-            ["secrets"] = new JsonArray([.. kept.Concat(Services().Where(other => other.App == service.App).SelectMany(other => other.Secrets).Select(secret => (secret.Key, Url: secret.Id))).DistinctBy(secret => secret.Key)
+            ["secrets"] = new JsonArray([.. Secrets(service).Select(secret => (secret.Key, Url: secret.Id)).Concat(kept).DistinctBy(secret => secret.Key)
                 .Select(secret => new JsonObject { ["name"] = secret.Key, ["keyVaultUrl"] = secret.Url, ["identity"] = environment.AppsIdentityId })])
         };
     }
@@ -204,10 +211,14 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureCloudScop
     private static bool Has(JsonNode? configuration, JsonObject wanted)
     {
         return Same((string?)configuration?["activeRevisionsMode"], (string?)wanted["activeRevisionsMode"]) &&
-            Names("registries", "server").SetEquals(Names("registries", "server", wanted)) && Names("secrets", "name").SetEquals(Names("secrets", "name", wanted));
+            Rows("registries", "server", "identity") && Rows("secrets", "name", "keyVaultUrl");
 
-        HashSet<string?> Names(string list, string field, JsonNode? from = null) =>
-            (from ?? configuration)?[list]?.AsArray().Select(row => (string?)row?[field]).ToHashSet() ?? [];
+        bool Rows(string list, string name, string value)
+        {
+            return Read(configuration).SetEquals(Read(wanted));
+            HashSet<string> Read(JsonNode? from) =>
+                from?[list]?.AsArray().Select(row => $"{row?[name]} {row?[value]}").ToHashSet(StringComparer.OrdinalIgnoreCase) ?? [];
+        }
     }
 
     private static void Require(string? refusal)
@@ -359,19 +370,22 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureCloudScop
     private async Task StopOthersAsync(CancellationToken ct)
     {
         var serving = input.Release!.Services.Select(input.Release.Revision).ToHashSet();
-        foreach (var app in Services().Select(service => service.App).Distinct())
+        // By tag, because an app whose old version could not be stopped earlier may be in neither release.
+        foreach (var app in await MineAsync(ct))
         foreach (var revision in await apps.RevisionsAsync(app, ct))
             if ((bool?)revision["properties"]?["active"] == true && !serving.Contains((string)revision["name"]!))
                 await apps.SetActiveAsync(app, (string)revision["name"]!, false, ct);
     }
 
+    private async Task<string[]> MineAsync(CancellationToken ct) =>
+        [.. (await apps.ListAsync(ct)).Where(app => (string?)app["tags"]?[Owner] == input.DefinitionId.ToString("D") &&
+            (string?)app["tags"]?[Place] == input.EnvironmentId.ToString("D")).Select(app => (string)app["name"]!)];
+
     /// <summary>Deletes every app that carries this application's tags, also one that an earlier version left behind.</summary>
     private async Task<AzureApplicationProgress> RemoveAsync(CancellationToken ct)
     {
         var names = Services().ToLookup(service => service.App, service => service.Name);
-        var mine = (await apps.ListAsync(ct)).Where(app => (string?)app["tags"]?[Owner] == input.DefinitionId.ToString("D") &&
-            (string?)app["tags"]?[Place] == input.EnvironmentId.ToString("D")).Select(app => (string)app["name"]!).ToArray();
-        foreach (var app in mine)
+        foreach (var app in await MineAsync(ct))
         {
             await apps.DeleteAsync(app, ct);
             var name = names[app].FirstOrDefault() ?? app;

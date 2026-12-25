@@ -15,20 +15,22 @@ internal sealed class ContainerApps(HttpClient http, AzureCloudScope scope, Toke
 
     public Task<JsonObject?> FindAsync(string app, CancellationToken ct) => ReadAsync($"{Apps}/{app}", ct);
 
-    /// <summary>Every app in the resource group. Azure returns them in pages.</summary>
-    public async Task<IReadOnlyList<JsonObject>> ListAsync(CancellationToken ct)
+    /// <summary>Every app in the resource group.</summary>
+    public Task<IReadOnlyList<JsonObject>> ListAsync(CancellationToken ct) => PagesAsync(Apps, ct);
+
+    private async Task<IReadOnlyList<JsonObject>> PagesAsync(string path, CancellationToken ct)
     {
-        var apps = new List<JsonObject>();
-        for (var next = $"https://management.azure.com{Apps}?{Version}"; next is not null;)
+        var rows = new List<JsonObject>();
+        for (var next = Url(path); next is not null;)
         {
             RequireAzure(next);
             using var response = await SendAsync(HttpMethod.Get, next, null, ct);
             await RequireAsync(response, "list the Container Apps", ct);
             var page = await response.Content.ReadFromJsonAsync<JsonObject>(ct);
-            apps.AddRange(page?["value"]?.AsArray().OfType<JsonObject>() ?? []);
+            rows.AddRange(page?["value"]?.AsArray().OfType<JsonObject>() ?? []);
             next = (string?)page?["nextLink"];
         }
-        return apps;
+        return rows;
     }
 
     /// <returns>Why Azure could not finish what it had accepted, or null.</returns>
@@ -48,8 +50,7 @@ internal sealed class ContainerApps(HttpClient http, AzureCloudScope scope, Toke
 
     public Task<JsonObject?> RevisionAsync(string app, string revision, CancellationToken ct) => ReadAsync($"{Apps}/{app}/revisions/{revision}", ct);
 
-    public async Task<IReadOnlyList<JsonObject>> RevisionsAsync(string app, CancellationToken ct) =>
-        [.. (await ReadAsync($"{Apps}/{app}/revisions", ct))?["value"]?.AsArray().OfType<JsonObject>() ?? []];
+    public Task<IReadOnlyList<JsonObject>> RevisionsAsync(string app, CancellationToken ct) => PagesAsync($"{Apps}/{app}/revisions", ct);
 
     public async Task<IReadOnlyList<JsonObject>> ReplicasAsync(string app, string revision, CancellationToken ct) =>
         [.. (await ReadAsync($"{Apps}/{app}/revisions/{revision}/replicas", ct))?["value"]?.AsArray().OfType<JsonObject>() ?? []];

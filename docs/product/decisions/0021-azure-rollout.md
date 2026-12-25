@@ -38,4 +38,8 @@ The portal needs permission to write to that Key Vault. A hosted portal uses the
 
 ## Evidence
 
-`tests/Packboat.Tests/Hosting/AzureApplicationTests.cs` runs the rollout against a simulated Container Apps service: update, rollback, an unhealthy service, a refused switch, an interruption at every call, a change from outside, somebody else's app and a service that left the application. `AzureReleasePlanTests.cs` covers what a release contains. `--azure-environment` runs the journey in the browser with a fixture provider, including a refused secret, a failed update and a phone-sized review. A run in a real subscription is still to be done.
+`tests/Packboat.Tests/Hosting/AzureApplicationTests.cs` runs the rollout against a simulated Container Apps service: update, rollback, an unhealthy service, a refused switch and its undo, an interruption before every change, a change from outside, somebody else's app and a service that left the application. `AzureReleasePlanTests.cs` covers what a release contains. `--azure-environment` runs the journey in the browser with a fixture provider, including a refused secret, a failed update and a phone-sized review.
+
+`AzureApplicationProof` runs three connected services in a real subscription. REAL_RUN
+
+Not tested in Azure: an image from a private Azure registry, and a hosted portal that writes secrets with its own identity.
