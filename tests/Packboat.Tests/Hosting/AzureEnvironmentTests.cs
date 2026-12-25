@@ -175,30 +175,19 @@ public sealed class AzureEnvironmentStackTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    public async Task A_stopped_worker_leaves_a_run_that_can_continue(bool samePlan, bool failsAgain)
+    [InlineData(true, null)]
+    [InlineData(false, null)]
+    [InlineData(false, "/managedEnvironments/")]
+    [InlineData(false, "/vaults/")]
+    public async Task A_stopped_worker_leaves_a_run_that_can_continue(bool samePlan, string? unreadable)
     {
         var ct = TestContext.Current.CancellationToken;
-        azure.Creation = "InProgress";
-        var operation = Guid.NewGuid();
-        var (plan, summary) = await stacks.PreviewAsync(Stack(), ct);
-        using var worker = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var run = stacks.ApplyAsync(Stack(), operation, plan, worker.Token);
-        Assert.Same(azure.CreationStarted, await Task.WhenAny(azure.CreationStarted, run));
-        await worker.CancelAsync();
-        await Assert.ThrowsAnyAsync<Exception>(() => run);
-
-        // Azure finishes without the worker.
-        foreach (var row in azure.Resources.Values.Where(row => (string?)row["properties"]?["provisioningState"] == "InProgress"))
-            row["properties"]!["provisioningState"] = "Succeeded";
-        azure.Creation = "Succeeded";
-        if (failsAgain)
+        var (operation, plan, summary) = await InterruptAsync(ct);
+        if (unreadable is not null)
         {
-            azure.Unreadable = true;
+            azure.Unreadable = unreadable;
             Assert.Contains("doesn't let you read this", (await Assert.ThrowsAsync<CloudOperationException>(() => stacks.PreviewAsync(Stack(), ct))).Message);
-            azure.Unreadable = false;
+            azure.Unreadable = null;
         }
         if (samePlan) await stacks.ApplyAsync(Stack(), operation, plan, ct);
         else await RunAsync(ct);
@@ -206,6 +195,44 @@ public sealed class AzureEnvironmentStackTests : IAsyncLifetime
         Assert.Equal(azure.Writes.Distinct().Count(), azure.Writes.Count);
         var (_, again) = await stacks.PreviewAsync(Stack(), ct);
         Assert.Equal(["Same"], again.Changes.Keys);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_change_made_in_Azure_after_an_interruption_is_refused(bool samePlan)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (operation, plan, _) = await InterruptAsync(ct);
+        Resource("/subnets/")["properties"]!["addressPrefix"] = "10.40.8.0/23";
+        azure.Writes.Clear();
+        var error = await Assert.ThrowsAsync<CloudOperationException>(() =>
+            samePlan ? stacks.ApplyAsync(Stack(), operation, plan, ct) : stacks.PreviewAsync(Stack(), ct));
+        Assert.Contains(samePlan ? "changed after the plan was made" : "would change existing infrastructure", error.Message);
+        Assert.DoesNotContain(azure.Writes, id => id.Contains("/subnets/"));
+    }
+
+    [Fact]
+    public async Task A_change_made_in_Azure_to_a_finished_environment_is_refused()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await RunAsync(ct);
+        Resource("/vaults/")["properties"]!["enableRbacAuthorization"] = false;
+        var error = await Assert.ThrowsAsync<CloudOperationException>(() => stacks.PreviewAsync(Stack(), ct));
+        Assert.Contains("would change existing infrastructure", error.Message);
+    }
+
+    [Fact]
+    public async Task A_worker_that_stopped_before_it_created_anything_does_not_block_the_next_attempt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (plan, summary) = await stacks.PreviewAsync(Stack(), ct);
+        // Pulumi takes this lock first and removes it when it is done.
+        var locks = directory.CreateSubdirectory($"state/.pulumi/locks/organization/{Stack().Project}/{Stack().Name}");
+        await File.WriteAllTextAsync(Path.Combine(locks.FullName, Guid.NewGuid() + ".json"),
+            """{"pid":1,"username":"packboat","hostname":"stopped","timestamp":"2026-12-25T12:00:00Z"}""", ct);
+        await stacks.ApplyAsync(Stack(), Guid.NewGuid(), plan, ct);
+        Assert.Equal(summary.NewResources!.Count, azure.Resources.Count);
     }
 
     [Fact]
@@ -230,6 +257,26 @@ public sealed class AzureEnvironmentStackTests : IAsyncLifetime
         azure.Refuse = null;
         azure.Resources.Clear();
         Assert.Equal((await RunAsync(ct)).NewResources!.Count, azure.Resources.Count);
+    }
+
+    private JsonObject Resource(string id) => azure.Resources.Single(row => row.Key.Contains(id) && !row.Key.Contains("/roleAssignments/")).Value;
+
+    /// <summary>Stops the worker while Azure creates the Container Apps environment. Azure finishes without it.</summary>
+    private async Task<(Guid Operation, string Plan, CloudPreview Summary)> InterruptAsync(CancellationToken ct)
+    {
+        azure.Creation = "InProgress";
+        var operation = Guid.NewGuid();
+        var (plan, summary) = await stacks.PreviewAsync(Stack(), ct);
+        using var worker = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var run = stacks.ApplyAsync(Stack(), operation, plan, worker.Token);
+        Assert.Same(azure.CreationStarted, await Task.WhenAny(azure.CreationStarted, run));
+        await worker.CancelAsync();
+        await Assert.ThrowsAnyAsync<Exception>(() => run);
+
+        foreach (var row in azure.Resources.Values.Where(row => (string?)row["properties"]?["provisioningState"] == "InProgress"))
+            row["properties"]!["provisioningState"] = "Succeeded";
+        azure.Creation = "Succeeded";
+        return (operation, plan, summary);
     }
 
     private async Task<CloudPreview> RunAsync(CancellationToken ct)

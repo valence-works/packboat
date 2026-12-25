@@ -29,8 +29,8 @@ internal sealed class SimulatedAzure : IAsyncDisposable
     public ConcurrentQueue<string> Writes { get; } = new();
     /// <summary>Refuses to create resources whose ID contains this text.</summary>
     public string? Refuse { get; set; }
-    /// <summary>Refuses to read Container Apps environments.</summary>
-    public bool Unreadable { get; set; }
+    /// <summary>Refuses to read resources whose ID contains this text.</summary>
+    public string? Unreadable { get; set; }
     /// <summary>How creating a Container Apps environment ends: InProgress, Succeeded or Failed.</summary>
     public string Creation { get; set; } = "Succeeded";
     /// <summary>Completes when the provider first asks how far the creation is.</summary>
@@ -126,7 +126,7 @@ internal sealed class SimulatedAzure : IAsyncDisposable
                 }
                 await context.Response.WriteAsJsonAsync(WithDefaults(path, resource));
                 return;
-            case "GET" when Unreadable && IsEnvironment(path):
+            case "GET" when Unreadable is { } text && path.Contains(text, StringComparison.OrdinalIgnoreCase):
                 context.Response.StatusCode = 403;
                 await context.Response.WriteAsJsonAsync(new { error = new { code = "SimulatedDenial", message = "The simulated Azure doesn't let you read this." } });
                 return;

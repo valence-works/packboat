@@ -100,27 +100,39 @@ internal sealed class PulumiStacks(IConfiguration configuration)
             Resources(state).Add(resource);
             state["deployment"]!["pending_operations"]!.AsArray().Remove(operation);
         }
-        if (Resources(state).Count == 0) return;
         if (pending.Length > 0) await UnlockedAsync(() => ImportAsync(stack, state, ct));
-        await UnlockedAsync(() => RunAsync(definition, report => stack.RefreshAsync(new RefreshOptions { ShowSecrets = false, OnEvent = report }, ct)));
+        var requested = Unread(definition, state).ToDictionary(item => (string)item["urn"]!, item => item["inputs"]);
+        try
+        {
+            await UnlockedAsync(() => RunAsync(definition, report => stack.RefreshAsync(new RefreshOptions { ShowSecrets = false, OnEvent = report }, ct)));
+        }
+        // Pulumi saves what it could read, so that part needs the repair too. After a cancellation the stack may belong to another worker.
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            await RepairAsync();
+            throw;
+        }
+        await RepairAsync();
 
         // A refresh takes a changed version stamp for something the program asked for. Without earlier outputs to compare with, it
         // does that with every default that the cloud filled in. The next plan would want to remove those values, so put back
         // what the program did ask for. A shutdown doesn't stop this, because after a crash right here only an administrator can
         // repair the defaults.
-        var requested = Unread(definition, state).ToDictionary(item => (string)item["urn"]!, item => item["inputs"]);
-        state = await ExportAsync(stack, CancellationToken.None);
-        var repaired = false;
-        foreach (var resource in Resources(state).OfType<JsonNode>())
+        async Task RepairAsync()
         {
-            if (requested.TryGetValue((string)resource["urn"]!, out var inputs))
+            var refreshed = await ExportAsync(stack, CancellationToken.None);
+            var repaired = false;
+            foreach (var resource in Resources(refreshed).OfType<JsonNode>())
             {
-                resource["inputs"] = inputs?.DeepClone();
-                repaired = true;
+                if (requested.TryGetValue((string)resource["urn"]!, out var inputs))
+                {
+                    resource["inputs"] = inputs?.DeepClone();
+                    repaired = true;
+                }
+                repaired |= RemoveStamps(resource["inputs"]);
             }
-            repaired |= RemoveStamps(resource["inputs"]);
+            if (repaired) await ImportAsync(stack, refreshed, CancellationToken.None);
         }
-        if (repaired) await ImportAsync(stack, state, CancellationToken.None);
 
         async Task UnlockedAsync(Func<Task> run)
         {
