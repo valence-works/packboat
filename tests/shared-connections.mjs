@@ -75,16 +75,16 @@ export async function proveConnections(ctx) {
   }
   try {
     await resources()
-    await button('Create resource').press('Enter')
-    await page.getByLabel('Resource name',{exact:true}).fill('team-data')
+    await button('Create database server').press('Enter')
+    await page.getByLabel('Server name',{exact:true}).fill('team-data')
     await page.getByLabel('Administrator password',{exact:true}).fill(password)
-    const plan=await submit('Review resource','/review'+scope)
+    const plan=await submit('Review server','/review'+scope)
     assert.equal(plan.application.environment.id,env)
     const server=plan.application.members[0].launch
     const volume=server.source.container.volume
     volumes.push({name:'packboat-'+org.replaceAll('-','')+'-env-'+env.replaceAll('-','')+'-data-'+volume.name,
       org,id:volume.id,template:'registry-image'})
-    await submit('Deploy resource',scope)
+    await submit('Create server',scope)
     await observe(plan.application.id,'Running')
     const savedWriter=combined?await createVersion('Harbor Notes','notes-web'):v1
     const reports=await createVersion('Reporting','report-web')

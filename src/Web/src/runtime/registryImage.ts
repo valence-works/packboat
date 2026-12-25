@@ -1,10 +1,23 @@
+import type { Draft } from './application'
 export type RegistrySource = { id: string; name: string; registry: string; namespace: string }
 export type DatabaseProvider = { id:string; name:string; port:number; prefix:string; repository:string }
 export type RuntimeSources = {
   composerRevision?: string
   composer?: import('./Guidance').Description[]
   databaseProviders: DatabaseProvider[]
+  knownImages?: { name:string; registry:string; repositories:string[]; databases:string[] }[]
   enabled: boolean; azure?: boolean; canManage: boolean; localExample?: string; connections?: { id: string; application: string; environment: string }[]; target: string; berth: string; sources: RegistrySource[]
+}
+
+/** Why this service can't use that kind of database. Only public images that Packboat knows are checked. The server repeats this when saving. */
+export function unusable(service:Draft | undefined, kind:string | undefined, {sources,databaseProviders,knownImages=[]}:RuntimeSources) {
+  if (!service || !kind) return
+  const source = sources.find(s=>s.id===service.sourceId)
+  const {registry,repository} = service.info?.source ?? service.pin ?? {registry:source?.registry,repository:service.image.split(/[:@]/)[0]}
+  const known = knownImages.find(image=>image.registry===registry && image.repositories.includes(repository))
+  if (!known || known.databases.includes(kind)) return
+  const label = (id:string) => databaseProviders.find(p=>p.id===id)?.name.split(' ')[0] ?? id
+  return service.service+' runs '+known.name+', which can\'t use '+label(kind)+'. Connect it to '+known.databases.map(label).join(' or ')+' instead.'
 }
 
 export type PostgresLayout = 'shared-primary' | 'paired-diagnostics'

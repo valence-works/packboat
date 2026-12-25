@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Grpc.Core;
 using Nuplane.Portal.Persistence;
 using Pulumi.Automation;
 using Pulumi.Automation.Commands.Exceptions;
@@ -33,16 +34,20 @@ internal sealed class PulumiStacks(IConfiguration configuration)
             await RefreshAsync(definition, stack, ct);
             var planPath = Path.Combine(directory.FullName, "preview.json");
             var resources = new List<CloudPreviewResource>();
-            var preview = await RunAsync(definition, report => stack.PreviewAsync(new PreviewOptions
+            var preview = await RunAsync(definition, report =>
             {
-                Plan = planPath,
-                OnEvent = change =>
+                resources.Clear();
+                return stack.PreviewAsync(new PreviewOptions
                 {
-                    report(change);
-                    if (change.ResourcePreEvent?.Metadata is { Op: OperationType.Create } step && Resource(definition, step.Urn) is { } resource)
-                        resources.Add(new(resource.Kind, resource.Name));
-                }
-            }, ct));
+                    Plan = planPath,
+                    OnEvent = change =>
+                    {
+                        report(change);
+                        if (change.ResourcePreEvent?.Metadata is { Op: OperationType.Create } step && Resource(definition, step.Urn) is { } resource)
+                            resources.Add(new(resource.Kind, resource.Name));
+                    }
+                }, ct);
+            }, changesCloud: false);
             if (preview.ChangeSummary.Keys.Any(change => change is not (OperationType.Create or OperationType.Same or OperationType.Read)))
                 throw new CloudOperationException($"The preview would change existing infrastructure. Review the {definition.Subject} stack with your administrator.");
             var settings = await stack.Workspace.GetStackSettingsAsync(stack.Name, ct);
@@ -173,28 +178,51 @@ internal sealed class PulumiStacks(IConfiguration configuration)
     private static PulumiResource? Resource(PulumiStack definition, string urn) =>
         definition.Resources?.GetValueOrDefault(urn[(urn.LastIndexOf("::", StringComparison.Ordinal) + 2)..]);
 
-    /// <summary>Runs a Pulumi command and turns the first error about a resource into a reason that an owner can act on.</summary>
-    private static async Task<T> RunAsync<T>(PulumiStack definition, Func<Action<EngineEvent>, Task<T>> run)
+    /// <summary>
+    /// Runs a Pulumi command and turns the first error about a resource into a reason that an owner can act on.
+    /// Every command starts an engine on random local ports, and Pulumi keeps its connection to each port it ever used. When the port of
+    /// a stopped engine comes back, that connection still counts as broken. Another try gets other ports. A command that changes the
+    /// cloud is only tried again when it didn't get to any resource.
+    /// </summary>
+    private static async Task<T> RunAsync<T>(PulumiStack definition, Func<Action<EngineEvent>, Task<T>> run, bool changesCloud = true)
     {
-        var errors = new ConcurrentQueue<DiagnosticEvent>();
-        try
+        for (var retry = true; ; retry = false)
         {
-            return await run(change =>
+            var errors = new ConcurrentQueue<DiagnosticEvent>();
+            var reached = false;
+            try
             {
-                if (change.DiagnosticEvent is { Severity: "error" } error) errors.Enqueue(error);
-            });
-        }
-        catch (Exception error) when (error is not (OperationCanceledException or ConcurrentUpdateException))
-        {
-            var messages = errors.Where(item => item.Urn is { Length: > 0 } urn && !urn.Contains("::pulumi:pulumi:Stack::", StringComparison.Ordinal))
-                .Select(item => (item.Urn, Text: Regex.Replace(item.Message, @"<\{%.*?%\}>|\s+", match => match.Value[0] == '<' ? "" : " ").Trim())).ToArray();
-            if (messages.Any(item => item.Text.Contains("not allowed by the plan", StringComparison.Ordinal)))
-                throw new CloudOperationException($"The infrastructure of this {definition.Subject} changed after the plan was made. Request a new plan.");
-            // The engine also complains about everything that depended on the failed resource.
-            if (messages.FirstOrDefault(item => !item.Text.StartsWith("expected resource operations", StringComparison.Ordinal)) is not { Urn: { } failed } first) throw;
-            throw new CloudOperationException($"{Resource(definition, failed)?.Kind ?? "A resource"}: {first.Text}");
+                return await run(change =>
+                {
+                    reached |= change.ResourcePreEvent is { } step && !IsStack(step.Metadata.Urn);
+                    if (change.DiagnosticEvent is not { Severity: "error" } error) return;
+                    errors.Enqueue(error);
+                    reached |= error.Urn is { Length: > 0 } urn && !IsStack(urn);
+                });
+            }
+            catch (Exception error) when (retry && !(changesCloud && reached) && IsBrokenConnection(error))
+            {
+                // The loop runs the command once more.
+            }
+            catch (Exception error) when (error is not (OperationCanceledException or ConcurrentUpdateException))
+            {
+                var messages = errors.Where(item => item.Urn is { Length: > 0 } urn && !IsStack(urn))
+                    .Select(item => (item.Urn, Text: Regex.Replace(item.Message, @"<\{%.*?%\}>|\s+", match => match.Value[0] == '<' ? "" : " ").Trim())).ToArray();
+                if (messages.Any(item => item.Text.Contains("not allowed by the plan", StringComparison.Ordinal)))
+                    throw new CloudOperationException($"The infrastructure of this {definition.Subject} changed after the plan was made. Request a new plan.");
+                // The engine also complains about everything that depended on the failed resource.
+                if (messages.FirstOrDefault(item => !item.Text.StartsWith("expected resource operations", StringComparison.Ordinal)) is not { Urn: { } failed } first) throw;
+                throw new CloudOperationException($"{Resource(definition, failed)?.Kind ?? "A resource"}: {first.Text}");
+            }
         }
     }
+
+    private static bool IsStack(string urn) => urn.Contains("::pulumi:pulumi:Stack::", StringComparison.Ordinal);
+
+    /// <summary>An engine that stops because of a failed resource answers "unavailable" too. Only the client adds the cause.</summary>
+    private static bool IsBrokenConnection(Exception? error) =>
+        error is RpcException { StatusCode: StatusCode.Unavailable, Status.DebugException: not null } ||
+        (error is AggregateException all ? all.InnerExceptions.Any(IsBrokenConnection) : error is not null && IsBrokenConnection(error.InnerException));
 
     private sealed record PulumiApproval(string Plan, StackSettings? Settings);
 

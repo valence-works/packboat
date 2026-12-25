@@ -86,10 +86,10 @@ export async function proveProjectOnboarding({
   await page.keyboard.press('Enter')
   await page.getByRole('heading',{name,exact:true}).waitFor()
   assert.equal(new URL(page.url()).searchParams.get('project'),saved.id)
+  await page.setViewportSize({width:1440,height:980})
   await page.getByRole('button',{name:'Sign out',exact:true}).click()
   await signIn(page,'pilot-owner@example.invalid')
   owner.csrfToken = (await json(await context.request.get(portalUrl + '/api/session'))).csrfToken
-  await page.setViewportSize({width:1440,height:980})
   await page.goto(at('projects'))
   await page.getByRole('link',{name,exact:true}).press('Enter')
   assert.equal(new URL(page.url()).searchParams.get('project'),saved.id)

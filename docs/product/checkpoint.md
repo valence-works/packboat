@@ -6,6 +6,20 @@ The [roadmap](roadmap.md) decides what comes next. A next step named in a sectio
 
 Keep only the current work here. When a delivery is no longer current, move its section to the top of the [delivery history](history.md).
 
+## One menu on the left
+
+The header and the row of pages below it became one vertical menu, approved by the owner on 25 December 2026. Applications, Build, Environments and Settings each list their pages; an opened service lists its own under Build. The menu can shrink to icons that show their pages on hover or focus, which this browser remembers, and it opens from a button on narrow screens. It replaces the four areas in the header. [Design and evidence](../reviews/vertical-menu/README.md)
+
+## A composer that uses the whole window
+
+After the owner's review of the dashboard on 25 December 2026. On a wide screen the canvas fills the width and ends with the window; the list of services and the details scroll on their own. A variable takes two lines instead of a block, with icon switches for a secret and for a value per environment. The name, the version and the actions share one row.
+
+Some public images can't use every database. `KnownImages` lists what Packboat knows, with Orchard Core as the first entry. The canvas refuses such a connection, and saving or reviewing a version checks it again. An image that isn't listed is never refused.
+
+Environments → Databases now talks about database servers, because Packboat has no other kind of resource. The business map shows links to other pages as links instead of tabs. **Packages** leads to the package feeds and the build plan.
+
+The .NET tests cover the database check. `--design-only` covers the height of the canvas and a refused database, and the composer journeys cover the rest.
+
 ## Packboat on one server · step 2 of 6
 
 Packboat now runs in production mode outside Azure. The runner then only plans and builds images, the worker publishes to every registry that Packboat supports, and the programs reach each other by container name inside the server. A new installation can use Packboat instead of Nuplane in registry paths, Azure access rules and Pulumi state. Existing installations keep their names. [Decision 0023](decisions/0023-one-server.md)
@@ -46,7 +60,7 @@ The .NET tests run the rollout against a simulated Container Apps service, and `
 
 ## Azure environments · step 1 of 4 for composed applications on Azure
 
-An organization owner can create an environment in Azure from **Environments → Create in Azure**. Pulumi shows what it will create, the owner approves that plan, and Packboat records the environment under its name. A failed attempt can be repeated and continues with what exists. [Decision 0020](decisions/0020-azure-environments.md) records who owns what.
+An organization owner can create an environment in Azure from **Environments → Create in Azure**. Pulumi shows what it will create, the owner approves that plan, and Packboat records the environment under its name. A failed attempt can be repeated and continues with what exists. The card of the environment shows its address and what it offers; a list above the cards holds only plans to approve, work in progress and failures. [Decision 0020](decisions/0020-azure-environments.md) records who owns what.
 
 The .NET tests run the real Pulumi program against a simulated Azure. `npm --prefix src/Web run test:e2e -- Sqlite --azure-environment` runs the owner's journey. On 25 December 2026 an environment was created in a real subscription, stopped halfway and finished, and a second run changed nothing. Azure bills a load balancer and a public IP address for it.
 
@@ -57,10 +71,6 @@ Merged in [PR 133](https://github.com/valence-works/packboat/pull/133).
 A saved application can have settings without a default. **Environment values** in an application fills them in per environment, compares environments and shows what is missing. Values have their own versions. A local deployment to a named environment uses them, shows each value with its origin in the review, and records the version it used. A deployment without a needed value is refused. [Decision 0019](decisions/0019-environment-values.md)
 
 `npm --prefix src/Web run test:e2e -- Sqlite --design-only` covers composing, editing, conflicts and the phone layout. The `--docker-environments` journey deploys the values of Staging and refuses Production. Not covered: SQL Server for these journeys.
-
-## Shorter menu
-
-The header now has four areas: Build, Applications, Environments and Settings. They replace nine side-menu links and three header links. This was the first of three steps towards a canvas-first composer. [Design and evidence](../reviews/shorter-menu/README.md)
 
 ## Deploy and Operate
 
