@@ -11,21 +11,23 @@ public static class KnownImages
         new("Orchard Core", "docker.io", ["orchardproject/orchardcore-cms-linux", "orchardproject/orchardcore-cms-windows"], [DatabaseProviders.Postgres.Id])
     ];
 
-    public static KnownImage? Find(ImageIdentity image) =>
-        All.FirstOrDefault(known => known.Registry == image.Registry && known.Repositories.Contains(image.Repository));
-
     /// <summary>The first database that its service can't use, in words that say what to change.</summary>
     public static string? Problem(ApplicationDefinition definition)
     {
         foreach (var link in definition.Connections.Where(link => link.Binding is not null))
         {
             var kind = definition.Resources.FirstOrDefault(resource => resource.Name == link.Provider)?.Kind;
-            if (kind is not null && definition.Services.FirstOrDefault(service => service.Name == link.Consumer) is { } service &&
-                Find(service.Image) is { } known && !known.Databases.Contains(kind))
-                return $"{service.Name} runs {known.Name}, which can't use {Label(kind)}. Connect it to {string.Join(" or ", known.Databases.Select(Label))} instead.";
+            if (definition.Services.FirstOrDefault(service => service.Name == link.Consumer) is { } service &&
+                Problem(service.Name, service.Image.Registry, service.Image.Repository, kind) is { } problem) return problem;
         }
         return null;
     }
+
+    public static string? Problem(string service, string registry, string repository, string? kind) =>
+        kind is not null && All.FirstOrDefault(known => known.Registry == registry && known.Repositories.Contains(repository)) is { } known &&
+        !known.Databases.Contains(kind)
+            ? $"{service} runs {known.Name}, which can't use {Label(kind)}. Connect it to {string.Join(" or ", known.Databases.Select(Label))} instead."
+            : null;
 
     private static string Label(string kind) => DatabaseProviders.Find(kind)?.Name.Split(' ')[0] ?? kind;
 }

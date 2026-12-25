@@ -132,6 +132,8 @@ COPY Dockerfile /
   await button('Close details').waitFor()
   assert.ok(await page.evaluate(()=>document.documentElement.scrollHeight<=innerHeight &&
     document.querySelector('.pc-inspector').getBoundingClientRect().bottom<=innerHeight),'The composer is taller than the window')
+  await page.setViewportSize({width:1366,height:650})
+  assert.ok((await page.locator('.pc-scroll').boundingBox()).height>=200,'The canvas has no room on a low screen')
 
   // Packboat refuses a database that a known public image can't use, also in a version that was saved before.
   const [first]=second.services
@@ -147,6 +149,10 @@ COPY Dockerfile /
   })
   await page.reload()
   await page.getByRole('alert').filter({hasText:"runs Notes, which can't use"}).waitFor()
+  // The correction can be made in the file, so an open file isn't judged by the old canvas.
+  await page.getByRole('button',{name:'Code',exact:true}).click()
+  await page.getByLabel('Application file').waitFor()
+  assert.equal(await page.getByRole('alert').count(),0)
   await page.unroute('**/runtime/sources*')
 
   // Pages that need a runner explain it instead of failing.

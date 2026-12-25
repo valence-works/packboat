@@ -407,7 +407,7 @@ function ApplicationDetail({item, items, web, history, place, client, organizati
           {edge.variable && <code>{edge.variable}={edge.binding ? item.connectionHosts?.[edge.consumer] ?? address(edge,app) : address(edge,app)}</code>}
           <span>{edge.port ? 'Internal port '+edge.port : 'Workspace network'} · <span>{checks[app.members.findIndex(m => m.service === edge.consumer)] === 'Passed' ?
             'HTTP readiness passed' : 'Declared connection'}</span></span>
-          {edge.binding && !app.environment && <WorkspaceLink route={{view:'resources',organization:organization.id}} navigate={navigate} className="pc-text">View resources and consumers</WorkspaceLink>}
+          {edge.binding && !app.environment && <WorkspaceLink route={{view:'resources',organization:organization.id}} navigate={navigate} className="pc-text">View databases and consumers</WorkspaceLink>}
           {edge.binding ? <BindingInspector key={tab} edge={edge} app={app} client={client} onChange={onChange}
             enabled={canManage && !item.target && item.receipt.phase === 'Active' && states.every(s => s === 'Running')}/>
             : <small>A running provider alone does not verify connectivity.</small>}

@@ -551,7 +551,7 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
   }
   // Deploying always starts from a saved version, so what runs can be found and repeated.
   async function deploy() {
-    if (refused) return setError(refused)
+    if (!code && refused) return setError(refused)
     // An open file is read first. The deployment screen names what is missing after that.
     const unresolved = code ? undefined : needs.find(pending)
     if (unresolved) {
@@ -575,6 +575,7 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
         throw Error(reusable ? 'Save a version first. '+open.service+' has a setting that each environment supplies.' :
           'Enter the settings for '+open.service+' here. Only a saved version can take them from an environment.')
       }
+      if (refused) throw Error(refused)
       const unresolved = needs.find(pending)
       if (unresolved) {
         setCanvas(true);choose(needKey(unresolved))
@@ -706,7 +707,7 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
       <label>Application name<input className="field" placeholder={services[0]?.service || 'Defaults to service name'} disabled={!!base || !!code} value={name} onChange={e => setName(e.target.value)}/></label>
       {reusable && <div className="pc-version">
         {saved && <strong role="status">{changed ? 'Editing version ' : 'Saved version '}{saved.reference.version}</strong>}
-        {changed && <small>Deploying saves a new version first.</small>}
+        {changed && versioned && <small>Deploying saves a new version first.</small>}
       </div>}
       {!versioned && !designOnly && <span className="pc-target"><EntityIcon kind="target" size={24}/>{sources.target}</span>}
       {reusable && canvas && !deploymentOnly && <div className="pa-tabs" role="group" aria-label="View">
@@ -714,7 +715,7 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
         <button type="button" aria-pressed={!!code} disabled={!!editing || selected==='resource'} onClick={()=>{if (!code) void openCode()}}>Code</button></div>}
       {canvas && actions}
     </div>
-    {refused && refused!==error && <p role="alert" className="notice">{refused}</p>}
+    {!code && refused && refused!==error && <p role="alert" className="notice">{refused}</p>}
     {error && !code && !(canvas && activeNeed) && <p role="alert" className="notice">{error}</p>}
     {clearedNotice}
     {onTop && <p role="status" className="notice">Your next save follows version {onTop.version}.{' '}
@@ -769,10 +770,8 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
         <button type="button" className="pb-tool pc-close" aria-label="Close details" title="Close details" onClick={()=>{const key=activeNeed?.row.key ?? editing?.consumer ?? selected;choose('');focusBlock(key)}}><Icon name="close"/></button>
         {activeNeed && error && <p role="alert" className="notice">{error}</p>}
         {activeNeed ? <ProviderPicker item={activeNeed} rows={services} catalog={catalog} connect={addChoice}
-          close={()=>choose(activeNeed.row.key)} disconnect={disconnectNeed}/> : selected === 'resource' ? <ResourcePicker designOnly={later && !base} allowDeferred={!base} consumers={unbound} initial={resourceConsumer} services={services} items={scopedItems}
+          close={()=>choose(activeNeed.row.key)} disconnect={disconnectNeed}/> : selected === 'resource' ? <ResourcePicker refuse={(consumer,kind)=>unusable(ids.get(consumer),kind,sources)} designOnly={later && !base} allowDeferred={!base} consumers={unbound} initial={resourceConsumer} services={services} items={scopedItems}
           providers={sources.databaseProviders} cancel={() => choose(resourceConsumer)} accept={(row,edge) => {
-            const refused = unusable(ids.get(edge.consumer),row.resourceKind,sources)
-            if (refused) return setError(refused)
             if (!ids.has(row.key)) setServices([...services,row])
             setEdges([...edges,edge]);choose('link-'+graph.length)
           }}/> : current?.resourceKind ? <div className="pc-fields">
