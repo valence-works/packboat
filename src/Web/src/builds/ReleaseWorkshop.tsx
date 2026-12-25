@@ -277,7 +277,7 @@ export function ReleaseWorkshop({ project, subject, base, token, releaseAction, 
         <p id={instructionsId} role="status">{archive
           ? <><strong>{archive.name}</strong> · Drag the package or select Build plan to review the inputs.</>
           : status ? <><strong>{status}</strong>{parcel && <> · {parcel}</>}</>
-            : onReview ? <>Choose a <code>.nupkg</code> or drop one on Build plan.</>
+            : onReview ? <>Choose a <code>.nupkg</code> or drop one on Build plan to build from a single package.</>
               : 'Open the container registry to browse published images.'}</p>
         {archive ? <button className="secondary" type="button" onClick={() => {
           setArchive(undefined)

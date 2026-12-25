@@ -875,8 +875,8 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     headers: { 'X-CSRF': developer.csrfToken }, data: { packageId: 'Acme.Hello', version: '0.2.0' },
   })
   assert.equal(unknown.status(), 404)
-  assert.deepEqual(await developer.page.getByRole('navigation', { name: 'Packboat', exact: true }).getByRole('link').allTextContents(),
-    ['Build', 'Applications', 'Environments', 'Settings'])
+  assert.deepEqual(await developer.page.getByRole('navigation', { name: 'Packboat', exact: true }).locator('.pb-tree-area > a').allTextContents(),
+    ['Applications', 'Build', 'Environments', 'Settings'])
   const projectViews = developer.page.getByRole('navigation', { name: 'Service pages', exact: true })
   assert.deepEqual(await projectViews.getByRole('link').allTextContents(), ['Build plan', 'Packages', 'Builds', 'Candidates', 'Build and publish', 'Releases'])
   const currentProjectView = () => projectViews.locator('[aria-current="page"]').innerText()
@@ -1370,7 +1370,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
 
   await managed.page.goto(portalUrl + '?project=' + configured.id)
   await managed.page.getByRole('heading', { name: 'managed-host' }).waitFor()
-  const electedNav = managed.page.getByRole('navigation', { name: 'Workspace', exact: true })
+  const electedNav = managed.page.getByRole('navigation', { name: 'Packboat', exact: true })
   const managedViews = managed.page.getByRole('navigation', { name: 'Service pages', exact: true })
   await openPage(managed.page, 'Settings', 'Base images')
   await managed.page.getByText('Stock CShells Host', { exact: true }).waitFor()

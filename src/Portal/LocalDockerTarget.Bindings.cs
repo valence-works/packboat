@@ -19,7 +19,7 @@ internal sealed partial class LocalDockerTarget
         if (current?.Receipt is not { Phase: "Active", Application: var app } || app.Revision != input.Revision) return Changed();
         var edge = app.Connections?.SingleOrDefault(e => e.Consumer == input.Consumer && e.Binding is not null);
         if (edge?.Binding is not { } binding) return Invalid("Select an existing database binding.");
-        if (binding.GrantId is not null) return Invalid("Manage read-only access in Resources.");
+        if (binding.GrantId is not null) return Invalid("Manage read-only access in Databases.");
         var consumer = app.Members.Single(m => m.Service == input.Consumer);
         var resource = app.Members.Single(m => m.Service == edge.Provider);
         var apps = observations!.Select(o => o.Receipt.Application).ToArray();

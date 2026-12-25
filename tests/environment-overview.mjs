@@ -64,7 +64,7 @@ export async function verifyEnvironmentOverview({owner, developer, outsider, por
   const filter = screen.getByRole('combobox',{name:'Applications and services'})
   const inspector = screen.getByRole('complementary',{name:'Dependency inspector'})
   const stagingHeading = inspector.getByRole('heading',{name:staging.name,exact:true})
-  const rail = page.getByRole('navigation',{name:'Workspace'})
+  const rail = page.getByRole('navigation',{name:'Packboat'})
   const snapshot = (name,fullPage=true) => page.screenshot({path:join(directory,'environments-'+name+'.png'),fullPage,animations:'disabled'})
   const focusIs = locator => locator.evaluate(el=>el===document.activeElement)
   async function pressLink(locator) {
@@ -163,7 +163,12 @@ export async function verifyEnvironmentOverview({owner, developer, outsider, por
         await snapshot('tablet-table',false)
       }
       if (width===320) {
+        const menu = page.getByRole('button',{name:'Menu',exact:true})
+        await menu.click()
         await page.getByLabel('Appearance').selectOption('dark')
+        await page.getByLabel('Appearance').press('Escape')
+        await page.getByLabel('Appearance').waitFor({state:'hidden'})
+        assert.ok(await focusIs(menu))
         await assertContrast('.env-table thead th',4.5)
         for (const link of await table.getByRole('link').all()) {
           assert.ok((await link.boundingBox()).height>=24,'Compact environment link target is shorter than 24px')
@@ -228,7 +233,7 @@ export async function verifyEnvironmentOverview({owner, developer, outsider, por
       await form.getByLabel('Environment name').fill('Review from directory')
       await form.getByRole('button',{name:'Create environment',exact:true}).click()
       await ownerPage.getByText('Environment saved.',{exact:true}).waitFor()
-      await ownerPage.getByRole('navigation',{name:'Workspace'}).getByRole('link',{name:'Environments',exact:true}).click()
+      await ownerPage.getByRole('navigation',{name:'Packboat'}).getByRole('link',{name:'Environments',exact:true}).click()
       await ownerPage.getByRole('link',{name:'Open environment Review from directory',exact:true}).waitFor()
     } finally { await ownerPage.close() }
     assert.deepEqual(writes,[])

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Icon } from '../design/Icon'
 import { ServiceInputs, type ServiceMetadata, type Setting } from './ServiceInputs'
 import { imageInput, message, post, suggestedName, type Client, type Draft, type ImageInfo, type SecretOption, type Variable } from './application'
 import type { RegistrySource } from './registryImage'
@@ -127,7 +128,7 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
   </section>
   return <section className="pc-fields">
     <div className="pa-row"><h3>{draft.launchId ? 'Existing service' : manual ? 'Container image' : draft.service || 'Service'}</h3>
-      {remove && <button type="button" className="pc-text" onClick={remove}>Remove service</button>}</div>
+      {remove && <button type="button" className="pb-tool" aria-label="Remove service" title="Remove service" onClick={remove}><Icon name="remove"/></button>}</div>
     {draft.launchId ? <><strong>{draft.service}</strong><code>{draft.image}</code>
       <p>{locked ? 'This service keeps its current settings and ownership.' : 'This service stays running and shared. Removing the application will leave it in place.'}</p></> : <>
       {metadata && <details className="pc-description">
@@ -158,24 +159,30 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
           'Docker chooses a free loopback port.' + (draft.check && draft.endpoint === 'http' ? ' Packboat checks this path with HTTP GET.' : '')}</small>
       </fieldset>
       <section className="pc-fields pc-divider">
-        <div className="pa-row"><h3>Environment</h3><button type="button" className="pc-text" onClick={() => variable()}>+ Add variable</button></div>
-        <small>Leave image defaults untouched or add overrides. Secrets stay hidden in reviews and receipts.</small>
+        <div className="pa-row"><h3>Variables{draft.variables.length>0 && <small> {draft.variables.length}</small>}</h3>
+          <button type="button" className="pc-text" onClick={() => variable()}>+ Add variable</button></div>
+        {!draft.variables.length && <small>The image uses its own defaults. Add a variable to change one.</small>}
         {!!suggestions.length && <details><summary>Image variables ({suggestions.length})</summary>
           <div className="pc-tags">{suggestions.map(key => <button key={key} type="button" onClick={() => variable(key)}>+ {key}</button>)}</div>
         </details>}
         {draft.variables.map((v,i) => !declared.some(s=>s.name===v.name) && <div className="pc-variable" key={i}>
-          <input className="field" aria-label={'Variable name '+(i+1)} placeholder="NAME" value={v.name} onChange={e => {
-            const name=e.target.value
+          <textarea className="field" rows={1} aria-label={'Variable name '+(i+1)} placeholder="NAME" spellCheck={false} value={v.name} onChange={e => {
+            const name=e.target.value.replace(/\s/g,'')
             if (declared.some(s=>s.name===name)) {setNameError('Use the declared setting for '+name+'.');return}
             setNameError(''); edit(i,{name,...(!v.secret && sensitive(name) ? {secret:true,perEnvironment:undefined} : {})})
           }}/>
+          <div className="pc-variable-value">
+            {v.perEnvironment ? <small>Each environment supplies a value</small> : designOnly && v.secret ? <small>Supply at deployment</small> : v.grant ? <small>Uses a shared secret</small> :
+              <input className="field" aria-label={'Variable value '+(i+1)} placeholder={v.secret ? 'Secret' : 'Value'} autoComplete="new-password" type={v.secret ? 'password' : 'text'}
+                title={v.secret ? undefined : v.value} value={v.value} onChange={e => edit(i,{value:e.target.value})}/>}
+          </div>
+          <div className="pc-variable-kind">
+            {!v.secret && (savable || v.perEnvironment) && <label className="pb-tool" title="Set per environment"><input type="checkbox" checked={!!v.perEnvironment}
+              onChange={e => edit(i,{value:'',perEnvironment:e.target.checked || undefined})}/><Icon name="environments"/><span className="sr-only">Set per environment</span></label>}
+            <label className="pb-tool" title="Secret"><input type="checkbox" checked={v.secret} onChange={e => edit(i,{secret:e.target.checked,perEnvironment:undefined})}/><Icon name="secret"/><span className="sr-only">Secret</span></label>
+            <button type="button" className="pb-tool" aria-label={'Remove variable '+(i+1)} title="Remove variable" onClick={() => {setNameError('');change({variables:draft.variables.filter((_,idx) => i !== idx)})}}><Icon name="close" size={15}/></button>
+          </div>
           {secretSource(v,i)}
-          {v.perEnvironment ? <small>Each environment supplies a value</small> : designOnly && v.secret ? <small>Supply at deployment</small> : !v.grant && <input className="field" aria-label={'Variable value '+(i+1)} placeholder={v.secret ? 'Secret' : 'Value'} autoComplete="new-password" type={v.secret ? 'password' : 'text'}
-            value={v.value} onChange={e => edit(i,{value:e.target.value})}/>}
-          <label className="pa-check"><input type="checkbox" checked={v.secret} onChange={e => edit(i,{secret:e.target.checked,perEnvironment:undefined})}/>Secret</label>
-          {!v.secret && (savable || v.perEnvironment) && <label className="pa-check"><input type="checkbox" checked={!!v.perEnvironment}
-            onChange={e => edit(i,{value:'',perEnvironment:e.target.checked || undefined})}/>Set per environment</label>}
-          <button type="button" className="pc-text" onClick={() => {setNameError('');change({variables:draft.variables.filter((_,idx) => i !== idx)})}}>Remove variable</button>
         </div>)}
         {nameError && <div role="alert" className="notice">{nameError}</div>}
         {connect && <button type="button" className="secondary" onClick={connect}>Connect to a service</button>}

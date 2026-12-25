@@ -42,7 +42,7 @@ export async function proveServer({owner,other,org,portalUrl,directory,docker,re
   assert.equal((await post('/server/register',{name:'test',domain:'apps.example.org'})).status(),409)
   await page.setViewportSize({width:1366,height:850})
   await page.goto(portalUrl+'/?view=environments&organization='+org)
-  await page.getByRole('navigation',{name:'Workspace',exact:true}).getByRole('link',{name:'Web server',exact:true}).click({timeout:14000})
+  await page.getByRole('navigation',{name:'Packboat',exact:true}).getByRole('link',{name:'Web server',exact:true}).click({timeout:14000})
   await page.getByLabel('Server name').fill('Harbor demo')
   await page.getByLabel('DNS zone').fill(zone)
   await screen('add')
@@ -158,7 +158,7 @@ export async function proveServer({owner,other,org,portalUrl,directory,docker,re
   await page.setViewportSize({width:1366,height:850})
   const url=page.url()
   await page.getByRole('link',{name:/← Applications/}).click()
-  await page.getByRole('link',{name:'Web server',exact:true}).click()
+  await page.getByRole('navigation',{name:'Packboat',exact:true}).getByRole('link',{name:'Web server',exact:true}).click()
   await page.getByText('HTTP ready',{exact:true}).nth(1).waitFor()
   if(await browse({signIn,zone,url,until,directory})) return
   await deploy('cafe',v2,/secret file/)

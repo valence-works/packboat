@@ -1,4 +1,4 @@
-import { openPage } from './navigation.mjs'
+import { openMenu, openPage } from './navigation.mjs'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { writeFile } from 'node:fs/promises'
@@ -18,10 +18,9 @@ export async function provePortalWorld(context, project, portalUrl, directory, f
   page.on('pageerror', error => errors.push(error.message))
   const href = (view, query={}) => portalUrl + '/?' + new URLSearchParams({ view, organization:org, ...query })
   const params = () => new URL(page.url()).searchParams
-  const top = page.getByRole('navigation', { name: 'Packboat' })
-  const rail = page.getByRole('navigation', { name: 'Workspace', exact:true })
+  const top = page.getByRole('navigation', { name: 'Packboat', exact:true })
   const crumb = page.getByLabel('Current location')
-  const areaNames = ['Build','Applications','Environments','Settings']
+  const areaNames = ['Applications','Build','Environments','Settings']
   const brand = page.locator('.pb-brand-link')
   const applications = page.getByRole('region',{name:'Applications',exact:true})
   const projects = page.getByRole('heading', {name:'Build',exact:true})
@@ -30,6 +29,11 @@ export async function provePortalWorld(context, project, portalUrl, directory, f
   async function press(link) {
     await link.focus()
     await page.keyboard.press('Enter')
+  }
+  // The menu closes after each choice on a narrow screen.
+  async function pressMenu(link) {
+    await openMenu(page)
+    await press(link)
   }
   async function conventional() {
     assert.equal(await page.locator('.pb-world,.harbor-map,.workshop-berth-art svg').count(),0)
@@ -55,13 +59,13 @@ export async function provePortalWorld(context, project, portalUrl, directory, f
       if (width === 320) await page.goto(portalUrl)
       await applications.getByRole('heading',{name:'Applications',exact:true}).waitFor()
       await conventional()
-      assert.deepEqual(await top.getByRole('link').allTextContents(),areaNames)
+      await openMenu(page)
+      assert.deepEqual(await top.locator('.pb-tree-area > a').allTextContents(),areaNames)
       for (const name of areaNames) assert.ok(await top.getByRole('link',{name,exact:true}).isVisible())
-      await press(top.getByRole('link',{name:'Build',exact:true}))
+      await pressMenu(top.getByRole('link',{name:'Build',exact:true}))
       await projects.waitFor()
       assert.equal(params().get('view'),'projects')
       assert.equal(await page.title(),'Build · Packboat')
-      assert.equal(await rail.count(),0,'Build has one page and needs no second menu')
       await conventional()
       await capture('build-'+width)
       await press(projectLink)
@@ -69,7 +73,7 @@ export async function provePortalWorld(context, project, portalUrl, directory, f
       assert.equal(params().get('project'),project.id)
       await conventional()
       const tab = page.getByRole('navigation',{name:'Service pages'})
-      await press(tab.getByRole('link',{name:'Build and publish',exact:true}))
+      await pressMenu(tab.getByRole('link',{name:'Build and publish',exact:true}))
       await page.getByRole('region',{name:'Build and publish',exact:true}).waitFor()
       await conventional()
       assert.equal(await page.getByRole('link',{name:/Show .* in Harbor/}).count(),0)
@@ -77,15 +81,17 @@ export async function provePortalWorld(context, project, portalUrl, directory, f
       await page.reload()
       await page.getByRole('region',{name:'Build and publish',exact:true}).waitFor()
       await page.goBack()
+      await openMenu(page)
       await tab.getByRole('link',{name:'Build plan',exact:true}).and(page.locator('[aria-current="page"]')).waitFor()
       await page.goForward()
       await page.getByRole('region',{name:'Build and publish',exact:true}).waitFor()
       await crumb.getByText(project.name,{exact:true}).waitFor()
-      await press(top.getByRole('link',{name:'Environments',exact:true}))
-      await rail.getByRole('link',{name:'Environments',exact:true}).and(page.locator('[aria-current="page"]')).waitFor()
+      await pressMenu(top.getByRole('link',{name:'Environments',exact:true}))
       const environments = page.getByRole('region',{name:'Environments',exact:true})
       await environments.waitFor()
       assert.equal(await page.evaluate(()=>document.activeElement?.id),'workspace-main')
+      await openMenu(page)
+      await top.getByRole('link',{name:'Environments',exact:true}).and(page.locator('[aria-current="page"]')).waitFor()
       if (focused) {
         const staging = environments.getByRole('link',{name:'Open environment Staging',exact:true})
         await press(staging)
@@ -99,7 +105,7 @@ export async function provePortalWorld(context, project, portalUrl, directory, f
       await conventional()
       await capture('environments-'+width)
       const previous = page.url()
-      await press(top.getByRole('link',{name:'Build',exact:true}))
+      await pressMenu(top.getByRole('link',{name:'Build',exact:true}))
       await projects.waitFor()
       assert.equal(params().get('view'),'projects')
       assert.equal(params().has('project'),false)
@@ -108,14 +114,39 @@ export async function provePortalWorld(context, project, portalUrl, directory, f
       assert.equal(page.url(),previous)
       await page.goForward()
       await projects.waitFor()
-      await press(top.getByRole('link',{name:'Settings',exact:true}))
+      await pressMenu(top.getByRole('link',{name:'Settings',exact:true}))
       await page.getByRole('heading',{name:'Package feeds',exact:true}).waitFor()
       assert.equal(params().get('view'),'feeds')
       await conventional()
       await capture('settings-'+width)
-      await press(top.getByRole('link',{name:'Applications',exact:true}))
-      assert.deepEqual(await rail.getByRole('link').allTextContents(),['Applications','Deployments','Templates'])
-      await press(rail.getByRole('link',{name:'Templates',exact:true}))
+      await pressMenu(top.getByRole('link',{name:'Applications',exact:true}))
+      await openMenu(page)
+      assert.deepEqual(await top.locator('[data-area=applications] a').allTextContents(),['Applications','Deployments','Templates'])
+      if (width === 1440) {
+        // The small menu keeps the pages of an area one step from its icon.
+        await page.getByRole('button',{name:'Make the menu small',exact:true}).click()
+        const pages = top.locator('[data-area=applications] .pb-tree-pages')
+        await page.reload()
+        await page.getByRole('button',{name:'Show the full menu',exact:true}).waitFor()
+        assert.equal(await pages.isVisible(),false)
+        await top.getByRole('link',{name:'Applications',exact:true}).focus()
+        await page.keyboard.press('Tab')
+        assert.ok(await pages.getByRole('link',{name:'Deployments',exact:true}).evaluate(link => link === document.activeElement))
+        await capture('small-menu')
+        await page.keyboard.press('Escape')
+        await pages.waitFor({state:'hidden'})
+        assert.ok(await top.getByRole('link',{name:'Applications',exact:true}).evaluate(link => link === document.activeElement), 'The keyboard position was lost')
+        // Choosing the page that is already open must not leave its panel over the content.
+        await page.mouse.move(700,400)
+        await page.keyboard.press('Tab')
+        await page.keyboard.press('Shift+Tab')
+        await pages.waitFor()
+        await page.keyboard.press('Enter')
+        await pages.waitFor({state:'hidden'})
+        assert.equal(await page.evaluate(() => document.activeElement.id),'workspace-main')
+        await page.getByRole('button',{name:'Show the full menu',exact:true}).click()
+      }
+      await pressMenu(top.getByRole('link',{name:'Templates',exact:true}))
       await page.getByRole('heading',{name:'Templates',exact:true}).waitFor()
       assert.equal(await page.getByRole('heading',{name:'Discover ingredients'}).count(),0)
       if (focused) {
