@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHmac } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { setTimeout } from 'node:timers/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchBrowser, screenText } from './browser.mjs'
@@ -203,6 +204,20 @@ try {
     root('systemctl', 'start', 'packboat-backup.service')
     console.log('The hourly backup works.')
   }
+
+  // A backup that is killed halfway leaves the worker off, and the next one repairs everything.
+  const killed = spawn([...sudo, command][0], [...sudo, command, 'backup'].slice(1), { stdio: 'ignore' })
+  while (compose('ps', 'worker', '--quiet').trim()) await setTimeout(200)
+  root('pkill', '-KILL', '-x', 'packboat')
+  await new Promise(resolve => killed.exitCode === null && killed.signalCode === null ? killed.on('exit', resolve) : resolve())
+  packboat('backup')
+  packboat('status')
+
+  // Without its keys, the data stays where it is.
+  root('mv', base + '/.env', base + '/.env.gone')
+  assert.match(refused('restore'), /passwords and keys .+ are gone/)
+  assert.match(refused('install', ...answers), /passwords and keys .+ are gone/)
+  root('mv', base + '/.env.gone', base + '/.env')
 
   // The server is lost, and an empty one gets the backup.
   packboat('backup')

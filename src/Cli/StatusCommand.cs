@@ -25,6 +25,7 @@ internal static class StatusCommand
             Console.WriteLine($"  {service.Name,-18} {(service.Works ? "running" : service.Health is "" ? service.State : service.Health)}");
         var backup = new Backup(installation).Status;
         Console.WriteLine($"  {"last backup",-18} {(backup?.LastUtc is { } last ? $"{last:yyyy-MM-dd HH:mm} UTC at {backup.Place}" : "never")}{(backup?.Late ?? true ? ". Run: sudo packboat backup" : "")}");
+        if (backup?.Damaged == true) Console.WriteLine($"  {"",-18} The check of the backups failed. To see why, run: sudo packboat backup");
         Console.WriteLine($"  {"free disk space",-18} {Machine.FreeDisk(installation.Folder)} GB");
         Console.WriteLine(await newest switch
         {
@@ -32,7 +33,7 @@ internal static class StatusCommand
             { } version when Newer(version, installation.Settings["PACKBOAT_VERSION"]) => $"  Packboat {version} is available: https://github.com/valence-works/packboat/releases",
             _ => "  This is the newest release."
         });
-        return problem is null && services.All(service => service.Works) && backup is not { Late: true };
+        return problem is null && services.All(service => service.Works) && backup is not { Late: true } and not { Damaged: true };
     }
 
     internal static bool Newer(string available, string installed) => Machine.ParseVersion(available) > Machine.ParseVersion(installed);

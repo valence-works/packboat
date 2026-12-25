@@ -5,10 +5,10 @@ internal static class AddressCommand
     /// <summary>Every step gives the same result when it runs again, so an interrupted change is finished by repeating it.</summary>
     public static async Task RunAsync(string name, HttpsFrom? https, CancellationToken ct)
     {
-        var installation = Installation.Require();
+        var (only, installation) = await Installation.ChangeAsync(finished: true, ct);
+        using var _ = only;
         var address = PublicAddress.Parse(name, https ?? PublicAddress.From(installation.Settings).Https);
         await address.RequireNameAsync(ct);
-        using var only = await installation.LockAsync(ct);
         address.Save(installation.Settings);
         installation.Save();
 

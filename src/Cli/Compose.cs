@@ -23,8 +23,15 @@ internal sealed class Compose(Installation installation)
 
     public Task StopAsync(CancellationToken ct, params string[] services) => RunAsync(ct, null, ["stop", .. services]);
 
-    /// <summary>Starts a service that was stopped for a moment. That also has to happen after Ctrl+C.</summary>
-    public Task ResumeAsync(string service) => RunAsync(CancellationToken.None, null, "start", service);
+    /// <summary>
+    /// Starts a service that was stopped for a moment, also after Ctrl+C. Docker can still be busy stopping it then, and would do nothing.
+    /// It doesn't wait for the other services, because this one worked with them before.
+    /// </summary>
+    public async Task ResumeAsync(string service)
+    {
+        await StopAsync(CancellationToken.None, service);
+        await RunAsync(CancellationToken.None, null, "up", "--detach", "--no-deps", service);
+    }
 
     public async Task<Service[]> StateAsync(CancellationToken ct) => Parse(await RunAsync(ct, null, "ps", "--all", "--format", "json"));
 

@@ -14,6 +14,7 @@ public sealed class BackupWarningTests : IDisposable
     [InlineData("""{"place":"azure:account/backups","lastUtc":"2026-12-25T11:00:00Z"}""", null)]
     [InlineData("""{"place":"azure:account/backups","lastUtc":"2026-12-24T11:00:00Z"}""", "from 24 December 2026, 11:00 UTC")]
     [InlineData("""{"place":"azure:account/backups","lastUtc":null}""", "never worked")]
+    [InlineData("""{"place":"azure:account/backups","lastUtc":"2026-12-25T11:00:00Z","damaged":true}""", "check of the backups")]
     [InlineData("half a fi", "no backup")]
     public async Task An_owner_hears_when_the_backup_is_missing_or_old(string state, string? warning)
     {

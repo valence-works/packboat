@@ -7,15 +7,15 @@ internal static class RestoreCommand
 {
     public static async Task RunAsync(RestoreAnswers given, CancellationToken ct)
     {
-        Installation.RequireRoot();
-        var target = Installation.Current;
+        var (only, target) = await Installation.ChangeAsync(finished: false, ct);
+        using var _ = only;
+        if (target.Orphaned) throw new CommandException(InstallCommand.OrphanedMessage(target));
         if (target.Started && !target.Settings.Has(Installation.Restoring))
             throw new CommandException($"There is already a Packboat in {target.Folder}. Restore on an empty server, so nothing gets lost.");
         await InstallCommand.RequireMachineAsync([], target, ct);
 
         var place = BackupPlace.Ask(Questions.Ask(given.From, "--from", $"Where are the backups? {BackupPlace.Forms}:", Questions.Text), given.User);
         var key = Questions.Secret("PACKBOAT_RECOVERY_KEY", "Recovery key:");
-        using var only = await target.LockAsync(ct);
         Backup.CreateFolders(target.Folder);
         var restic = new Restic(Backup.FolderIn(target.Folder), place, key);
         var backups = await restic.ListAsync(ct);
@@ -30,6 +30,7 @@ internal static class RestoreCommand
         var installation = await FetchAsync(target, restic, backup, ct);
         var old = PublicAddress.From(installation.Settings);
         var address = given.Address is null ? old with { Https = given.Https ?? old.Https } : PublicAddress.Parse(given.Address, given.Https ?? old.Https);
+        await address.RequireNameAsync(ct);
         // The recovery sheet can be newer than the settings in the backup.
         place.Save(installation.Settings);
         installation.Settings["PACKBOAT_BACKUP_KEY"] = key;
@@ -51,11 +52,11 @@ internal static class RestoreCommand
         installation.Settings.Remove(Installation.Restoring);
         installation.Settings["PACKBOAT_INSTALLED"] = "yes";
         installation.Save();
-        await Machine.InstallCommandAsync(ct);
+        await BackupCommand.PrepareAsync(installation, ct);
         await Front.ReportAsync(address, ct);
         Console.WriteLine($"\nPackboat is back at {address.Url}. Everyone signs in with the same password and authenticator app.");
         Console.WriteLine("Images that were built but not published are not in a backup. Build those again.");
-        await BackupCommand.StartAsync(installation, ct);
+        await BackupCommand.FirstAsync(installation, ct);
     }
 
     internal static Snapshot Choose(Snapshot[] backups, string? id) =>
@@ -73,6 +74,9 @@ internal static class RestoreCommand
         await restic.RestoreAsync(backup.Id, fetched, ct);
         var copy = Path.Combine(fetched, "copy");
 
+        foreach (var name in new[] { Installation.SettingsFile, "portal.db", "keycloak.sql", "pulumi" })
+            if (!Path.Exists(Path.Combine(copy, name))) throw new CommandException($"This backup is not complete: {name} is missing. Choose another one with --backup.");
+
         // What an earlier attempt left behind is a half restored copy of the same data.
         if (target.Settings.Has(Installation.Restoring))
         {
@@ -85,6 +89,7 @@ internal static class RestoreCommand
         var installation = new Installation(target.Folder, settings);
         installation.Save();
 
+        installation.CreateDataFolder();
         Directory.CreateDirectory(installation.Data("database"));
         File.Move(Path.Combine(copy, "portal.db"), Path.Combine(installation.Data("database"), "portal.db"));
         Directory.Move(Path.Combine(copy, "pulumi"), installation.Data("pulumi"));

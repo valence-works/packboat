@@ -6,11 +6,11 @@ internal static class InstallCommand
 {
     public static async Task RunAsync(InstallAnswers given, CancellationToken ct)
     {
-        Installation.RequireRoot();
-        var installation = Installation.Current;
+        var (only, installation) = await Installation.ChangeAsync(finished: false, ct);
+        using var _ = only;
         if (installation.Finished) throw new CommandException($"Packboat is already installed. It runs at {PublicAddress.From(installation.Settings).Url}");
         if (installation.Settings.Has(Installation.Restoring)) throw new CommandException("A restore didn't finish here. Run this again: sudo packboat restore");
-        using var only = await installation.LockAsync(ct);
+        if (installation.Orphaned) throw new CommandException(OrphanedMessage(installation));
         if (installation.Started) Console.WriteLine("Continuing an installation that didn't finish.\n");
 
         var https = given.Https ?? AskHttps();
@@ -49,14 +49,17 @@ internal static class InstallCommand
 
         installation.Settings["PACKBOAT_INSTALLED"] = "yes";
         installation.Save();
-        await Machine.InstallCommandAsync(ct);
-        // Waiting for the certificate can take minutes, and nobody sees the password again.
+        // Everything that nobody may miss comes first, because waiting for the certificate and for the first backup can take minutes.
         UserCommands.ShowPassword(address, email, password);
+        await BackupCommand.PrepareAsync(installation, ct);
         await Front.ReportAsync(address, ct);
-        await BackupCommand.StartAsync(installation, ct);
+        await BackupCommand.FirstAsync(installation, ct);
     }
 
-    public static HttpsFrom AskHttps() => Questions.Ask(null, "--https", "Can people open this server from the internet? (yes/no)", value => value.Trim().ToLowerInvariant() switch
+    public static string OrphanedMessage(Installation installation) => $"There is data of a Packboat in {installation.Data("")}, but its passwords and keys in {installation.Folder}/.env are gone. " +
+        "Nothing was changed. If you have a backup, move that folder away and run: sudo packboat restore";
+
+    private static HttpsFrom AskHttps() => Questions.Ask(null, "--https", "Can people open this server from the internet? (yes/no)", value => value.Trim().ToLowerInvariant() switch
     {
         "y" or "yes" => HttpsFrom.Caddy,
         "n" or "no" => HttpsFrom.Proxy,

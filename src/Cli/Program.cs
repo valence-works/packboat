@@ -1,4 +1,5 @@
 using System.CommandLine;
+using System.Runtime.InteropServices;
 using Packboat.Cli;
 
 var https = new Option<HttpsFrom?>("--https") { Description = "caddy: Packboat gets its own certificate. proxy: something in front of this server supplies HTTPS, such as Tailscale Serve." };
@@ -44,7 +45,14 @@ restore.SetAction((input, ct) => RestoreCommand.RunAsync(new(input.GetValue(from
 
 var root = new RootCommand("Installs and maintains Packboat on one server. Applications are managed in Packboat itself.")
     { install, status, new Command("user", "Manage who can sign in") { add, reset }, move, backup, restore };
-try { return await root.Parse(args).InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }); }
+// A terminal that closes stops the command like Ctrl+C does. Stopping takes a moment, because what was off has to be on again.
+using var closed = new CancellationTokenSource();
+using var hangup = PosixSignalRegistration.Create(PosixSignal.SIGHUP, signal =>
+{
+    signal.Cancel = true;
+    closed.Cancel();
+});
+try { return await root.Parse(args).InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false, ProcessTerminationTimeout = TimeSpan.FromMinutes(2) }, closed.Token); }
 catch (CommandException error)
 {
     await Console.Error.WriteLineAsync(error.Message);
@@ -52,6 +60,6 @@ catch (CommandException error)
 }
 catch (OperationCanceledException)
 {
-    await Console.Error.WriteLineAsync("Stopped. Run the same command again to finish it.");
+    await Console.Error.WriteLineAsync("Stopped before it was done. Run the same command again.");
     return 130;
 }

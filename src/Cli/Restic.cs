@@ -6,8 +6,8 @@ namespace Packboat.Cli;
 /// <summary>One backup.</summary>
 internal sealed record Snapshot([property: JsonPropertyName("id")] string Id, [property: JsonPropertyName("time")] DateTimeOffset Time, [property: JsonPropertyName("tags")] string[]? Tags)
 {
-    /// <summary>The release that made it. Only that release can restore it.</summary>
-    public string Version => Tags?.FirstOrDefault(tag => tag.StartsWith("packboat-", StringComparison.Ordinal))?["packboat-".Length..] ?? "unknown";
+    /// <summary>The release that made it. Only that release can restore it. A backup that never finished has none.</summary>
+    public string? Version => Tags?.FirstOrDefault(tag => tag.StartsWith("packboat-", StringComparison.Ordinal))?["packboat-".Length..];
 }
 
 /// <summary>The program restic, which encrypts the backups before they leave the server.</summary>
@@ -16,73 +16,107 @@ internal sealed class Restic(string folder, BackupPlace place, string recoveryKe
     private const string Image = "restic/restic:0.18.1";
     /// <summary>All backups of an installation have this name, also after it moved to another server.</summary>
     private const string Host = "packboat";
+    /// <summary>A fixed name, so there is never a second one that an interrupted command left behind.</summary>
+    private const string Container = "packboat-restic";
+    private const string Unfinished = "unfinished";
     private const int NoRepository = 10, WrongKey = 12;
+    /// <summary>With a wrong password or address, restic itself keeps trying for a quarter of an hour.</summary>
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(60);
 
     private string Ssh => Path.Combine(folder, "ssh");
 
     /// <summary>Checks that the place can be used, and prepares it the first time.</summary>
     public async Task PrepareAsync(CancellationToken ct)
     {
-        var (exit, _, error) = await RunAsync(["cat", "config"], ct);
-        if (exit == NoRepository) (exit, _, error) = await RunAsync(["init"], ct);
+        var (exit, _, error) = await RunAsync(["cat", "config", "--no-lock"], Patience, ct);
+        if (exit == NoRepository) (exit, _, error) = await RunAsync(["init"], Patience, ct);
         else if (exit == WrongKey) throw new CommandException($"{place.Address} already holds backups with another recovery key. Choose an empty place.");
         if (exit != 0) throw await UnreachableAsync(error, ct);
     }
 
+    /// <summary>The finished backups, the newest last. It also works when the old server stopped halfway a cleanup and never unlocked the place.</summary>
     public async Task<Snapshot[]> ListAsync(CancellationToken ct)
     {
-        var (exit, output, error) = await RunAsync(["snapshots", "--host", Host, "--json"], ct);
+        var (exit, output, error) = await RunAsync(["snapshots", "--host", Host, "--json", "--no-lock"], Patience, ct);
         return exit switch
         {
-            0 => JsonSerializer.Deserialize<Snapshot[]>(output)!.OrderBy(snapshot => snapshot.Time).ToArray(),
+            0 => JsonSerializer.Deserialize<Snapshot[]>(output)!.Where(snapshot => snapshot.Version is not null).OrderBy(snapshot => snapshot.Time).ToArray(),
             NoRepository => throw new CommandException($"There are no backups at {place.Address}."),
             WrongKey => throw new CommandException("This recovery key doesn't belong to these backups."),
             _ => throw await UnreachableAsync(error, ct)
         };
     }
 
-    /// <summary>Backs up folders, each under its own name.</summary>
+    /// <summary>Backs up folders, each under its own name. It only counts as a backup when everything is in it.</summary>
     public async Task SaveAsync(string version, IReadOnlyDictionary<string, string> folders, CancellationToken ct)
     {
-        await RequireAsync(["unlock"], ct); // Only removes what an interrupted backup left behind.
-        await RequireAsync(["backup", "--quiet", "--host", Host, "--tag", "packboat-" + version, "--exclude", "verified-image.tar", "--exclude", "checked-image.tar",
+        // Only this command writes here, one at a time, so every lock is one that an interrupted run left behind.
+        await RequireAsync(["unlock", "--remove-all"], ct);
+        await RequireAsync(["forget", "--quiet", "--host", Host, "--tag", Unfinished, "--unsafe-allow-remove-all"], ct);
+        await RequireAsync(["backup", "--quiet", "--host", Host, "--tag", Unfinished,
+            // Built images are large and can be built again. The others only exist while an image is being built.
+            .. new[] { "verified-image.tar", "checked-image.tar", "*.tmp", "dependency-cache", "prepare-*" }.SelectMany(name => new[] { "--exclude", name }),
             "/source"], ct, folders.SelectMany(row => new[] { "--volume", $"{row.Value}:/source/{row.Key}:ro" }).ToArray());
+        await RequireAsync(["tag", "--quiet", "--host", Host, "--tag", Unfinished, "--set", "packboat-" + version], ct);
     }
 
-    public Task ForgetOldAsync(bool clean, CancellationToken ct) =>
-        RequireAsync(["forget", "--quiet", "--host", Host, "--group-by", "host", "--keep-hourly", "24", "--keep-daily", "14", "--keep-weekly", "8", .. clean ? new[] { "--prune" } : []], ct);
+    public Task ForgetOldAsync(CancellationToken ct) => RequireAsync(Forget, ct);
 
-    /// <summary>Checks that the backups are complete. It reads the overview, not all data.</summary>
-    public Task CheckAsync(CancellationToken ct) => RequireAsync(["check", "--quiet"], ct);
+    /// <summary>Frees the space of old backups, and checks that the others are complete. It reads the overview, not all data.</summary>
+    public async Task CleanAsync(CancellationToken ct)
+    {
+        await RequireAsync([.. Forget, "--prune"], ct);
+        await RequireAsync(["check", "--quiet"], ct);
+    }
+
+    private static string[] Forget => ["forget", "--quiet", "--host", Host, "--group-by", "host", "--keep-hourly", "24", "--keep-daily", "14", "--keep-weekly", "8"];
 
     public Task RestoreAsync(string id, string target, CancellationToken ct) =>
-        RequireAsync(["restore", id + ":/source", "--quiet", "--target", "/target"], ct, "--volume", target + ":/target");
+        RequireAsync(["restore", id + ":/source", "--quiet", "--no-lock", "--target", "/target"], ct, "--volume", target + ":/target");
 
     private async Task RequireAsync(string[] arguments, CancellationToken ct, params string[] container)
     {
-        var (exit, _, error) = await RunAsync(arguments, ct, container);
-        if (exit != 0) throw new CommandException($"The backup at {place.Address} failed: {error.Trim()}");
+        var (exit, _, error) = await RunAsync(arguments, null, ct, container);
+        if (exit != 0) throw new CommandException($"The backup at {place.Address} failed: {Last(error)}");
     }
 
-    private async Task<CommandException> UnreachableAsync(string error, CancellationToken ct) => new($"Can't use {place.Address}: {error.Trim()}" +
-        (place.IsSftp ? $"\nPackboat signs in with its own key. Add this line to ~/.ssh/authorized_keys of that user, and check that the folder exists:\n{await File.ReadAllTextAsync(Path.Combine(Ssh, "id_ed25519.pub"), ct)}" : ""));
+    private async Task<CommandException> UnreachableAsync(string error, CancellationToken ct) => new($"Can't use {place.Address}: {Last(error)}" +
+        (place.IsSftp ? $"\nThis server signs in with its own key. Add this line to ~/.ssh/authorized_keys of that user, check that the folder exists, and try again:\n{await File.ReadAllTextAsync(Path.Combine(Ssh, "id_ed25519.pub"), ct)}" : ""));
 
-    private async Task<(int ExitCode, string Output, string Error)> RunAsync(string[] arguments, CancellationToken ct, params string[] container)
+    private static string Last(string error) => error.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? "it doesn't answer.";
+
+    private async Task<(int ExitCode, string Output, string Error)> RunAsync(string[] arguments, TimeSpan? limit, CancellationToken ct, params string[] container)
     {
         Directory.CreateDirectory(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        if (await Shell.RunAsync("docker", ["image", "inspect", Image], null, null, null, ct) is not { ExitCode: 0 }) await Shell.ReadAsync("docker", ["pull", "--quiet", Image], ct: ct);
         if (place.IsSftp) await PrepareSshAsync(ct);
-        var environment = place.Environment(recoveryKey);
-        // The network of the server itself, so an address in a private network works as well.
-        return await Shell.RunAsync("docker", ["run", "--rm", "--network", "host", "--volume", Path.Combine(folder, "cache") + ":/cache", "--volume", Ssh + ":/root/.ssh",
-            .. environment.Keys.SelectMany(name => new[] { "--env", name }), .. container, Image, "--cache-dir", "/cache", "--retry-lock", "5m", .. arguments], null, null, environment, ct);
+        await RemoveAsync();
+        using var finished = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        // Removing the container ends the program, and what it said until then explains what is wrong.
+        var end = limit is { } time ? Task.Delay(time, finished.Token).ContinueWith(_ => RemoveAsync(), CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default) : null;
+        try
+        {
+            var environment = place.Environment(recoveryKey);
+            // The network of the server itself, so an address in a private network works as well.
+            return await Shell.RunAsync("docker", ["run", "--rm", "--name", Container, "--network", "host", "--volume", Path.Combine(folder, "cache") + ":/cache", "--volume", Ssh + ":/root/.ssh",
+                .. environment.Keys.SelectMany(name => new[] { "--env", name }), .. container, Image, "--cache-dir", "/cache", "--retry-lock", "5m", .. arguments], null, null, environment, ct);
+        }
+        finally
+        {
+            await finished.CancelAsync();
+            if (ct.IsCancellationRequested) await RemoveAsync();
+        }
     }
+
+    private static Task RemoveAsync() => Shell.RunAsync("docker", ["rm", "--force", Container], null, null, null, CancellationToken.None);
 
     private async Task PrepareSshAsync(CancellationToken ct)
     {
-        if (File.Exists(Path.Combine(Ssh, "id_ed25519"))) return;
+        if (File.Exists(Path.Combine(Ssh, "id_ed25519.pub"))) return;
         Directory.CreateDirectory(Ssh, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        File.Delete(Path.Combine(Ssh, "id_ed25519"));
         // The first connection decides which server is the right one. A key that changes later is refused.
-        await File.WriteAllTextAsync(Path.Combine(Ssh, "config"), "Host *\n  StrictHostKeyChecking accept-new\n  BatchMode yes\n  ServerAliveInterval 60\n", ct);
+        await File.WriteAllTextAsync(Path.Combine(Ssh, "config"), "Host *\n  StrictHostKeyChecking accept-new\n  BatchMode yes\n  ConnectTimeout 20\n  ServerAliveInterval 60\n", ct);
         await Shell.ReadAsync("docker", ["run", "--rm", "--network", "none", "--volume", Ssh + ":/root/.ssh", "--entrypoint", "ssh-keygen", Image,
             "-q", "-t", "ed25519", "-N", "", "-C", "packboat", "-f", "/root/.ssh/id_ed25519"], ct: ct);
     }

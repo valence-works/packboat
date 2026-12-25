@@ -3,7 +3,8 @@ using System.Text.Json;
 namespace Packboat.Cli;
 
 /// <summary>What the portal shows about the backup. It has no secrets.</summary>
-internal sealed record BackupStatus(string Place, DateTime? LastUtc, DateTime? CleanedUtc)
+/// <param name="Damaged">Whether the last check found that something is missing.</param>
+internal sealed record BackupStatus(string Place, DateTime? LastUtc, DateTime? CleanedUtc, bool Damaged = false)
 {
     public bool Late => LastUtc is null || LastUtc < DateTime.UtcNow.AddDays(-1);
 }
@@ -27,8 +28,8 @@ internal sealed class Backup(Installation installation)
     public static void CreateFolders(string installation)
     {
         Directory.CreateDirectory(FolderIn(installation), OnlyRoot);
-        // The portal reads this one.
-        Directory.CreateDirectory(Path.Combine(FolderIn(installation), "status"));
+        // The portal reads this one, whatever the server allows for new files.
+        File.SetUnixFileMode(Directory.CreateDirectory(Path.Combine(FolderIn(installation), "status")).FullName, OnlyRoot | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
     }
 
     /// <summary>Checks the place before saving it, so a typing mistake never replaces a place that works.</summary>
@@ -36,7 +37,9 @@ internal sealed class Backup(Installation installation)
     {
         Console.WriteLine($"Checking {place.Address}");
         CreateFolders(installation.Folder);
+        // First of all, because an attempt that stops halfway can already have used it.
         installation.Settings.Add("PACKBOAT_BACKUP_KEY", Secrets.Random);
+        installation.Save();
         await new Restic(Folder, place, installation.Settings["PACKBOAT_BACKUP_KEY"]).PrepareAsync(ct);
         place.Save(installation.Settings);
         installation.Save();
@@ -48,18 +51,22 @@ internal sealed class Backup(Installation installation)
         var place = Place ?? throw new CommandException($"There is no place for backups yet. Choose one with: sudo packboat backup --to <place>\nA place is {BackupPlace.Forms}");
         var restic = new Restic(Folder, place, installation.Settings["PACKBOAT_BACKUP_KEY"]);
         await CopyAsync(ct);
-        // These files never change after they are written. They are read after the database was copied, so everything it refers to is there.
+        // Packages, plans and logs never change after they are written. They are read after the database was copied, so everything it refers to is there.
         await restic.SaveAsync(installation.Settings["PACKBOAT_VERSION"], new Dictionary<string, string>
             { ["copy"] = Copy, ["artifacts"] = installation.Data("artifacts"), ["portal"] = installation.Data("portal") }, ct);
-        var status = new BackupStatus(place.Address, DateTime.UtcNow, Status?.CleanedUtc);
+        var status = new BackupStatus(place.Address, DateTime.UtcNow, Status?.CleanedUtc, Status?.Damaged ?? false);
         WriteStatus(status);
 
-        var clean = status.CleanedUtc is null || status.CleanedUtc < DateTime.UtcNow.AddDays(-1);
-        await restic.ForgetOldAsync(clean, ct);
-        if (clean)
+        if (status.CleanedUtc > DateTime.UtcNow.AddDays(-1)) await restic.ForgetOldAsync(ct);
+        else
         {
-            await restic.CheckAsync(ct);
-            WriteStatus(status with { CleanedUtc = DateTime.UtcNow });
+            try { await restic.CleanAsync(ct); }
+            catch (CommandException)
+            {
+                WriteStatus(status with { Damaged = true });
+                throw;
+            }
+            WriteStatus(status with { CleanedUtc = DateTime.UtcNow, Damaged = false });
         }
         if (installation.Settings.Find("PACKBOAT_BACKUP_NOTIFY") is { } address) await NotifyAsync(address, ct);
         Console.WriteLine($"Backed up to {place.Address}");
@@ -83,7 +90,6 @@ internal sealed class Backup(Installation installation)
             foreach (var name in new[] { Installation.SettingsFile, Installation.OverrideFile })
                 if (File.Exists(Path.Combine(installation.Folder, name))) File.Copy(Path.Combine(installation.Folder, name), Path.Combine(Copy, name));
         }
-        // Also after Ctrl+C.
         finally { await compose.ResumeAsync("worker"); }
     }
 
@@ -121,6 +127,7 @@ internal sealed class Backup(Installation installation)
     private void WriteStatus(BackupStatus status)
     {
         File.WriteAllText(StatusFile + ".new", JsonSerializer.Serialize(status, JsonSerializerOptions.Web));
+        File.SetUnixFileMode(StatusFile + ".new", UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.OtherRead);
         File.Move(StatusFile + ".new", StatusFile, overwrite: true);
     }
 }

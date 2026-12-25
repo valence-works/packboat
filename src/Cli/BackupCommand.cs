@@ -8,26 +8,30 @@ internal static class BackupCommand
 
     public static async Task RunAsync(BackupAnswers given, bool sheet, CancellationToken ct)
     {
-        var installation = Installation.Require();
-        var backup = new Backup(installation);
         if (sheet)
         {
-            Console.WriteLine(backup.Place is null ? "There are no backups yet." : backup.RecoverySheet);
+            var current = new Backup(Installation.Require());
+            Console.WriteLine(current.Place is null ? "There are no backups yet." : current.RecoverySheet);
             return;
         }
-        using var only = await installation.LockAsync(ct);
         if (given.Notify is not null && (!Uri.TryCreate(given.Notify, UriKind.Absolute, out var notify) || notify.Scheme != Uri.UriSchemeHttps))
             throw new CommandException("The address for --notify has to start with https://");
-        if (given.To is not null) await backup.UseAsync(BackupPlace.Ask(given.To, given.User), ct);
+        var (only, installation) = await Installation.ChangeAsync(finished: true, ct);
+        using var _ = only;
+        var backup = new Backup(installation);
         if (given.Notify is not null)
         {
             installation.Settings["PACKBOAT_BACKUP_NOTIFY"] = given.Notify;
             installation.Save();
         }
+        if (given.To is not null)
+        {
+            await backup.UseAsync(BackupPlace.Ask(given.To, given.User), ct);
+            Console.WriteLine(backup.RecoverySheet);
+        }
+        // Every time, so running it by hand also repairs a schedule that is missing.
+        if (backup.Place is not null) await ScheduleAsync(ct);
         await backup.RunAsync(ct);
-        if (given.To is null) return;
-        await ScheduleAsync(ct);
-        Console.WriteLine(backup.RecoverySheet);
     }
 
     /// <summary>Asks at the start of an installation, so a mistake shows before anything is installed.</summary>
@@ -46,19 +50,31 @@ internal static class BackupCommand
         }
     }
 
-    /// <summary>Makes the first backup right away, because a backup that was never made is only a plan.</summary>
-    public static async Task StartAsync(Installation installation, CancellationToken ct)
+    /// <summary>What has to be there from the start: the command under its own name, the hourly backup and the recovery sheet.</summary>
+    public static async Task PrepareAsync(Installation installation, CancellationToken ct)
     {
+        await Machine.InstallCommandAsync(ct);
         var backup = new Backup(installation);
-        Console.WriteLine();
         if (backup.Place is null)
         {
-            Console.WriteLine("Warning: there are no backups. If this server breaks, everything in Packboat is gone. Choose a place with: sudo packboat backup --to <place>");
+            Console.WriteLine("\nWarning: there are no backups. If this server breaks, everything in Packboat is gone. Choose a place with: sudo packboat backup --to <place>");
             return;
         }
-        await backup.RunAsync(ct);
         await ScheduleAsync(ct);
         Console.WriteLine(backup.RecoverySheet);
+    }
+
+    /// <summary>Makes the first backup right away, because a backup that was never made is only a plan. The installation itself is ready, so a failure is not an error.</summary>
+    public static async Task FirstAsync(Installation installation, CancellationToken ct)
+    {
+        var backup = new Backup(installation);
+        if (backup.Place is null) return;
+        Console.WriteLine("\nMaking the first backup");
+        try { await backup.RunAsync(ct); }
+        catch (Exception error) when (error is CommandException or OperationCanceledException)
+        {
+            Console.WriteLine($"Warning: there is no backup yet. {error.Message}\nPackboat works, and tries again every hour. To try it now, run: sudo packboat backup");
+        }
     }
 
     private static async Task ScheduleAsync(CancellationToken ct)

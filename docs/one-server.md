@@ -74,7 +74,7 @@ Whoever controls the server can also delete the backups. Turn on versioning or s
 1. Turn the old server off for good. Two Packboats that manage the same applications work against each other.
 2. Prepare an empty server, and download the `packboat` command of the release that made the backup. If you take another one, it names the right one.
 3. Point the name of your Packboat to the new server. To use another name, add `--address <name>`.
-4. Run `sudo ./packboat restore`, and enter what is on the recovery sheet.
+4. Run `sudo ./packboat restore`, and enter what is on the recovery sheet. With SFTP, the new server has a new key. The first attempt shows the line for `authorized_keys`. Add it, and run the command again.
 
 Everyone signs in with the same password and authenticator app. What happened after the backup is not in it:
 
@@ -85,6 +85,6 @@ If a restore stops halfway, run it again. It starts over.
 
 ## What is where
 
-Everything is in `/opt/packboat`: a readable `compose.yaml`, the settings and passwords in `.env`, and the data in `data`. `.env` holds the only copy of the key that protects your registry and feed credentials. Put changes of your own in `compose.override.yaml`, because an update replaces the other files.
+Everything is in `/opt/packboat`: a readable `compose.yaml`, the settings and passwords in `.env`, and the data in `data`. `.env` holds the key that protects your registry and feed credentials. Without a backup, that is the only copy. Put changes of your own in `compose.override.yaml`, because an update replaces the other files.
 
 To see what a service reports, run `sudo docker compose --project-directory /opt/packboat logs worker`.
