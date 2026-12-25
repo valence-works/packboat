@@ -31,6 +31,8 @@ else
 fi
 [[ -n $modules ]] || { echo "$program doesn't list its modules. Give a file that does."; exit 1; }
 
+# Together is much faster than one by one below.
+(cd /tmp && go mod download "$main" $modules)
 echo "$(basename "$program") can contain these modules. Each address leads to the source code. The first is the program itself, whose repository also has its changes to other modules. The licenses are in the folders next to this file." > "$output/SOURCES.txt"
 for module in "$main" $modules; do
   folder=$(download "$module")
