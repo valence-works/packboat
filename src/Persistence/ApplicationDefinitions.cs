@@ -94,7 +94,8 @@ public sealed record ApplicationDefinition(string Name, WorkloadSpec[] Services,
                 if (binding.ConnectionString is { } whole)
                 {
                     if (Resources.First(r => r.Name == edge.Provider).Kind != DatabaseProviders.Postgres.Id) return "Only PostgreSQL offers a complete connection string.";
-                    if (!ContainerSettings.ValidKey(whole) || !variables.Add(whole)) return "Use an unused setting for the connection string.";
+                    if (!ContainerSettings.ValidKey(whole)) return "The setting for the connection string needs a name with only letters, digits and underscores, up to 128 characters.";
+                    if (!variables.Add(whole)) return $"{edge.Consumer} already has a setting {whole}. Remove it, or use another one for the connection string.";
                 }
             }
             else if (!keys.ContainsKey(edge.Provider) || !variables.Add(edge.Variable))

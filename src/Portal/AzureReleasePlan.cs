@@ -49,6 +49,8 @@ internal static class AzureReleasePlan
             var links = definition.Connections.Where(link => link.Consumer == spec.Name && link.Binding is null)
                 .Select(link => new AzureVariable(link.Variable, AzureApplication.Address(link, services[link.Provider], domain)));
             var app = before?.App ?? AzureApplication.AppName(environment, id, definition.Name, spec.Name);
+            // A person's own secret must not get the value that Packboat made for a database under the same name.
+            var typed = before?.Secrets.Where(secret => secret.Id != before.Database?.Password && secret.Id != before.Database?.Connection);
             var secrets = spec.Settings.Where(setting => setting.Secret).Select(setting => setting.Name);
             AzureDatabase? database = null;
             if (definition.Connections.FirstOrDefault(link => link.Consumer == spec.Name && link.Binding is not null)?.Binding is { Prefix: var prefix } binding)
@@ -60,7 +62,7 @@ internal static class AzureReleasePlan
             var service = new AzureService(spec.Name, app, images[spec.Name],
                 spec.Port, spec.Path is not null, spec.Readiness, spec.Name == site,
                 [.. spec.Settings.Where(setting => !setting.Secret).Select(setting => new AzureVariable(setting.Name, setting.Value!)), .. links],
-                [.. secrets.Select(name => before?.Secrets.FirstOrDefault(secret => secret.Name == name)).OfType<AzureSecret>()],
+                [.. secrets.Select(name => typed?.FirstOrDefault(secret => secret.Name == name)).OfType<AzureSecret>()],
                 spec.Mount is { } path ? new(path, before?.Folder?.Share ?? app) : null, database);
             services.Add(spec.Name, database is not null && stored?.Database is { Password: { } password, Connection: { } connection }
                 ? service.SignsInWith(password, connection) : service);

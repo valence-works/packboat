@@ -22,7 +22,8 @@ public sealed record ConnectionEndpoint(Guid Server, string Name, SettingCatalog
                     app.Definition is null || edge.Variable != binding.Prefix + "HOST") return null;
                 var member = app.Members.Single(m => m.Service == edge.Consumer);
                 fields.Add(new(new(app.Id, member.Service, edge.Variable), app.Name, owner.Service, member.Launch.Id,
-                    member.Launch.Source!.Digest, receipt.Phase == "Active" && SettingChanges.Supports(app, member),
+                    member.Launch.Source!.Digest, // The connection string contains the host too, and only the program itself still knows its password.
+                    receipt.Phase == "Active" && binding.ConnectionString is null && SettingChanges.Supports(app, member),
                     allocation.Id, binding.GrantId.HasValue ? "Read only" : "Read and write"));
             }
         }

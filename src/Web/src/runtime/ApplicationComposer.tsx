@@ -423,7 +423,7 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
     if (i>=old.length && !graph[i].binding) setEditing(edges[i-old.length])
   }
   function saveEdge(e:Edge) {
-    if (!ids.has(e.consumer) || !ids.has(e.provider) || e.consumer === e.provider || (e.format !== 'host' && !e.port) || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(e.variable))
+    if (!ids.has(e.consumer) || !ids.has(e.provider) || e.consumer === e.provider || (e.format !== 'host' && !e.port) || !/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(e.variable))
       return setError('Choose two different services, a valid variable name and a port for this format.')
     if (edges.some((edge,i) => i !== index-old.length && edge.consumer === e.consumer && edge.variable === e.variable) ||
       ids.get(e.consumer)?.variables.some(v => v.name === e.variable)) return setError('This variable already has a value. Choose a different name.')

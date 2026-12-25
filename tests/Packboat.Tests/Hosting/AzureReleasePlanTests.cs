@@ -96,6 +96,11 @@ public sealed class AzureReleasePlanTests
         var moved = Build(stored with { Connections = [new("web", "store", "SQL_HOST", "host", null, new("SQL_", "main", "Site__Connection"))] }, release).Services.Single(service => service.Name == "web");
         Assert.Equal(web.Database!.Name, moved.Database!.Name);
         Assert.Equal([new("SQL_PASSWORD", password), new("Site__Connection", connection)], moved.Secrets);
+        // An own secret with the name of the old connection string starts empty.
+        var own = Shop with { Services = [.. Shop.Services.Select(service => service.Name != "web" ? service : service with { Settings = [new("Site__Connection", true)] })] };
+        release.Services[2] = moved;
+        Assert.Contains(new AzureSecretSlot("web", "Site__Connection", false), AzureReleasePlan.Secrets(own, Build(own, release)));
+        release.Services[2] = web;
         // Also when a failed version in between had no database, or not even the service.
         foreach (var failed in new[] { Build(Shop, release), Build(new("Other", [Cache], [], []), release, null) })
         {
