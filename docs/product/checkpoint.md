@@ -6,12 +6,6 @@ The [roadmap](roadmap.md) decides what comes next. A next step named in a sectio
 
 Keep only the current work here. When a delivery is no longer current, move its section to the top of the [delivery history](history.md).
 
-## Application canvas
-
-**Compose application** now opens on the canvas. A list on the left holds services built here, apps, databases and message brokers. Select or drag one to add it, drag a block's handle to connect it, and move blocks freely. The inspector opens only for the selected service and keeps image details under **Advanced**. Each kind of service has its own icon. Removing a service can be undone.
-
-Positions are saved beside the version in `ApplicationVersions.Layout`, keyed by service name. They are not part of the version's document, so moving a block changes neither the version nor a deployment. On a local development registry, images published from **Build** are now an authorized source (`built`), so they can be composed and deployed without a grant. [Design, evidence and limits](../reviews/application-canvas/README.md)
-
 ## Azure environments · step 1 of 4 for composed applications on Azure
 
 An organization owner can create an environment in Azure from **Environments → Create in Azure**. Pulumi shows what it will create, the owner approves that plan, and Packboat records the environment under its name. A failed attempt can be repeated and continues with what exists. Nothing can be deployed to an Azure environment yet. That is the next step, followed by PostgreSQL and a first real application. [Decision 0020](decisions/0020-azure-environments.md) records who owns what.
@@ -29,6 +23,12 @@ A saved application can have settings without a default. **Applications → Envi
 ## Shorter menu
 
 The header now has four areas: Build, Applications, Environments and Settings. They replace nine side-menu links and three header links. This was the first of three steps towards a canvas-first composer. New Deploy and Operate screens follow the canvas. [Design and evidence](../reviews/shorter-menu/README.md)
+
+## Application canvas
+
+**Compose application** now opens on the canvas. A list on the left holds services built here, apps, databases and message brokers. Select or drag one to add it, drag a block's handle to connect it, and move blocks freely. The inspector opens only for the selected service and keeps image details under **Advanced**. Each kind of service has its own icon. Removing a service can be undone.
+
+Positions are saved beside the version in `ApplicationVersions.Layout`, keyed by service name. They are not part of the version's document, so moving a block changes neither the version nor a deployment. On a local development registry, images published from **Build** are now an authorized source (`built`), so they can be composed and deployed without a grant. [Design, evidence and limits](../reviews/application-canvas/README.md)
 
 ## Composing without a local runner
 
