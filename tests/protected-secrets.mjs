@@ -86,6 +86,7 @@ export async function proveSecrets(ctx) {
   assert.equal(redacted(await available.json())[0].id,ga)
   await open('version-'+a.version.id+'-1')
   await picker('Environment').selectOption(staging.id)
+  await page.getByRole('button',{name:'directory-api · SERVICE_TOKEN',exact:true}).click()
   await picker('Secret source for SERVICE_TOKEN').selectOption({label:'Follow TEAM_KEY · v1'})
   const plan=redacted(await submit('Review deployment',versionPath(a)+'/review'+destination))
   assert.equal(plan.application.secretLinks[0].version,1)
