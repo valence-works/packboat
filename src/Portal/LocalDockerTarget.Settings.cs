@@ -101,7 +101,15 @@ internal sealed partial class LocalDockerTarget
             if (app.ResourceOnly) continue;
             if (app.Definition is not { } version || await LoadDefinition(org, version.Id, version.Version, db, ct) is not { } saved)
                 return SettingsChanged();
-            foreach (var service in saved.Definition.Services)
+            // Compare with what this deployment started with, not with values saved for the environment since.
+            var values = ApplicationSettings.Empty;
+            if (app.SettingsVersion is { } number)
+            {
+                if (app.Environment is not { } place || await LoadSettings(org, version.Id, place.Id, number, db, ct) is not { } used)
+                    return SettingsChanged();
+                values = used.Settings;
+            }
+            foreach (var service in values.Resolve(saved.Definition).Definition.Services)
             {
                 var member = app.Members.SingleOrDefault(m => m.Service == service.Name);
                 if (member?.Launch.Source?.Container is not { } container) return SettingsChanged();

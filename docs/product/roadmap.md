@@ -1,44 +1,65 @@
-# Connected Harbor roadmap
+# Packboat roadmap
 
-The next milestone lets an operator manage a system of connected services across environments. GitHub tracks delivery state and dependencies. This page records the ordering and what would satisfy each milestone. The [checkpoint](checkpoint.md) identifies current work. [Epic and historical evidence](https://github.com/valence-works/packboat/issues/15) · [The Connected Harbor](https://github.com/valence-works/packboat/milestone/2)
+The owner approved this order on 25 December 2026. It replaces the [Connected Harbor roadmap](https://github.com/valence-works/packboat/blob/996d60a4b6b496021fd7582ce5366fad64a3a7c3/docs/product/roadmap.md) of 2 December. The [checkpoint](checkpoint.md) shows what is already on `main`.
 
-## Delivered baseline
+**Goal:** make DevOps simple. You compose an application, deploy it to your own cloud, and manage it from the same place. The next proof is one real application running on Azure: an Orchard Core site with a few blog posts.
 
-| Journey | Evidence and extent |
+## Order of work
+
+| | Work | Status | Done when |
+| --- | --- | --- | --- |
+| 1 | **Deploy to Azure.** Run a composed application, with its PostgreSQL database, on Azure Container Apps. | Design approved, being built. File storage is being added to the design | Several connected services and their database can be deployed, updated, rolled back and removed in a real Azure subscription. A service can keep files, which Orchard Core needs. |
+| 2 | **Settings per environment.** Use the same setting and secret names everywhere, with values and secrets that belong to each environment. Describe the application in a file as well as on the canvas. | Design approved in [decision 0019](decisions/0019-environment-values.md), being built in this order: values per environment, their use on Azure, then the application file | One saved version runs in two environments with different values, and no secret value is stored in the version. |
+| 3 | **Packboat's own backup and restore.** Packboat will hold access to a cloud account and the history of every application. | Not started, needs a design | A lost Packboat installation is restored from a backup, and it can still manage the applications it deployed. The limits of rolling back data are written down. |
+| 4 | **First real application live on Azure.** An Orchard Core site that the owner hosts. | Needs steps 1 to 3 and the Azure access below | Packboat deployed the site and has updated it and rolled it back once. The blog posts and uploaded files are still there. Azure's own address is enough. A custom domain name can follow. The freeze ends earlier, as soon as the site is live. |
+| 5 | **Smoke on the canvas.** Show which service is degraded or down, and which version it started after. | Not started, needs a design | A failing service in a running application shows up on the canvas without opening the Azure portal. |
+
+Each step ships as small pull requests. A later step can be designed while an earlier one is being built.
+
+**The new menu and canvas** are approved and are being built alongside step 1, in three pull requests: the menu, the service icons and canvas, then the Deploy and Operate screens. Both build on [PR 129](https://github.com/valence-works/packboat/pull/129), merged on 25 December, which saves versions without the local runner.
+
+**Between the steps**, when they fit:
+
+- Add the MIT license, which the owner chose on 25 December 2026. The repository is public but has no license file yet.
+- Rename Nuplane to Packboat in the code. This gets harder with every feature. Whether and when to do it is still open. Identifiers of existing Azure installations [must keep working](../../deploy/azure/README.md).
+
+## Frozen until the first real application runs on Azure
+
+| Frozen | What exists today |
 | --- | --- |
-| Publish and operate a digest in Harbor and Workbench | [First milestone](https://github.com/valence-works/packboat/milestone/1), [selection and Docker recovery](https://github.com/valence-works/packboat/pull/36) |
-| Bring a compatible OCI image or deploy Orchard with persistent data | [External image](https://github.com/valence-works/packboat/pull/37), [local Orchard and native amd64 proof](https://github.com/valence-works/packboat/pull/39) |
-| Provision registry and browse topology | [Azure integration](https://github.com/valence-works/packboat/pull/13), [controlled provider flow](https://github.com/valence-works/packboat/pull/38), [browser-local layout and actual project associations](../discovery/expandable-districts.md) |
-| Deploy to an authorized Container App and inspect provenance | [Hosted Berth and publication Blueprint](https://github.com/valence-works/packboat/pull/42), [lost confirmation and rollout overlap](https://github.com/valence-works/packboat/pull/43), [resulting-main CI](https://github.com/valence-works/packboat/actions/runs/46879431317) |
+| Kubernetes | The [local pilot](../reviews/application-composer/kubernetes.md) and its [managed mode](../reviews/application-composer/managed-kubernetes.md) |
+| Business map | The map and its [layered view](../guide.md#work-from-projects-and-environments) |
+| Template gallery | Marketplace templates and the [service gallery](../reviews/application-composer/service-gallery.md) |
 
-## Current delivery state · 2 December 2026
+Frozen means no new features and no new design work. The code stays, its tests keep running, and bugs and security problems still get fixed. The new menu may move these screens, and the canvas has its own approved list of services to drag in. Orchard Core has a [Marketplace template](../orchard-core-template.md) for local Docker. Running it on Azure is step 4, so the freeze does not block it.
 
-All six P0 issues have implementations on `main`. Owners can compare one service across environments, inspect its actual feed and registry assignments, and register an existing Container App after review. Orchard uses a versioned template, protected image distribution has a runnable local proof, and the host compatibility decision identifies the supported composition boundary. [Delivery evidence and review questions](checkpoint.md) · [Architecture decisions](decisions/README.md)
+The freeze ends when the site is live, with no trial period. Step 5 is still next. Ask the owner before resuming a frozen area.
 
-The [first #50 increment](decisions/0003-deployment-change-preview.md) projects a versioned monitoring change in Harbor and Workbench. The [Docker implementation](decisions/0004-connected-monitoring.md) adds explicit target binding, owner-approved execution and recoverable action receipts for an anonymous HTTP monitor. The [completed #50 recovery proof](../reviews/connected-monitoring/recovery/README.md) follows the same monitor and history through a failed HTTP binding, worker replacement and a lost relay acknowledgement. Version 2 approvals cover automatic relay reconnection after the same application container restarts. A replacement needs a new review. [Operator evidence and architecture review](../reviews/connected-monitoring/README.md)
+## Later
 
-The [real application qualification](../reviews/connected-monitoring/applications/README.md) exercised Orchard with PostgreSQL and Uptime Kuma with its own retained SQLite history. Kuma setup uses the upstream dashboard. [#51](https://github.com/valence-works/packboat/issues/51) carries the resulting timestamps, service identities, dependency evidence and retained data into Harbor, Workbench and the Business map via a [versioned observation](decisions/0005-connected-service-observations.md). The [signed-in staging checkpoint](../reviews/connected-services/README.md#signed-in-staging-review) compares all three surfaces with the original Docker record. The [cross-host proof #53](https://github.com/valence-works/packboat/issues/53) qualified one Aster.Core prototype in a custom host and an Elsa 3.9 host. Both recovered their own records after container replacement. [Runtime receipt](../cross-host-capability.md) [#54](https://github.com/valence-works/packboat/issues/54) exercised two independent Azure staging upgrades with shared Aster.Core bytes. [Release evidence and measured reuse](../reviews/two-business-portals/README.md#reuse-measured-on-linux-amd64)
+- **Export an application to an Aspire project, then import one.** This follows step 4. Packboat stays the owner of the design, so both are one-off copies.
+- **Your own Linux server.** Extending the [current pilot](../reviews/application-composer/bring-your-own-server.md) is on hold. Azure Container Apps needs no agent, and a plain server does.
+- **Other clouds.** AWS, Google Cloud, Hetzner and on-premise come after Azure. The owner decides when.
+- **Parked ideas.** Preview environments, SDK and events, more artifact types, AI summaries and the optional rendered client from the old roadmap are not scheduled.
 
-[#52](https://github.com/valence-works/packboat/issues/52) qualified timestamped severity and directed dependency impact for the Orchard outage across all three views. The signed-in checkpoint compares the original planned stop, two independently corroborated failures and direct Blog recovery. [Staging review](../reviews/orchard-severity/README.md#signed-in-staging-review)
+## Needed from the owner
 
-## Approved delivery order
+An empty Azure resource group, and an identity limited to it that can create resources and assign roles. Without them, step 1 can be built but not proven.
 
-| Priority and work | Dependency and acceptance |
-| --- | --- |
-| P0 [durable identities](https://github.com/valence-works/packboat/issues/44) → [read-only map](https://github.com/valence-works/packboat/issues/45) | Record and compare one service in two environments. Show configured edges and exact targets, preserve selection across views, prove tenant isolation, restart and keyboard access. |
-| P0 [versioned templates](https://github.com/valence-works/packboat/issues/46) | Reuse Orchard's approved artifact, settings, readiness and volume behavior through a reusable declaration. Verify earlier deployments. |
-| P0 [shared host compatibility](https://github.com/valence-works/packboat/issues/47) | Audit actual metadata, activation and version limits. Record a minimum boundary and a testable second consumer. |
-| P0 [protected distribution](https://github.com/valence-works/packboat/issues/48) and [existing-resource registration](https://github.com/valence-works/packboat/issues/49) | Prove scoped push/pull of the same artifact. Discovery can read authorized resources. Adoption needs a reviewed action and a stale-target check. Registration builds on durable identity. |
-| P1 [Deployment Blueprint and preview](https://github.com/valence-works/packboat/issues/50) → [connected services](https://github.com/valence-works/packboat/issues/51) → [severity and dependency impact](https://github.com/valence-works/packboat/issues/52) | Build on identities, map, templates and distribution. Validate actual compatible Orchard Core, PostgreSQL and Uptime Kuma configurations. Prove a reviewed binding change, persistent data, partial failure, recovery and consistent observations across views. |
-| P1 [cross-host capability](https://github.com/valence-works/packboat/issues/53) → [two business portals](https://github.com/valence-works/packboat/issues/54) | Use the compatibility audit and protected distribution to exercise the same capability version in two independent hosts. Repeat deployment and upgrade for two customer configurations. Measure reuse outside Packboat core. |
-| P2 [delivery maturity](https://github.com/valence-works/packboat/issues/55) | After the connected proof, qualify promotion of exact artifacts, settings comparisons and approvals, backup/restore and rollback limits. |
+## Choices behind this order
 
-**Milestone acceptance** requires two or more deployed and connected services on a controlled target, identities that survive refresh, an explicitly reviewed dependency change, an observed failure and recovery, matching observations across the three views, and preserved build/publish/runtime paths. A provider fixture qualifies only the contract it exercises.
+- **Azure comes first** because the owner's own products run there.
+- **Pulumi creates infrastructure and never runs applications.** Packboat rolls out images and rolls them back, so an infrastructure change cannot undo an image update.
+- **Aspire describes, Packboat runs.** Packboat keeps its own saved format and uses Aspire's names for connection settings.
+- **Packboat does not become a monitoring product.** It shows what Azure Monitor or OpenTelemetry already collects.
 
-## Parallel design review
+## Older issues
 
-The [operations experience study #64](https://github.com/valence-works/packboat/issues/64) covers a compact overview, resource inventory, environment comparison, release review, activity and the business map. The initial map and its typed API are available today. The proposed screens reuse the same resource identities, permissions and operations. Design changes return to the owner for visual review. [Working map screenshots](../reviews/handcrafted-portal/README.md#connected-harbor-business-map)
+Open issues from the Connected Harbor milestone are not scheduled unless this page names them. These overlap with it:
 
-## Discovery horizon
+- [#55](https://github.com/valence-works/packboat/issues/55) is split. Promotion and comparing settings belong to step 2. Backup, restore and rollback limits belong to step 3.
+- [#75](https://github.com/valence-works/packboat/issues/75), [#77](https://github.com/valence-works/packboat/issues/77) and [#78](https://github.com/valence-works/packboat/issues/78) cover settings and shared connections. Use them as input for step 2. They are not scheduled separately.
+- [#64](https://github.com/valence-works/packboat/issues/64) designs the operations screens. The approved menu and canvas come first, and its map part is frozen.
+- [#67](https://github.com/valence-works/packboat/issues/67) adds architecture views to the business map, so it is frozen.
 
-Writable Application Blueprint, reusable configured bundles, additional artifact handlers, preview environments, more catalog entries, SDK/events, optional Godot rendering and avatar customization, and AI-assisted summaries or draft plans each need a demonstrated consumer. Licensing and repository visibility require separate owner decisions.
+Check with the owner before starting any other issue from that milestone.

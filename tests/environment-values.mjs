@@ -1,0 +1,137 @@
+import assert from 'node:assert/strict'
+import {randomUUID} from 'node:crypto'
+
+// Compose a setting without a default and fill it in for two environments. No runner is needed.
+export async function proveValues({page,owner,other,org,portalUrl,root,post,image,screen}) {
+  const field=name=>page.getByLabel(name,{exact:true})
+  const button=name=>page.getByRole('button',{name,exact:true})
+  const view=id=>page.goto(portalUrl+'/?view=applications&organization='+org+'&application='+id)
+  const environment=async name=>{
+    const response=await owner.context.request.put(portalUrl+'/api/orgs/'+org+'/system/environments/'+randomUUID(),
+      {data:{name,expectedRevision:0},headers:{'X-CSRF':owner.csrfToken}})
+    assert.ok(response.ok(),await response.text())
+    return response.json()
+  }
+  const response=await post('/applications/definitions',{definition:{name:'Shop',resources:[],connections:[],services:[
+    {name:'api',image,settings:[{name:'CURRENCY',secret:false,value:'EUR'},{name:'API_KEY',secret:true,value:null}],restart:'never'}]}})
+  assert.equal(response.status(),200,await response.text())
+  const {id}=(await response.json()).reference
+  const path='/applications/definitions/'+id+'/settings'
+  await view('values-'+id)
+  await page.getByText('No environments yet',{exact:true}).waitFor()
+  const production=await environment('Production'),staging=await environment('Staging')
+
+  await view('version-'+id+'-1')
+  await page.getByText('Saved version 1',{exact:true}).waitFor()
+  await button('+ Add variable').click()
+  await field('Variable name 3').fill('MERCHANT')
+  await field('Set per environment').nth(1).check()
+  assert.equal(await field('Variable value 3').count(),0)
+  await screen('per-environment')
+  await button('Save new version').click()
+  await page.getByText('Saved version 2',{exact:true}).waitFor()
+  await page.reload()
+  await page.getByText('Saved version 2',{exact:true}).waitFor()
+  assert.ok(await field('Set per environment').nth(1).isChecked())
+
+  await page.getByRole('link',{name:'← Design'}).click()
+  await page.locator('article',{hasText:'Shop · v2'}).getByRole('link',{name:'Environment values',exact:true}).press('Enter')
+  const table=page.getByRole('region',{name:'Values by environment'})
+  await table.waitFor()
+  assert.equal(await table.getByText('1 value needed',{exact:true}).count(),2)
+  await table.getByText('Secret · Supply it when you deploy',{exact:true}).waitFor()
+  await field('Staging · api · MERCHANT').fill('test-4471')
+  await field('Production · api · CURRENCY').fill('USD')
+  await button('Save Staging').press('Enter')
+  await page.getByText('Staging values v1 saved. Deploy to apply them.',{exact:true}).waitFor()
+  // Saving one environment keeps unsaved work in another.
+  assert.equal(await field('Production · api · CURRENCY').inputValue(),'USD')
+  await screen('values')
+
+  const save=(e,previous,values)=>post(path+'/'+e.id,{previous,values})
+  const value=(name,value)=>({service:'api',name,value})
+  assert.equal((await save(production,0,[value('MERCHAND','typo')])).status(),400)
+  assert.equal((await save(production,0,[value('API_KEY','leak')])).status(),400)
+  assert.equal((await save({id:randomUUID()},0,[])).status(),404)
+  assert.equal((await owner.context.request.post(root+path+'/'+production.id,{data:{previous:0,values:[]}})).status(),400)
+  assert.equal((await other.context.request.get(root+path)).status(),404)
+  // Two people save at once: one wins, the other is asked to reload and nothing is lost silently.
+  const race=await Promise.all(['a','b'].map(name=>save(production,0,[value('MERCHANT',name)])))
+  assert.deepEqual(race.map(r=>r.status()).sort(),[200,409])
+  await button('Save Production').click()
+  await page.getByRole('alert').filter({hasText:'Someone saved newer values'}).waitFor()
+  assert.equal(await field('Production · api · CURRENCY').inputValue(),'USD')
+  await button('Discard and reload Production').click()
+  await page.getByRole('alert').waitFor({state:'detached'})
+  assert.match(await field('Production · api · MERCHANT').inputValue(),/^[ab]$/)
+  assert.equal(await field('Staging · api · MERCHANT').inputValue(),'test-4471')
+  // Clearing a field returns to the default, or to "needed" without one.
+  await field('Production · api · MERCHANT').fill('')
+  await table.getByText('1 value needed',{exact:true}).waitFor()
+  await field('Production · api · MERCHANT').fill('live-9002')
+  await button('Save Production').click()
+  await page.getByText('Production values v2 saved. Deploy to apply them.',{exact:true}).waitFor()
+  const {environments}=await (await page.request.get(root+path)).json()
+  assert.deepEqual(environments.map(e=>[e.name,e.version,e.values.map(v=>v.value)]),
+    [['Production',2,['live-9002']],['Staging',1,['test-4471']]])
+  // A value whose name the newest version dropped stays until someone removes it.
+  const saved=await (await page.request.get(root+'/applications/definitions/'+id+'/2')).json()
+  saved.definition.services[0].settings=saved.definition.services[0].settings.filter(s=>s.name!=='MERCHANT')
+  assert.equal((await post('/applications/definitions',{definition:saved.definition,parent:saved.reference})).status(),200)
+  await page.reload()
+  await button('Remove MERCHANT from Staging').click()
+  await button('Discard changes to Staging').click()
+  await button('Remove MERCHANT from Staging').click()
+  await button('Save Staging').click()
+  await page.getByText('Staging values v2 saved. Deploy to apply them.',{exact:true}).waitFor()
+  await field('Production · api · CURRENCY').fill('GBP')
+  await button('Save Production').click()
+  await page.getByText('Production values v3 saved. Deploy to apply them.',{exact:true}).waitFor()
+  const kept=(await (await page.request.get(root+path)).json()).environments
+  assert.deepEqual(kept.map(e=>e.values.map(v=>v.name+'='+v.value)),[['MERCHANT=live-9002','CURRENCY=GBP'],[]])
+  await page.setViewportSize({width:390,height:844})
+  await page.reload()
+  await table.waitFor()
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await screen('values-narrow')
+  console.log('Values per environment: names from the application, own versions, conflicts and missing values passed')
+}
+
+// Deploy one saved version with the values of its environment.
+export async function proveValueDeployment({page,first,staging,production,suffix,observe,request,post,read,get,docker,open}) {
+  const {reference,definition}=await request('/definitions',{definition:{name:'Value check',resources:[],connections:[],
+    services:[{...first.definition.services[1],name:'greeter',settings:[
+      {name:'MESSAGE',secret:false,value:null},{name:'COLOR',secret:false,value:'blue'}]}]}})
+  assert.equal(definition.services[0].settings[0].value,null)
+  const settings='/definitions/'+reference.id+'/settings/'
+  const review='/definitions/'+reference.id+'/1/review'
+  const none={secrets:[],storage:[],resources:[]}
+  const save=(previous,message)=>request(settings+staging.id,{previous,values:[{service:'greeter',name:'MESSAGE',value:message}]})
+  await save(0,'hello-staging')
+  for(const [destination,advice] of [['',/Choose a named environment/],[suffix(production),/Add it under Environment values/]]) {
+    const refused=await post('/applications'+review+destination,none)
+    assert.equal(refused.status(),400)
+    const {error}=await refused.json()
+    assert.match(error,/greeter · MESSAGE/)
+    assert.match(error,advice)
+  }
+  const plan=await request(review+suffix(staging),none)
+  assert.equal(plan.application.settingsVersion,1)
+  assert.deepEqual(plan.settings,[{service:'greeter',name:'MESSAGE',value:'hello-staging',fromEnvironment:true},
+    {service:'greeter',name:'COLOR',value:'blue',fromEnvironment:false}])
+  // The review is what gets deployed, also when someone saves other values in between.
+  await save(1,'saved-later')
+  const {application:{id}}=await request(suffix(staging),{ticket:plan.ticket})
+  const app=await observe(staging,id)
+  assert.equal(app.receipt.application.settingsVersion,1)
+  assert.equal((await get(app.ports[0])).message,'hello-staging')
+  const {fields}=await read('/applications/settings'+suffix(staging))
+  assert.equal(fields.find(f=>f.slot.application===id && f.slot.variable==='MESSAGE').default,'hello-staging')
+  await open(id)
+  await page.getByText('Staging values v1',{exact:true}).waitFor()
+  await request('/'+id+'/remove'+suffix(staging),{})
+  await observe(staging,id,'Removed')
+  const next=await request(review+suffix(staging),none)
+  assert.equal(next.settings[0].value,'saved-later')
+  console.log('Deployment used the reviewed Staging values and refused Production without them')
+}
