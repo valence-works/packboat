@@ -16,7 +16,7 @@ The owner approved this order on 25 December 2026. It replaces the [Connected Ha
 
 Each step ships as small pull requests. A later step can be designed while an earlier one is being built.
 
-**The new menu and canvas** are approved and are being built alongside step 1, in three pull requests: the menu, the service icons and canvas, then the Deploy and Operate screens. [PR 129](https://github.com/valence-works/packboat/pull/129), which saves versions without the local runner, comes before the canvas and before deploying to Azure.
+**The new menu and canvas** are approved and are being built alongside step 1, in three pull requests: the menu, the service icons and canvas, then the Deploy and Operate screens. Both build on [PR 129](https://github.com/valence-works/packboat/pull/129), merged on 25 December, which saves versions without the local runner.
 
 **Between the steps**, when they fit:
 
