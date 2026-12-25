@@ -978,8 +978,10 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.equal(await currentProjectView(), 'Candidates')
   const publication = await waitStatus(developer, publishId)
   const image = publication.result.image
-  const builds = await (await owner.context.request.get(portalUrl + '/api/orgs/' + owner.project.organizationId + '/runtime/applications/builds')).json()
-  assert.equal((await developer.context.request.get(portalUrl + '/api/orgs/' + owner.project.organizationId + '/runtime/applications/builds')).status(), 403)
+  // A member who may build can also compose with the result. Another organization can't see it.
+  const buildsUrl = portalUrl + '/api/orgs/' + owner.project.organizationId + '/runtime/applications/builds'
+  const builds = await (await developer.context.request.get(buildsUrl)).json()
+  assert.equal((await contoso.context.request.get(buildsUrl)).status(), 404)
   assert.equal(builds.find(build => build.id === developer.project.id)?.digest, publication.result.digest)
   assert.match(image, /@sha256:[a-f0-9]{64}$/)
   localImages.push(image, image.split('@')[0] + ':candidate-' + id(buildId), 'nuplane-local/candidate:' + id(buildId))
