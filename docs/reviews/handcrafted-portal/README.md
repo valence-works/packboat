@@ -58,7 +58,7 @@ The Workbench uses the same rail, breadcrumb, palette and entity illustrations f
 | Runtime status | Show process state and readiness independently. Keep the durable container identifier and image digest available to inspect. Use a written status beside each semantic color. |
 | A theme or narrow viewport | Use the surface, text, action, focus and state tokens. The inspector follows the primary surface on narrow screens. Honor the existing light, dark and system preference and reduced motion. |
 
-The reusable components are `WorkspaceShell`, `WorkspaceLink`, `Panel`, `Inspector`, `EntityIcon`, `StatusBadge` and `EmptyState`. The art manifest records source bounds, anchors, footprints and connections for the artwork. The construction study describes projection, layout ownership and rendering options. [Tokens](../../../src/Web/src/design/tokens.css) · [UI components](../../../src/Web/src/design/Primitives.tsx) · [Asset sizing and Berth cargo](../../../src/Web/src/design/art/README.md) · [Asset manifest](../../../src/Web/src/design/art/art.ts) · [Construction architecture](../artisan-harbor/construction-architecture.md)
+The reusable components are `WorkspaceShell`, `WorkspaceLink`, `Panel`, `Inspector`, `EntityIcon`, `StatusBadge` and `EmptyState`. The art manifest records anchors, footprints and connections for the artwork. The construction study describes projection, layout ownership and rendering options. [Tokens](../../../src/Web/src/design/tokens.css) · [UI components](../../../src/Web/src/design/Primitives.tsx) · [Asset sizing and Berth cargo](../../../src/Web/src/design/art/README.md) · [Asset manifest](../../../src/Web/src/design/art/art.ts) · [Construction architecture](../artisan-harbor/construction-architecture.md)
 
 ## Hosted Berth
 

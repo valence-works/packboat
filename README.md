@@ -69,3 +69,7 @@ dotnet ef migrations add <Name> --project src/Persistence --startup-project src/
 - [Product vision, roadmap and decisions](docs/product/README.md)
 - [Azure deployment guide](deploy/azure/README.md)
 - [Rules for contributors and coding agents](AGENTS.md)
+
+## License
+
+Packboat is available under the [MIT license](LICENSE). Copyright 2026 Valence Works. The license does not cover the screenshots and illustrations under `docs/`, because some of them show earlier artwork or other products.
