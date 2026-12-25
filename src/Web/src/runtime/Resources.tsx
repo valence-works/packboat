@@ -81,7 +81,7 @@ function ScopedResources({initialProvider,organization,navigate,client,sources,i
       close={()=>{editConnection(undefined);refresh()}}/>
   </section>
   return <section className="pb-applications" aria-label="Resources">
-    <header className="pa-row pc-heading"><div><h1>Resources</h1>
+    <header className="pa-row pc-heading"><div><h1>Databases</h1>
       <p>Applications get private databases by default. Share data through a separate read-only account.</p></div>
       {sources?.canManage && sources.enabled && !!providers.length && !creating &&
         <button className="primary" onClick={() => {clear();create(true)}}>Create resource</button>}

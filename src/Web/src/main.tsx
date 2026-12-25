@@ -6,7 +6,7 @@ import { ProjectReleases } from './builds/ProjectReleases'
 import { HttpError, request, type Session, type Project, type Organization } from './api'
 import { AcceptInvitation, clearInvitation, OrganizationSetup, readInvitation } from './onboarding/Onboarding'
 import { MemberResources, OrganizationWorkspace } from './workspace/OrganizationWorkspace'
-import { ProjectList } from './workspace/ProjectList'
+import { BuildHeading, ProjectList } from './workspace/ProjectList'
 import { EntryShell, WorkspaceLink, WorkspaceShell } from './workspace/WorkspaceShell'
 import { conventionalLocation, isRetiredView, isConnectedView, isPreviewView, isProjectView, readWorkspaceLocation, resourceSections, sections, viewForOperation, workspaceHref,
   type WorkspaceLocation, type ResourceView } from './workspace/navigation'
@@ -107,7 +107,7 @@ function App() {
     {error ? <p role="alert" className="notice">{error}</p> : session === undefined ? <p role="status">Loading…</p>
       : session === null ? <section className="panel">
         <h1>{invite ? 'Organization invitation' : 'Developer portal'}</h1>
-        <p className="my-3 text-muted">{invite ? 'Sign in with the email address that received the invitation.' : 'Sign in with an invited account to open your organization’s projects.'}</p>
+        <p className="my-3 text-muted">{invite ? 'Sign in with the email address that received the invitation.' : 'Sign in with an invited account to open your organization.'}</p>
         <a href={location.search ? `/auth/login?${new URLSearchParams({ returnQuery: location.search })}` : '/auth/login'}
           className="primary inline-block">Sign in</a>
       </section> : invite && <AcceptInvitation key={invite} token={invite} csrfToken={session.csrfToken} onClose={accepted => {
@@ -172,7 +172,7 @@ function App() {
   const resourceLabel = resourceView && sections.find(item => item.view === resourceView)!.label
   return <WorkspaceShell session={session} organization={organization} organizations={organizations}
     project={project} route={route} navigate={navigate}>
-    {projectContext && !project && (locationState.project || unavailableOrganization) && <p className="notice" role="status">This project is unavailable.</p>}
+    {projectContext && !project && (locationState.project || unavailableOrganization) && <p className="notice" role="status">This service is unavailable.</p>}
     {unavailableOrganization && (isConnectedView(view) || isPreviewView(view) || view === 'registries' || view === 'applications' || view === 'resources' || view === 'deployments' || view === 'marketplace' || view === 'environments' || view === 'business-map' || view === 'system-configuration') ? <EmptyState title="Organization unavailable" icon="organization">Select an organization you can access.</EmptyState>
     : organization && isConnectedView(view) ? <Suspense fallback={<p role="status">Opening connected services…</p>}>
       <ConnectedServices key={organization.id + session.subject} route={route} navigate={navigate} organization={organization}
@@ -197,11 +197,11 @@ function App() {
     </Suspense> : organization && view === 'marketplace' ? <Suspense fallback={<p role="status">Opening catalog…</p>}><ApplicationCatalog route={route} navigate={navigate}/></Suspense>
     : project && view === 'blueprint' ? <Suspense fallback={<p role="status">Opening Blueprint…</p>}>
       <PublicationBlueprint key={[project.id,route.operation,route.deployment].join('/')} project={project} route={route} navigate={navigate}/>
-    </Suspense> : project && (view === 'project-runtime' || view === 'project-images') ? <Suspense fallback={<p role="status">Opening project delivery…</p>}>
+    </Suspense> : project && (view === 'project-runtime' || view === 'project-images') ? <Suspense fallback={<p role="status">Opening service delivery…</p>}>
       <ProjectDelivery key={project.id + session.subject} project={project} owner={owner} token={session.csrfToken} subject={session.subject ?? ''}
         route={route} navigate={navigate}/>
     </Suspense> : view === 'access' ? <div className="grid max-w-3xl gap-5">
-      <h1>Organization access</h1>
+      <h1>People and access</h1>
       <OrganizationSetup key={organization?.id} session={session} organization={organization}
         onMembershipChanged={() => setMembershipRevision(value => value + 1)} />
     </div> : !organization ? <EmptyState title="Your account has no organization memberships." icon="organization"/>
@@ -251,9 +251,9 @@ function App() {
       onProjectsChanged={() => setMembershipRevision(value => value + 1)} />
     : resourceView && resourceLabel ? <MemberResources key={organization.id} organization={organization}
       kind={resourceSections[resourceView]} label={resourceLabel} />
-    : view === 'packages' ? <><h1>Packages</h1><EmptyState title="No project selected" icon="package">Create an image project to upload or import packages.</EmptyState></>
+    : view === 'packages' ? <><h1>Packages</h1><EmptyState title="No service selected" icon="package">Create a service to upload or import packages.</EmptyState></>
     : <div className="grid gap-5">
-      <h1>Projects</h1>
+      <BuildHeading/>
       <ProjectList projects={organizationProjects} organization={organization.id} navigate={navigate} />
     </div>}
   </WorkspaceShell>
@@ -261,7 +261,7 @@ function App() {
 
 function ProjectPicker({ projects, project, choose }: { projects: Project[]; project: Project; choose: (id: string) => void }) {
   if (projects.length < 2) return null
-  return <label className="grid max-w-sm gap-1">Image project<select value={project.id} onChange={event => choose(event.target.value)}>
+  return <label className="grid max-w-sm gap-1">Service<select value={project.id} onChange={event => choose(event.target.value)}>
     {projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
   </select></label>
 }

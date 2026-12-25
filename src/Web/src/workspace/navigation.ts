@@ -1,16 +1,39 @@
 import type { OperationKind } from '../api'
 
 export const sections = [
-  { view: 'applications', label: 'Applications' },
-  { view: 'resources', label: 'Resources' },
-  { view: 'projects', label: 'Projects' },
-  { view: 'base-images', label: 'Base images' },
-  { view: 'packages', label: 'Packages' },
-  { view: 'feeds', label: 'Package feeds' },
-  { view: 'registries', label: 'Container registries' },
-  { view: 'deployments', label: 'Deployments' },
-  { view: 'environments', label: 'Environments' },
+  { view: 'projects', label: 'Build', area: 'build' },
+  { view: 'packages', label: 'Packages', area: 'build' },
+  { view: 'applications', label: 'Applications', area: 'applications' },
+  { view: 'deployments', label: 'Deployments', area: 'applications' },
+  { view: 'marketplace', label: 'Templates', area: 'applications' },
+  { view: 'environments', label: 'Environments', area: 'environments' },
+  { view: 'resources', label: 'Databases', area: 'environments' },
+  { view: 'business-map', label: 'Business map', area: 'environments' },
+  { view: 'feeds', label: 'Package feeds', area: 'settings' },
+  { view: 'base-images', label: 'Base images', area: 'settings' },
+  { view: 'registries', label: 'Container registries', area: 'settings' },
+  { view: 'access', label: 'People and access', area: 'settings' },
 ] as const
+
+// The first page listed for an area is where its menu link goes.
+export const areas = [
+  { id: 'build', label: 'Build' },
+  { id: 'applications', label: 'Applications' },
+  { id: 'environments', label: 'Environments' },
+  { id: 'settings', label: 'Settings' },
+] as const
+export type Area = typeof areas[number]['id']
+
+const applicationViews: WorkspaceView[] = ['connected-services', 'deployment-preview']
+const environmentViews: WorkspaceView[] = ['business-connected-services', 'system-configuration']
+export function areaOf(route: WorkspaceLocation): Area {
+  if (isWebServer(route)) return 'environments'
+  const section = sections.find(item => item.view === route.view)
+  if (section) return section.area
+  return applicationViews.includes(route.view) ? 'applications' : environmentViews.includes(route.view) ? 'environments' : 'build'
+}
+
+export const isWebServer = (route: WorkspaceLocation) => route.view === 'applications' && route.runtimeApplication === 'server'
 
 export const projectViews = [
   { view: 'project', label: 'Build plan', kind: 'Plan' },
@@ -21,7 +44,7 @@ export const projectViews = [
 export type ProjectView = typeof projectViews[number]['view']
 export const resourceSections = { 'base-images': 'BaseImage', feeds: 'Feed', registries: 'Registry' } as const
 export type ResourceView = keyof typeof resourceSections
-export const connectedViews = { 'connected-services': 'Workbench', 'harbor-connected-services': 'Harbor', 'business-connected-services': 'Business map' } as const
+export const connectedViews = { 'connected-services': 'Services', 'harbor-connected-services': 'Harbor', 'business-connected-services': 'Business map' } as const
 export type ConnectedView = keyof typeof connectedViews
 export function isConnectedView(view: string | null): view is ConnectedView {
   return view !== null && Object.hasOwn(connectedViews, view)

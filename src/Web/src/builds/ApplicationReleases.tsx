@@ -53,7 +53,7 @@ export function ImportedBuilds({ base, token, canPublish }: { base: string; toke
       .catch(e => { if (active && e.status !== 404) setFailed(true) })
     return () => { active = false }
   }, [url])
-  if (failed) return <p role="alert">Could not load imported builds. Reload this project to retry.</p>
+  if (failed) return <p role="alert">Could not load imported builds. Reload this page to retry.</p>
   return builds.map(item => <section key={item.buildId} aria-label={item.title}
     className="panel grid min-w-0 gap-3 wrap-anywhere">
     <div><p className="pb-kicker">Imported build</p><h2>{item.title}</h2></div>

@@ -5,14 +5,19 @@ import '../design/catalog.css'
 import type { WorkspaceLocation } from './navigation'
 import { WorkspaceLink } from './WorkspaceShell'
 
+export function BuildHeading() {
+  return <div className="grid gap-1"><h1>Build</h1>
+    <p className="text-sm text-muted">Services you make from NuGet packages. Applications run them.</p></div>
+}
+
 export function ProjectList<T extends Pick<Project, 'id' | 'name' | 'latestBuild'>>({
   projects, organization, navigate, onConfigure,
 }: {
   projects: T[]; organization: string; navigate: (next: WorkspaceLocation) => void; onConfigure?: (project: T) => void
 }) {
-  if (!projects.length) return <EmptyState title="This organization has no image projects yet." icon="project" />
+  if (!projects.length) return <EmptyState title="No services yet." icon="project" />
 
-  return <ul className="project-list entity-list" aria-label="Image projects">
+  return <ul className="project-list entity-list" aria-label="Services you build">
     {projects.map(project => <li key={project.id}>
       <WorkspaceLink route={{ view: 'project', organization, project: project.id }} navigate={navigate} className="project-list-name">
         <span className="entity-list-art"><EntityIcon kind="project" size={44} /></span>

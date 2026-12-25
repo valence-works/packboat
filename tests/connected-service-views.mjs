@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 
 const names = { orchard:'Orchard Core', postgres:'PostgreSQL', kuma:'Uptime Kuma' }
-const views = { Workbench:'connected-services', 'Business map':'business-connected-services' }
+const views = { Services:'connected-services', 'Business map':'business-connected-services' }
 
 // A second ID exercises first publication from the normal owner UI while the organization already has a run.
 export async function proveOwnerRecordReview({page, owner, portalUrl, observation}) {
@@ -85,7 +85,7 @@ export async function proveConnectedServiceViews({ page, portalUrl, organization
   }
   try {
     await page.setViewportSize({width:1440,height:960})
-    for (const [entry,view] of [['business-map',views['Business map']],['releases',views.Workbench]]) {
+    for (const [entry,view] of [['business-map',views['Business map']],['releases',views.Services]]) {
       start.searchParams.set('view',entry)
       await page.goto(start.href)
       await page.getByRole('link',{name:'Connected services',exact:true}).first().click()
@@ -99,15 +99,15 @@ export async function proveConnectedServiceViews({ page, portalUrl, organization
       await page.keyboard.press('Enter')
     }
     await selectService('postgres')
-    await checkRoute(views.Workbench,'postgres')
+    await checkRoute(views.Services,'postgres')
     const legacy = new URL(page.url())
     legacy.searchParams.set('view','harbor-connected-services')
     await page.goto(legacy.href)
-    await checkRoute(views.Workbench,'postgres')
+    await checkRoute(views.Services,'postgres')
     assert.equal(await page.getByRole('region',{name:'Recorded service district'}).count(),0)
     await inspectIds('postgres')
     await selectService('kuma')
-    await checkRoute(views.Workbench,'kuma')
+    await checkRoute(views.Services,'kuma')
     await shot('workbench')
     await inspectIds('kuma')
     await switcher.getByRole('link',{name:'Business map',exact:true}).click()
@@ -119,7 +119,7 @@ export async function proveConnectedServiceViews({ page, portalUrl, organization
     const legacyKuma = new URL(page.url())
     legacyKuma.searchParams.set('view','harbor-connected-services')
     await page.goto(legacyKuma.href)
-    await checkRoute(views.Workbench,'kuma')
+    await checkRoute(views.Services,'kuma')
     await page.setViewportSize({width:390,height:844})
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),'Connected services overflow narrow screen')
     await shot('compact')

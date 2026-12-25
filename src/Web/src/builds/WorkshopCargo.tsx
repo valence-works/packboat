@@ -193,7 +193,7 @@ export function CargoYard({ base, project, selection, update, targetRef, onTarge
       <button type="button" className="secondary" onClick={() => { setAvailability(undefined); setRevision(value => value + 1) }}>Refresh registry</button>
     </div>
     {error && <p className="notice" role="alert">{error}</p>}
-    {cargo && missingSelection && <p className="notice" role="status">This image is unavailable in this project’s published inventory.</p>}
+    {cargo && missingSelection && <p className="notice" role="status">This image is unavailable among this service’s published inventory.</p>}
     {!cargo ? !error && <p role="status">Loading images…</p> : !images.length ? <EmptyState title="Published images will appear here." icon="candidate" /> : <>
       <label className="grid max-w-md gap-1">Search images
         <input type="search" className="field" placeholder="Package, version, tag, or digest" value={filter}
@@ -235,7 +235,7 @@ export function CargoYard({ base, project, selection, update, targetRef, onTarge
         {sourceBuildLink ? sourceBuildLink(selected.buildId) : <a className="project-text-link justify-self-start"
           href={workspaceHref({ ...context, view: 'builds', operation: selected.buildId })}>View source build</a>}
         <a className="project-text-link justify-self-start"
-          href={workspaceHref({ ...context, view: 'candidates', operation: selected.id })}>Open publication in Workbench</a>
+          href={workspaceHref({ ...context, view: 'candidates', operation: selected.id })}>Open publication</a>
         <span className="text-sm wrap-anywhere">Published tag · <code>{tag(selected)}</code></span>
         <code className="text-sm wrap-anywhere">docker pull {image}</code>
         <div className="flex flex-wrap gap-2">

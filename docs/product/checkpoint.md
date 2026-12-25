@@ -4,6 +4,10 @@ Everything on this page is on `main`. Unless a section says otherwise, it merged
 
 Keep only the current work here. When a delivery is no longer current, move its section to the top of the [delivery history](history.md).
 
+## Shorter menu
+
+The header now has four areas: Build, Applications, Environments and Settings. They replace nine side-menu links and three header links. This is the first of three steps towards a [canvas-first composer](../reviews/shorter-menu/README.md). Service icons with the new canvas, and new Deploy and Operate screens, come next.
+
 ## Applications journeys in CI
 
 Merged in [PR 128](https://github.com/valence-works/packboat/pull/128) on 25 December 2026.
