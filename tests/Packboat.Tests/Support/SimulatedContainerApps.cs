@@ -21,12 +21,17 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
     private readonly Dictionary<string, string?> volumes = [];
     private const string Operation = "/operations/refused", Result = "/results/refused";
     private readonly HashSet<string> seen = [];
+    private readonly Dictionary<string, int> warming = [];
     private int looks;
 
     /// <summary>Every change in order, such as "start web--pb-1" or "traffic web--pb-1".</summary>
     public List<string> Log { get; } = [];
     /// <summary>Throws before a change is made. Used to stop a worker or to refuse one call.</summary>
     public Action<string>? Before { get; set; }
+    /// <summary>Runs after a change was made. Used to stop a worker before it can go on.</summary>
+    public Action<string>? Done { get; set; }
+    /// <summary>Throws when an app is read.</summary>
+    public Action<string>? Read { get; set; }
     /// <summary>Runs after the traffic of an app moved.</summary>
     public Action<string>? Moved { get; set; }
     /// <summary>Names a change that Azure accepts and then fails to make.</summary>
@@ -100,10 +105,18 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
                 app["properties"]!["template"] = template.DeepClone();
                 Revise(name);
             }
-            if (change is not null) Moved?.Invoke(name);
+            if (change is not null)
+            {
+                Moved?.Invoke(name);
+                Done?.Invoke(change);
+            }
             return Json(app);
         }
-        if (parts.Length == 1) return Json(app);
+        if (parts.Length == 1)
+        {
+            Read?.Invoke(path);
+            return Json(app);
+        }
         if (parts.Length == 2)
         {
             // One revision per page.
@@ -113,10 +126,15 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
             return Json(rows);
         }
         if (!revisions[name].TryGetValue(parts[2], out var active)) return new(HttpStatusCode.NotFound);
-        if (parts.Length == 3) return Json(Revision(name, parts[2]));
+        if (parts.Length == 3)
+        {
+            var row = Revision(name, parts[2]);
+            if (warming.GetValueOrDefault(parts[2]) > 0) warming[parts[2]]--;
+            return Json(row);
+        }
         switch (parts[3])
         {
-            case "activate": Do("start " + parts[2]); revisions[name][parts[2]] = true; break;
+            case "activate": Do("start " + parts[2]); revisions[name][parts[2]] = true; warming[parts[2]] = Warmup; break;
             case "deactivate": Do("stop " + parts[2]); revisions[name][parts[2]] = false; break;
             case "replicas" when active:
                 var container = images[parts[2]].Contains("broken")
@@ -132,6 +150,7 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
                 })]) });
             default: return Json(new JsonObject { ["value"] = new JsonArray() });
         }
+        Done?.Invoke($"{(parts[3] == "activate" ? "start" : "stop")} {parts[2]}");
         return new(HttpStatusCode.OK);
     }
 
@@ -187,6 +206,19 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
         return Shares.ContainsKey(name) ? Json([]) : new(HttpStatusCode.NotFound);
     }
 
+    /// <summary>A revision that ran starts to crash.</summary>
+    public void Break(string revision) => images[revision] = "docker.io/library/broken@sha256:0";
+    public void Repair(string revision) => images[revision] = "docker.io/library/ok@sha256:0";
+    public void Stop(string revision) => revisions.Values.Single(app => app.ContainsKey(revision))[revision] = false;
+    public bool IsHealthy(string revision) =>
+        (string?)Revision(revisions.Single(app => app.Value.ContainsKey(revision)).Key, revision)["properties"]!["healthState"] == "Healthy";
+
+    /// <summary>This app is only healthy while the other one sends its callers to a healthy version.</summary>
+    public (string App, string Provider)? Needs { get; set; }
+
+    /// <summary>Services that start again need this many looks before they are healthy.</summary>
+    public int Warmup { get; set; }
+
     /// <summary>What happens when somebody changes the image in the Azure portal.</summary>
     public void EditInPortal(string app)
     {
@@ -221,7 +253,7 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
         var known = !host.EndsWith(".azurecr.io", StringComparison.Ordinal) ||
             apps[app]["properties"]!["configuration"]!["registries"]!.AsArray().Any(registry => (string?)registry!["server"] == host);
         var folder = (string?)volumes[revision];
-        var healthy = active && known && (folder is null || Connected.ContainsKey(folder)) && !needs[revision].Except(Secrets(app)).Any() && !images[revision].Contains("broken") && !images[revision].Contains("silent") && !images[revision].Contains("restarted");
+        var healthy = active && (Needs?.App != app || IsHealthy(Serving(Needs.Value.Provider)!)) && warming.GetValueOrDefault(revision) == 0 && known && (folder is null || Connected.ContainsKey(folder)) && !needs[revision].Except(Secrets(app)).Any() && !images[revision].Contains("broken") && !images[revision].Contains("silent") && !images[revision].Contains("restarted");
         return new()
         {
             ["name"] = revision,

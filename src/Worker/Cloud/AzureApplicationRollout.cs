@@ -39,9 +39,10 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
         }
         catch (Exception error) when (!stop.IsCancellationRequested)
         {
-            // Nothing has switched yet.
-            await TryAsync(StopAsync, stop);
-            throw new CloudOperationException($"{Reason(error)} {StillServing}", error);
+            // Usually nothing has switched yet, but the worker before this one can have stopped during its switch.
+            var outcome = await GoBackAsync(input.Release, stop);
+            await TryAsync(_ => report(Progress), stop);
+            throw new CloudOperationException($"{Reason(error)} {outcome}", error);
         }
         await SwitchAsync(input.Release, ct, stop);
         // Visitors are on the new version. What can't be stopped now, the next deployment stops.
@@ -211,7 +212,9 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
         return new()
         {
             ["activeRevisionsMode"] = "Multiple",
-            ["registries"] = new JsonArray([.. containers.Select(container => (string?)container?["image"]).Append(service.Image).OfType<string>()
+            ["registries"] = new JsonArray([.. containers.Select(container => (string?)container?["image"]).OfType<string>()
+                // The previous version may have to start again.
+                .Concat(Services().Where(other => other.App == service.App).Select(other => other.Image))
                 .Select(image => image.Split('/')[0]).Where(host => host.EndsWith(".azurecr.io", StringComparison.Ordinal)).Distinct()
                 .Select(host => new JsonObject { ["server"] = host, ["identity"] = environment.AppsIdentityId })]),
             ["secrets"] = new JsonArray([.. Secrets(service).Select(secret => (secret.Key, Url: secret.Id)).Concat(kept).DistinctBy(secret => secret.Key)
@@ -301,9 +304,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
                 var name = release.Revision(service);
                 var revision = (await apps.RevisionAsync(service.App, name, ct))?["properties"];
                 var running = (string?)revision?["runningState"];
-                if ((string?)revision?["healthState"] == "Healthy" && running is "Running" or "RunningAtMaxScale" &&
-                    // One healthy copy is enough for Azure to call the revision healthy. The visitors of the old copies need all of them.
-                    (service.Copies == 1 || await ReadyAsync(service.App, name, ct) >= service.Copies))
+                if (await IsHealthyAsync(service, name, revision, ct))
                 {
                     if (healthy.Add(service.Name)) await SayAsync(service, AzureServiceState.Healthy);
                     continue;
@@ -331,6 +332,11 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
         }
     }
 
+    private async Task<bool> IsHealthyAsync(AzureService service, string name, JsonNode? revision, CancellationToken ct) =>
+        (string?)revision?["healthState"] == "Healthy" && (string?)revision["runningState"] is "Running" or "RunningAtMaxScale" &&
+        // One healthy copy is enough for Azure to call the revision healthy. The visitors of the old copies need all of them.
+        (service.Copies == 1 || await ReadyAsync(service.App, name, ct) >= service.Copies);
+
     private async Task<int> ReadyAsync(string app, string revision, CancellationToken ct) =>
         (await apps.ReplicasAsync(app, revision, ct)).Count(replica => replica["properties"]?["containers"]?.AsArray() is { Count: > 0 } containers &&
             containers.All(container => (bool?)container?["ready"] == true));
@@ -349,30 +355,99 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
     /// <summary>Moves the traffic, providers before their consumers. When that fails halfway, the services that moved go back.</summary>
     private async Task SwitchAsync(AzureRelease release, CancellationToken ct, CancellationToken stop)
     {
-        var moved = new List<AzureService>();
+        AzureService? last = null;
         try
         {
             foreach (var service in release.Services)
             {
-                moved.Add(service);
+                last = service;
                 await MoveAsync(service, release, ct);
                 await SayAsync(service, AzureServiceState.Serving);
             }
         }
         catch (Exception error) when (!stop.IsCancellationRequested)
         {
-            var undone = await TryAsync(async ct =>
-            {
-                foreach (var service in moved.AsEnumerable().Reverse())
-                    if (input.Current?.Services.FirstOrDefault(old => old.App == service.App) is { } old) await MoveAsync(old, input.Current, ct);
-                    else if (service.Public) await MoveAsync(service with { Public = false }, release, ct);
-            }, stop);
-            if (undone) await TryAsync(StopAsync, stop);
+            var outcome = await GoBackAsync(release, stop);
             foreach (var service in release.Services) progress[service.Name] = new(service.Name, AzureServiceState.Healthy);
-            await TryAsync(_ => SayAsync(moved[^1], AzureServiceState.Failed, "Azure did not move its visitors."), stop);
-            throw new CloudOperationException(undone ? $"{Reason(error)} The switch was undone. {StillServing}"
-                : $"{Reason(error)} The switch could not be undone completely, so visitors may see a mix of two versions. Deploy again.", error);
+            await TryAsync(_ => SayAsync(last!, AzureServiceState.Failed, "Azure did not move its visitors."), stop);
+            throw new CloudOperationException($"{Reason(error)} {outcome}", error);
         }
+    }
+
+    /// <summary>
+    /// Gives visitors their previous version back wherever Azure sends them to another one, and only then stops the new version.
+    /// Who moved them doesn't matter: this worker, the one before it, or an attempt that could not be undone.
+    /// </summary>
+    /// <returns>What visitors see now.</returns>
+    private async Task<string> GoBackAsync(AzureRelease release, CancellationToken stop)
+    {
+        var switched = false;
+        var started = new HashSet<string>();
+        // Consumers before their providers.
+        var left = Services().DistinctBy(service => service.App).Reverse().ToList();
+        await TryAsync(async ct =>
+        {
+            var deadline = pace.Clock.GetUtcNow() + pace.Patience;
+            while (true)
+            {
+                // A worker that finished its switch may have stopped the previous version before it was interrupted.
+                foreach (var service in left) await EachAsync(() => StartPreviousAsync(service, ct));
+                foreach (var service in left.ToArray())
+                    await EachAsync(async () =>
+                    {
+                        if (await IsBackAsync(service, ct)) left.Remove(service);
+                    });
+                if (left.Count == 0 || pace.Clock.GetUtcNow() > deadline) return;
+                await Task.Delay(pace.Interval, ct);
+            }
+
+            // One service that can't go back must not keep the others from it. It may also need one of them first.
+            async Task EachAsync(Func<Task> action)
+            {
+                try { await action(); }
+                catch (Exception) when (!ct.IsCancellationRequested) { }
+            }
+        }, stop);
+        if (left.Count > 0) return "The switch could not be undone completely, so visitors may see a mix of two versions. Deploy again.";
+        await TryAsync(StopAsync, stop);
+        return switched ? $"The switch was undone. {StillServing}" : StillServing;
+
+        async Task StartPreviousAsync(AzureService service, CancellationToken ct)
+        {
+            if (Previous(service) is not { } old || (bool?)(await PreviousRevisionAsync(old, ct))?["active"] != false) return;
+            await apps.SetActiveAsync(old.App, input.Current!.Revision(old), true, ct);
+            started.Add(old.App);
+        }
+
+        // Moves visitors back when that is needed and possible.
+        async Task<bool> IsBackAsync(AzureService service, CancellationToken ct)
+        {
+            if (await apps.FindAsync(service.App, ct) is not { } app) return true;
+            var ingress = app["properties"]?["configuration"]?["ingress"];
+            if (Previous(service) is not { } old)
+            {
+                // Nobody could visit it before, so its address closes, also when an earlier attempt left it open.
+                if ((bool?)ingress?["external"] != true || Weights(ingress).ToArray() is not [var route] ||
+                    new[] { release.Id }.Concat(input.Failed ?? []).Select(id => release with { Id = id })
+                        .FirstOrDefault(attempt => attempt.Revision(service) == route.Revision) is not { } opened) return true;
+                switched = true;
+                await MoveAsync(service with { Public = false }, opened, ct);
+                return true;
+            }
+            var revision = await PreviousRevisionAsync(old, ct);
+            var healthy = await IsHealthyAsync(old, input.Current!.Revision(old), revision, ct);
+            // Others call a service with a port. One that was already unhealthy before this attempt is no reason to wait.
+            if (Matches(ingress, old, input.Current)) return healthy || (bool?)revision?["active"] != false && (old.Port is null || !started.Contains(old.App));
+            switched = true;
+            if (!healthy) return false;
+            await MoveAsync(old, input.Current, ct);
+            return true;
+        }
+
+        AzureService? Previous(AzureService service) => input.Current?.Services.FirstOrDefault(old => old.App == service.App);
+
+        async Task<JsonNode?> PreviousRevisionAsync(AzureService old, CancellationToken ct) =>
+            (await apps.RevisionAsync(old.App, input.Current!.Revision(old), ct))?["properties"];
     }
 
     private async Task MoveAsync(AzureService service, AzureRelease release, CancellationToken ct)

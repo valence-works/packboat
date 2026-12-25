@@ -177,6 +177,226 @@ public sealed class AzureApplicationRolloutTests
         Assert.Equal(2, azure.Log.Count(change => change.StartsWith("start", StringComparison.Ordinal)));
     }
 
+    [Theory]
+    [InlineData("traffic orders-api")]
+    [InlineData("traffic orders-web")]
+    [InlineData("stop orders-api")]
+    [InlineData("stop orders-web")]
+    public async Task A_version_that_breaks_after_an_interrupted_switch_gives_its_visitors_back(string last)
+    {
+        // The versions come from different registries, and the first one needs its sign-in to start again.
+        var (first, second) = (FromAzure(Release()), Release());
+        await RunAsync(AzureApplicationAction.Deploy, first, null);
+        await InterruptAsync(second, first, last);
+        azure.Break(second.Revision(second.Services[1]));
+        azure.Warmup = 3;
+        var lost = WatchVisitors();
+        var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, second, first));
+        Assert.Equal("web did not become healthy. Exit code 134. The switch was undone. The previous version keeps serving.", error.Message);
+        Assert.Equal(AzureServiceState.Failed, reports[^1].Services.Single(service => service.Service == "web").State);
+        Assert.Empty(lost);
+        AssertServes(first);
+    }
+
+    [Fact]
+    public async Task A_switch_that_fails_after_an_interrupted_one_gives_all_visitors_back()
+    {
+        var (first, second) = (Release(), Release());
+        await RunAsync(AzureApplicationAction.Deploy, first, null);
+        await InterruptAsync(second, first, "traffic orders-web");
+        // Azure answers until the next worker finds everything healthy, and then fails one request and all its retries.
+        var lost = WatchVisitors();
+        var failures = 0;
+        azure.Read = path =>
+        {
+            if (failures < 5 && reports[^1].Services.All(service => service.State == AzureServiceState.Healthy) && path.EndsWith("/orders-api", StringComparison.Ordinal))
+            {
+                failures++;
+                throw new TaskCanceledException();
+            }
+        };
+        var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, second, first));
+        Assert.Equal("Azure did not answer. The switch was undone. The previous version keeps serving.", error.Message);
+        Assert.Empty(lost);
+        AssertServes(first);
+    }
+
+    [Fact]
+    public async Task An_undo_that_was_interrupted_still_waits_for_the_previous_version()
+    {
+        var (first, second) = (Release(), Release());
+        await RunAsync(AzureApplicationAction.Deploy, first, null);
+        await InterruptAsync(second, first, "stop orders-web");
+        azure.Break(second.Revision(second.Services[1]));
+        azure.Warmup = 5;
+        await InterruptAsync(second, first, "start orders-web");
+        var lost = WatchVisitors();
+        await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, second, first));
+        Assert.Empty(lost);
+        AssertServes(first);
+    }
+
+    [Fact]
+    public async Task A_service_that_needs_another_one_goes_back_after_it()
+    {
+        var (first, second) = (Release(), Release());
+        await RunAsync(AzureApplicationAction.Deploy, first, null);
+        await InterruptAsync(second, first, "stop orders-web");
+        azure.Break(second.Revision(second.Services[0]));
+        azure.Needs = ("orders-web", "orders-api");
+        var lost = WatchVisitors();
+        var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, second, first));
+        Assert.EndsWith("The switch was undone. The previous version keeps serving.", error.Message);
+        Assert.Empty(lost);
+        AssertServes(first);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_service_that_left_the_application_comes_back_healthy(bool crashes)
+    {
+        var (first, second) = (Release(), Release());
+        second = second with { Services = [second.Services[1]] };
+        await RunAsync(AzureApplicationAction.Deploy, first, null);
+        await InterruptAsync(second, first, "stop orders-web");
+        // The old api stops too, as when the worker got one step further.
+        var api = first.Revision(first.Services[0]);
+        azure.Stop(api);
+        azure.Break(second.Revision(second.Services[0]));
+        azure.Warmup = 3;
+        if (crashes) azure.Break(api);
+        var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, second, first));
+        Assert.EndsWith(crashes ? "visitors may see a mix of two versions. Deploy again." : "The switch was undone. The previous version keeps serving.", error.Message);
+        Assert.Equal(!crashes, azure.IsHealthy(api));
+        Assert.Equal(first.Revision(first.Services[1]), azure.Serving("orders-web"));
+    }
+
+    [Fact]
+    public async Task One_service_that_can_not_go_back_does_not_keep_the_others()
+    {
+        var (first, second) = (Release(), Release());
+        await RunAsync(AzureApplicationAction.Deploy, first, null);
+        await InterruptAsync(second, first, "stop orders-api");
+        azure.Break(second.Revision(second.Services[1]));
+        azure.Break(first.Revision(first.Services[0]));
+        var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, second, first));
+        Assert.EndsWith("visitors may see a mix of two versions. Deploy again.", error.Message);
+        Assert.Equal(first.Revision(first.Services[1]), azure.Serving("orders-web"));
+        Assert.Equal(second.Revision(second.Services[0]), azure.Serving("orders-api"));
+        Assert.Contains(second.Revision(second.Services[0]), azure.Active("orders-api"));
+
+        // The next attempt fails as well, but now the first version can start.
+        failed = [second.Id];
+        azure.Repair(first.Revision(first.Services[0]));
+        error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, Release("broken"), first));
+        Assert.EndsWith("The switch was undone. The previous version keeps serving.", error.Message);
+        foreach (var service in first.Services) Assert.Equal(first.Revision(service), azure.Serving(service.App));
+    }
+
+    [Fact]
+    public async Task A_service_without_a_port_also_comes_back()
+    {
+        AzureRelease Mailer() => new(Guid.NewGuid(), new(definition, 1), "Orders", null, [AzureApplicationTests.Service("mailer") with { Port = null, Readiness = null }]);
+        var (first, second) = (Mailer(), Mailer());
+        await RunAsync(AzureApplicationAction.Deploy, first, null);
+        await InterruptAsync(second, first, "stop orders-mailer");
+        azure.Break(second.Revision(second.Services[0]));
+        var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, second, first));
+        // It has no visitors that could switch.
+        Assert.Equal("mailer did not become healthy. Exit code 134. The previous version keeps serving.", error.Message);
+        Assert.Equal([first.Revision(first.Services[0])], azure.Active("orders-mailer"));
+    }
+
+    [Fact]
+    public async Task A_first_version_that_breaks_after_an_interrupted_switch_closes_its_address()
+    {
+        var first = Release();
+        await InterruptAsync(first, null, "traffic orders-web");
+        azure.Break(first.Revision(first.Services[1]));
+        var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, first, null));
+        Assert.EndsWith("The switch was undone. Nothing is live yet.", error.Message);
+        Assert.False((bool)azure.Apps["orders-web"]["properties"]!["configuration"]!["ingress"]!["external"]!);
+        Assert.Empty(azure.Active("orders-web"));
+    }
+
+    [Fact]
+    public async Task The_next_attempt_closes_an_address_that_a_failed_first_one_left_open()
+    {
+        var (first, second) = (Release(), Release("broken"));
+        await InterruptAsync(first, null, "traffic orders-web");
+        azure.Break(first.Revision(first.Services[1]));
+        azure.Before = change => { if (change.StartsWith("traffic", StringComparison.Ordinal)) throw new CloudOperationException("Azure refused."); };
+        var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, first, null));
+        Assert.EndsWith("visitors may see a mix of two versions. Deploy again.", error.Message);
+        azure.Before = null;
+        failed = [first.Id];
+        error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, second, null));
+        Assert.EndsWith("The switch was undone. Nothing is live yet.", error.Message);
+        Assert.False((bool)azure.Apps["orders-web"]["properties"]!["configuration"]!["ingress"]!["external"]!);
+    }
+
+    [Fact]
+    public async Task A_job_that_crashed_before_the_update_does_not_look_like_a_switch()
+    {
+        var first = Release();
+        first = first with { Services = [.. first.Services, AzureApplicationTests.Service("mailer") with { Port = null, Readiness = null }] };
+        await RunAsync(AzureApplicationAction.Deploy, first, null);
+        var job = first.Revision(first.Services[2]);
+        azure.Break(job);
+        azure.Stop(job);
+        var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, Release("broken"), first));
+        Assert.Equal("web did not become healthy. Exit code 134. The previous version keeps serving.", error.Message);
+        AssertServes(first with { Services = first.Services[..2] });
+    }
+
+    [Fact]
+    public async Task A_public_service_that_returns_and_fails_did_not_switch()
+    {
+        var first = Release();
+        var second = Release();
+        second = second with { Services = [second.Services[0]] };
+        await RunAsync(AzureApplicationAction.Deploy, first, null);
+        await RunAsync(AzureApplicationAction.Deploy, second, first);
+        var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, Release("broken"), second));
+        Assert.Equal("web did not become healthy. Exit code 134. The previous version keeps serving.", error.Message);
+        Assert.Empty(azure.Active("orders-web"));
+    }
+
+    /// <summary>Stops a worker right after this change, before it can tell anybody.</summary>
+    private async Task InterruptAsync(AzureRelease release, AzureRelease? current, string last)
+    {
+        using var worker = CancellationTokenSource.CreateLinkedTokenSource(Stop);
+        azure.Done = change => { if (change.StartsWith(last, StringComparison.Ordinal)) worker.Cancel(); };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => RunAsync(AzureApplicationAction.Deploy, release, current, worker.Token));
+        azure.Done = null;
+    }
+
+    /// <summary>Collects every change that leaves visitors at a version that doesn't run or isn't healthy yet.</summary>
+    private List<string> WatchVisitors()
+    {
+        var lost = new List<string>();
+        azure.Before = change =>
+        {
+            var revision = change[(change.IndexOf(' ') + 1)..];
+            if (change == "stop " + azure.Serving(revision[..revision.IndexOf("--", StringComparison.Ordinal)]) ||
+                change.StartsWith("traffic", StringComparison.Ordinal) && !azure.IsHealthy(revision)) lost.Add(change);
+        };
+        return lost;
+    }
+
+    private void AssertServes(AzureRelease release)
+    {
+        foreach (var service in release.Services)
+        {
+            Assert.Equal(release.Revision(service), azure.Serving(service.App));
+            Assert.Equal([release.Revision(service)], azure.Active(service.App));
+        }
+    }
+
+    private static AzureRelease FromAzure(AzureRelease release) =>
+        release with { Services = [.. release.Services.Select(service => service with { Image = service.Image.Replace("docker.io", "shop.azurecr.io") })] };
+
     [Fact]
     public async Task The_public_address_opens_only_when_every_service_is_healthy()
     {
@@ -314,9 +534,6 @@ public sealed class AzureApplicationRolloutTests
         Assert.Equal("shop.azurecr.io", (string?)Assert.Single(Registries())!["server"]);
 
         JsonArray Registries() => azure.Apps["orders-web"]["properties"]!["configuration"]!["registries"]!.AsArray();
-
-        static AzureRelease FromAzure(AzureRelease release) =>
-            release with { Services = [.. release.Services.Select(service => service with { Image = service.Image.Replace("docker.io", "shop.azurecr.io") })] };
     }
 
     [Fact]
