@@ -16,6 +16,7 @@ internal static class WorkspaceEndpoints
         var workspace = api.MapGroup("/orgs/{org:guid}/workspace").AddEndpointFilter(RequireOwnerAsync);
         workspace.MapGet("", ReadAsync);
         workspace.MapCloudRegistries();
+        workspace.MapCloudEnvironments();
         workspace.MapPost("/resources", RegisterAsync);
         workspace.MapPost("/projects", CreateProjectAsync);
         workspace.MapPut("/projects/{project:guid}", UpdateProjectAsync);

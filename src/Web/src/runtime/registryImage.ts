@@ -4,7 +4,7 @@ export type RuntimeSources = {
   composerRevision?: string
   composer?: import('./Guidance').Description[]
   databaseProviders: DatabaseProvider[]
-  enabled: boolean; canManage: boolean; localExample?: string; connections?: { id: string; application: string; environment: string }[]; target: string; berth: string; sources: RegistrySource[]
+  enabled: boolean; azure?: boolean; canManage: boolean; localExample?: string; connections?: { id: string; application: string; environment: string }[]; target: string; berth: string; sources: RegistrySource[]
 }
 
 export type PostgresLayout = 'shared-primary' | 'paired-diagnostics'

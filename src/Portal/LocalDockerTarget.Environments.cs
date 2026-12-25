@@ -16,8 +16,9 @@ internal sealed partial class LocalDockerTarget
     public async Task<TargetInfo?> DiscoverAsync(Guid org, CancellationToken ct)
     {
         if (!runner.Enabled) return Info;
-        var rows = await db.ServiceEnvironments.AsNoTracking().Where(e => e.OrganizationId == org)
-            .OrderBy(e => e.NameKey).Select(e => new { e.Id, e.Name, e.ExecutionTargetId }).ToArrayAsync(ct);
+        var rows = (await db.ServiceEnvironments.AsNoTracking().Where(e => e.OrganizationId == org)
+            .OrderBy(e => e.NameKey).Select(e => new { e.Id, e.Name, e.ExecutionTargetId }).ToArrayAsync(ct))
+            .Where(e => !AzureEnvironment.IsTarget(e.ExecutionTargetId)).ToArray();
         if (rows.Length == 0) return Info;
         var engine = await runner.ReadAsync<ExecutionTarget>(org, Slot, "docker-target", ct);
         return Info with { Environments = rows.Select(e => new DockerEnvironmentChoice(e.Id, e.Name,
@@ -32,7 +33,8 @@ internal sealed partial class LocalDockerTarget
             return Results.Conflict(new { error = "A workspace owner must confirm this environment’s first Docker deployment." });
         var engine = await runner.ReadAsync<ExecutionTarget>(org, Slot, "docker-target", ct);
         if (engine is null || row.ExecutionTargetId is not null && row.ExecutionTargetId != engine.Id)
-            return Results.Conflict(new { error = "This environment requires a different Docker engine." });
+            return Results.Conflict(new { error = AzureEnvironment.IsTarget(row.ExecutionTargetId)
+                ? "This environment runs in Azure. Choose another one for local Docker." : "This environment requires a different Docker engine." });
         placement = new(row.Id, row.Name, row.Revision, engine.Id, row.ExecutionTargetId is null);
         return null;
     }

@@ -104,8 +104,8 @@ export function ReviewPlan({app, target, readiness, settings}: {app: Application
   </div>
 }
 
-type Props = { onDraft?:(draft:boolean)=>void; gallery?:boolean; openResource?:(provider:string)=>void; onSetup?:(ref:SavedDefinition['reference'])=>void; deploymentOnly?:boolean; owner?:boolean; saved?:SavedDefinition; onSaved?:(saved:SavedDefinition,here:boolean)=>void; items:Observation[]; client:Client; sources:RuntimeSources; base?:Application; quick:boolean; select:(id?:string) => void }
-export function ApplicationComposer({onDraft, client, gallery, openResource, deploymentOnly, onSetup, items, owner, sources:access, base, quick, select, saved, onSaved, targets=[]}: Props & {targets?:Target[]}) {
+type Props = { azure?:{id:string;name:string}[]; openAzure?:(version:SavedDefinition['reference'],environment:string)=>void; onDraft?:(draft:boolean)=>void; gallery?:boolean; openResource?:(provider:string)=>void; onSetup?:(ref:SavedDefinition['reference'])=>void; deploymentOnly?:boolean; owner?:boolean; saved?:SavedDefinition; onSaved?:(saved:SavedDefinition,here:boolean)=>void; items:Observation[]; client:Client; sources:RuntimeSources; base?:Application; quick:boolean; select:(id?:string) => void }
+export function ApplicationComposer({azure=[], openAzure, onDraft, client, gallery, openResource, deploymentOnly, onSetup, items, owner, sources:access, base, quick, select, saved, onSaved, targets=[]}: Props & {targets?:Target[]}) {
   const [target,setTarget] = useState('local-docker')
   // Without a target there is nothing to review or assign. The design and its versions still work.
   const designOnly = !access.enabled
@@ -157,6 +157,7 @@ export function ApplicationComposer({onDraft, client, gallery, openResource, dep
     setEditing(undefined);setSelected('')
     if (remote && services.some(d=>d.mount)) changeDestination('local-docker','')
   },[deploymentOnly])
+  const [azureId,setAzureId] = useState('')
   const alive = useRef(true)
   useEffect(()=>{alive.current=true;return ()=>{alive.current=false}},[])
   const [busy,setBusy] = useState(false)
@@ -441,8 +442,10 @@ export function ApplicationComposer({onDraft, client, gallery, openResource, dep
     if (createsCycle(e.consumer,e.provider,next)) return setError('This connection creates a cycle. Choose another service.')
     setEdges(next); choose(e.consumer); focusBlock(e.consumer)
   }
-  function changeDestination(nextTarget:string,nextEnvironment:string) {
-    setTarget(nextTarget);setEnvironment(nextEnvironment);setUndo(undefined);setKeepRunning(false);setError('')
+  function changeDestination(place:string,nextEnvironment:string) {
+    const cloud = place==='azure'
+    setAzureId(cloud ? nextEnvironment : '')
+    setTarget(cloud ? 'local-docker' : place);setEnvironment(cloud ? '' : nextEnvironment);setUndo(undefined);setKeepRunning(false);setError('')
     const resource=services.find(d=>d.requirement)
     if (resource) choose(resource.key)
     else if (selected==='resource') choose('')
@@ -532,14 +535,17 @@ export function ApplicationComposer({onDraft, client, gallery, openResource, dep
     finally { setBusy(false) }
   }
   const cancel = () => select(base?.id)
+  // Azure has its own review with the public address and the secrets of that environment.
+  const azurePlace = deploymentOnly && saved ? azure.find(a=>a.id===azureId) ?? (designOnly ? azure[0] : undefined) : undefined
   // Running services and one-off images have no version to deploy from.
-  const versioned = reusable && !!onSetup && !designOnly && !deploymentOnly && (canvas || !!saved)
+  const versioned = reusable && !!onSetup && (!designOnly || azure.length>0) && !deploymentOnly && (canvas || !!saved)
   const actions = <div className="pa-actions">
     {versioned && <button className="primary" type="button" disabled={saving || inspecting || selected === 'resource' || !!editing}
       onClick={()=>void deploy()}>Deploy…</button>}
-    {!designOnly && !versioned && <button className="primary" type="button" disabled={busy || !!deploymentOnly && !review && (!!missing.length || needs.some(pending)) || !!confirmRecovery && !keepRunning || selected === 'resource' || !!editing || !!base && services.length === base.members.length}
+    {azurePlace && <button className="primary" type="button" disabled={needs.some(pending)} onClick={()=>openAzure?.(saved!.reference,azurePlace.id)}>Continue</button>}
+    {!designOnly && !versioned && !azurePlace && <button className="primary" type="button" disabled={busy || !!deploymentOnly && !review && (!!missing.length || needs.some(pending)) || !!confirmRecovery && !keepRunning || selected === 'resource' || !!editing || !!base && services.length === base.members.length}
       onClick={submit}>{busy ? review ? 'Deploying…' : 'Reviewing…' : review ? 'Deploy application' : 'Review deployment'}</button>}
-    {reusable && !deploymentOnly && !review && <button className={designOnly ? 'primary' : 'secondary'} type="button" disabled={saving || busy || selected === 'resource' || !!editing || !!saved && !changed}
+    {reusable && !deploymentOnly && !review && <button className={designOnly && !versioned ? 'primary' : 'secondary'} type="button" disabled={saving || busy || selected === 'resource' || !!editing || !!saved && !changed}
       onClick={save}>{saving ? 'Saving…' : saved ? 'Save new version' : 'Save version'}</button>}
     {review && <button className="secondary" type="button" disabled={busy} onClick={() => {setReview(undefined);setError('')}}>{deploymentOnly?'Back to inputs':'Back to editing'}</button>}
     <button className="secondary" type="button" disabled={busy} onClick={cancel}>Cancel</button>
@@ -567,10 +573,10 @@ export function ApplicationComposer({onDraft, client, gallery, openResource, dep
     const inputs=services.filter(d=>d.resourceKind || d.mount || d.variables.some(v=>v.secret))
     return <fieldset className="pa-setup" disabled={busy} ref={setup} tabIndex={-1} aria-label="Deployment">
       <div className="pc-fields">
-        <DestinationPicker targets={targets} fallback={sources.target} target={target} environment={environmentId} owner={owner}
+        <DestinationPicker targets={targets} azure={azure} local={!designOnly} fallback={sources.target} target={azurePlace ? 'azure' : target} environment={azurePlace?.id ?? environmentId} owner={owner}
           storage={services.some(d=>d.mount)} choose={changeDestination}/>
-        <div className="pc-fields pd-notes">{targetNotes}</div>
-        {inputs.length>0 && <Panel className="pc-fields" title="Deployment inputs">
+        <div className="pc-fields pd-notes">{azurePlace ? <small>Next you see what changes in {azurePlace.name}, choose the public address and supply the secrets. Nothing runs before you confirm.</small> : targetNotes}</div>
+        {inputs.length>0 && !azurePlace && <Panel className="pc-fields" title="Deployment inputs">
           <small>These choices stay with this deployment. The saved version stays unchanged.</small>
           <PasswordSetup rows={services} edges={edges} catalog={catalog} update={setServices}/>
           {inputs.map(row=>{
@@ -591,7 +597,7 @@ export function ApplicationComposer({onDraft, client, gallery, openResource, dep
           const row=ids.get(n.id)
           const state=row?.resourceKind && !row.launchId && (cluster || !row.resource) ? cluster ? 'Choose access' : 'Choose server' :
             row?.launchId ? cluster ? 'Existing' : 'Shared' : 'New'
-          return <li key={n.id}><EntityIcon kind={n.kind} size={28}/><span>{n.name}</span><b>{state}</b></li>
+          return <li key={n.id}><EntityIcon kind={n.kind} size={28}/><span>{n.name}</span>{!azurePlace && <b>{state}</b>}</li>
         })}</ul>
         {services.some(d=>d.variables.some(v=>!v.secret)) && <a className="pc-text" target="_blank" rel="noreferrer"
           href={workspaceHref({...readWorkspaceLocation(),runtimeApplication:valuesRoute(saved.reference.id)})}>Environment values ↗</a>}
@@ -599,7 +605,7 @@ export function ApplicationComposer({onDraft, client, gallery, openResource, dep
           {saved.definition.services.map(s=><div className="pa-pinned" key={s.name}><strong>{s.name}</strong>
             <code>{s.image.registry}/{s.image.repository}@{s.image.digest}</code></div>)}
         </details>
-        <div className="pa-preflight" role="status">{needs.some(pending) ? 'Open the design to resolve missing connections before deployment.' : missing.length ? <>
+        <div className="pa-preflight" role="status">{needs.some(pending) ? 'Open the design to resolve missing connections before deployment.' : azurePlace ? 'Continue to the review for '+azurePlace.name+'.' : missing.length ? <>
           <strong>Still needed</strong>{missing.map(m=><div key={m.label}>{m.label}</div>)}
         </> : confirmRecovery && !keepRunning ? 'Confirm the restart policy to continue.' : 'Inputs complete. Review before deploying.'}</div>
       </Panel>

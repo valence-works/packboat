@@ -44,10 +44,12 @@ public abstract record CloudScope
     public abstract CloudDeploymentTarget? DeploymentTarget { get; }
     public abstract CloudRegistryTarget? RegistryTarget(string name);
     public abstract string RegistryNameHint { get; }
+    public abstract CloudEnvironmentTarget EnvironmentTarget(string name, Guid environment);
 }
 
 public sealed record CloudDeploymentTarget(string Id, string Name, string Group, string Container);
 public sealed record CloudRegistryTarget(string Id, string Host, string Description);
+public sealed record CloudEnvironmentTarget(string Id, string Description);
 
 public sealed class AzureCloudConnectionDefinition : CloudConnectionDefinition
 {
@@ -93,6 +95,9 @@ public sealed record AzureCloudScope(Guid SubscriptionId, Guid TenantId, Guid Cl
     public string SubscriptionPath => $"/subscriptions/{SubscriptionId}";
     public string RegistryId(string registry) => $"{SubscriptionPath}/resourceGroups/{ResourceGroup}/providers/Microsoft.ContainerRegistry/registries/{registry}";
     public string AppId(ContainerAppTarget target) => $"{SubscriptionPath}/resourceGroups/{target.ResourceGroup}/providers/Microsoft.App/containerApps/{target.Name}";
+    public override CloudEnvironmentTarget EnvironmentTarget(string name, Guid environment) =>
+        new(AzureEnvironmentNames.For(name, environment).EnvironmentId(this),
+            "A private network with room for apps and a database, and a Container Apps environment on Azure's own domain.");
     public override string Account => SubscriptionId.ToString();
     public override string Group => ResourceGroup;
     public override string Region => Location;
@@ -138,6 +143,10 @@ public sealed class AzureCloudAuthentication(IConfiguration configuration, IHost
         throw new HostedTargetException("The Container App has no configured observation identity.");
     }
 
+    /// <summary>The portal writes secrets itself, so a value never passes through the database. When hosted, it has only its own identity.</summary>
+    public TokenCredential SecretCredential(CloudConnection connection) =>
+        connection.AzureScope().Reader is null ? Credential(connection) : ObservationCredential(connection);
+
     public TokenCredential RegistryCredential(CloudConnection connection, bool write)
     {
         var scope = connection.AzureScope();
@@ -145,6 +154,13 @@ public sealed class AzureCloudAuthentication(IConfiguration configuration, IHost
         return client is { } identity
             ? new ManagedIdentityCredential(ManagedIdentityId.FromUserAssignedClientId(identity.ToString()))
             : Credential(connection);
+    }
+
+    /// <summary>Asks Azure who this connection is. The object ID in the access token is the identity that role assignments use.</summary>
+    public async Task<AzurePrincipal> PrincipalAsync(CloudConnection connection, CancellationToken ct)
+    {
+        var token = await Credential(connection).GetTokenAsync(new(["https://management.azure.com/.default"]), ct);
+        return AzurePrincipal.FromToken(token.Token);
     }
 
     public Dictionary<string, string?> PulumiEnvironment(CloudConnection connection)

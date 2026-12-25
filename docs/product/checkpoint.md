@@ -2,8 +2,6 @@
 
 Everything on this page is on `main`. Unless a section says otherwise, it merged in [PR 125](https://github.com/valence-works/packboat/pull/125) on 25 December 2026. "Local revision" and "local branch" name the commit that was tested before the merge.
 
-The [roadmap](roadmap.md) decides what comes next. A next step named in a section below belongs to that pilot and is not scheduled unless the roadmap says so.
-
 Keep only the current work here. When a delivery is no longer current, move its section to the top of the [delivery history](history.md).
 
 ## Deploy and Operate
@@ -18,13 +16,25 @@ Deploying another version still creates a second copy. Replacing a running copy 
 
 Positions are saved beside the version in `ApplicationVersions.Layout`, keyed by service name. They are not part of the version's document, so moving a block changes neither the version nor a deployment. On a local development registry, images published from **Build** are now an authorized source (`built`), so they can be composed and deployed without a grant. [Design, evidence and limits](../reviews/application-canvas/README.md)
 
+## Applications in Azure · step 2 of 4
+
+In **Deploy**, an Azure environment is one of the places a saved version can run. The review shows what changes per service, the public address and the secrets that are missing. All new services must be healthy before visitors move to them. When one isn't, the page names it with the reason and the old version keeps serving. The owner can update, roll back and remove. It uses the values of that environment. Databases and file storage follow in step 3. [Decision 0021](decisions/0021-azure-rollout.md)
+
+The .NET tests run the rollout against a simulated Container Apps service, and `--azure-environment` runs the journey in the browser. On 25 December 2026 a real subscription deployed three connected services, updated them and refused a broken version. Rolling back failed there on a removed secret. That is fixed and still has to be repeated in Azure.
+
+## Azure environments · step 1 of 4 for composed applications on Azure
+
+An organization owner can create an environment in Azure from **Environments → Create in Azure**. Pulumi shows what it will create, the owner approves that plan, and Packboat records the environment under its name. A failed attempt can be repeated and continues with what exists. [Decision 0020](decisions/0020-azure-environments.md) records who owns what.
+
+The .NET tests run the real Pulumi program against a simulated Azure. `npm --prefix src/Web run test:e2e -- Sqlite --azure-environment` runs the owner's journey. On 25 December 2026 an environment was created in a real subscription, stopped halfway and finished, and a second run changed nothing. Azure bills a load balancer and a public IP address for it.
+
 ## Values per environment
 
 Merged in [PR 133](https://github.com/valence-works/packboat/pull/133).
 
 A saved application can have settings without a default. **Environment values** in an application fills them in per environment, compares environments and shows what is missing. Values have their own versions. A local deployment to a named environment uses them, shows each value with its origin in the review, and records the version it used. A deployment without a needed value is refused. [Decision 0019](decisions/0019-environment-values.md)
 
-`npm --prefix src/Web run test:e2e -- Sqlite --design-only` covers composing, editing, conflicts and the phone layout. The `--docker-environments` journey deploys the values of Staging and refuses Production. Not covered: Azure, which does not deploy composed applications yet, and SQL Server for these journeys. Their use on Azure follows, then the application file.
+`npm --prefix src/Web run test:e2e -- Sqlite --design-only` covers composing, editing, conflicts and the phone layout. The `--docker-environments` journey deploys the values of Staging and refuses Production. Not covered: SQL Server for these journeys. The application file follows.
 
 ## Shorter menu
 

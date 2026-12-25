@@ -16,6 +16,9 @@ export const operateRoute = (id:string) => 'operate-'+id
 // What the last read covered. Editor pages skip most places, and a place may not answer.
 export type Coverage = 'editor'|'partial'|'complete'
 export type VersionSummary = VersionRef & {name:string;createdUtc:string}
+// With an environment, the page opens on the review for that place.
+export const azureRoute = (v?:VersionRef, environment?:string) => 'azure'+(v ? '-'+v.id+'-'+v.version+(environment ? '-in-'+environment : '') : '')
+export const isAzure = (route?:string) => route === 'azure' || !!route?.startsWith('azure-')
 export const versionPath = (v:VersionRef) => '/definitions/'+v.id+'/'+v.version
 
 // Build the request from an allowlist. Secrets, volume names and existing launches stay in this tab.

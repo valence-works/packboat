@@ -60,6 +60,7 @@ internal static partial class OciRuntimeEndpoints
                 Composer = catalog.Discover(sources), ComposerRevision = catalog.Revision,
                 DatabaseProviders = DatabaseProviders.All.Where(p => sources.Any(s => s.Id == "docker-hub" &&
                     s.Registry == "docker.io" && s.Contains(p.Repository))).Select(p => new { p.Id, p.Name, p.Port, p.Prefix, p.Repository }),
+                Azure = await db.CloudOperations.AnyAsync(row => row.OrganizationId == org && row.Kind == CloudOperationKind.Environment && row.Status == CloudOperationStatus.Succeeded, ct),
                 LocalExample = config["Oci:LocalExample"], Sources = sources.Select(s => new { s.Id, s.Name, s.Registry, s.Namespace }) });
         });
         group.MapGet("/templates", () => Results.Ok(DeploymentTemplates.Current.Select(template =>
@@ -69,6 +70,7 @@ internal static partial class OciRuntimeEndpoints
         group.MapPost("/review", ReviewAsync);
         MapApplications(group);
         MapWebServers(group);
+        group.MapAzureApplications();
         group.MapGet("/services", (Guid org, LocalBerthClient runner, CancellationToken ct) =>
             runner.ForwardAsync<ContainerService[]>(org, Slot, HttpMethod.Get, "services", null, Results.Ok, ct));
         MapBerthOperations(group.MapGroup("/services/{serviceName}").AddEndpointFilter(async (context, next) =>
@@ -280,7 +282,7 @@ internal static partial class OciRuntimeEndpoints
     internal static Task<OciSource[]> SourcesAsync(Guid org, LocalBerthClient runner, PortalDb db, IConfiguration config, CancellationToken ct) =>
         runner.Enabled ? GrantedSourcesAsync(org, db, config, ct) : Task.FromResult(Array.Empty<OciSource>());
 
-    private static async Task<OciSource[]> GrantedSourcesAsync(Guid org, PortalDb db, IConfiguration config, CancellationToken ct)
+    internal static async Task<OciSource[]> GrantedSourcesAsync(Guid org, PortalDb db, IConfiguration config, CancellationToken ct)
     {
         var grants = OciSources.For(org, config["Workspace:DevelopmentRegistry"], config).ToArray();
         if (grants.All(s => s.RegistryId is null)) return grants;

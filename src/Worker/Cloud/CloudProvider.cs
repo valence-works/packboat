@@ -8,7 +8,13 @@ internal interface ICloudProvider
     Task<(string Plan, CloudPreview Summary)> PreviewRegistryAsync(CloudConnection connection, RegistryProvisionInput input, CancellationToken ct);
     Task<RegistryProvisionResult> ProvisionRegistryAsync(CloudConnection connection, RegistryProvisionInput input,
         Guid operation, string plan, CancellationToken ct);
+    Task<(string Plan, CloudPreview Summary)> PreviewEnvironmentAsync(CloudConnection connection, EnvironmentProvisionInput input, CancellationToken ct);
+    Task<AzureEnvironment> ProvisionEnvironmentAsync(CloudConnection connection, EnvironmentProvisionInput input,
+        Guid operation, string plan, CancellationToken ct);
     Task<DeploymentResult> DeployAsync(CloudConnection connection, DeploymentInput input, Guid operation, CancellationToken ct);
+    /// <param name="report">Receives the state of every service while the rollout runs.</param>
+    Task<AzureApplicationProgress> RollOutAsync(CloudConnection connection, AzureEnvironment environment, AzureApplicationInput input,
+        Func<AzureApplicationProgress, Task> report, CancellationToken ct);
 }
 
-internal sealed class CloudOperationException(string message) : Exception(message);
+internal sealed class CloudOperationException(string message, Exception? cause = null) : Exception(message, cause);

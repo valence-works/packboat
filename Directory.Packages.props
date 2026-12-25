@@ -19,6 +19,7 @@
     <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.15.3" />
     <PackageVersion Include="Pulumi.Automation" Version="3.121.0" />
     <PackageVersion Include="Pulumi.Azure" Version="6.40.2" />
+    <PackageVersion Include="Pulumi.AzureNative" Version="3.32.2" />
     <PackageVersion Include="ValenceWorks.MinimalEndpoints" Version="1.0.0" />
     <PackageVersion Include="ValenceWorks.Rivetline" Version="1.4.0" />
     <PackageVersion Include="WolverineFx.EntityFrameworkCore" Version="6.66.1" />

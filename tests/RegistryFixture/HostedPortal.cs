@@ -19,6 +19,8 @@ internal static class HostedPortal
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<IHostedBerthObserver>();
+                services.RemoveAll<IAzureApplicationAccess>();
+                services.AddSingleton<IAzureApplicationAccess, FixtureAzureAccess>();
                 services.AddHttpContextAccessor();
                 services.AddHttpClient<FixtureHostedTarget>();
                 services.AddSingleton<IHostedBerthObserver>(services => services.GetRequiredService<FixtureHostedTarget>());

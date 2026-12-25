@@ -103,9 +103,26 @@ Authentication options are `WorkloadIdentity` with `TokenFilePath`, `ManagedIden
 
 For hosted deployments, use separate data-plane identities so the portal only needs registry read access. Set `Azure:PublisherClientId` to the worker's publishing identity and `Azure:PublisherPrincipalId` to its object ID. Set `Azure:ReaderClientId` and `Azure:ReaderPrincipalId` to the read identity's client and object IDs, and attach that identity to the portal and worker. The Pulumi program grants the same repository prefix to those identities. Attach the identity that provisions Azure resources only to the worker. If a separate data-plane identity is omitted, the connection authentication supplies it.
 
-Configure `Cloud__PulumiBackend` on the worker with a durable Pulumi backend accessible to each worker instance. Use `Cloud__PulumiOrganization` and a secret-backed `Cloud__PulumiAccessToken` for Pulumi Cloud. For an Azure Blob backend, set `AZURE_CLIENT_ID` to the state backend's managed identity client ID and grant it Blob Data Contributor on the state container. For a self-managed backend, configure its access separately and provide a Pulumi secrets provider or a secret-backed `Cloud__PulumiPassphrase`. The worker image contains the pinned Pulumi CLI and Azure Classic provider plug-in. Keep the same backend across upgrades so recovered requests can find their existing stacks. For local proof, the browser suite uses a temporary file backend and Azure CLI authentication.
+Configure `Cloud__PulumiBackend` on the worker with a durable Pulumi backend accessible to each worker instance. Use `Cloud__PulumiOrganization` and a secret-backed `Cloud__PulumiAccessToken` for Pulumi Cloud. For an Azure Blob backend, set `AZURE_CLIENT_ID` to the state backend's managed identity client ID and grant it Blob Data Contributor on the state container. For a self-managed backend, configure its access separately and provide a Pulumi secrets provider or a secret-backed `Cloud__PulumiPassphrase`. The worker image contains the pinned Pulumi CLI, the Azure Classic plug-in for registries and the Azure Native plug-in for environments. Keep the same backend across upgrades so recovered requests can find their existing stacks. For local proof, the browser suite uses a temporary file backend and Azure CLI authentication.
 
 The job service handles approval, restart recovery, and state updates independently of the cloud provider. Each provider supplies its scope validation, Pulumi program and authentication, and rollout verification. The shared Pulumi code runs preview and apply, persists the native plan between them, and reads the provider's outputs. A new provider can use the same flow with its own supported Pulumi provider and registry authentication.
+
+### Create environments for composed applications
+
+**Environments → Create in Azure** uses the same connection. It creates a private network, a Container Apps environment, log storage, a Key Vault and an identity in the connection's resource group. [Decision 0020](../../docs/product/decisions/0020-azure-environments.md) describes who owns what.
+
+Use a dedicated resource group. Give the connection's identity these roles on that resource group only:
+
+- **Contributor**, to create the resources.
+- **Role Based Access Control Administrator**, with a condition that allows only the roles **Key Vault Secrets User** and **Key Vault Secrets Officer**. If the connection also creates registries, allow **Container Registry Repository Writer** and **Container Registry Repository Reader** too.
+
+An administrator registers these resource providers in the subscription once, because the identity can't: `Microsoft.App`, `Microsoft.ContainerService`, `Microsoft.Network`, `Microsoft.OperationalInsights`, `Microsoft.Insights`, `Microsoft.KeyVault` and `Microsoft.ManagedIdentity`. For example: `az provider register --namespace Microsoft.App`.
+
+A portal with its own identity (`Azure:ReaderClientId` and `Azure:ReaderPrincipalId`) gets **Key Vault Secrets Officer** on each environment's Key Vault, because it writes the secret values that people type. [Decision 0021](../../docs/product/decisions/0021-azure-rollout.md) explains the rollout.
+
+Applications can use public images. For a private Azure container registry, give the environment's identity (its name ends in `-apps`) pull access on that registry: **Container Registry Repository Reader** for a registry that Packboat created or that uses repository permissions, and **AcrPull** for any other. Azure ignores AcrPull on the first kind.
+
+An environment costs money without any app: Azure bills a load balancer and at least one public IP address. Packboat doesn't remove environments yet. To remove one by hand, delete only the resources whose tag `packboat-environment` has its ID. Other environments and registries of the same connection share the resource group, so don't delete the group while they are in use. Azure keeps the name of a deleted Key Vault reserved until its retention period ends.
 
 ### Verify against Azure
 
