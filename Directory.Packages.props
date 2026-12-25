@@ -25,6 +25,7 @@
     <PackageVersion Include="WolverineFx.RuntimeCompilation" Version="6.66.1" />
     <PackageVersion Include="WolverineFx.Sqlite" Version="6.66.1" />
     <PackageVersion Include="WolverineFx.SqlServer" Version="6.66.1" />
+    <PackageVersion Include="xunit.v3" Version="4.0.4" />
   </ItemGroup>
   <ItemGroup Label="Security pins for indirect packages. Remove a pin and its references once the parent package requires a fixed version.">
     <!-- GHSA-jhxf-6qff-p2jg, through Microsoft.IdentityModel.Tokens -->

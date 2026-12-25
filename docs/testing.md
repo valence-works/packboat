@@ -1,5 +1,11 @@
 # Testing Packboat
 
+## Unit tests
+
+`dotnet test --project tests/Packboat.Tests` runs the xUnit tests in a few seconds. They need no Docker, browser or network. Put new .NET tests here, in the folder for the area they cover.
+
+One test is skipped by default because it reads the published Orchard Core image from Docker Hub. Run it with `dotnet test --project tests/Packboat.Tests --explicit only`.
+
 ## End-to-end check
 
 Run the commands in the [README](../README.md#exercise-the-first-slice).

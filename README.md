@@ -45,6 +45,7 @@ The code still uses the product's earlier name, Nuplane, in namespaces and assem
 
 ```sh
 dotnet build Nuplane.Portal.slnx
+dotnet test --project tests/Packboat.Tests --no-build
 npm --prefix src/Web ci
 npm --prefix src/Web run build
 (cd src/Web && npx playwright install chromium)
