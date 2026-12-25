@@ -95,16 +95,19 @@ export function replaceDesign(definition:Definition, sources:RuntimeSources, bef
     if (!old) return row
     keys.set(row.key,old.key)
     if (row.resourceKind) {cleared.delete(row.requirement!);return old}
-    const pinned = old.info?.source.sourceDigest ?? old.pin?.digest
-    const same = pinned === row.pin!.digest && (old.info?.source.repository ?? old.pin?.repository) === row.pin!.repository
+    const source = old.info?.source, pin = row.pin!
+    // A mirror can hold the same digest, but it is another image to pull.
+    const same = (source?.sourceDigest ?? old.pin?.digest) === pin.digest &&
+      (source?.repository ?? old.pin?.repository) === pin.repository && (source?.registry ?? old.pin?.registry) === pin.registry
     const kept = {...row,key:old.key,volume:row.mount === old.mount ? old.volume : '',
-      ...same && old.info ? {info:{...old.info,source:{...old.info.source,reference:row.tag ?? row.pin!.digest}}} : {},
+      ...same && old.info ? {info:{...old.info,source:{...old.info.source,reference:row.tag ?? pin.digest}}} : {},
       variables:row.variables.map(v => (v.secret && same && old.variables.find(o => o.secret && o.name === v.name)) || v)}
     if (supplied(kept) === supplied(old)) cleared.delete(row.service)
     return kept
   })
   const key = (id:string) => keys.get(id) ?? id
-  return {rows,cleared:[...cleared].filter(name=>next.rows.some(r=>(r.requirement ?? r.service)===name)),
+  const present = (name:string) => next.rows.some(r=>(r.requirement ?? r.service)===name)
+  return {rows,cleared:{changed:[...cleared].filter(present),gone:[...cleared].filter(name=>!present(name))},
     edges:next.edges.map(e => ({...e,consumer:key(e.consumer),provider:key(e.provider)}))}
 }
 

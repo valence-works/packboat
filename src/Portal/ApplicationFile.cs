@@ -291,6 +291,8 @@ internal static class ApplicationFile
             throw new ApplicationFileException(error.Message.Contains("duplicate key", StringComparison.OrdinalIgnoreCase) ? "This name appears twice."
                 : "This isn’t valid YAML. Check the indentation, colons and quotes here.", error.Start.Line);
         }
+        // An impossible character such as \Uffffffff, or an empty tag.
+        catch (ArgumentException) { throw new ApplicationFileException("This isn’t valid YAML. Check the indentation, colons and quotes here.", line); }
         // The parser gives up this way on a list or a map without its end.
         catch (InvalidOperationException) { throw new ApplicationFileException("This isn’t valid YAML. Check for a missing ] or } here.", line); }
     }

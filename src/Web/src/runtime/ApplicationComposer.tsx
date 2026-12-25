@@ -176,13 +176,14 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
   const [code,setCode] = useState<{text:string;applied:string}>()
   const [newer,setNewer] = useState<{latest:VersionRef;text:string}>()
   const [onTop,setOnTop] = useState<VersionRef>()
-  const [cleared,setCleared] = useState<string[]>([])
+  const [cleared,setCleared] = useState<ReturnType<typeof replaceDesign>['cleared']>()
   const [conflict,setConflict] = useState(false)
   const [pinned,setPinned] = useState(() => saved && signature(describe(saved.definition.name,services,edges)))
   const unapplied = !!code && code.text!==code.applied
+  // Following someone else's version is a change by itself, also when it brings the opened one back.
   let changed = false
   if (saved) {
-    try { changed = unapplied || signature(describe(name,services,edges)) !== pinned }
+    try { changed = unapplied || !!onTop || signature(describe(name,services,edges)) !== pinned }
     catch { changed = true }
   }
   const settled = useRef(false)
@@ -486,7 +487,7 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
     setSaving(true); setError('')
     try {
       const text = chosen.length ? await writeFile(describe(name,chosen,edges)) : STARTER
-      setCode({text,applied:chosen.length ? text : ''});setCanvas(true);setCleared([]);choose('');setUndo(undefined)
+      setCode({text,applied:chosen.length ? text : ''});setCanvas(true);setCleared(undefined);choose('');setUndo(undefined)
     } catch (reason) {setError(message(reason))}
     finally {setSaving(false)}
   }
@@ -495,7 +496,7 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
     if (!code || !unapplied) return {name,rows:chosen,edges}
     const {definition,text} = await post<{definition:Definition;text:string}>(client,'/definitions/file/read',{text:code.text,parent:saved?.reference})
     const next = replaceDesign(definition,sources,chosen)
-    setName(definition.name);setServices(next.rows);setLinks(next.edges);setUndo(undefined);setCleared(designOnly ? [] : next.cleared)
+    setName(definition.name);setServices(next.rows);setLinks(next.edges);setUndo(undefined);setCleared(designOnly ? undefined : next.cleared)
     setCode({text,applied:text})
     return {name:definition.name,...next}
   }
@@ -506,6 +507,10 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
       setCode(undefined);setNewer(undefined)
     } catch (reason) {setError(message(reason))}
     finally {setSaving(false)}
+  }
+  // Back to the canvas as it was. What the file would have merged goes too, so the next save must not follow that version.
+  function discardCode() {
+    setCode(undefined);setNewer(undefined);setOnTop(undefined);setConflict(false);setError('')
   }
   async function compareNewest() {
     setSaving(true); setError('')
@@ -702,7 +707,8 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
         'Versions include ordinary settings. Secret values, servers and volume names stay with each deployment.'}</small>
     </div>}
     {error && !code && !(canvas && activeNeed) && <p role="alert" className="notice">{error}</p>}
-    {cleared.length>0 && <p role="status" className="notice">Check the deployment inputs of {cleared.join(', ')}. The file changed what they belong to, so some were cleared.</p>}
+    {!!cleared?.changed.length && <p role="status" className="notice">Check the deployment inputs of {cleared.changed.join(', ')}. The file changed what they belong to, so some were cleared.</p>}
+    {!!cleared?.gone.length && <p role="status" className="notice">The file no longer has {cleared.gone.join(', ')}, so the deployment inputs entered there were cleared.</p>}
     {conflict && <p><button type="button" className="pc-text" onClick={()=>void (code ? compareNewest() : openCode().then(compareNewest))}>Compare with the newest version</button></p>}
     {newer && <section className="pc-fields pa-newer" aria-label="Newer version">
       <h2>What your file changes in version {newer.latest.version}</h2>
@@ -713,6 +719,7 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
     </section>}
     {code ? <div className="pc-code"><CodeFile label="Application file" name={fileName(name || 'application')} text={code.text}
       setText={text=>{setCode({...code,text});setError('')}} error={error} busy={saving}/>
+      {unapplied && <button type="button" className="pc-text" disabled={saving} onClick={discardCode}>Discard file changes</button>}
       <small>Settings and secret names are in the file. Secret values, volumes and servers are not. A setting without a value has to be filled in per environment.</small></div>
     : canvas ? <div className="pc-flex" data-inspecting={!!selected || undefined}>
       <Palette items={base || editing ? [] : paletteItems(catalog,cluster ? [] : sources.databaseProviders ?? [],builds)} checking={inspecting}

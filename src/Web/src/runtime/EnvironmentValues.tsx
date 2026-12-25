@@ -5,7 +5,7 @@ import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
 import { CodeFile, fileName } from './CodeFile'
 import { message, post, type Client } from './application'
-import { copiesText, sizeText, type SavedDefinition, type Scale } from './definitions'
+import { copiesText, sizeText, type Definition, type SavedDefinition, type Scale } from './definitions'
 
 type Value = {service:string; name:string; value:string}
 type Environment = {id:string; name:string; version:number; values:Value[]; scales:Scale[]}
@@ -31,6 +31,8 @@ function split(all:Value[]) {
   })
   return {values:all.filter(v=>v.name!==COPIES && v.name!==SIZE),scales}
 }
+const settingsOf = (d:Definition) => d.services.flatMap(s=>s.settings.map(setting=>({...setting,service:s.name})))
+const fillable = (d:Definition) => [...settingsOf(d).filter(r=>!r.secret),...d.services.flatMap(s=>[COPIES,SIZE].map(name=>({service:s.name,name})))]
 
 // The application decides which settings exist. Each column fills them in for one environment.
 export function EnvironmentValues({client,id,organization,navigate,onDraft}:{
@@ -58,9 +60,9 @@ export function EnvironmentValues({client,id,organization,navigate,onDraft}:{
   if (error) return <p role="alert">Could not load the values. {error} <button className="pc-text" onClick={()=>{setError('');refresh(retry+1)}}>Retry</button></p>
   if (!snapshot) return <p role="status">Loading values…</p>
   const {definition,environments} = snapshot
-  const rows = definition.services.flatMap(s=>s.settings.map(setting=>({...setting,service:s.name})))
+  const rows = settingsOf(definition)
   const ordinary = rows.filter(r=>!r.secret)
-  const editable = [...ordinary,...definition.services.flatMap(s=>[COPIES,SIZE].map(name=>({service:s.name,name})))]
+  const editable = fillable(definition)
   const stored = (e:Environment,k:string) => entries(e).find(v=>key(v)===k)?.value
   const value = (e:Environment,k:string) => {
     const changes = edits[e.id]
@@ -95,13 +97,16 @@ export function EnvironmentValues({client,id,organization,navigate,onDraft}:{
     finally { setBusy('') }
   }
   // An earlier version may have had a secret as an ordinary value. A file never shows it, so applying one leaves it alone.
-  const hidden = (e:Environment) => entries(e).filter(v=>rows.some(r=>r.secret && key(r)===key(v)))
+  const hidden = (e:Environment,now=definition) => entries(e).filter(v=>settingsOf(now).some(r=>r.secret && key(r)===key(v)))
   // The file fills in the column. Saving stays the same step as for typed values.
   async function applyFile(e:Environment) {
     setBusy(e.id)
     try {
-      const next = entries(await post<Pick<Environment,'values'|'scales'>>(client,filePath(e,'read'),{text:file!.text}))
-      const names = new Set([...editable,...entries(e),...next].map(key)), secret = new Set(hidden(e).map(key))
+      const {reference,definition,...read} = await post<SavedDefinition & Pick<Environment,'values'|'scales'>>(client,filePath(e,'read'),{text:file!.text})
+      const next = entries(read)
+      // The file is read against the newest version, which can have other settings than this screen.
+      setSnapshot(old=>old && {...old,reference,definition})
+      const names = new Set([...fillable(definition),...entries(e),...next].map(key)), secret = new Set(hidden(e,definition).map(key))
       // Only what differs is an edit, so newer values from someone else survive next to it.
       setEdits(all=>({...all,[e.id]:Object.fromEntries([...names].map((k):[string,string|undefined]=>[k,next.find(v=>key(v)===k)?.value])
         .filter(([k,v])=>!secret.has(k) && v!==stored(e,k)))}))
@@ -160,7 +165,7 @@ export function EnvironmentValues({client,id,organization,navigate,onDraft}:{
       <CodeFile label={'File for '+opened.name} name={fileName(definition.name,opened.name)} text={file!.text} error={file!.error} busy={!!busy}
         setText={text=>setFile({...file!,text,error:''})}/>
       <div className="pa-actions"><button type="button" className="primary" disabled={!!busy} onClick={()=>applyFile(opened)}>Apply to {opened.name}</button>
-        <button type="button" className="secondary" disabled={!!busy} onClick={()=>setFile(undefined)}>Close file</button></div>
+        <button type="button" className="secondary" disabled={!!busy} onClick={()=>setFile(undefined)}>{file!.text===file!.opened ? 'Close file' : 'Close without applying'}</button></div>
       {hidden(opened).length>0 && <small>{hidden(opened).map(v=>label(key(v))).join(', ')} became a secret, so its earlier value isn’t in the file.</small>}
       <small>Applying fills in the column below. Nothing is saved until you choose Save {opened.name}.</small>
     </section>}

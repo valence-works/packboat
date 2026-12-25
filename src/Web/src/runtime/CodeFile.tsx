@@ -30,7 +30,7 @@ export function CodeFile({label,name,text,setText,error,busy}:{
     <textarea ref={area} className="field" aria-label={label} spellCheck={false} autoCapitalize="off" autoCorrect="off" wrap="off"
       rows={Math.min(32,Math.max(14,text.split('\n').length+1))} value={text} disabled={busy} onChange={e=>setText(e.target.value)}/>
     {error && <p role="alert" className="notice">{error}</p>}
-    {hasComment(text) && <p role="status" className="notice">Packboat doesn’t keep comments (#). They disappear when you apply this file.</p>}
+    {hasComment(text) && <p role="status" className="notice">Packboat doesn’t keep comments (#). They disappear once it reads this file.</p>}
     <div className="pa-actions">
       <button type="button" className="pc-text" onClick={download}>Download {name}</button>
       <label className="pc-text pa-upload">Upload a file<input type="file" accept=".yaml,.yml" disabled={busy} onChange={async e=>{

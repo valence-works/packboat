@@ -27,18 +27,19 @@ internal static partial class OciRuntimeEndpoints
             try
             {
                 var settings = ApplicationFile.ReadSettings(input.Text, place.Definition, place.Name, place.Settings);
-                return settings.Validate(place.Definition, place.Settings) is { } error ? Results.BadRequest(new { error }) : Results.Ok(settings);
+                return settings.Validate(place.Definition, place.Settings) is { } error ? Results.BadRequest(new { error })
+                    : Results.Ok(new { place.Reference, place.Definition, settings.Values, settings.Scales });
             }
             catch (ApplicationFileException problem) { return Results.BadRequest(new { error = problem.Message }); }
         });
     }
 
-    private sealed record EnvironmentPlace(ApplicationDefinition Definition, string Name, ApplicationSettings Settings);
+    private sealed record EnvironmentPlace(DefinitionReference Reference, ApplicationDefinition Definition, string Name, ApplicationSettings Settings);
 
     private static async Task<EnvironmentPlace?> PlaceAsync(Guid org, Guid id, Guid environment, PortalDb db, CancellationToken ct) =>
         await LatestDefinition(org, id, db, ct) is { } saved &&
         await db.ServiceEnvironments.Where(row => row.OrganizationId == org && row.Id == environment).Select(row => row.Name).SingleOrDefaultAsync(ct) is { } name
-            ? new(saved.Definition, name, (await LoadSettings(org, id, environment, null, db, ct))?.Settings ?? ApplicationSettings.Empty) : null;
+            ? new(saved.Reference, saved.Definition, name, (await LoadSettings(org, id, environment, null, db, ct))?.Settings ?? ApplicationSettings.Empty) : null;
 
     private static readonly string AnyDigest = "sha256:" + new string('0', 64);
 

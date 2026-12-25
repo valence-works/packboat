@@ -152,6 +152,8 @@ public sealed class ApplicationFileTests
     [InlineData("prefix: ORDERS_}", "prefix: ORDERS_", "Line 24: This isn’t valid YAML.")]
     [InlineData("prefix: ORDERS_", "prefix: ", "Line 24: Fill in a value here.")]
     [InlineData("prefix: ORDERS_", "prefix: ORDERS_, connection: a b", "Line 24: “a b” can’t be the name of a setting.")]
+    [InlineData("Release: 1.10", "Release: \"\\Uffffffff\"", "Line 10: This isn’t valid YAML.")]
+    [InlineData("Release: 1.10", "Release: !<> 1", "Line 10: This isn’t valid YAML.")]
     [InlineData("health: /health", "health: ~", "Line 7: Fill in a value here.")]
     public void A_mistake_is_refused_with_its_line(string before, string after, string message)
     {

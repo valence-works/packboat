@@ -1,9 +1,34 @@
 import assert from 'node:assert/strict'
 import {readFile,writeFile} from 'node:fs/promises'
 import {resolve} from 'node:path'
+import {fileURLToPath} from 'node:url'
+
+// What someone filled in for a deployment stays with the same image of the same service, and is never dropped silently.
+async function proveReplacement() {
+  const {createServer}=await import('../src/Web/node_modules/vite/dist/node/index.js')
+  const vite=await createServer({root:fileURLToPath(new URL('../src/Web/',import.meta.url)),configFile:false,appType:'custom',logLevel:'error',
+    optimizeDeps:{noDiscovery:true},server:{middlewareMode:true,hmr:false,ws:false}})
+  try {
+    const {describe,replaceDesign,restore}=await vite.ssrLoadModule('/src/runtime/definitions.ts')
+    const sources={sources:[],databaseProviders:[]}
+    const pin=registry=>({registry,repository:'acme/web',digest:'sha256:'+'a'.repeat(64)})
+    const design=(name,registry)=>({name:'Shop',resources:[],connections:[],services:[{name,image:pin(registry),tag:'1',
+      settings:[{name:'API_KEY',secret:true,value:null}],port:null,path:null,readiness:null,mount:null,user:null,restart:'always'}]})
+    const before=restore(design('web','ghcr.io'),sources).rows
+    before[0].variables[0].value='typed'
+    before[0].info={source:{registry:'ghcr.io',repository:'acme/web',sourceDigest:pin('').digest,reference:'1'}}
+    const kept=replaceDesign(design('web','ghcr.io'),sources,before)
+    assert.deepEqual([kept.rows[0].variables[0].value,kept.cleared],['typed',{changed:[],gone:[]}])
+    const mirror=replaceDesign(design('web','registry.acme.com'),sources,before)
+    assert.equal(describe('Shop',mirror.rows,[]).services[0].image.registry,'registry.acme.com')
+    assert.deepEqual([mirror.rows[0].variables[0].value,mirror.cleared],['',{changed:['web'],gone:[]}])
+    assert.deepEqual(replaceDesign(design('front','ghcr.io'),sources,before).cleared,{changed:[],gone:['web']})
+  } finally {await vite.close()}
+}
 
 // Write an application as YAML, see it on the canvas, and save from either side.
 export async function proveFile({page,other,org,portalUrl,root,post,directory,image,digest,screen}) {
+  await proveReplacement()
   const button=name=>page.getByRole('button',{name,exact:true})
   const code=page.getByLabel('Application file',{exact:true})
   const block=name=>page.locator('.pc-node').filter({hasText:name})
@@ -90,6 +115,15 @@ needs:
   assert.deepEqual(await lines(),['-       RELEASE: 1.10','+       RELEASE: 1.20'])
   await screen('code-difference')
   await button('Save mine after version 2').click()
+  // Going back to version 1 is a change too now, because it would undo version 2.
+  const merged=await code.inputValue()
+  await code.fill(pinned)
+  await button('Canvas').click()
+  await block('cache').waitFor()
+  assert.ok(await button('Save new version').isEnabled())
+  await button('Code').click()
+  await code.waitFor()
+  await code.fill(merged)
   await button('Save new version').click()
   await page.getByText('Saved version 3',{exact:true}).waitFor()
   await difference.waitFor({state:'detached'})
@@ -103,6 +137,15 @@ needs:
   await button('Code').click()
   await code.waitFor()
   assert.match(await code.inputValue(),/port: 6380/)
+  // A file that can't be read doesn't hold the canvas hostage.
+  await code.fill('services: [')
+  await button('Canvas').click()
+  await alert('This isn’t valid YAML.').waitFor()
+  await button('Discard file changes').click()
+  await block('cache').click()
+  assert.equal(await page.getByLabel('Container port',{exact:true}).inputValue(),'6380')
+  await button('Code').click()
+  await code.waitFor()
   await page.setViewportSize({width:390,height:844})
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'The code view overflows on a phone')
   await screen('code-narrow')
