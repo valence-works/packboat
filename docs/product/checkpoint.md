@@ -58,7 +58,7 @@ The .NET tests run the rollout against a simulated Container Apps service, and `
 
 ## Azure environments · step 1 of 4 for composed applications on Azure
 
-An organization owner can create an environment in Azure from **Environments → Create in Azure**. Pulumi shows what it will create, the owner approves that plan, and Packboat records the environment under its name. A failed attempt can be repeated and continues with what exists. [Decision 0020](decisions/0020-azure-environments.md) records who owns what.
+An organization owner can create an environment in Azure from **Environments → Create in Azure**. Pulumi shows what it will create, the owner approves that plan, and Packboat records the environment under its name. A failed attempt can be repeated and continues with what exists. The card of the environment shows its address and what it offers; a list above the cards holds only plans to approve, work in progress and failures. [Decision 0020](decisions/0020-azure-environments.md) records who owns what.
 
 The .NET tests run the real Pulumi program against a simulated Azure. `npm --prefix src/Web run test:e2e -- Sqlite --azure-environment` runs the owner's journey. On 25 December 2026 an environment was created in a real subscription, stopped halfway and finished, and a second run changed nothing. Azure bills a load balancer and a public IP address for it.
 

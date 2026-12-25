@@ -125,7 +125,7 @@ An owner first creates an environment under **Environments → Create in Azure**
 
 A service with a folder for stored files keeps them in Azure Files, apart from its versions. Packboat makes a snapshot before every update and rollback. You restore one in the Azure portal, because rolling back a version doesn't bring back older files.
 
-A service that needs PostgreSQL gets its own database when the environment has a PostgreSQL server. An owner chooses that when creating the environment, or later with **Add PostgreSQL**. Packboat makes the password itself. [How databases work in Azure](product/decisions/0022-azure-postgresql.md)
+A service that needs PostgreSQL gets its own database when the environment has a PostgreSQL server. An owner chooses that when creating the environment, or later with **Add PostgreSQL** on the card of the environment. Packboat makes the password itself. [How databases work in Azure](product/decisions/0022-azure-postgresql.md)
 
 Every service runs all the time, as one copy with 0.5 cores and 1 GB of memory. Choose more under **Applications → Environment values → Copies and size in Azure**, separately for each environment, and deploy to apply it. The review shows what Azure will charge for. During an update the old and new copies run next to each other, so for a few minutes you pay for both.
 

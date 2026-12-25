@@ -9,7 +9,7 @@
 .env-actions button[aria-disabled=true] { opacity:.6;cursor:not-allowed; }
 .env-toolbar { border-block:1px solid var(--pb-line);padding:10px 0; }
 .env-toolbar label { display:grid;flex:0 1 200px;gap:5px;min-width:0;font-size:.81rem;font-weight:650; }
-.env-toolbar :is(input,select) { width:100%;min-width:0;background:var(--pb-panel);color:var(--pb-ink);border-color:var(--pb-control-line); }
+.env-toolbar :is(input,select) { width:100%;min-height:36px;padding-block:6px;min-width:0;background:var(--pb-panel);color:var(--pb-ink);border-color:var(--pb-control-line); }
 .env-view { display:flex;gap:4px; }
 .env-view button { min-width:62px; }
 .env-view button[aria-pressed=true] { border-color:var(--pb-teal);background:var(--pb-selected);font-weight:700; }
@@ -18,7 +18,9 @@
 .env-result small { margin-inline-start:auto; }
 .env-directory:has(.env-inspector) { grid-template-columns:minmax(0,1fr) clamp(244px,24%,330px);align-items:start; }
 .env-cards { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(224px,100%),1fr));gap:12px;margin:0;padding:0;list-style:none; }
-.env-card { display:grid;align-content:space-between;justify-items:start;gap:14px;min-width:0; }
+.env-card { display:flex;flex-direction:column;align-items:flex-start;gap:14px;min-width:0; }
+.env-card .env-card-actions { margin-top:auto; }
+.env-table-azure { display:grid;justify-items:start;gap:6px;min-width:0; }
 .env-card[data-selected] { border-color:var(--pb-teal);box-shadow:inset 0 0 0 1px var(--pb-teal); }
 .env-card-title,.env-cell { display:flex;align-items:center;gap:10px;min-width:0; }
 .env-card-title h2,.env-card .secondary,.env-cell a { overflow-wrap:anywhere; }
@@ -26,6 +28,8 @@
 .env-card dl { display:grid;grid-template-columns:1fr 1fr;width:100%;margin:0;gap:9px 10px; }
 .env-card dt { font-size:.78rem;color:var(--pb-muted); }
 .env-azure { display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;overflow-wrap:anywhere; }
+.env-news { padding:10px 14px;border-radius:8px;background:var(--pb-success-bg);color:var(--pb-success);font-weight:650;overflow-wrap:anywhere; }
+.env-domain { color:var(--pb-muted);font-size:.86rem;overflow-wrap:anywhere; }
 .env-card dd { margin:2px 0 0;font-weight:680; }
 .env-observation { grid-column:1/-1; }
 .env-table { width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;border:1px solid var(--pb-line);border-radius:8px;background:var(--pb-panel); }
