@@ -62,7 +62,7 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   await body(await post(owner, `${root}/applications/definitions/${v1.id}/settings/${older}`, { previous: 0,
     values: [{ service: 'web', name: 'GREETING', value: 'Hello' }] }))
   assert.match((await body(await post(owner, azure + '/review', { version: v2, environmentId: older }), 400)).error, /created before Packboat had file storage/)
-  assert.match((await body(await post(owner, azure + '/review', { version: await save(stored(shop())), environmentId: older }), 400)).error, /has no server for it/)
+  assert.match((await body(await post(owner, azure + '/review', { version: await save(stored(shop())), environmentId: older }), 400)).error, /created before Packboat had databases/)
   await refused(await save(shop([], { user: '1000' })), /sets a user/)
   await refused(await save(shop([], { image: pins.arm64 })), /Linux AMD64 build of web/)
   assert.equal((await post(outsider, azure + '/review', { version: v1, environmentId: production })).status(), 404)
