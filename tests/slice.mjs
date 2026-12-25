@@ -553,7 +553,15 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     const { proveAzureEnvironment } = await import('./azure-environment.mjs')
     await proveAzureEnvironment({ owner, outsider: contoso, org: owner.project.organizationId, portalUrl, directory, fixture, until })
     const { proveAzureApplications } = await import('./azure-applications.mjs')
-    await proveAzureApplications({ owner, outsider: contoso, org: owner.project.organizationId, portalUrl, directory, fixture, until, docker, localImages })
+    const org = owner.project.organizationId
+    const invitation = await command(owner, `/api/orgs/${org}/invitations`, { email: 'pilot-dev@example.invalid' })
+    const reader = await login('pilot-dev')
+    assert.equal((await command(reader, redeemPath, { token: (await invitation.json()).token })).status(), 200)
+    const access = `${portalUrl}/api/orgs/${org}/access`
+    const member = (await (await owner.context.request.get(access)).json()).members.find(row => row.email === 'pilot-dev@example.invalid')
+    assert.equal((await owner.context.request.put(`${access}/members/${member.id}`, { headers: { 'X-CSRF': owner.csrfToken },
+      data: { role: 'Developer', revision: member.revision, canBuild: false, canPublish: false } })).status(), 200)
+    await proveAzureApplications({ owner, outsider: contoso, reader, org, portalUrl, directory, fixture, until, docker, localImages })
     break qualification
   }
   if (designPilot) {

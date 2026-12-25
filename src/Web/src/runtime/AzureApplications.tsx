@@ -76,12 +76,15 @@ export default function AzureApplications({ organization, token, route, navigate
     void read()
     return () => { abort.abort(); clearTimeout(timer) }
   }, [url, refresh])
+  // Only people who may deploy can read the saved versions.
+  const canManage = data?.canManage
   useEffect(() => {
+    if (!canManage) return
     const abort = new AbortController()
     request<Version[]>(root + '/applications/definitions', { signal: abort.signal }).then(setVersions)
       .catch(reason => { if (!abort.signal.aborted) setError(text(reason)) })
     return () => abort.abort()
-  }, [root])
+  }, [root, canManage])
   const step = review ? 'review' : choice ? 'choose' : 'list'
   const shown = useRef(step)
   useEffect(() => {
@@ -127,7 +130,7 @@ export default function AzureApplications({ organization, token, route, navigate
       {data?.canManage && !!data.environments.length && !choice && <button className="primary" onClick={() => { setError(''); setConfirm(undefined); setChoice({ version: '', environment: '' }) }}>Deploy a version</button>}
     </header>
     {[error, readError].filter(Boolean).map(message => <p className="notice" role="alert" key={message}>{message}</p>)}
-    {!data || !versions ? !readError && !error && <p role="status">Loading applications…</p>
+    {!data || data.canManage && !versions ? !readError && !error && <p role="status">Loading applications…</p>
       : !data.environments.length && !data.applications.length ? <EmptyState title="No environment in Azure yet" icon="environment"
         action={<WorkspaceLink className="secondary" route={{ view: 'environments', organization: organization.id }} navigate={navigate}>Open Environments</WorkspaceLink>}>
         A workspace owner creates one first. Applications run inside an environment.</EmptyState>
@@ -166,7 +169,7 @@ export default function AzureApplications({ organization, token, route, navigate
           <button type="button" className="secondary" disabled={pending} onClick={() => { setReview(undefined); setError('') }}>Back</button>
         </div>
       </form>
-      : choice ? <form className="pa-form" onSubmit={event => { event.preventDefault(); check(choice) }}>
+      : choice && versions ? <form className="pa-form" onSubmit={event => { event.preventDefault(); check(choice) }}>
         <Panel className="pa-detail">
           <h2 tabIndex={-1} ref={focus}>Deploy a version</h2>
           <div className="ws-fields">

@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
 /** Deploys, updates, rolls back and removes an application in Azure. The provider is a fixture; tests/Packboat.Tests runs the real rollout. */
-export async function proveAzureApplications({ owner, outsider, org, portalUrl, directory, fixture, until, docker, localImages }) {
+export async function proveAzureApplications({ owner, outsider, reader, org, portalUrl, directory, fixture, until, docker, localImages }) {
   const { page, context, csrfToken } = owner
   const root = `${portalUrl}/api/orgs/${org}/runtime`
   const azure = root + '/azure-applications'
@@ -103,6 +103,16 @@ export async function proveAzureApplications({ owner, outsider, org, portalUrl, 
   const address = await card('Production').getByRole('link').getAttribute('href')
   assert.match(address, /^https:\/\/shop-web-[a-z0-9-]+\.fixture\.westus\.azurecontainerapps\.io\/$/)
   await screen('deployed')
+
+  // Somebody who may not deploy sees the application and can't change it.
+  const { release: running } = await deployed()
+  const change = `${azure}/${production}/${v1.id}`
+  for (const [path, data] of [[azure + '/review', { version: v1, environmentId: production }], [azure, { ticket: 'none' }],
+    [change + '/rollback', { release: running }], [change + '/remove', { release: running }]])
+    assert.equal((await post(reader, path, data)).status(), 403, path)
+  await reader.page.goto(`${portalUrl}/?view=applications&organization=${org}&application=azure`)
+  await reader.page.getByRole('article', { name: 'Shop in Production' }).getByRole('link').waitFor()
+  assert.equal(await reader.page.getByRole('button', { name: /Update|Remove|Deploy/ }).count(), 0)
 
   // The worker gets addresses and references, never a secret value.
   const [first] = await sent()

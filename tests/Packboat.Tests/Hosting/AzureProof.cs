@@ -93,6 +93,9 @@ public sealed class AzureApplicationProof(ITestOutputHelper output) : AzureProof
         var (first, second) = (await ReleaseAsync("first"), await ReleaseAsync("second"));
         try
         {
+            // A first version that fails opens nothing and is no reason to refuse the next one.
+            var failed = await Assert.ThrowsAsync<CloudOperationException>(async () => await RunAsync(AzureApplicationAction.Deploy, Broken(await ReleaseAsync("failed")), null));
+            output.WriteLine(failed.Message);
             var address = (await RunAsync(AzureApplicationAction.Deploy, first, null)).Address!;
             await ExpectAsync(address, "first");
             // The site reaches the internal service over HTTP and the cache over TCP.
@@ -107,8 +110,7 @@ public sealed class AzureApplicationProof(ITestOutputHelper output) : AzureProof
             var visitors = VisitAsync(address, visiting.Token);
             await RunAsync(AzureApplicationAction.Deploy, second, first);
             await ExpectAsync(address, "second");
-            var broken = await ReleaseAsync("broken");
-            broken = broken with { Services = [.. broken.Services.Select(service => service.Public ? service with { Readiness = "/status/500" } : service)] };
+            var broken = Broken(await ReleaseAsync("broken"));
             var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, broken, second));
             output.WriteLine(error.Message);
             await ExpectAsync(address, "second");
@@ -125,6 +127,9 @@ public sealed class AzureApplicationProof(ITestOutputHelper output) : AzureProof
         finally { await RunAsync(AzureApplicationAction.Remove, null, first); }
         Assert.Empty((await RunAsync(AzureApplicationAction.Remove, null, first)).Services);
     }
+
+    private static AzureRelease Broken(AzureRelease release) =>
+        release with { Services = [.. release.Services.Select(service => service.Public ? service with { Readiness = "/status/500" } : service)] };
 
     private async Task<AzureRelease> ReleaseAsync(string message)
     {
