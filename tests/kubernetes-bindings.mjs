@@ -105,9 +105,8 @@ export async function proveKubernetesBindings({kubernetes:k,page,open,screen,sub
   const deploy=async(saved,g,docker,ui=false)=>{
     let plan,receipt
     if(ui){
-      await open('applications','version-'+saved.reference.id+'-'+saved.reference.version)
-      await combo('Deployment target').selectOption('kubernetes')
-      await button('documents · server').press('Enter')
+      await open('applications','deploy-'+saved.reference.id+'-'+saved.reference.version)
+      await page.getByRole('radio',{name:/^Kubernetes/}).check()
       await combo('Database access').selectOption(g.id)
       await combo('Database access').focus()
       await screen('namespace-assignment')
@@ -171,15 +170,15 @@ export async function proveKubernetesBindings({kubernetes:k,page,open,screen,sub
   assert.deepEqual(notes(second),['after change',marker])
   assert.deepEqual(notes(third),['private'])
   // Saving a new version cannot carry an operator grant across the version boundary.
-  await open('applications','version-'+customer.reference.id+'-1')
-  await combo('Deployment target').selectOption('kubernetes')
-  await button('documents · server').press('Enter')
+  await open('applications','deploy-'+customer.reference.id+'-1')
+  await page.getByRole('radio',{name:/^Kubernetes/}).check()
   await combo('Database access').selectOption(isolated.id)
+  await page.getByRole('link',{name:'Design',exact:true}).click()
   await page.getByLabel('Application name',{exact:true}).fill('Customer Portal next')
   const newer=await submit('Save new version','/definitions')
   assert.equal(newer.reference.version,2)
   assert.ok(!JSON.stringify(newer).includes(isolated.id))
-  await button('documents · server').waitFor()
+  await page.getByRole('link',{name:'Deploy',exact:true}).click()
   await page.getByText(/No compatible grant/).waitFor()
   assert.equal(await combo('Database access').inputValue(),'')
   assert.deepEqual(notes(third),['private'])

@@ -100,7 +100,7 @@ export async function proveCanvas({page,other,csrf,org,project,portalUrl,directo
   const moved=await box('store')
   assert.deepEqual([moved.x-dragged.x,moved.y-dragged.y],[16,16])
   write=saved()
-  await page.getByRole('link',{name:'← Design'}).click()
+  await page.getByRole('link',{name:'← Applications'}).click()
   assert.equal((await write).status(),204)
   await page.goBack()
   await block('store').waitFor()

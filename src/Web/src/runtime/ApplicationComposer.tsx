@@ -1,3 +1,4 @@
+import { DestinationPicker } from './Destination'
 import { useEffect, useRef, useState } from 'react'
 import { request } from '../api'
 import { EntityIcon, Panel } from '../design/Primitives'
@@ -433,8 +434,19 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
         variables:d.variables.map(v=>v.grant?{...v,grant:undefined,pin:undefined}:v)})))
       setName(definition.name)
       onSaved?.(next)
+      return next.reference
     } catch (reason) {setError(message(reason))}
     finally {setSaving(false)}
+  }
+  // Deploying always starts from a saved version, so what runs can be found and repeated.
+  async function deploy() {
+    const unresolved = needs.find(pending)
+    if (unresolved) {
+      choose(needKey(unresolved))
+      return setError('Connect '+unresolved.row.service+' to '+unresolved.need.name+' before deploying.')
+    }
+    const reference = saved && !changed ? saved.reference : await save()
+    if (reference) onSetup?.(reference)
   }
   async function submit() {
     setBusy(true); setError('')
@@ -486,8 +498,12 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
     finally { setBusy(false) }
   }
   const cancel = () => select(base?.id)
+  // Running services and one-off images have no version to deploy from.
+  const versioned = reusable && !!onSetup && !designOnly && !deploymentOnly && (canvas || !!saved)
   const actions = <div className="pa-actions">
-    {!designOnly && <button className="primary" type="button" disabled={busy || !!deploymentOnly && !review && (!!missing.length || needs.some(pending)) || !!confirmRecovery && !keepRunning || selected === 'resource' || !!editing || !!base && services.length === base.members.length}
+    {versioned && <button className="primary" type="button" disabled={saving || inspecting || selected === 'resource' || !!editing}
+      onClick={()=>void deploy()}>Deploy…</button>}
+    {!designOnly && !versioned && <button className="primary" type="button" disabled={busy || !!deploymentOnly && !review && (!!missing.length || needs.some(pending)) || !!confirmRecovery && !keepRunning || selected === 'resource' || !!editing || !!base && services.length === base.members.length}
       onClick={submit}>{busy ? review ? 'Deploying…' : 'Reviewing…' : review ? 'Deploy application' : 'Review deployment'}</button>}
     {reusable && !deploymentOnly && !review && <button className={designOnly ? 'primary' : 'secondary'} type="button" disabled={saving || busy || selected === 'resource' || !!editing || !!saved && !changed}
       onClick={save}>{saving ? 'Saving…' : saved ? 'Save new version' : 'Save version'}</button>}
@@ -497,18 +513,6 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
   if (review) return <Panel className="pc-review"><ReviewPlan app={review.application} target={review.target ?? sources.target} readiness={review.readiness}/>
     {error && <p role="alert" className="notice">{error}</p>}{actions}</Panel>
   if (!sources.sources.length) return <Panel title="No authorized image sources"><p>Connect an image registry for this workspace.</p><button className="secondary" onClick={cancel}>Back</button></Panel>
-  const targetFields = <>
-      {saved && targets.length > 1 ? <label>Deployment target<select className="field" value={target} onChange={e=>changeDestination(e.target.value,'')}>{targets.map(t=><option key={t.id} value={t.id}
-        disabled={t.id==='kubernetes' && services.some(d=>d.mount)}>{t.name}</option>)}</select></label>
-        : !designOnly && <span className="pc-target"><EntityIcon kind="target" size={24}/>{sources.target}</span>}
-      {saved && environments.length>0 && <label>Environment<select className="field" value={environmentId}
-        onChange={e=>changeDestination(target,e.target.value)}>
-        <option value="">Local · workspace default</option>
-        {environments.map(e=><option key={e.id} value={e.id} disabled={!e.compatible || !owner && !e.assigned}>
-          {e.name}{!e.compatible ? ' · different engine' : !owner && !e.assigned ? ' · owner setup required' : ''}
-        </option>)}
-      </select></label>}
-  </>
   const targetNotes = <>
       {saved && (targets.length>1 || environments.length>0) && <small>Changing the destination clears deployment secrets, storage and server choices.</small>}
       {environment && <small>Services share a private network in {environment.name}. {environment.assigned ? '' : 'Review the first Docker association before deploying.'}</small>}
@@ -525,10 +529,9 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
     const inputs=services.filter(d=>d.resourceKind || d.mount || d.variables.some(v=>v.secret))
     return <fieldset className="pa-setup" disabled={busy}>
       <div className="pc-fields">
-        <Panel title="Destination" className="pc-fields">
-          <div className="pc-two">{targetFields}</div>
-          {targetNotes}
-        </Panel>
+        <DestinationPicker targets={targets} fallback={sources.target} target={target} environment={environmentId} owner={owner}
+          storage={services.some(d=>d.mount)} choose={changeDestination}/>
+        <div className="pc-fields pd-notes">{targetNotes}</div>
         {inputs.length>0 && <Panel className="pc-fields" title="Deployment inputs">
           <small>These choices stay with this deployment. The saved version stays unchanged.</small>
           <PasswordSetup rows={services} edges={edges} catalog={catalog} update={setServices}/>
@@ -544,11 +547,12 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
         {error && <p role="alert" className="notice">{error}</p>}
         {actions}
       </div>
-      <Panel className="pc-fields pa-pin">
-        <div className="pa-version-title"><EntityIcon kind="blueprint" size={38}/>
-          <div><h2>{saved.definition.name}</h2><small>Saved version {saved.reference.version}</small></div>
-        </div>
-        <div>{compositionSize(services)} · {pairs} connection{pairs===1?'':'s'}</div>
+      <Panel className="pc-fields pa-pin" title="What will happen">
+        <small>Version {saved.reference.version} · {compositionSize(services)} · {pairs} connection{pairs===1?'':'s'}</small>
+        <ul className="pd-plan">{nodes.map(n=>{
+          const shared=!!ids.get(n.id)?.launchId
+          return <li key={n.id}><EntityIcon kind={n.kind} size={28}/><span>{n.name}</span><b>{shared ? 'Shared' : 'New'}</b></li>
+        })}</ul>
         <details><summary>Services and images</summary>
           {saved.definition.services.map(s=><div className="pa-pinned" key={s.name}><strong>{s.name}</strong>
             <code>{s.image.registry}/{s.image.repository}@{s.image.digest}</code></div>)}
@@ -565,20 +569,14 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
   return <fieldset className="pc-compose" disabled={busy || saving || inspecting}>
     <div className="pa-row pc-top">
       <label>Application name<input className="field" placeholder={services[0]?.service || 'Defaults to service name'} disabled={!!base} value={name} onChange={e => setName(e.target.value)}/></label>
-      {targetFields}
+      {!versioned && !designOnly && <span className="pc-target"><EntityIcon kind="target" size={24}/>{sources.target}</span>}
       {canvas && actions}
     </div>
     {reusable && <div className="pc-version">
-      {targetNotes}
       {saved && <strong role="status">{changed ? 'Editing version ' : 'Saved version '}{saved.reference.version}</strong>}
       <small>{designOnly ? 'Versions include ordinary settings. Supply secret values and storage when you deploy.' :
-        changed ? 'Save a new version to review your changes. Running deployments stay unchanged.' :
-        'Versions include ordinary settings. Secret values, servers and volume names stay with this deployment.'}</small>
-      {saved && !changed && !designOnly && onSetup && <button className="pc-text" type="button" disabled={selected==='resource' || !!editing}
-        onClick={()=>{setError('');onSetup(saved.reference)}}>Set up deployment</button>}
-      {saved && !designOnly && !!missing.length && <div className="pa-actions"><small>Still needed</small>
-        {missing.map(item => <button type="button" key={item.label} className="pc-text" onClick={()=>choose(item.key)}>{item.label}</button>)}
-      </div>}
+        changed ? 'Deploying saves a new version first. Running deployments stay unchanged.' :
+        'Versions include ordinary settings. Secret values, servers and volume names stay with each deployment.'}</small>
     </div>}
     {error && !(canvas && activeNeed) && <p role="alert" className="notice">{error}</p>}
     {canvas ? <div className="pc-flex" data-inspecting={!!selected || undefined}>

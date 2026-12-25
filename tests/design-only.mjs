@@ -67,10 +67,10 @@ COPY Dockerfile /
   const screen=name=>page.screenshot({path:resolve(directory,'design-'+name+'.png'),fullPage:true})
   await page.setViewportSize({width:1366,height:900})
   await page.goto(portalUrl+'/?view=applications&organization='+org)
-  await link('Compose application').waitFor()
+  await link('New application').waitFor()
   assert.equal(await page.getByText('Local Docker is unavailable').count(),0)
   assert.equal(await page.getByRole('link',{name:/Group services|Deploy an image/}).count(),0)
-  await link('Compose application').press('Enter')
+  await link('New application').press('Enter')
   await button('+ Add image').click()
   await choice('Registry').selectOption('local')
   await field('Image').fill('notes:amd64')
@@ -105,37 +105,38 @@ COPY Dockerfile /
   await field('Application name').fill('Harbor notes two')
   await button('Save new version').click()
   await page.getByText('Saved version 2',{exact:true}).waitFor()
-  await page.getByRole('link',{name:'← Design'}).click()
-  await page.getByText('Harbor notes two · v2',{exact:true}).waitFor()
+  await link('← Applications').click()
+  await link('Harbor notes two').waitFor()
   assert.equal(await page.getByRole('link',{name:/^Deploy v/}).count(),0)
   await screen('saved')
 
-  const tasks=page.getByRole('navigation',{name:'Application tasks'})
-  await tasks.getByRole('link',{name:'Deploy'}).click()
-  await page.getByRole('region',{name:'Deployment targets'}).getByRole('link').click()
+  await link('Harbor notes two').click()
+  const views=page.getByRole('navigation',{name:'Application views'})
+  await views.getByRole('link',{name:'Deploy'}).click()
+  await link('Open web server').click()
   await page.getByRole('heading',{name:'Web server',exact:true}).waitFor()
   await page.goBack()
   for(const width of [390,1366]) {
     await page.setViewportSize({width,height:844})
-    for(const view of ['design','deploy','version-'+saved.id+'-2']) {
+    for(const view of ['design','deploy-'+saved.id+'-2','version-'+saved.id+'-2']) {
       await page.goto(portalUrl+'/?view=applications&organization='+org+'&application='+view)
-      await (view.startsWith('version') ? page.getByText('Saved version 2',{exact:true}) : tasks).waitFor()
+      await (view.startsWith('version') ? page.getByText('Saved version 2',{exact:true}) : view==='design' ? link('Harbor notes two') : views).waitFor()
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),view+' overflows at '+width)
-      if(width===390) await screen('narrow-'+(view.startsWith('version')?'version':view))
+      if(width===390) await screen('narrow-'+view.split('-')[0])
     }
   }
   // Pages that need a runner explain it instead of failing.
-  await page.goto(portalUrl+'/?view=applications&organization='+org+'&application=deploy-'+saved.id+'-2')
+  await page.goto(portalUrl+'/?view=applications&organization='+org+'&application=image')
   await page.getByText('This page needs a local runner.',{exact:false}).waitFor()
 
   await proveCanvas({page,other,csrf:owner.csrfToken,org,project:owner.project,portalUrl,directory,docker,localImages,publish,
     registry:source.registry,image:source.registry+'/'+source.namespace+'/notes:amd64'})
 
   await withoutServer()
-  await page.goto(portalUrl+'/?view=applications&organization='+org+'&application=deploy')
+  await page.goto(portalUrl+'/?view=applications&organization='+org+'&application=deploy-'+saved.id+'-2')
   await page.getByText('No deployment target connected').waitFor()
   await screen('no-target')
-  await link('Back to Design').click()
-  await page.getByText('Harbor notes two · v2',{exact:true}).waitFor()
+  await views.getByRole('link',{name:'Design'}).click()
+  await page.getByText('Saved version 2',{exact:true}).waitFor()
   console.log('Composed, saved, reopened and revised an application with no runner; deployment points to the web server')
 }

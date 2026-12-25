@@ -77,9 +77,8 @@ export async function proveConnectionChange({ owner, reader, other, portalUrl, r
         }
         const readOnly=portalUrl+'/?'+new URLSearchParams({view:'applications',organization:org})
         await reader.page.goto(readOnly)
-        await reader.page.getByRole('heading',{name:'Application deployments'}).waitFor()
-        assert.equal(await reader.page.getByRole('navigation',{name:'Application tasks'}).count(),0)
-        assert.equal(await reader.page.getByRole('link',{name:'Choose what to deploy'}).count(),0)
+        await reader.page.getByRole('heading',{name:'Applications',exact:true}).waitFor()
+        assert.equal(await reader.page.getByRole('link',{name:'New application'}).count(),0)
         await reader.page.goto(readOnly+'&application=compose')
         await reader.page.getByText('Deployment access required',{exact:true}).waitFor()
         await reader.page.goto(list + '&placement=' + placement)
@@ -110,16 +109,12 @@ export async function proveConnectionChange({ owner, reader, other, portalUrl, r
       if (name==='Staging') {
         const applications=portalUrl+'/?'+new URLSearchParams({view:'applications',organization:org})
         await page.goto(applications)
-        await page.getByRole('navigation',{name:'Application tasks'}).waitFor()
-        const tasks=page.getByRole('navigation',{name:'Application tasks'})
-        await tasks.getByRole('link',{name:'Operate',exact:true}).press('Enter')
         await page.getByRole('link',{name:'Purchase approvals · Development',exact:true}).waitFor()
         await snapshot('application-tasks')
         await page.setViewportSize({width:360,height:800})
         await snapshot('tasks-mobile')
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth))
         await page.setViewportSize({width:1440,height:900})
-        await tasks.getByRole('link',{name:'Deploy',exact:true}).press('Enter')
         await page.getByRole('link',{name:'Import requirements'}).press('Enter')
         const inspect=async path=>{
           const response=page.waitForResponse(r=>r.url().endsWith('/applications/requirements'))

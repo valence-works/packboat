@@ -26,8 +26,9 @@ export async function proveSavedResource({page,org,root,portalUrl,resource,direc
   const path = '/definitions/'+v1.reference.id+'/1'
   await page.getByText('Saved version 1',{exact:true}).waitFor()
   await page.reload()
-  await button('Review deployment').click()
-  await page.getByText('Complete the deployment inputs before review.').waitFor()
+  await button('Deploy…').click()
+  await page.getByText('documents · server',{exact:true}).waitFor()
+  assert.ok(await button('Review deployment').isDisabled())
   const empty = await post('/applications'+path+'/review',{secrets:[],resources:[],storage:[]})
   assert.equal(empty.status(),400)
   assert.equal((await read('/applications')).length,1)
@@ -62,7 +63,7 @@ export async function proveSavedResource({page,org,root,portalUrl,resource,direc
       assert.deepEqual((await result.json()).rows.map(n=>n.text),[note])
     }
     await verifyNote()
-    await page.getByRole('link',{name:'From version 1',exact:true}).click()
+    await page.getByRole('link',{name:'Version 1',exact:true}).click()
     await field('Application name').fill('Harbor Notes updated')
     const v2 = await submit('Save new version','/definitions')
     assert.deepEqual(v2.reference,{id:v1.reference.id,version:2})
