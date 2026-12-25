@@ -132,8 +132,8 @@ public sealed class AzureApplicationProof(ITestOutputHelper output) : AzureProof
         var api = new AzureService("api", App("api"), "docker.io/stefanprodan/podinfo:6.7.1", 9898, true, "/readyz", false, [], []);
         var cache = new AzureService("cache", App("cache"), "docker.io/library/redis:7-alpine", 6379, false, null, false, [], []);
         string To(AzureService provider, string format) => AzureApplication.Address(new("web", provider.Name, "X", format, provider.Port), provider, environment.Domain);
-        var secret = await new AzureSecrets(Http).WriteAsync(environment, AzureApplication.SecretName(definition, "web", "PODINFO_UI_MESSAGE"),
-            message, Authentication.Credential(Connection), Stop);
+        var secret = await new AzureApplicationAccess(Http, Authentication).WriteSecretAsync(Connection, environment,
+            AzureApplication.SecretName(definition, "web", "PODINFO_UI_MESSAGE"), message, Stop);
         return new(Guid.NewGuid(), new(definition, 1), "Proof", null, [api, cache,
             new("web", App("web"), "docker.io/stefanprodan/podinfo:6.7.1", 9898, true, "/readyz", true,
                 [new("PODINFO_BACKEND_URL", To(api, "http") + "/echo"), new("PODINFO_CACHE_SERVER", To(cache, "tcp"))], [new("PODINFO_UI_MESSAGE", secret)])]);

@@ -1,0 +1,218 @@
+using System.Security.Cryptography;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Nuplane.Portal.Persistence;
+
+namespace Nuplane.Portal;
+
+/// <summary>Deploys saved versions to environments in Azure. The worker does the rollout; this reads and reviews.</summary>
+internal static partial class CloudEndpoints
+{
+    public static void MapAzureApplications(this RouteGroupBuilder runtime)
+    {
+        var azure = runtime.MapGroup("/azure-applications").AddEndpointFilter(NoStoreAsync).AddEndpointFilter((context, next) =>
+            HttpMethods.IsGet(context.HttpContext.Request.Method) || BerthEndpoints.CanManage(context.HttpContext) ? next(context) :
+                ValueTask.FromResult<object?>(Results.StatusCode(StatusCodes.Status403Forbidden)));
+        azure.MapGet("", ReadApplicationsAsync);
+        azure.MapPost("/review", ReviewApplicationAsync);
+        azure.MapPost("", DeployApplicationAsync);
+        azure.MapPost("/{environment:guid}/{definition:guid}/rollback", (Guid org, Guid environment, Guid definition, ExpectedRelease expected, HttpContext http,
+            CloudConnections connections, PortalDb db, TimeProvider clock, CancellationToken ct) =>
+            ChangeApplicationAsync(org, environment, definition, AzureApplicationAction.Rollback, expected, http, connections, db, clock, ct));
+        azure.MapPost("/{environment:guid}/{definition:guid}/remove", (Guid org, Guid environment, Guid definition, ExpectedRelease expected, HttpContext http,
+            CloudConnections connections, PortalDb db, TimeProvider clock, CancellationToken ct) =>
+            ChangeApplicationAsync(org, environment, definition, AzureApplicationAction.Remove, expected, http, connections, db, clock, ct));
+    }
+
+    private sealed record ExpectedRelease(Guid Release, bool Replace = false);
+    private sealed record ApplicationReview(DefinitionReference Version, Guid EnvironmentId, string? Site = null, bool Private = false, bool Replace = false);
+    private sealed record ApplicationSecret(string Service, string Name, string Value);
+    private sealed record DeployApplication(string Ticket, ApplicationSecret[]? Secrets = null);
+    private sealed record ReviewedApplication(AzureApplicationInput Input, AzureSecretSlot[] Secrets, Guid? Last);
+
+    /// <summary>What the operations of one application in one environment add up to.</summary>
+    private sealed record ApplicationState(AzureRelease? Current, AzureRelease? Previous, string? Address, AzureRelease? Known, CloudOperation? Last)
+    {
+        public static ApplicationState From(IEnumerable<CloudOperation> operations)
+        {
+            var rows = operations.OrderBy(row => row.RequestedUtc).ToArray();
+            if (rows.LastOrDefault() is not { } last) return new(null, null, null, null, null);
+            var latest = PortalJson.Decode<AzureApplicationInput>(last.Input);
+            var known = latest.Release ?? latest.Current;
+            if (Array.FindLast(rows, row => row.Status == CloudOperationStatus.Succeeded) is not { } done) return new(null, null, null, known, last);
+            var input = PortalJson.Decode<AzureApplicationInput>(done.Input);
+            return new(input.Release, input.Release is null ? null : input.Current, Progress(done)?.Address, known, last);
+        }
+        public static AzureApplicationProgress? Progress(CloudOperation row) => row.Result is null ? null : PortalJson.Decode<AzureApplicationProgress>(row.Result);
+        public bool Busy => Last?.ActiveTarget is not null;
+    }
+
+    private static async Task<IResult> ReadApplicationsAsync(Guid org, PortalDb db, HttpContext http, CloudConnections connections, CancellationToken ct)
+    {
+        var places = await PlacesAsync(org, db, connections, ct);
+        var operations = (await Operations(db, org, CloudOperationKind.Application).ToListAsync(ct)).ToLookup(row => row.Target);
+        return Results.Ok(new
+        {
+            CanManage = BerthEndpoints.CanManage(http),
+            Environments = places.Select(place => new { place.Id, place.Name, place.Azure.Domain }),
+            Applications = operations.Select(group => (Input: PortalJson.Decode<AzureApplicationInput>(group.First().Input), State: ApplicationState.From(group)))
+                // A removed application is gone, unless its removal still needs attention.
+                .Where(row => row.State.Current is not null || row.State.Last is { Status: not CloudOperationStatus.Succeeded })
+                .Select(row => new
+                {
+                    row.Input.DefinitionId, row.Input.EnvironmentId, row.Input.Name,
+                    Environment = places.Find(place => place.Id == row.Input.EnvironmentId)?.Name,
+                    Release = (row.State.Current ?? row.State.Known)?.Id, Current = Summary(row.State.Current), Previous = Summary(row.State.Previous), row.State.Address, row.State.Busy,
+                    Operation = Describe(row.State.Last!)
+                }).OrderBy(row => row.Name).ThenBy(row => row.Environment)
+        });
+
+        static object? Summary(AzureRelease? release) => release is null ? null : new
+        {
+            release.Id, release.Version, Settings = release.SettingsVersion,
+            Services = release.Services.Select(service => new { service.Name, service.App, service.Public })
+        };
+        static object Describe(CloudOperation row)
+        {
+            var input = PortalJson.Decode<AzureApplicationInput>(row.Input);
+            var progress = ApplicationState.Progress(row);
+            return new
+            {
+                row.Id, Action = input.Action.ToString(), input.Release?.Version, row.Actor, row.RequestedUtc, row.CompletedUtc, row.Error,
+                Status = row.Status switch { CloudOperationStatus.Succeeded => "Succeeded", CloudOperationStatus.Failed => "Failed", _ => "Running" },
+                Services = (progress?.Services ?? []).Select(service => new { service.Service, State = service.State.ToString(), service.Detail }), progress?.Changed
+            };
+        }
+    }
+
+    private sealed record Place(Guid Id, string Name, AzureEnvironment Azure, CloudConnection Connection);
+
+    /// <summary>Environments that Pulumi finished and whose cloud connection is still the approved one.</summary>
+    private static async Task<List<Place>> PlacesAsync(Guid org, PortalDb db, CloudConnections connections, CancellationToken ct)
+    {
+        var rows = await db.ServiceEnvironments.AsNoTracking().Where(row => row.OrganizationId == org && row.ExecutionTargetId != null).OrderBy(row => row.NameKey).ToListAsync(ct);
+        var created = (await Operations(db, org, CloudOperationKind.Environment).Where(row => row.Status == CloudOperationStatus.Succeeded).ToListAsync(ct))
+            .GroupBy(row => row.Target).ToDictionary(group => group.Key, group => group.First());
+        return [.. rows.Where(row => row.ExecutionTargetId == AzureEnvironment.TargetId(row.Id)).Select(row =>
+            created.GetValueOrDefault(Target(org, row.Id)) is { Result: { } result } job && connections.Find(org, job.ConnectionId) is { } connection &&
+            connection.ScopeHash == job.ScopeHash ? new Place(row.Id, row.Name, PortalJson.Decode<AzureEnvironment>(result), connection) : null).OfType<Place>()];
+    }
+
+    private static async Task<ApplicationState> StateAsync(PortalDb db, Guid org, Guid environment, Guid definition, CancellationToken ct)
+    {
+        var target = AzureApplication.Target(org, environment, definition);
+        return ApplicationState.From(await Operations(db, org, CloudOperationKind.Application).Where(row => row.Target == target).ToListAsync(ct));
+    }
+
+    private static async Task<IResult> ReviewApplicationAsync(Guid org, ApplicationReview request, HttpContext http, PortalDb db, CloudConnections connections,
+        OciRegistry registries, IAzureApplicationAccess azure, IConfiguration config, IDataProtectionProvider protection, CancellationToken ct)
+    {
+        if (request.Version is not { } version || await OciRuntimeEndpoints.LoadDefinition(org, version.Id, version.Version, db, ct) is not { } saved ||
+            (await PlacesAsync(org, db, connections, ct)).Find(place => place.Id == request.EnvironmentId) is not { } place) return Results.NotFound();
+        static IResult Invalid(string error) => Results.BadRequest(new { error });
+        var state = await StateAsync(db, org, place.Id, version.Id, ct);
+        if (state.Busy) return Conflict("A change to this application is still running. Wait until it is done.");
+        if (AzureReleasePlan.Problem(saved.Definition) is { } problem) return Invalid(problem);
+        var settings = await OciRuntimeEndpoints.LoadSettings(org, version.Id, place.Id, null, db, ct);
+        var resolved = (settings?.Settings ?? ApplicationSettings.Empty).Resolve(saved.Definition);
+        if (resolved.Missing is { Length: > 0 } missing) return Invalid($"No value for {string.Join(", ", missing)}. Add it under Environment values for {place.Name}.");
+        var sites = AzureReleasePlan.Sites(saved.Definition);
+        if (request.Site is { } chosen && !sites.Contains(chosen)) return Invalid("Only an HTTP service can have a public address.");
+
+        var catalog = ComposerCatalog.Read(config, org);
+        var sources = await OciRuntimeEndpoints.GrantedSourcesAsync(org, db, config, ct);
+        var images = new Dictionary<string, string>();
+        foreach (var service in resolved.Definition.Services)
+        {
+            var image = service.Image;
+            foreach (var setting in service.Settings.Where(setting => !setting.Secret))
+                if (catalog.CheckValue(image, setting.Name, setting.Value!) is { } wrong) return Invalid($"{service.Name} · {wrong}");
+            var source = sources.FirstOrDefault(source => source.Registry == image.Registry && source.Contains(image.Repository));
+            if (source is null) return Invalid($"This workspace may no longer use the image source of {service.Name}.");
+            if (!azure.CanPull(source.Registry, signIn: source.RegistryId is not null))
+                return Invalid($"Azure can’t reach the registry of {service.Name}. Use a public image or an Azure container registry.");
+            try
+            {
+                if (await registries.ReviewAsync(org, source, image.Repository, image.Digest, "linux/amd64", ct) is not { } artifact) return Invalid($"The image of {service.Name} no longer exists.");
+                images[service.Name] = $"{artifact.Image}@{artifact.Digest}";
+            }
+            catch (Exception error) when (error is InvalidDataException or HttpRequestException)
+            {
+                return Invalid($"Container Apps needs a Linux AMD64 build of {service.Name}, and Packboat could not find one.");
+            }
+        }
+
+        var site = request.Private ? null : request.Site ?? AzureReleasePlan.Site(saved.Definition, state.Current);
+        var release = AzureReleasePlan.Build(saved with { Definition = resolved.Definition }, settings?.Version, site, state.Known, place.Azure.Domain, images);
+        var secrets = AzureReleasePlan.Secrets(saved.Definition, release);
+        var input = new AzureApplicationInput(version.Id, place.Id, release.Name, AzureApplicationAction.Deploy, release, state.Current, request.Replace);
+        return Results.Ok(new
+        {
+            Ticket = ApplicationTickets(org, http, protection).Protect(PortalJson.Encode(new ReviewedApplication(input, secrets, state.Last?.Id)), TimeSpan.FromMinutes(30)),
+            Environment = place.Name, release.Name, version.Version, From = state.Current?.Version.Version, Site = site, Sites = sites,
+            Address = release.Services.FirstOrDefault(service => service.Public) is { } open ? $"https://{open.App}.{place.Azure.Domain}/" : null,
+            Secrets = secrets, Values = resolved.Values,
+            Services = release.Services.Select(service => new
+            {
+                service.Name, service.Image, service.Public,
+                Changes = state.Current?.Services.FirstOrDefault(old => old.Name == service.Name) is { } before ? AzureReleasePlan.Differences(before, service) : null
+            }),
+            Stops = state.Current?.Services.Where(old => release.Services.All(service => service.Name != old.Name)).Select(old => old.Name) ?? [],
+            // The last attempt found that somebody changed these apps in Azure. Deploying needs an explicit yes to replace that.
+            Changed = state.Last is { Status: CloudOperationStatus.Failed } failed ? ApplicationState.Progress(failed)?.Changed : null
+        });
+    }
+
+    private static async Task<IResult> DeployApplicationAsync(Guid org, DeployApplication request, HttpContext http, PortalDb db, CloudConnections connections,
+        IAzureApplicationAccess azure, IDataProtectionProvider protection, TimeProvider clock, CancellationToken ct)
+    {
+        ReviewedApplication review;
+        try { review = PortalJson.Decode<ReviewedApplication>(ApplicationTickets(org, http, protection).Unprotect(request.Ticket ?? "")); }
+        catch (CryptographicException) { return Conflict("This review expired. Review again."); }
+        var input = review.Input;
+        if ((await PlacesAsync(org, db, connections, ct)).Find(place => place.Id == input.EnvironmentId) is not { } place) return Results.NotFound();
+        if ((await StateAsync(db, org, input.EnvironmentId, input.DefinitionId, ct)).Last?.Id != review.Last)
+            return Conflict("This application changed after the review. Review again.");
+        var supplied = request.Secrets ?? [];
+        if (supplied.Any(secret => secret is null || secret.Value is not { Length: > 0 and <= 8192 } || review.Secrets.All(slot => (slot.Service, slot.Name) != (secret.Service, secret.Name))) ||
+            supplied.DistinctBy(secret => (secret.Service, secret.Name)).Count() != supplied.Length)
+            return Results.BadRequest(new { error = "Check the secret values." });
+        if (review.Secrets.FirstOrDefault(slot => !slot.Saved && supplied.All(secret => (secret.Service, secret.Name) != (slot.Service, slot.Name))) is { } empty)
+            return Results.BadRequest(new { error = $"Enter a value for {empty.Service} · {empty.Name}." });
+
+        var release = input.Release!;
+        foreach (var secret in supplied)
+        {
+            string id;
+            try { id = await azure.WriteSecretAsync(place.Connection, place.Azure, AzureApplication.SecretName(input.DefinitionId, secret.Service, secret.Name), secret.Value, ct); }
+            catch (HostedTargetException error) { return Conflict(error.Message); }
+            release = release with { Services = [.. release.Services.Select(service => service.Name != secret.Service ? service : service with
+            {
+                Secrets = [.. service.Secrets.Where(known => known.Name != secret.Name), new(secret.Name, id)]
+            })] };
+        }
+        return await QueueApplicationAsync(db, place.Connection, org, input with { Release = release }, http, clock, ct);
+    }
+
+    private static async Task<IResult> ChangeApplicationAsync(Guid org, Guid environment, Guid definition, AzureApplicationAction action, ExpectedRelease expected,
+        HttpContext http, CloudConnections connections, PortalDb db, TimeProvider clock, CancellationToken ct)
+    {
+        if ((await PlacesAsync(org, db, connections, ct)).Find(place => place.Id == environment) is not { } place) return Results.NotFound();
+        var state = await StateAsync(db, org, environment, definition, ct);
+        // After a failed first deployment nothing runs, but its apps still exist and can be removed.
+        var shown = state.Current ?? (action == AzureApplicationAction.Remove ? state.Known : null);
+        if (shown is null) return Results.NotFound();
+        if (shown.Id != expected.Release || state.Busy) return Conflict("This application changed. Refresh and try again.");
+        if (action == AzureApplicationAction.Rollback && state.Previous is null) return Conflict("There is no previous version to go back to.");
+        return await QueueApplicationAsync(db, place.Connection, org,
+            new(definition, environment, shown.Name, action, action == AzureApplicationAction.Rollback ? state.Previous : null, shown, expected.Replace), http, clock, ct);
+    }
+
+    private static Task<IResult> QueueApplicationAsync(PortalDb db, CloudConnection connection, Guid org, AzureApplicationInput input,
+        HttpContext http, TimeProvider clock, CancellationToken ct) =>
+        QueueAsync(db, connection, CloudOperationKind.Application, CloudOperationStatus.DeployQueued,
+            AzureApplication.Target(org, input.EnvironmentId, input.DefinitionId), input, http, clock, ct);
+
+    private static ITimeLimitedDataProtector ApplicationTickets(Guid org, HttpContext http, IDataProtectionProvider protection) =>
+        OciRuntimeEndpoints.Tickets(org, http, protection).CreateProtector("azure-application.v1").ToTimeLimitedDataProtector();
+}

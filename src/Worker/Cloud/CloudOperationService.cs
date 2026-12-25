@@ -10,16 +10,17 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
         [CloudOperationStatus.PreviewQueued, CloudOperationStatus.ApplyQueued, CloudOperationStatus.DeployQueued];
     private readonly Dictionary<string, ICloudProvider> implementations = providers.ToDictionary(provider => provider.Name);
 
-    // Creating an environment takes long, so it gets a queue of its own and doesn't hold up registries and deployments.
-    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-        Task.WhenAll(RunQueueAsync(environments: true, stoppingToken), RunQueueAsync(environments: false, stoppingToken));
+    // Creating an environment and rolling out an application take long. Each gets a queue of its own and holds up nothing else.
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.WhenAll(
+        RunQueueAsync([CloudOperationKind.Registry, CloudOperationKind.Deployment], stoppingToken),
+        RunQueueAsync([CloudOperationKind.Environment], stoppingToken), RunQueueAsync([CloudOperationKind.Application], stoppingToken));
 
-    private async Task RunQueueAsync(bool environments, CancellationToken stoppingToken)
+    private async Task RunQueueAsync(CloudOperationKind[] kinds, CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
-            try { await RunNextAsync(environments, stoppingToken); }
+            try { await RunNextAsync(kinds, stoppingToken); }
             catch (Exception error) when (!stoppingToken.IsCancellationRequested)
             {
                 logger.LogWarning("Cloud job queue is waiting to retry ({ErrorType}).", error.GetType().Name);
@@ -27,12 +28,12 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
         }
     }
 
-    private async Task RunNextAsync(bool environments, CancellationToken ct)
+    private async Task RunNextAsync(CloudOperationKind[] kinds, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PortalDb>();
         var now = DateTime.UtcNow;
-        var query = db.CloudOperations.Where(row => (row.Kind == CloudOperationKind.Environment) == environments &&
+        var query = db.CloudOperations.Where(row => kinds.Contains(row.Kind) &&
             Queued.Contains(row.Status) && (row.LeaseUntilUtc == null || row.LeaseUntilUtc < now));
         var id = await query.OrderBy(row => row.RequestedUtc).Select(row => (Guid?)row.Id).FirstOrDefaultAsync(ct);
         if (id is null) return;
@@ -44,7 +45,7 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
         using var completed = CancellationTokenSource.CreateLinkedTokenSource(ct);
         using var execution = CancellationTokenSource.CreateLinkedTokenSource(ct);
         // Azure takes several minutes to create a Container Apps environment in its own network.
-        execution.CancelAfter(TimeSpan.FromMinutes(job.Kind == CloudOperationKind.Environment ? 40 : 12));
+        execution.CancelAfter(TimeSpan.FromMinutes(job.Kind switch { CloudOperationKind.Environment => 40, CloudOperationKind.Application => 20, _ => 12 }));
         var renewal = RenewAsync(job.Id, lease, execution, completed.Token);
         try
         {
@@ -146,6 +147,19 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
                 job.Status = CloudOperationStatus.Succeeded;
                 break;
             }
+            case CloudOperationStatus.DeployQueued when job.Kind == CloudOperationKind.Application:
+            {
+                var input = PortalJson.Decode<AzureApplicationInput>(job.Input);
+                var target = $"{job.OrganizationId:N}/{AzureEnvironment.TargetId(input.EnvironmentId)}";
+                var place = await db.CloudOperations.AsNoTracking().Where(row => row.OrganizationId == job.OrganizationId && row.Kind == CloudOperationKind.Environment &&
+                    row.Target == target && row.Status == CloudOperationStatus.Succeeded).OrderByDescending(row => row.RequestedUtc).FirstOrDefaultAsync(ct);
+                if (place?.Result is null || place.ConnectionId != connection.Id || place.ScopeHash != connection.ScopeHash)
+                    throw new CloudOperationException("This environment is no longer available through the approved cloud connection.");
+                job.Result = PortalJson.Encode(await provider.RollOutAsync(connection, PortalJson.Decode<AzureEnvironment>(place.Result), input,
+                    progress => SaveProgressAsync(job, PortalJson.Encode(progress), ct), ct));
+                job.Status = CloudOperationStatus.Succeeded;
+                break;
+            }
             case CloudOperationStatus.PreviewQueued:
             {
                 var input = PortalJson.Decode<RegistryProvisionInput>(job.Input);
@@ -194,6 +208,14 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
             default:
                 throw new InvalidDataException("Unknown queued cloud operation.");
         }
+    }
+
+    /// <summary>Shows how far a rollout is. A failure keeps the last progress, which says which service failed.</summary>
+    private async Task SaveProgressAsync(CloudOperation job, string progress, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<PortalDb>().CloudOperations.Where(row => row.Id == job.Id && row.LeaseId == job.LeaseId)
+            .ExecuteUpdateAsync(set => set.SetProperty(row => row.Result, progress), ct);
     }
 
     /// <summary>

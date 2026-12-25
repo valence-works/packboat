@@ -143,6 +143,10 @@ public sealed class AzureCloudAuthentication(IConfiguration configuration, IHost
         throw new HostedTargetException("The Container App has no configured observation identity.");
     }
 
+    /// <summary>The portal writes secrets itself, so a value never passes through the database. When hosted, it has only its own identity.</summary>
+    public TokenCredential SecretCredential(CloudConnection connection) =>
+        connection.AzureScope().Reader is null ? Credential(connection) : ObservationCredential(connection);
+
     public TokenCredential RegistryCredential(CloudConnection connection, bool write)
     {
         var scope = connection.AzureScope();
