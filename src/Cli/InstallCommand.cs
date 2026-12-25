@@ -20,8 +20,8 @@ internal static class InstallCommand
         var name = Questions.Ask(given.Name, "--name", "Your name:", Questions.Text);
         var email = Questions.Ask(given.Email, "--email", "Your email address:", SignIn.Email);
 
-        // After an attempt that didn't finish, Packboat itself uses the ports.
-        await CheckAsync(installation.Started ? [] : address.Ports, installation, ct);
+        // After an attempt that didn't finish, Packboat itself can use the ports.
+        await CheckAsync([.. address.Ports.Except(installation.Started ? PublicAddress.From(installation.Settings).Ports : [])], installation, ct);
 
         if (installation.Started && File.Exists(Path.Combine(installation.Data("database"), "portal.db")))
             try { await new Compose(installation).ChangeDatabaseAsync("require-unused", null, ct); }
@@ -29,6 +29,8 @@ internal static class InstallCommand
             {
                 throw new CommandException($"{error.Message}\nNothing was changed. If this Packboat worked before, add the line PACKBOAT_INSTALLED=yes to {installation.Folder}/.env.");
             }
+
+        if (installation.Started) await StartOverAsync(installation, ct);
 
         Console.WriteLine($"\nInstalling Packboat {Installation.Version} in {installation.Folder}");
         await installation.WriteAsync(address, await Machine.DockerGroupAsync(ct), ct);
@@ -38,11 +40,8 @@ internal static class InstallCommand
 
         Console.WriteLine("\nCreating your account and organization");
         var signIn = new SignIn(compose);
-        // Keycloak only reads its settings the first time, and an earlier attempt can have had another address.
-        await signIn.MoveAsync(address, ct);
         var password = Secrets.OneTimePassword();
-        if (await signIn.FindAsync(email, ct) is { } account) await signIn.ResetAsync(account, password, ct);
-        else account = await signIn.AddAsync(email, name, password, ct);
+        var account = await signIn.AddAsync(email, name, password, ct);
         await compose.ChangeDatabaseAsync("create-organization", new { organization, subject = account, name, email }, ct);
 
         // Nobody sees the password again. So this comes before the installation counts as finished, and before the certificate, which can take minutes.
@@ -50,6 +49,16 @@ internal static class InstallCommand
         installation.Settings["PACKBOAT_INSTALLED"] = "yes";
         installation.Save();
         await Front.ReportAsync(address, ct);
+    }
+
+    /// <summary>
+    /// Removes the databases of an attempt that didn't finish. One that was interrupted while it was made can stay broken, and nothing in them is needed.
+    /// </summary>
+    private static async Task StartOverAsync(Installation installation, CancellationToken ct)
+    {
+        if (File.Exists(Path.Combine(installation.Folder, "compose.yaml"))) await new Compose(installation).RunAsync(ct, null, "down", "--remove-orphans");
+        foreach (var name in new[] { "database", "keycloak" })
+            if (Directory.Exists(installation.Data(name))) Directory.Delete(installation.Data(name), recursive: true);
     }
 
     private static HttpsFrom AskHttps() => Questions.Ask(null, "--https", "Can people open this server from the internet? (yes/no)", value => value.Trim().ToLowerInvariant() switch

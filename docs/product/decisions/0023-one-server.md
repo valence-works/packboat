@@ -32,7 +32,7 @@ It is built in six pull requests: production mode, the first release, backup and
 - **Everything in `/opt/packboat`.** `.env` has the settings, passwords and keys. An installation that stops halfway continues with the same ones.
 - **Two sources of HTTPS.** Caddy gets a certificate, or a proxy in front of the server has one, such as Tailscale Serve.
 - **The administration of Keycloak stays inside the server.** Caddy forwards only the pages for signing in. The command uses Keycloak's own tool inside its container.
-- **An authenticator app for everyone.** Without mail, someone who loses a password or phone needs `packboat user reset`. That also ends their open sessions: the portal remembers the moment, and refuses everyone who signed in as this person before it.
+- **An authenticator app for everyone.** Without mail, someone who loses a password or phone needs `packboat user reset`. That also ends their open sessions: the portal remembers the moment, and refuses everyone who signed in as this person before it. Keycloak restarts, because someone who only knows the password could otherwise finish a sign-in that they had begun, and add their own authenticator app.
 - **People are recognized by the address of the sign-in service.** `packboat address` therefore changes it for all members too. It assumes that Keycloak is the only sign-in service this Packboat ever had.
 
 ## Names

@@ -34,7 +34,7 @@ If the installation stops halfway, run `sudo packboat install` again. It continu
 | --- | --- |
 | `sudo packboat status` | Shows whether everything runs, the free disk space and whether a newer release exists. It exits with 1 when something on this server is wrong. It can't see whether a proxy in front of it works. |
 | `sudo packboat user add <email>` | Creates a sign-in with a one-time password. An owner then invites that person in Packboat. |
-| `sudo packboat user reset <email>` | Gives someone who lost their password or phone a new one-time password. They add an authenticator app again. Every browser where they are signed in has to sign in again, so this also stops a thief. |
+| `sudo packboat user reset <email>` | Gives someone who lost their password or phone a new one-time password. They add an authenticator app again. Every browser where they are signed in has to sign in again, so this also stops a thief. It takes about a minute, and nobody can sign in meanwhile. |
 | `sudo packboat address <name>` | Moves Packboat to another name. Everyone keeps their account and their role. |
 
 The command manages the installation only. Applications are managed in the browser.
