@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Azure.Core;
+using Azure.Identity;
 
 namespace Nuplane.Portal.Persistence;
 
@@ -28,13 +29,25 @@ public sealed class AzureApplicationAccess(HttpClient http, AzureCloudAuthentica
     {
         var address = new Uri(new Uri(environment.VaultUri), $"secrets/{name}");
         using var request = new HttpRequestMessage(HttpMethod.Put, address + "?api-version=7.4") { Content = JsonContent.Create(new { value }) };
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", (await authentication.SecretCredential(connection).GetTokenAsync(Vault, ct)).Token);
-        using var response = await http.SendAsync(request, ct);
+        using var response = await SendAsync(connection, request, ct);
         // Key Vault repeats the request in some errors, so its text must not reach a log or a page.
         if (!response.IsSuccessStatusCode)
             throw new HostedTargetException($"The Key Vault did not accept the secret (HTTP {(int)response.StatusCode}). Check the permissions of this cloud connection.");
         var id = (string?)(await response.Content.ReadFromJsonAsync<JsonObject>(ct))?["id"];
         return id?.StartsWith(address + "/", StringComparison.OrdinalIgnoreCase) == true ? id
             : throw new InvalidDataException("Key Vault returned another secret.");
+    }
+
+    private async Task<HttpResponseMessage> SendAsync(CloudConnection connection, HttpRequestMessage request, CancellationToken ct)
+    {
+        try
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", (await authentication.SecretCredential(connection).GetTokenAsync(Vault, ct)).Token);
+            return await http.SendAsync(request, ct);
+        }
+        catch (Exception error) when (error is HttpRequestException or AuthenticationFailedException or OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            throw new HostedTargetException("Packboat could not sign in to the Key Vault or reach it. Check the cloud connection and try again.");
+        }
     }
 }
