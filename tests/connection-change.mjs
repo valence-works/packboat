@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { createInterface } from 'node:readline'
+import { screenText } from './browser.mjs'
 
 export async function proveConnectionChange({ owner, reader, other, portalUrl, root, directory, authority, token }) {
   assert.ok(process.env.ACS, 'Set ACS to the application-capability-spec checkout.')
@@ -102,7 +103,7 @@ export async function proveConnectionChange({ owner, reader, other, portalUrl, r
     console.log('Connection review, recovery, application and database checks passed')
   } catch (error) {
     await snapshot('connections-error').catch(()=>{})
-    console.error((await page.locator('main').innerText({timeout:1500}).catch(()=>'' )).slice(0,800))
+    console.error((await screenText(page)).slice(0,800))
     throw error
   } finally {
     child.stdin.end()
