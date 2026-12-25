@@ -64,6 +64,13 @@ internal static class BackupCommand
         Console.WriteLine(backup.RecoverySheet);
     }
 
+    /// <summary>After an update, the command and the schedule belong to the new release.</summary>
+    public static async Task RefreshAsync(Installation installation, CancellationToken ct)
+    {
+        await Machine.InstallCommandAsync(ct);
+        if (new Backup(installation).Place is not null) await ScheduleAsync(ct);
+    }
+
     /// <summary>Makes the first backup right away, because a backup that was never made is only a plan. The installation itself is ready, so a failure is not an error.</summary>
     public static async Task FirstAsync(Installation installation, CancellationToken ct)
     {

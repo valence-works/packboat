@@ -55,6 +55,13 @@ It is built in six pull requests: production mode, the first release, backup and
 - **The connection never changes, only its secret does.** An approved plan and an environment belong to the exact connection, so another login for the same resource group is refused.
 - **Pull access is part of a deployment.** The worker gives the environment's identity read access to a registry in the same resource group, right before it starts the first app. New access can take minutes to work, so the worker tries a refused image again for six minutes.
 
+## Updates
+
+- **Every release updates to itself.** The installed command only downloads the newest one, checks its checksum and starts it. So the new release brings its own files, images and steps, and no release has to know a later one.
+- **The way back is a copy on the server.** While everything is off, the command copies the databases of Packboat and Keycloak and Pulumi's record. That is exact and takes seconds. The backup elsewhere is for when the server itself breaks.
+- **The copy says whether an update is finished.** It gets its final name when it is complete, and loses it when the new release works. A command that finds it goes back first.
+- **Nothing updates by itself.** Someone should be there when it happens.
+
 ## Names
 
 An installation puts its name in front of repositories in registries, in Azure's access rules, in Pulumi state and in the session cookie. `Portal:Namespace` is `packboat` for new installations. An installation that sets nothing keeps `nuplane`, so its images, access rules and state still match. Never change the setting afterwards.

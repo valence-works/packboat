@@ -2,8 +2,6 @@
 
 For a team that runs its own Packboat. It takes one Linux server that is always on. The applications that you deploy run in Azure, not on this server.
 
-> The update command is [being built](product/decisions/0023-one-server.md). Until it is there, use this to try Packboat, and don't rely on it yet.
-
 ## What you need
 
 - A server with Ubuntu 24.04 on an x64 processor, 4 processor cores, 8 GB of memory and an 80 GB SSD.
@@ -63,6 +61,7 @@ The installation puts the command in `/usr/local/bin`, so from then on it works 
 | --- | --- |
 | `sudo packboat status` | Shows whether everything runs, the free disk space and whether a newer release exists. It exits with 1 when something on this server is wrong. It can't see whether a proxy in front of it works. |
 | `sudo packboat azure connect` | Lets Packboat work in a resource group in Azure, or gives its login a new secret. A script passes `--login` and the environment variable `PACKBOAT_AZURE_SECRET`. |
+| `sudo packboat update` | Installs the newest release. |
 | `sudo packboat user add <email>` | Creates a sign-in with a one-time password. An owner then invites that person in Packboat. |
 | `sudo packboat user reset <email>` | Gives someone who lost their password or phone a new one-time password. They add an authenticator app again. A browser that is still signed in stays signed in, so after a theft an owner also removes them under **Settings → People and access**. The last owner can't be removed, so have at least two. |
 | `sudo packboat backup` | Makes a backup now. `--to <place>` changes the place, `--sheet` shows the recovery sheet again, and `--notify <address>` calls a web address after every good backup. |
@@ -70,6 +69,18 @@ The installation puts the command in `/usr/local/bin`, so from then on it works 
 | `sudo packboat address <name>` | Moves Packboat to another name. Everyone keeps their account and their role. |
 
 The command manages the installation only. Applications are managed in the browser.
+
+## Update
+
+`packboat status` says when there is a newer release. Install it with `sudo packboat update`. It takes these steps:
+
+1. It downloads the new command, makes a backup and downloads the new images. Packboat stays up meanwhile.
+2. It stops Packboat, copies its databases on the server itself, and starts the new release. That usually takes one or two minutes. Your applications in Azure keep running.
+3. If the new release doesn't start, the current one comes back with that copy, so nothing is lost.
+
+If the server stops in the middle of this, run `sudo packboat update` again. It first goes back to how it was before the update.
+
+An update replaces `compose.yaml`, `Caddyfile` and `realm.json`. A release can't go back to an older one later, because older ones can't read its data. For that, restore a backup from before the update. Updates of Ubuntu and Docker are up to you.
 
 ## Backups
 

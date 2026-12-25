@@ -10,12 +10,15 @@ internal static class StatusCommand
     {
         var installation = Installation.Require();
         var address = PublicAddress.From(installation.Settings);
-        var newest = NewestAsync(ct);
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+        http.DefaultRequestHeaders.Add("User-Agent", "packboat");
+        var newest = NewestAsync(http, ct);
         var azure = AzureCommand.StateAsync(installation, ct);
         var problem = await address.ProblemAsync(ct);
         var services = await new Compose(installation).StateAsync(ct);
 
         Console.WriteLine($"Packboat {installation.Settings["PACKBOAT_VERSION"]}");
+        if (installation.Updating) Console.WriteLine("  An update didn't finish. Run: sudo packboat update");
         Console.WriteLine((problem, address.Https) switch
         {
             (null, HttpsFrom.Caddy) => $"  {address.Url} works",
@@ -33,18 +36,16 @@ internal static class StatusCommand
         Console.WriteLine(await newest switch
         {
             null => "  Couldn't check for a newer release.",
-            { } version when Newer(version, installation.Settings["PACKBOAT_VERSION"]) => $"  Packboat {version} is available: https://github.com/valence-works/packboat/releases",
+            { } version when Newer(version, installation.Settings["PACKBOAT_VERSION"]) => $"  Packboat {version} is available. To install it, run: sudo packboat update",
             _ => "  This is the newest release."
         });
-        return problem is null && services.All(service => service.Works) && backup is not { Late: true } and not { Damaged: true } && (await azure).All(login => login.Problem is null);
+        return !installation.Updating && problem is null && services.All(service => service.Works) && backup is not { Late: true } and not { Damaged: true } && (await azure).All(login => login.Problem is null);
     }
 
     internal static bool Newer(string available, string installed) => Machine.ParseVersion(available) > Machine.ParseVersion(installed);
 
-    private static async Task<string?> NewestAsync(CancellationToken ct)
+    public static async Task<string?> NewestAsync(HttpClient http, CancellationToken ct)
     {
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
-        http.DefaultRequestHeaders.Add("User-Agent", "packboat");
         try { return (await http.GetFromJsonAsync<JsonElement>("https://api.github.com/repos/valence-works/packboat/releases/latest", ct)).GetProperty("tag_name").GetString()?.TrimStart('v'); }
         catch (Exception error) when (error is HttpRequestException or JsonException or KeyNotFoundException or TaskCanceledException && !ct.IsCancellationRequested) { return null; }
     }

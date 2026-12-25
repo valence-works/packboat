@@ -70,6 +70,18 @@ internal sealed partial record PublicAddress(string Name, HttpsFrom Https)
         catch (Exception error) when (error is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { return "it doesn't answer"; }
     }
 
+    /// <summary>Waits two minutes at most, because getting a certificate takes a moment.</summary>
+    /// <returns>What is still wrong, or null.</returns>
+    public async Task<string?> WaitAsync(CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            if (await ProblemAsync(ct) is not { } problem) return null;
+            if (attempt == 24) return problem;
+            await Task.Delay(TimeSpan.FromSeconds(5), ct);
+        }
+    }
+
     [GeneratedRegex(@"\A(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])\z")]
     private static partial Regex NamePattern();
 }

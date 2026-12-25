@@ -47,8 +47,11 @@ var login = new Option<string?>("--login") { Description = $"The login, as {Azur
 var connect = new Command("connect", "Let Packboat work in a resource group in Azure, or renew its login") { login };
 connect.SetAction((input, ct) => AzureCommand.ConnectAsync(input.GetValue(login), ct));
 
+var update = new Command("update", "Install the newest release. When it doesn't start, the current one comes back with its data.");
+update.SetAction((_, ct) => UpdateCommand.RunAsync(ct));
+
 var root = new RootCommand("Installs and maintains Packboat on one server. Applications are managed in Packboat itself.")
-    { install, new Command("azure", "Manage the access to Azure") { connect }, status, new Command("user", "Manage who can sign in") { add, reset }, move, backup, restore };
+    { install, new Command("azure", "Manage the access to Azure") { connect }, status, new Command("user", "Manage who can sign in") { add, reset }, move, backup, restore, update };
 // A terminal that closes stops the command like Ctrl+C does. Stopping takes a moment, because what was off has to be on again.
 using var closed = new CancellationTokenSource();
 using var hangup = PosixSignalRegistration.Create(PosixSignal.SIGHUP, signal =>
@@ -56,7 +59,7 @@ using var hangup = PosixSignalRegistration.Create(PosixSignal.SIGHUP, signal =>
     signal.Cancel = true;
     closed.Cancel();
 });
-try { return await root.Parse(args).InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false, ProcessTerminationTimeout = TimeSpan.FromMinutes(2) }, closed.Token); }
+try { return await root.Parse(args).InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false, ProcessTerminationTimeout = TimeSpan.FromMinutes(10) }, closed.Token); }
 catch (CommandException error)
 {
     await Console.Error.WriteLineAsync(error.Message);

@@ -33,6 +33,9 @@ internal sealed class Installation
     /// <summary>Whether there is data without the passwords and keys that belong to it. Nothing may write there.</summary>
     public bool Orphaned => !Started && Directory.Exists(Data(""));
     public bool Finished => Settings.Has("PACKBOAT_INSTALLED");
+    /// <summary>The copy that an update makes. While it exists, nobody knows whether the data here is complete.</summary>
+    public string BeforeUpdate => Path.Combine(Folder, "update", "before");
+    public bool Updating => Directory.Exists(BeforeUpdate);
     public string Data(string name) => Path.Combine(Folder, "data", name);
 
     /// <summary>Opens a working installation, for a command that changes nothing in .env.</summary>
@@ -43,12 +46,16 @@ internal sealed class Installation
     }
 
     /// <summary>Opens the installation for a command that changes it. Other commands wait until this one is done, and only then read .env.</summary>
-    public static async Task<(IDisposable Lock, Installation Installation)> ChangeAsync(bool finished, CancellationToken ct)
+    public static async Task<(IDisposable Lock, Installation Installation)> ChangeAsync(bool finished, CancellationToken ct, bool updating = false)
     {
         RequireRoot();
         if (finished) RequireFinished(new(Home));
         var only = await LockAsync(Home, ct);
-        try { return (only, finished ? RequireFinished(new(Home)) : new(Home)); }
+        try
+        {
+            var installation = finished ? RequireFinished(new(Home)) : new(Home);
+            return updating || !installation.Updating ? (only, installation) : throw new CommandException("An update didn't finish. Run this first: sudo packboat update");
+        }
         catch
         {
             only.Dispose();

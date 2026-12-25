@@ -207,6 +207,30 @@ try {
     console.log('The hourly backup works.')
   }
 
+  // A release that doesn't start gives way to the one before it. The images of an older release are the same ones under another name.
+  const settings = () => root('cat', base + '/.env')
+  const version = /^PACKBOAT_VERSION=(.+)$/m.exec(settings())[1]
+  const image = (name, tag) => `ghcr.io/valence-works/packboat-${name}:${tag}`
+  const older = () => {
+    for (const name of ['portal', 'worker', 'runner']) run('docker', ['tag', image(name, version), image(name, '0.0.0')])
+    root('sed', '-i', 's/^PACKBOAT_VERSION=.*/PACKBOAT_VERSION=0.0.0/', base + '/.env')
+    compose('up', '--detach', '--wait')
+  }
+  older()
+  run('docker', ['tag', image('portal', version), image('portal', 'kept')])
+  run('docker', ['tag', 'postgres:17-alpine', image('portal', version)])
+  assert.match(refused('update'), /The update didn't work\. Nothing is lost\./)
+  assert.match(settings(), /^PACKBOAT_VERSION=0\.0\.0$/m)
+  packboat('status')
+  run('docker', ['tag', image('portal', 'kept'), image('portal', version)])
+  assert.match(packboat('update'), new RegExp(`Packboat ${version.replaceAll('.', '\\.')} works`))
+  packboat('status')
+  await visit(address, async page => {
+    await returnVisit(page, owner.email, owner.password, owner.secret)
+    assert.deepEqual((await get(page, '/organizations')).map(row => row.id), [organization])
+  })
+  console.log('An update that fails is undone, and one that works keeps everything.')
+
   // A backup that is killed halfway leaves the worker off, and the next one repairs everything.
   const killed = spawn([...sudo, command][0], [...sudo, command, 'backup'].slice(1), { stdio: 'ignore' })
   while (compose('ps', 'worker', '--quiet').trim()) await setTimeout(200)
