@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json.Nodes;
 using Azure.Core;
@@ -292,35 +293,63 @@ public sealed class AzureEnvironmentStackTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(false, 1, 2)]
-    [InlineData(false, 2, 2)]
-    [InlineData(true, 1, 1)]
-    public async Task A_program_that_could_not_reach_the_engine_runs_once_more(bool reached, int failures, int expected)
+    [InlineData(false, 1)]
+    [InlineData(true, 1)]
+    [InlineData(false, 2)]
+    public async Task A_preview_that_loses_the_engine_runs_once_more(bool reached, int failures)
     {
-        var runs = 0;
-        var program = PulumiFn.Create(async () =>
-        {
-            var last = ++runs > failures;
-            if (last || reached) await new Registered().Completed;
-            if (!last) throw new RpcException(new Status(StatusCode.Unavailable, "Error connecting to subchannel."));
-        });
-        var preview = stacks.PreviewAsync(new("connection", "test", "test", program, new() { ["PULUMI_SKIP_UPDATE_CHECK"] = "true" }), TestContext.Current.CancellationToken);
-        if (expected > failures) Assert.Equal(2, (await preview).Summary.Changes["Create"]);
+        var program = new Unconnected(failures, reached);
+        var preview = stacks.PreviewAsync(program.Stack, TestContext.Current.CancellationToken);
+        if (failures == 1) Assert.Equal([new("Part", "one")], (await preview).Summary.NewResources!);
         else await Assert.ThrowsAnyAsync<Exception>(() => preview);
-        Assert.Equal(expected, runs);
+        Assert.Equal(2, program.Runs);
     }
 
-    private sealed class Registered() : Pulumi.ComponentResource("packboat:test:Registered", "registered")
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_change_that_loses_the_engine_runs_once_more_unless_it_got_to_a_resource(bool reached)
     {
-        public Task Completed
+        var ct = TestContext.Current.CancellationToken;
+        var (plan, _) = await stacks.PreviewAsync(new Unconnected(0).Stack, ct);
+        var program = new Unconnected(1, reached);
+        var apply = stacks.ApplyAsync(program.Stack, Guid.NewGuid(), plan, ct);
+        if (reached) await Assert.ThrowsAnyAsync<Exception>(() => apply);
+        else await apply;
+        Assert.Equal(reached ? 1 : 2, program.Runs);
+    }
+
+    [Fact]
+    public async Task A_change_that_the_engine_refuses_runs_once()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (plan, _) = await stacks.PreviewAsync(new Unconnected(0).Stack, ct);
+        var program = new Unconnected(0, part: "two");
+        var error = await Assert.ThrowsAsync<CloudOperationException>(() => stacks.ApplyAsync(program.Stack, Guid.NewGuid(), plan, ct));
+        Assert.Contains("changed after the plan was made", error.Message);
+        Assert.Equal(1, program.Runs);
+    }
+
+    /// <summary>A program with one resource. Its first runs fail like a broken connection to the engine, before or after that resource.</summary>
+    private sealed class Unconnected(int failures, bool reached = false, string part = "one")
+    {
+        public int Runs { get; private set; }
+
+        public PulumiStack Stack => new("connection", "test", "test", PulumiFn.Create(async () =>
         {
-            get
-            {
-                var done = new TaskCompletionSource();
-                Urn.Apply(urn => { done.SetResult(); return urn; });
-                return done.Task;
-            }
-        }
+            var fails = ++Runs <= failures;
+            if (!fails || reached) await new Part(part).Registered;
+            if (fails) throw new RpcException(new Status(StatusCode.Unavailable, "Error connecting to subchannel.", new SocketException()));
+        }), new() { ["PULUMI_SKIP_UPDATE_CHECK"] = "true" }) { Resources = new Dictionary<string, PulumiResource> { [part] = new("Part", part, part) } };
+    }
+
+    private sealed class Part : Pulumi.ComponentResource
+    {
+        private readonly TaskCompletionSource registered = new();
+
+        public Part(string name) : base("packboat:test:Part", name) => Urn.Apply(urn => { registered.SetResult(); return urn; });
+
+        public Task Registered => registered.Task;
     }
 
     private JsonObject Resource(string id, string except = "/roleAssignments/") => azure.Resources.Single(row => row.Key.Contains(id) && !row.Key.Contains(except)).Value;
