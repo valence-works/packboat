@@ -6,7 +6,7 @@ Packboat helps teams compose, build, deploy and operate software across environm
 
 ## Install it on a server
 
-[Install Packboat on one server](docs/one-server.md) with one command. It is new, and backup and updates are still being built.
+[Install Packboat on one server](docs/one-server.md) with one command.
 
 ## Run locally
 
