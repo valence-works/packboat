@@ -40,6 +40,8 @@ The portal needs permission to write to that Key Vault. A hosted portal uses the
 
 `tests/Packboat.Tests/Hosting/AzureApplicationTests.cs` runs the rollout against a simulated Container Apps service: update, rollback, an unhealthy service, a refused switch and its undo, an interruption before every change, a change from outside, somebody else's app and a service that left the application. `AzureReleasePlanTests.cs` covers what a release contains. `--azure-environment` runs the journey in the browser with a fixture provider, including a refused secret, a failed update and a phone-sized review.
 
-`AzureApplicationProof` runs three connected services in a real subscription. REAL_RUN
+`AzureApplicationProof` runs three connected services in a real subscription. On 25 December 2026 it refused a first version that never became healthy, deployed, updated, refused a broken update, rolled back and removed everything. A deployment took a little under two minutes, a rollback too, and a broken version was refused after seven. A visitor who kept requesting the site during the update, the broken update and the rollback made 1217 requests, and none failed. A later plan for the environment had nothing to change.
+
+Two earlier runs failed on the rollback. They showed Azure's rules for secrets described above, which the simulation now has too.
 
 Not tested in Azure: an image from a private Azure registry, and a hosted portal that writes secrets with its own identity.
