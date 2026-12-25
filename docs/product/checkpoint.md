@@ -10,6 +10,8 @@ Keep only the current work here. When a delivery is no longer current, move its 
 
 A database connection can also fill one setting with the complete connection string, for programs such as Orchard Core that read nothing else. Packboat writes it to the Key Vault next to the password, and it works the same on local Docker and Kubernetes. Setting names may have 128 characters. The [guide](../orchard-core-azure.md) has every setting for a blog. `--design-only`, `--service-gallery` and `--azure-environment` cover it in the browser.
 
+On 25 December 2026 Packboat created an environment in a real subscription in under 9 minutes and put Orchard Core 3.0.0 online in about 2, with its own database and a kept folder. Still to prove there: posts and uploaded files survive an update, a rollback and a restart.
+
 ## Databases and files in Azure · step 3 of 4
 
 An environment in Azure can have a private PostgreSQL server, chosen when it is created or added later without touching what exists. Each service that needs PostgreSQL gets its own database and login, prepared before the new version starts. A service can keep files in its own file share; it then runs as one copy, and Packboat takes a snapshot before every update. A rollback changes the version, never the data. Removing an application keeps its databases, files and secrets. [Decision 0022](decisions/0022-azure-postgresql.md)
