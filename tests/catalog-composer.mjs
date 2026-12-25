@@ -105,7 +105,8 @@ export async function proveCatalog({reference,page,source,read,post,submit,scree
   console.log('Workspace catalog · inspected, authored, exported, reimported, rejected stale and operator changes, reopened')
   const diagram=page.getByRole('group',{name:'Application diagram'})
   const diagramButton=label=>diagram.getByRole('button',{name:label,exact:true})
-  await page.setViewportSize({width:1480,height:1040})
+  // Keep the whole diagram in view. Scrolling to a drop target after mouse down cancels the native drag.
+  await page.setViewportSize({width:1480,height:1400})
   await button('Order Desk').dragTo(diagram)
   const db=diagramButton('order-desk needs Order database')
   const events=diagramButton('order-desk needs Order events')
