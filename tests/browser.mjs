@@ -1,24 +1,18 @@
-import { setTimeout as delay } from 'node:timers/promises'
+import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
 
-// Chromium cancels a page load when a network interface appears or disappears,
-// which happens whenever Docker starts or removes a container on the test machine.
-export function retryNetworkChanges(context) {
-  context.on('page', page => {
-    for (const name of ['goto', 'reload']) {
-      const load = page[name].bind(page)
-      page[name] = async (...args) => {
-        for (let attempt = 1; ; attempt++) {
-          try { return await load(...args) }
-          catch (reason) {
-            if (attempt === 3 || !/ERR_NETWORK_CHANGED/.test(reason.message)) throw reason
-            console.log('The network changed during a page load, attempt ' + attempt + '. Loading again.')
-            await delay(500)
-          }
-        }
-      }
-    }
-  })
-  return context
+const { chromium } = createRequire(new URL('../src/Web/package.json', import.meta.url))('playwright')
+
+/** Launches Chromium. On Linux it can't see Docker change the network, which would fail its requests. */
+export async function launchBrowser(options = {}) {
+  const launch = { executablePath: process.env.PORTAL_BROWSER_EXECUTABLE || undefined, ...options }
+  if (process.platform !== 'linux') return chromium.launch(launch)
+  // Playwright only tells which browser it picked for these options once that browser runs.
+  const server = await chromium.launchServer(launch)
+  const browser = server.process().spawnfile
+  await server.close()
+  return chromium.launch({ ...launch, executablePath: fileURLToPath(new URL('browser-without-netlink.py', import.meta.url)),
+    env: { ...process.env, PACKBOAT_TEST_BROWSER: browser } })
 }
 
 // For failure output only: never let a missing screen hide the original error.

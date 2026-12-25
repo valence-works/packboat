@@ -4,13 +4,11 @@ import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { closeSync, openSync } from 'node:fs'
 import { access, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
-import { createRequire } from 'node:module'
 import net from 'node:net'
 import { createServer } from 'node:http'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
-import { retryNetworkChanges, screenText } from './browser.mjs'
 import { proveAzureProvisioning } from './azure-provisioning.mjs'
 import { proveOrchardMarketplace } from './orchard-marketplace.mjs'
 import { createRegistryFixture, proveRegistryFacilities } from './registry-facilities.mjs'
@@ -31,10 +29,9 @@ import { provePortalWorld } from './portal-world.mjs'
 import { proveHarborLaunchHistory } from './harbor-launch-history.mjs'
 import { checkRivetlineBuild } from './rivetline-build.mjs'
 import { proveWorkshopBuild } from './workshop-build.mjs'
+import { launchBrowser, screenText } from './browser.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
-const require = createRequire(new URL('../src/Web/package.json', import.meta.url))
-const { chromium } = require('playwright')
 const provider = process.argv[2] ?? 'Sqlite'
 assert.ok(['Sqlite', 'SqlServer'].includes(provider))
 const managedPilot = process.argv.includes('--managed-kubernetes')
@@ -390,8 +387,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
 
   // Let the interactive preview return through the fixture cleanup on shutdown.
   const interactivePreview = (galleryPilot || hostingPilot || serverPilot) && process.argv.includes('--keep-preview')
-  browser = await chromium.launch({ executablePath: process.env.PORTAL_BROWSER_EXECUTABLE || undefined,
-    handleSIGINT: !interactivePreview, handleSIGTERM: !interactivePreview })
+  browser = await launchBrowser({ handleSIGINT: !interactivePreview, handleSIGTERM: !interactivePreview })
   const invitationContext = await browser.newContext()
   try {
     const page = await invitationContext.newPage()
@@ -436,7 +432,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   }
 
   async function login(username, url = portalUrl) {
-    const context = retryNetworkChanges(await browser.newContext())
+    const context = await browser.newContext()
     const page = await context.newPage()
     await page.goto(url)
     await signIn(page, username)
@@ -544,7 +540,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const owner = await workspace({ context: acme.context, page: ownerPage, csrfToken: ownerSession.csrfToken }, orgBody.name)
   if (serverPilot) {
     const {proveServer}=await import('./web-server.mjs')
-    await proveServer({owner,other:contoso,org:owner.project.organizationId,portalUrl,directory,docker,repositoryHost,localImages,until,chromium,signIn,
+    await proveServer({owner,other:contoso,org:owner.project.organizationId,portalUrl,directory,docker,repositoryHost,localImages,until,signIn,
       offline:async()=>{await stop(runner,'SIGKILL');await stop(portal,'SIGKILL')},
       recover:async()=>{portal=start('Portal',portalPort,portalEnvironment);await checkHttp(portalUrl+'/health')}})
     break qualification
@@ -583,7 +579,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
         '--subnet',process.env.PACKBOAT_PILOT_SUBNET_SERVICES,'packboat-services-'+org.replaceAll('-',''))
     serviceNetworks.push(org)
     const {proveHosting}=await import('./local-web-hosting.mjs')
-    await proveHosting({owner,other:contoso,signIn,org,portalUrl,directory,gateway,docker,containers,localImages,until,chromium,
+    await proveHosting({owner,other:contoso,signIn,org,portalUrl,directory,gateway,docker,containers,localImages,until,
       restart:async()=>{
         await stop(runner,'SIGKILL')
         runner=start('Runner',runnerPort,runnerEnv)

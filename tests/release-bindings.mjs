@@ -1,9 +1,8 @@
 import { selectPresetBuild } from './select-preset-build.mjs'
 import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
-const { chromium } = createRequire(new URL('../src/Web/package.json', import.meta.url))('playwright')
-const browser = await chromium.launch({ executablePath: process.env.PORTAL_BROWSER_EXECUTABLE })
+import { launchBrowser } from './browser.mjs'
+const browser = await launchBrowser()
 const origin = 'http://localhost:5315'
 const url = org => origin + '/api/orgs/' + org.organizationId + '/projects/' + org.id + '/preset'
 const signIn = async user => {
