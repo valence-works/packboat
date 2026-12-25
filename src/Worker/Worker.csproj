@@ -10,6 +10,7 @@
     <PackageReference Include="Pulumi.Azure" />
     <PackageReference Include="Pulumi.AzureNative" />
     <PackageReference Include="YamlDotNet" />
+    <PackageReference Include="Microsoft.Identity.Client.NativeInterop" ExcludeAssets="all" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Cloud/create-databases.sh" LogicalName="create-databases.sh" />

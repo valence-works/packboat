@@ -73,3 +73,5 @@ dotnet ef migrations add <Name> --project src/Persistence --startup-project src/
 ## License
 
 Packboat is available under the [MIT license](LICENSE). Copyright 2026 Valence Works. Some screenshots under `docs/` show other products or earlier artwork that is no longer in the app. The license does not cover those products or that artwork.
+
+The published images list the packages and programs they contain, with their licenses, in `/app/THIRD-PARTY-NOTICES.txt`. [A tool](tools/ThirdPartyNotices) writes that file, and the .NET tests fail when Packboat uses a package whose license nobody has checked.

@@ -7,11 +7,22 @@ COPY src/Web/ ./
 RUN npm run build
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0-noble AS build
+SHELL ["/bin/bash", "-c"]
+ARG TARGETARCH
 WORKDIR /source
 COPY . .
-RUN dotnet publish src/Portal -c Release -o /publish/portal \
- && dotnet publish src/Worker -c Release -o /publish/worker \
- && dotnet publish src/Runner -c Release -o /publish/runner
+# Publishing for one platform leaves out the native libraries of the others.
+RUN dotnet publish src/Portal -c Release -a "$TARGETARCH" --no-self-contained -o /publish/portal \
+ && dotnet publish src/Worker -c Release -a "$TARGETARCH" --no-self-contained -o /publish/worker \
+ && dotnet publish src/Runner -c Release -a "$TARGETARCH" --no-self-contained -o /publish/runner
+# Every image has the licenses of what it contains. A program that a stage below adds needs a --program here.
+RUN --mount=type=bind,from=web,source=/source,target=/web \
+    dotnet build tools/ThirdPartyNotices -c Release -o /notices \
+ && notices() { dotnet /notices/Packboat.ThirdPartyNotices.dll "/publish/$1/THIRD-PARTY-NOTICES.txt" --packages "/publish/$1/$2.deps.json" "${@:3}" && cp LICENSE "/publish/$1/"; } \
+ && notices portal Nuplane.Portal --web /web \
+ && notices worker Nuplane.Portal.Worker --program pulumi --program pulumi-resource-azure --program terraform-provider-azurerm --program pulumi-resource-azure-native \
+ && notices runner Nuplane.Portal.Runner --program docker --program docker-buildx \
+ && mkdir -p /publish/portal/wwwroot && cp /publish/portal/THIRD-PARTY-NOTICES.txt /publish/portal/wwwroot/
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble AS portal
 WORKDIR /app
