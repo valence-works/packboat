@@ -6,6 +6,16 @@ The [roadmap](roadmap.md) decides what comes next. A next step named in a sectio
 
 Keep only the current work here. When a delivery is no longer current, move its section to the top of the [delivery history](history.md).
 
+## A composer that uses the whole window
+
+After the owner's review of the dashboard on 25 December 2026. On a wide screen the canvas fills the width and ends with the window; the list of services and the details scroll on their own. A variable takes two lines instead of a block, with icon switches for a secret and for a value per environment. The name, the version and the actions share one row.
+
+Some public images can't use every database. `KnownImages` lists what Packboat knows, with Orchard Core as the first entry. The canvas refuses such a connection, and saving or reviewing a version checks it again. An image that isn't listed is never refused.
+
+Environments → Databases now talks about database servers, because Packboat has no other kind of resource. The business map shows links to other pages as links instead of tabs. **Packages** leads to the package feeds and the build plan.
+
+The .NET tests cover the database check. `--design-only` covers the height of the canvas and a refused database, and the composer journeys cover the rest.
+
 ## The application file
 
 A saved application can be read and edited as YAML. **Canvas | Code** in the composer switches between the two views of one design, with download and upload. Mistakes are named with their line, tags become exact images, and a conflict shows the difference with the newest version. **Environment values → Edit as file** does the same for the values, copies and size of one environment. [Format](../application-file.md) · [Decision 0019](decisions/0019-environment-values.md#the-file)
