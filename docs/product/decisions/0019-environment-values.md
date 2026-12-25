@@ -14,7 +14,7 @@ The application decides which settings exist. An environment only fills them in.
 
 ## Deployments
 
-A review resolves the values once, shows each one with its origin, and seals them. Values saved afterwards do not change a sealed review or a running deployment. A deployment records the application version and the settings version it used. If the values it started with can no longer be found, **Shared settings** for that environment stays closed instead of guessing. The portal and the local runner therefore have to be the same version, and a restored portal database has to include these values. The Azure target adds the exact secret versions, so that a rollback restores all three.
+A review resolves the values once, shows each one with its origin, and seals them. Values saved afterwards do not change a sealed review or a running deployment. A deployment records the application version and the settings version it used. If Packboat can tell that the values it started with are missing, **Shared settings** for that environment stays closed. It can't always tell, so the portal and the local runner have to be the same version, and a restored portal database has to include these values. The Azure target adds the exact secret versions, so that a rollback restores all three.
 
 Local Docker uses the values of a named environment. The Local default, Kubernetes and the Linux web server have no named environment, so they use defaults and refuse a version that needs more. **Shared settings** and **Shared secrets** keep working on running local deployments and are separate from these values.
 
