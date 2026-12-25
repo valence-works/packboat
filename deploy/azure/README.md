@@ -114,13 +114,13 @@ The job service handles approval, restart recovery, and state updates independen
 Use a dedicated resource group. Give the connection's identity these roles on that resource group only:
 
 - **Contributor**, to create the resources.
-- **Role Based Access Control Administrator**, with a condition that allows only the roles **Key Vault Secrets User** and **Key Vault Secrets Officer**. If the connection also creates registries, allow **Container Registry Repository Writer** and **Container Registry Repository Reader** too.
+- **Role Based Access Control Administrator**, with a condition that allows only the roles **Key Vault Secrets User** and **Key Vault Secrets Officer**. If the connection also creates registries, allow **Container Registry Repository Writer** and **Container Registry Repository Reader** too. If applications use another registry in the same resource group, also allow **AcrPull**.
 
 An administrator registers these resource providers in the subscription once, because the identity can't: `Microsoft.App`, `Microsoft.ContainerService`, `Microsoft.Network`, `Microsoft.OperationalInsights`, `Microsoft.Insights`, `Microsoft.KeyVault`, `Microsoft.ManagedIdentity`, `Microsoft.Storage` and `Microsoft.DBforPostgreSQL`. For example: `az provider register --namespace Microsoft.App`.
 
 A portal with its own identity (`Azure:ReaderClientId` and `Azure:ReaderPrincipalId`) gets **Key Vault Secrets Officer** on each environment's Key Vault, because it writes the secret values that people type. [Decision 0021](../../docs/product/decisions/0021-azure-rollout.md) explains the rollout.
 
-Applications can use public images. For a private Azure container registry, give the environment's identity (its name ends in `-apps`) pull access on that registry: **Container Registry Repository Reader** for a registry that Packboat created or that uses repository permissions, and **AcrPull** for any other. Azure ignores AcrPull on the first kind.
+Applications can use public images, and images from a private Azure container registry in the connection's resource group. A deployment gives the environment pull access to that one. For an Azure registry somewhere else, or when the connection's identity may not give access, give the environment's identity (its name ends in `-apps`) pull access on that registry: **Container Registry Repository Reader** for a registry that Packboat created or that uses repository permissions, and **AcrPull** for any other. Azure ignores AcrPull on the first kind.
 
 An environment costs money without any app: Azure bills a load balancer and at least one public IP address. A PostgreSQL server is billed for as long as it exists. Packboat doesn't remove environments yet. To remove one by hand, delete only the resources whose tag `packboat-environment` has its ID. Other environments and registries of the same connection share the resource group, so don't delete the group while they are in use. Azure keeps the name of a deleted Key Vault reserved until its retention period ends.
 

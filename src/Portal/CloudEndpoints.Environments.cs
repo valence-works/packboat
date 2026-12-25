@@ -21,7 +21,7 @@ internal static partial class CloudEndpoints
         cloud.MapPost("/{id:guid}/postgres", AddPostgresAsync);
     }
 
-    private static async Task<IResult> ReadEnvironmentsAsync(Guid org, PortalDb db, CloudConnections connections, CancellationToken ct)
+    private static async Task<IResult> ReadEnvironmentsAsync(Guid org, PortalDb db, CloudConnections connections, IConfiguration configuration, CancellationToken ct)
     {
         var allowed = connections.ForOrganization(org).ToDictionary(connection => connection.Id);
         var operations = await Operations(db, org, CloudOperationKind.Environment)
@@ -36,6 +36,8 @@ internal static partial class CloudEndpoints
             {
                 connection.Id, connection.Name, connection.Scope.Account, connection.Scope.Group, connection.Scope.Region
             }),
+            // Only an installation on one server has the packboat command, and only that one makes these backups.
+            OneServer = configuration["Portal:BackupStatus"] is not null,
             Unassigned = environments.Where(row => row.ExecutionTargetId is null).Select(row => row.Name),
             Operations = operations.Select(job =>
             {

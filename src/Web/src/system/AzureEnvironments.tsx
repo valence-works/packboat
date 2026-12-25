@@ -9,7 +9,7 @@ type Setup = {
   postgres: boolean; files: boolean; canAddPostgres: boolean; adds: boolean
   resources?: { kind: string; name: string }[]
 }
-type State = { connections: Connection[]; unassigned: string[]; operations: Setup[] }
+type State = { connections: Connection[]; oneServer: boolean; unassigned: string[]; operations: Setup[] }
 
 const badges = {
   PreviewQueued: ['neutral', 'Preparing the plan'], ReadyToApply: ['warning', 'Waiting for your approval'], ApplyQueued: ['neutral', 'Creating in Azure'],
@@ -78,7 +78,7 @@ export function AzureEnvironments({ organization, token, onReady }: { organizati
   // One row per environment: the newest request that still says something.
   const setups = (state?.operations ?? []).filter((row, index, all) =>
     all.findIndex(other => other.environmentId === row.environmentId) === index)
-  if (!connection && !setups.length && !readError) return null
+  if (!connection && !setups.length && !readError && !state?.oneServer) return null
 
   return <section className="panel grid min-w-0 gap-4" aria-labelledby="azure-environments">
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -87,6 +87,7 @@ export function AzureEnvironments({ organization, token, onReady }: { organizati
         {open ? 'Close' : 'Create in Azure'}</button>}
     </div>
     {[error, readError].filter(Boolean).map(message => <p className="notice" role="alert" key={message}>{message}</p>)}
+    {state?.oneServer && !connection && <p>Packboat has no access to Azure yet. Someone who manages this server can run <code>sudo packboat azure connect</code> there.</p>}
     {open && connection && <form className="grid gap-3" aria-label="Create an environment in Azure" onSubmit={submit}>
       {state!.connections.length > 1 && <label className="grid gap-1">Azure connection<select value={connection.id} onChange={event => setConnectionId(event.target.value)}>
         {state!.connections.map(row => <option value={row.id} key={row.id}>{row.name}</option>)}
