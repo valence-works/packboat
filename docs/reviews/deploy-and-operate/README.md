@@ -13,6 +13,7 @@ This replaces the three task pages described in [Applications by task](../applic
 - **One button deploys.** **Deploy…** saves the design first when it changed, so a deployment always comes from a known version.
 - **Where comes before what.** Docker, a named environment and Kubernetes are one list of places. Changing the place clears secrets, storage and server choices.
 - **Reviewing stays a separate step.** Nothing starts until **Deploy application**.
+- **Environment values** is a link beside the three views, because it belongs to the application and not to one version or one deployment.
 - **Less common ways to start** stay as links below the list: templates, a single image, imported requirements, examples.
 
 ## States
@@ -41,6 +42,8 @@ This replaces the three task pages described in [Applications by task](../applic
 ## Signed-in evidence
 
 The Applications journeys in [README](../../../README.md#exercise-the-first-slice) cover these screens on SQLite with Docker. The Kubernetes journeys and the requirements import were updated to match but not run.
+
+These screenshots predate the **Environment values** link in the header.
 
 ![Choosing where an application runs](deploy.png)
 
