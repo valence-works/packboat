@@ -36,7 +36,7 @@ It asks for the name of your Packboat, your organization, your name, your email 
 - **A one-time password.** Open the address, sign in, choose a password and add the authenticator app.
 - **The recovery sheet.** Keep it outside the server, such as in a password manager. Without it, nobody can restore a backup.
 
-If the installation stops halfway, run `sudo ./packboat install` again. It continues with the same passwords and keys, and your last answers count.
+If the installation stops halfway, run `sudo ./packboat install` again. It continues with the same passwords and keys, and your last answers count. If it says that Packboat is already installed, only the check of the address was cut short: `sudo packboat status` repeats it. If you missed the one-time password, `sudo packboat user reset <email>` gives you a new one. If you missed the recovery sheet, `sudo packboat backup --sheet` shows it again.
 
 ## Connect Azure
 
