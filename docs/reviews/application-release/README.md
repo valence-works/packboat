@@ -24,6 +24,6 @@ Packboat checks the archive hashes, uploads the original image blobs and reads e
 
 The [receipt](release.json) records the existing Contoso Core + Scheduling build published through the browser on 2026-12-20. Both linux/arm64 manifests matched the build, with 14 and 13 layer references. A separate streamed SHA-256 readback verified all 21 distinct config and layer blobs. The three evidence files matched their original bytes. This build has no application requirements file. No deployment or stable promotion ran.
 
-- `dotnet run --project tests/OciRegistryChecks` simulates failure on a second target, retry, repeated publication and a changed archive.
+- `dotnet test --project tests/Packboat.Tests` simulates failure on a second target, retry, repeated publication and a changed archive.
 - `node tests/application-release.mjs` checks the latest completed Contoso preset build. Add `--publish` to confirm local publication and replay the request. The browser check covers keyboard review, cancellation, stale approvals, request verification, organization scope, receipt reload and registry readback. The layout was checked at 375 pixels and desktop width.
 - `node tests/preset-authoring.mjs` exercises the existing authoring path without rebuilding the published images.
