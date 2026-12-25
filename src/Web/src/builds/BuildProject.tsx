@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { request, type Operation, type OperationKind, type Project, type StoredPackage } from '../api'
+import { request, type OperationKind, type Project, type StoredPackage } from '../api'
 import { LiveWork, ProgressBadge, QueueMessage, useLiveWork } from './LiveWork'
 import { ImportedBuilds } from './ApplicationReleases'
 import { PresetBuilder } from './PresetBuilder'
@@ -7,7 +7,7 @@ import { ReleaseWorkshop } from './ReleaseWorkshop'
 import { reviewedShells } from './FeatureSettings'
 import { AutomaticBuildWatch } from './AutomaticBuildWatch'
 import { PublicationDestinationReview } from './PublicationDestinationReview'
-import { projectViews, viewForOperation, type ProjectView } from '../workspace/navigation'
+import { projectViews, type ProjectView } from '../workspace/navigation'
 import { EmptyState, EntityIcon } from '../design/Primitives'
 
 export function BuildProject({ project, subject, token, view, operationId, onSelect, packageAction, editBuildPlan, releaseAction, operationLink, projectPicker, publicationLinks,

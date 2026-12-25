@@ -6,7 +6,7 @@ Existing installations use `nuplane` identifiers for Azure identities, registry 
 
 ## Pre-release cutover to Rivetline
 
-Stop new submissions and all workers. Wait for every dispatched Batch job to finish or terminate it and verify that no tasks remain active or queued. Start the new deployment with an empty application database and a fresh artifact location outside the scope of any previous job’s write URLs. Keep the runner bootstrap files, identity configuration and published images. See [decision 0008](../../docs/product/decisions/0008-rivetline-runner.md).
+Stop new submissions and all workers. Wait for every dispatched Batch job to finish or terminate it and verify that no tasks remain active or queued. Start the new deployment with an empty application database and a fresh artifact location outside the scope of any previous job’s write URLs. Keep the runner bootstrap files, identity configuration and published images. See [decision 0008](../../docs/product/decisions/0018-rivetline-runner.md).
 
 ## Provision staging
 

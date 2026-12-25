@@ -1,4 +1,4 @@
-# 0008 · Build and verify with Rivetline
+# 0018 · Build and verify with Rivetline
 
 Approved on 23 December 2026 for [#123](https://github.com/valence-works/packboat/issues/123). This replaces the builder selection in [0001](0001-independent-hosts.md). Its independent host and feature boundaries still apply.
 
