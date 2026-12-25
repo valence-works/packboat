@@ -439,7 +439,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
       await page.getByRole('list', { name: 'Image projects' }).getByRole('link', { name: 'hello-host', exact: true }).click()
       await page.getByRole('heading', { name: 'hello-host' }).waitFor({ timeout: 10_000 })
     } catch (error) {
-      throw new Error('After sign-in: ' + (await page.locator('body').innerText()).slice(0, 1000), { cause: error })
+      throw new Error('After sign-in: ' + (await screenText(page, 'body')).slice(0, 1000), { cause: error })
     }
     const projects = await (await context.request.get(portalUrl + '/api/projects')).json()
     assert.deepEqual(projects.map(project => project.organization), [expectedOrganization])

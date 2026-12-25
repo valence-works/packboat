@@ -368,7 +368,7 @@ CMD ["node","/relay.mjs"]
     console.log('Same relay digest · declared inputs, protected token, explicit false, saved version and runtime readback passed.')
 
   } catch (reason) {
-    await page.screenshot({path:resolve(directory,'composer-error.png'),fullPage:true})
+    await page.screenshot({path:resolve(directory,'composer-error.png'),fullPage:true}).catch(()=>{})
     console.log((await screenText(page)).replaceAll(key,'[redacted]').slice(0,600))
     throw reason
   } finally {

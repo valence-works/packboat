@@ -1,3 +1,5 @@
+import { setTimeout as delay } from 'node:timers/promises'
+
 // Chromium cancels a page load when a network interface appears or disappears,
 // which happens whenever Docker starts or removes a container on the test machine.
 export function retryNetworkChanges(context) {
@@ -10,6 +12,7 @@ export function retryNetworkChanges(context) {
           catch (reason) {
             if (attempt === 3 || !/ERR_NETWORK_CHANGED/.test(reason.message)) throw reason
             console.log('The network changed during a page load, attempt ' + attempt + '. Loading again.')
+            await delay(500)
           }
         }
       }
@@ -19,5 +22,5 @@ export function retryNetworkChanges(context) {
 }
 
 // For failure output only: never let a missing screen hide the original error.
-export const screenText = page => page.locator('main').innerText({ timeout: 2000 })
+export const screenText = (page, part = 'main') => page.locator(part).innerText({ timeout: 2000 })
   .catch(() => 'No screen to read at ' + page.url())

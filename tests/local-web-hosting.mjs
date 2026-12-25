@@ -1,3 +1,4 @@
+import {screenText} from './browser.mjs'
 import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
 import {randomBytes,createHash,X509Certificate} from 'node:crypto'
@@ -120,7 +121,7 @@ export async function proveHosting({owner,other,signIn,org,portalUrl,directory,g
       cafe,cycles,candidate,button,site,picture,confirm,about,until,chromium,restart,docker})
   } catch(e) {
     await page.screenshot({path:resolve(directory,'web-failure.png'),fullPage:true}).catch(()=>{})
-    console.log('Website view', (await page.locator('body').innerText()).slice(-520))
+    console.log('Website view', (await screenText(page,'body')).slice(-520))
     throw e
   }
 }

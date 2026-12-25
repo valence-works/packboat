@@ -175,7 +175,7 @@ export async function guidedComposer({owner,kubernetes,org,portalUrl,directory,d
     console.log('Harbor Notes · reopened version, private MongoDB write and read passed')
     await brokers()
   } catch (error) {
-    await page.screenshot({path:resolve(directory,'guided-failure.png'),fullPage:true})
+    await page.screenshot({path:resolve(directory,'guided-failure.png'),fullPage:true}).catch(()=>{})
     console.error((await screenText(page)).replaceAll(password,'[hidden]').slice(0,1200))
     throw error
   } finally {await page.close()}

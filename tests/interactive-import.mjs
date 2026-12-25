@@ -73,7 +73,7 @@ export async function exercise(url, info, {page, headers}) {
       console.log(name,build,'ready')
     }
   } catch (error) {
-    await shot('failed')
+    await shot('failed').catch(()=>{})
     console.error((await screenText(page)).slice(-650))
     throw error
   }

@@ -20,7 +20,7 @@ Local Docker uses the values of a named environment. The Local default, Kubernet
 
 ## The file, planned
 
-One YAML file describes the application: services, images, settings, secret names, connections, databases and the public service. A small second file per environment holds its values, number of copies, size and database server. Neither contains secret values. The saved version in Packboat stays the source. The canvas and the file both edit it, and YAML comments are not kept. Keeping the files in Git is a separate, later decision.
+One YAML file describes the application: services, images, settings, secret names, connections, databases and the public service. A small second file per environment holds its values, number of copies, size and database server. Neither contains secret values. The saved version in Packboat stays the source. The canvas and the file both edit it, and YAML comments are not kept. Syncing with Git, or letting Git lead, is a separate, later decision.
 
 ## Earlier design
 
