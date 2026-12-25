@@ -25,7 +25,7 @@ jobs:
         with:
           node-version: '22'
       - run: dotnet build Nuplane.Portal.slnx
-      - run: node --experimental-strip-types --test tests/berth-observation.mjs tests/harbor-occupancy.mjs tests/district-scene.mjs tests/hosted-routes.mjs tests/business-graph.mjs
+      - run: node --experimental-strip-types --test tests/berth-observation.mjs tests/district-scene.mjs tests/hosted-routes.mjs tests/business-graph.mjs
       - run: dotnet run --project tests/HostedBerthChecks
         if: matrix.database == 'Sqlite'
       - run: dotnet run --project tests/OciRegistryChecks

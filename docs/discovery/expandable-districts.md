@@ -15,13 +15,13 @@ The authenticated SQLite walkthrough created two project associations in Pilot E
 | District | Two authorized projects occupied different road-connected footprints. Session placement hints kept their slots through reloads. Additional projects stayed in the directory. Project-specific quay layouts can expand to 64 bays. At the maximum, the mesh contained 6,576 cells and 63 unassigned Berth footprints. |
 | Runtime | Both previews linked to `hello-host` read the same organization/project Berth URL. The other project has its own Berth journal. The direct-OCI deployment flow uses a separate, organization-scoped slot. The application measures runtime occupancy per slot. Provisioned runner and target capacity continue to govern execution as the layout grows. |
 
-[Environment and project navigation](../../src/Web/src/workspace/World.tsx) · [Membership query](../../src/Portal/PortalFeature.cs) · [District geometry](../../src/Web/src/harbor/district/scene.ts) · [External runtime scope](../../src/Portal/OciRuntimeEndpoints.cs)
+[Environment and project navigation](https://github.com/valence-works/packboat/blob/7616841/src/Web/src/workspace/World.tsx) · [Membership query](../../src/Portal/PortalFeature.cs) · [District geometry](../../src/Web/src/harbor/district/scene.ts) · [External runtime scope](../../src/Portal/OciRuntimeEndpoints.cs)
 
 ![Three authenticated environment previews with independent selections and two linked projects](district-environment-links.webp)
 
 ### Inventory and unavailable resources
 
-A browser test kept the two server-backed projects and supplied 1,000 additional rows through a controlled visible-project response. Two Workshop markers remained on the map. The Harbor directory and workspace switcher each rendered at most 12 project links at a time. Searching the last ID returned the exact Workbench URL. Restoring the server response made the removed ID’s Harbor link show an unavailable facility. The test recorded zero API writes. This measures client behavior with 1,002 visible rows. Server-side pagination and an organization-wide throughput limit were outside this measurement. [Browser test](../../tests/district-discovery.mjs)
+A browser test kept the two server-backed projects and supplied 1,000 additional rows through a controlled visible-project response. Two Workshop markers remained on the map. The Harbor directory and workspace switcher each rendered at most 12 project links at a time. Searching the last ID returned the exact Workbench URL. Restoring the server response made the removed ID’s Harbor link show an unavailable facility. The test recorded zero API writes. This measures client behavior with 1,002 visible rows. Server-side pagination and an organization-wide throughput limit were outside this measurement. [Browser test](https://github.com/valence-works/packboat/blob/dd80f6f/tests/district-discovery.mjs)
 
 ![Authenticated Harbor with both real projects and an ID search across 1,000 controlled overflow records](district-large-inventory.webp)
 
