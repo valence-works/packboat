@@ -1,6 +1,7 @@
 .pb-applications, .pa-detail, .pa-form, .pa-fields, .pa-facts, .pc-fields, .pc-quick, .pc-review, .pc-compose {
   display:grid; min-width:0; grid-template-columns:minmax(0,1fr); gap:1rem; overflow-wrap:anywhere
 }
+.pb-applications:has(.pc-flex) { max-width:none }
 .pb-applications { max-width:1240px; margin:auto; width:100%; container-type:inline-size }
 .pa-row,.pa-actions,.pa-inspector,.pc-target,.pc-tags,.pc-links,.pa-check,.pa-choice,.pa-row h2 { display:flex;flex-wrap:wrap;gap:.65rem;align-items:center }
 .pa-row,.pa-inspector { justify-content:space-between }
@@ -44,15 +45,14 @@
 .pc-quick {padding:1.15rem;gap:1.3rem}
 .pc-quick>.pc-text {justify-self:start}
 .pc-quick>.pa-actions {border-top:1px solid var(--pb-line);padding-top:1rem}
-.pc-flex {display:grid;grid-template-columns:minmax(0,1fr) clamp(340px,33%,420px)}
+.pc-flex {display:grid;grid-template-columns:clamp(190px,17%,240px) minmax(0,1fr);min-height:max(520px,calc(100dvh - 330px))}
+.pc-flex[data-inspecting] {grid-template-columns:clamp(190px,17%,240px) minmax(0,1fr) clamp(320px,27%,400px)}
 .pc-board {display:flex;flex-direction:column;min-width:0;background:var(--pb-inset)}
-.pc-tools,.pc-links,.pc-help {padding:.8rem 1rem;background:var(--pb-panel)}
-.pc-tools {border-bottom:1px solid var(--pb-line)}
-.pc-tools small {margin-left:auto}
+.pc-links,.pc-help {padding:.8rem 1rem;background:var(--pb-panel)}
 .pc-graph {display:flex;flex-direction:column;min-width:0;overflow:hidden;flex:1;color:var(--pb-teal)}
 .pa-detail .pc-graph {margin-top:1rem;border:1px solid var(--pb-line);border-radius:var(--pb-radius)}
-.pc-scroll {flex:1;display:grid;align-items:center;overflow:auto;max-height:630px;background:radial-gradient(circle at center,var(--pb-line) 1px, transparent 1.2px) 0 0/16px 16px,var(--pb-inset)}
-.pc-layer {position:relative;margin:0 auto}
+.pc-scroll {flex:1;display:grid;overflow:auto;background:radial-gradient(circle at center,var(--pb-line) 1px, transparent 1.2px) 0 0/16px 16px,var(--pb-inset)}
+.pc-layer {position:relative;grid-area:1/1}
 .pc-layer svg {position:absolute;inset:0;max-width:none;overflow:visible}
 .pc-layer svg g {opacity:.65;cursor:pointer}
 .pc-layer svg .is-focus,.pc-layer svg g:hover {opacity:1}
@@ -76,16 +76,20 @@
 .pc-divider {border-top:1px solid var(--pb-line);padding-top:.85rem}
 .pc-binding {margin-top:.6rem}
 @container(max-width:890px) {
-  .pc-flex {grid-template-columns:minmax(0,1fr)}
+  .pc-flex,.pc-flex[data-inspecting] {grid-template-columns:minmax(0,1fr);min-height:0}
+  .pc-palette {border-right:0;border-bottom:1px solid var(--pb-line);max-height:19rem}
+  .pc-palette-group {grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr))}
+  .pc-palette-group h3 {grid-column:1/-1}
   .pc-inspector {border-left:0;border-top:1px solid var(--pb-line)}
-  .pc-scroll {max-height:345px}
+  .pc-scroll {min-height:300px}
 }
 @container(max-width:530px) {
+  .pc-drag-help {display:none}
   .pc-top label {max-width:100%}
-  .pc-quick,.pc-inspector,.pc-tools,.pc-links,.pc-top {padding:.8rem}
+  .pc-quick,.pc-inspector,.pc-links,.pc-top {padding:.8rem}
   .pc-top .pa-actions,.pc-inline,.pc-variable {grid-template-columns:minmax(0,1fr)}
   .pc-node {position:relative;inset:auto!important;width:100%;height:auto;min-height:84px}
-  .pc-layer {width:100%!important;height:auto!important;display:grid;gap:.6rem;padding:.7rem;grid-template-columns:minmax(0,1fr)}
+  .pc-layer {width:100%!important;min-width:0!important;min-height:0!important;height:auto!important;display:grid;gap:.6rem;padding:.7rem;grid-template-columns:minmax(0,1fr)}
   .pc-scroll {display:block}
   .pc-layer svg,.pc-wire {display:none}
   .pc-links button {min-height:40px}
@@ -106,7 +110,7 @@
 .pc-version .pa-actions {width:100%}
 .pc-saved-date {display:block;margin:.2rem 0}
 
-.pc-catalog,.pc-needs {background:var(--pb-panel);padding:.65rem 1rem;border-top:1px solid var(--pb-line)}
+.pc-needs {background:var(--pb-panel);padding:.65rem 1rem;border-bottom:1px solid var(--pb-line)}
 .pc-needs {display:grid;gap:.65rem}
 .pc-needs small {display:block}
 .pc-needs .pa-row {gap:.4rem;overflow-wrap:anywhere}

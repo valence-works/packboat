@@ -5,7 +5,7 @@ import {resolve} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 
 export async function proveEnvironments(ctx) {
-  const {owner,other,org,portalUrl,directory,docker,page,root,read,post,screen,submit,field,link,button,
+  const {owner,other,org,portalUrl,directory,docker,page,root,read,post,screen,submit,field,link,button,openBlock,
     first,path,key,provider,consumer,deployed,restartRunner}=ctx
   const environment = async (name,id=randomUUID(),expectedRevision=0) => {
     const response=await owner.context.request.put(portalUrl+'/api/orgs/'+org+'/system/environments/'+id,
@@ -59,6 +59,7 @@ export async function proveEnvironments(ctx) {
   const create=async e=>{
     await page.goto(versionUrl)
     const picker=page.getByRole('combobox',{name:'Environment',exact:true})
+    await openBlock('origin')
     await field('Variable value 2').fill(key)
     await picker.selectOption(e.id)
     assert.equal(await field('Variable value 2').inputValue(),'')

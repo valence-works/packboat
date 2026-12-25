@@ -92,6 +92,8 @@ CMD ["node","/relay.mjs"]
     await field('Internal port').fill('8080')
     await button('Apply connection').press('Enter')
   }
+  // A saved version opens with nothing selected.
+  const openBlock = name => page.getByRole('group',{name:'Application diagram'}).getByRole('button',{name:new RegExp('^'+name+' ')}).click()
   const screen = async name => {
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth))
     await page.screenshot({path:resolve(directory,name+'.png'),fullPage:true})
@@ -105,6 +107,7 @@ CMD ["node","/relay.mjs"]
       await page.goto(portalUrl+'/?organization='+org)
       await link('Compose application').press('Enter')
       await field('Application name').fill('Portable relay')
+      await button('+ Add image').click()
       await configure('origin')
       await button('+ Add variable').click()
       await field('Variable name 2').fill('API_SECRET')
@@ -126,6 +129,7 @@ CMD ["node","/relay.mjs"]
       assert.equal((await other.context.request.get(root+'/applications'+path)).status(),404)
       await page.reload()
       await page.getByText('Saved version 1',{exact:true}).waitFor()
+      await openBlock('origin')
       assert.equal(await field('Variable value 2').inputValue(),'')
       assert.equal(await field('Variable value 1').inputValue(),'origin')
       assert.ok(await field('Secret').nth(1).isChecked())
@@ -156,6 +160,7 @@ CMD ["node","/relay.mjs"]
       await page.getByText('Earlier versions',{exact:true}).click()
       await link('Portable relay · v1').press('Enter')
       await page.getByText('Saved version 1',{exact:true}).waitFor()
+      await openBlock('origin')
       await field('Variable value 2').fill(key)
       const plan = await submit('Review deployment',path+'/review')
       assert.deepEqual(plan.application.definition,first.reference)
@@ -175,7 +180,7 @@ CMD ["node","/relay.mjs"]
       }
       if (process.argv.includes('--docker-environments')) {
         const { proveEnvironments } = await import('./docker-environments.mjs')
-        await proveEnvironments({owner,other,org,portalUrl,directory,docker,page,root,read,post,screen,submit,field,link,button,
+        await proveEnvironments({owner,other,org,portalUrl,directory,docker,page,root,read,post,screen,submit,field,link,button,openBlock,
           first,path,key,provider,consumer,deployed,restartRunner,newBuilder})
       }
       const newVersion = await post(library,{parent:second.reference,definition:{...second.definition,name:'Another version'}})
@@ -188,6 +193,7 @@ CMD ["node","/relay.mjs"]
       assert.deepEqual(await read('/applications'+path),first)
       await page.goto(portalUrl+'/?view=applications&application=compose&organization='+org)
       await field('Application name').fill('Resource example')
+      await button('+ Add image').click()
       await configure('web',true)
       await page.getByText('Persistent storage',{exact:true}).click()
       await field('Volume name').fill('local-storage-only')
@@ -343,6 +349,7 @@ CMD ["node","/relay.mjs"]
       [['MESSAGE',false,'From descriptor'],['LOG_EVENTS',false,'false'],['SERVICE_TOKEN',true,null]])
     await page.getByText('Saved version 1',{exact:true}).waitFor()
     await page.reload()
+    await openBlock('relay')
     assert.equal(await field('Access token').inputValue(),'')
     assert.equal(await field('Greeting').inputValue(),'From descriptor')
     await field('Access token').fill(value)

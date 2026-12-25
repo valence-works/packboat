@@ -68,6 +68,7 @@ export async function proveResources({owner,kubernetes,other,org,portalUrl,direc
   }
   async function compose(name,dedicated=false) {
     await open('applications','compose')
+    await button('+ Add image').click()
     await page.getByRole('combobox',{name:'Registry',exact:true}).selectOption('local')
     await field('Image').fill(dedicated ? 'harbor-notes:probe' : 'harbor-notes:bindings')
     await field('Service name').fill(name)

@@ -538,6 +538,17 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   if (designPilot) {
     const {proveDesign}=await import('./design-only.mjs')
     await proveDesign({owner,other:contoso,org:owner.project.organizationId,portalUrl,directory,docker,localImages,
+      publish:async result=>{
+        assert.equal(provider,'Sqlite')
+        const {DatabaseSync}=await import('node:sqlite')
+        const db=new DatabaseSync(sqlite,{enableForeignKeyConstraints:false})
+        const now=new Date().toISOString().replace('T',' ').replace('Z','')
+        try {
+          db.prepare('INSERT INTO Operations (OrganizationId,ProjectId,Id,PackageId,Kind,Status,InputJson,ResultJson,CreatedUtc,CompletedUtc) VALUES (?,?,?,?,2,2,?,?,?,?)')
+            .run(owner.project.organizationId.toUpperCase(),owner.project.id.toUpperCase(),crypto.randomUUID().toUpperCase(),crypto.randomUUID().toUpperCase(),
+              '{}',JSON.stringify(result),now,now)
+        } finally {db.close()}
+      },
       withoutServer:async()=>{
         await stop(portal,'SIGKILL')
         const {WebServers__Directory,...environment}=portalEnvironment
@@ -967,6 +978,9 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.equal(await currentProjectView(), 'Candidates')
   const publication = await waitStatus(developer, publishId)
   const image = publication.result.image
+  const builds = await (await owner.context.request.get(portalUrl + '/api/orgs/' + owner.project.organizationId + '/runtime/applications/builds')).json()
+  assert.equal((await developer.context.request.get(portalUrl + '/api/orgs/' + owner.project.organizationId + '/runtime/applications/builds')).status(), 403)
+  assert.equal(builds.find(build => build.id === developer.project.id)?.digest, publication.result.digest)
   assert.match(image, /@sha256:[a-f0-9]{64}$/)
   localImages.push(image, image.split('@')[0] + ':candidate-' + id(buildId), 'nuplane-local/candidate:' + id(buildId))
   await developer.page.getByTestId('candidate-commands').waitFor()

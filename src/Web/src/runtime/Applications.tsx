@@ -17,6 +17,7 @@ import { versionRoute } from './definitions'
 import { accessLabel, MemberFacts } from './ApplicationComposer'
 import { Resources, BindingInspector } from './Resources'
 import { ServiceGraph } from './ServiceGraph'
+import { imageKind, resourceKind } from './serviceKind'
 import { CreateApplication } from './examples/Starters'
 import { address, connections, post, message, type Observation, type Client, type Receipt, type Target } from './application'
 
@@ -220,11 +221,11 @@ function ApplicationDetail({item, items, web, client, organization, navigate, ca
     const state = status === 'Deploying' && states[i] === 'Missing' ? 'Pending' : states[i]
     const {image,reference} = m.launch.source
     return {id:m.service, name:m.service, image:image+(reference.startsWith('sha256:') ? '@' : ':')+reference,
-      database:!!m.resourceKind, warning:checks[i] === 'Failed',
+      kind:m.resourceKind ? resourceKind(m.resourceKind) : imageKind(image,!!m.launch.appPath), warning:checks[i] === 'Failed',
       state, meta:(m.owned ? 'Owned' : 'Shared')+' · '+(checks[i] === 'Failed' && state==='Running' ? 'Unready' : state)}
   })
   const diagramNodes = [...nodes,...grants.map(g=>({
-    id:'grant:'+g.id,name:g.requirement,image:g.host,database:true,meta:accessLabel(g),
+    id:'grant:'+g.id,name:g.requirement,image:g.host,kind:resourceKind(g.requirement),meta:accessLabel(g),
     warning:states[app.members.findIndex(m=>m.service===g.consumer)]==='Access changed'
   }))]
   async function apply(choice: Action) {
