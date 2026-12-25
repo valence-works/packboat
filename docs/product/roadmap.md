@@ -18,9 +18,8 @@ Each step ships as small pull requests. A later step can be designed while an ea
 
 **The new menu and canvas** are approved and are being built alongside step 1, in three pull requests: the menu, the service icons and canvas, then the Deploy and Operate screens. Both build on [PR 129](https://github.com/valence-works/packboat/pull/129), merged on 25 December, which saves versions without the local runner.
 
-**Between the steps**, when they fit:
+**Between the steps**, when it fits:
 
-- Add the MIT license, which the owner chose on 25 December 2026. The repository is public but has no license file yet.
 - Rename Nuplane to Packboat in the code. This gets harder with every feature. Whether and when to do it is still open. Identifiers of existing Azure installations [must keep working](../../deploy/azure/README.md).
 
 ## Frozen until the first real application runs on Azure
