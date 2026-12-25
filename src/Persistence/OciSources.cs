@@ -23,7 +23,7 @@ public static partial class OciSources
         {
             yield return new("local", "Local development registry", localRegistry!, $"packboat/external/{organization:N}");
             // Services published here run without a separate grant. Publishing refuses the namespace of another organization.
-            yield return new("built", "Built in Packboat", localRegistry!, $"nuplane/{organization:N}");
+            yield return new("built", "Built in Packboat", localRegistry!, $"{InstallationNamespace.Of(config)}/{organization:N}");
         }
         foreach (var section in grants)
         {
@@ -52,7 +52,7 @@ public static partial class OciSources
         host.IsLoopback && host.Authority == value && host.UserInfo.Length == 0;
     public static bool IsTag(string value) => TagPattern().IsMatch(value);
     public static bool Reference(string? value) => value is not null && (IsTag(value) || ContainerRegistryReleases.IsDigest(value));
-    [GeneratedRegex(@"\A(?:nuplane|packboat/external)/([0-9a-f]{32})(?:/|\z)")] private static partial Regex LocalNamespace();
+    [GeneratedRegex(@"\A(?:nuplane|packboat|packboat/external)/([0-9a-f]{32})(?:/|\z)")] private static partial Regex LocalNamespace();
     [GeneratedRegex(@"\A[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}\z")] private static partial Regex TagPattern();
     [GeneratedRegex(@"\A[a-z0-9][a-z0-9-]{0,62}\z")] private static partial Regex KeyPattern();
     [GeneratedRegex(@"\A(?:[a-z0-9]+(?:-[a-z0-9]+)*\.)+[a-z][a-z0-9-]*\z")] private static partial Regex PublicHost();

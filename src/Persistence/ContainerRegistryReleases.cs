@@ -39,9 +39,9 @@ public sealed partial class ContainerRegistryReleases(HttpClient http, PortalDb 
 
         if (!project.UsesLegacyBaseImage) return null;
         if (config["Azure:RegistryHost"] is { } azure && WorkspaceAddresses.IsRegistry(azure))
-            return new(null, azure, $"nuplane/builds/{project.OrganizationId:N}/{project.Id:N}");
+            return new(null, azure, $"{InstallationNamespace.Of(config)}/builds/{project.OrganizationId:N}/{project.Id:N}");
         return DevelopmentHost() is { } local
-            ? new(null, local, $"nuplane/{project.OrganizationId:N}/{project.Id:N}") : null;
+            ? new(null, local, $"{InstallationNamespace.Of(config)}/{project.OrganizationId:N}/{project.Id:N}") : null;
     }
 
     public async Task<ReleaseDestination> ResolvePromotionAsync(StablePromotion promotion, CancellationToken ct)
@@ -53,8 +53,8 @@ public sealed partial class ContainerRegistryReleases(HttpClient http, PortalDb 
         if (!WorkspaceAddresses.IsRepository(repository))
             throw new InvalidDataException("The saved repository is invalid.");
         if (promotion.RegistryId is null && (host == DevelopmentHost()
-                ? repository != $"nuplane/{promotion.OrganizationId:N}/{promotion.ProjectId:N}"
-                : host != config["Azure:RegistryHost"] || repository != $"nuplane/builds/{promotion.OrganizationId:N}/{promotion.ProjectId:N}"))
+                ? repository != $"{InstallationNamespace.Of(config)}/{promotion.OrganizationId:N}/{promotion.ProjectId:N}"
+                : host != config["Azure:RegistryHost"] || repository != $"{InstallationNamespace.Of(config)}/builds/{promotion.OrganizationId:N}/{promotion.ProjectId:N}"))
             throw new InvalidDataException("The saved registry is outside the project destination.");
         if (promotion.RegistryId.HasValue && !await db.Resources.AsNoTracking().AnyAsync(row =>
             row.OrganizationId == promotion.OrganizationId && row.Id == promotion.RegistryId &&
@@ -93,7 +93,7 @@ public sealed partial class ContainerRegistryReleases(HttpClient http, PortalDb 
         {
             string refresh;
             if (resource?.CloudConnectionId is { } connectionId && cloud.Find(organization, connectionId) is { } connection &&
-                ManagedRegistry.IsRepository(destination.Repository))
+                ManagedRegistry.IsRepository(config, destination.Repository))
                 refresh = await ManagedRegistry.ExchangeAsync(http, host, connection.AzureScope().TenantId, azure.RegistryCredential(connection, write), ct);
             else if (destination.RegistryId is null && host == config["Azure:RegistryHost"])
             {

@@ -13,7 +13,7 @@ type Settings = {
   id: string; name: string; baseImageId: string | null; feedId: string | null; registryId: string | null;
   repository: string | null; shellSettings: string; revision: number; usesLegacyBaseImage?: boolean
 }
-type Workspace = { publicDockerHub?: boolean; resources: Resource[]; projects: Settings[]; suggestedBaseImage: string; starterSettings: string; developmentRegistry: string | null }
+type Workspace = { publicDockerHub?: boolean; resources: Resource[]; projects: Settings[]; managedRepositoryPrefix: string; suggestedBaseImage: string; starterSettings: string; developmentRegistry: string | null }
 type Section = 'Projects' | Kind
 const labels: Record<Section, string> = { Projects: 'Projects', BaseImage: 'Base images', Feed: 'Package feeds', Registry: 'Container registries' }
 const resourceIcons: Record<Kind, EntityArtKey> = { BaseImage: 'baseImage', Feed: 'feed', Registry: 'registry' }
@@ -290,8 +290,8 @@ function ProjectForm({ value, workspace, token, url, onSave, onResource, onCance
           <option value="">{canKeepDefaults ? 'Keep current registry' : 'Choose at publication'}</option>{resources('Registry').map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
         </select><button type="button" className="secondary justify-self-start" onClick={() => setConnecting('Registry')}>Enter a registry endpoint</button></div>
         <label className="grid gap-1">Destination repository<input name="repository" className="field" required={Boolean(registryId)} disabled={!registryId} maxLength={200}
-          defaultValue={value?.repository ?? undefined} placeholder={managed ? 'nuplane/hello-host' : 'team/hello-host'} />
-        {managed && <span className="text-sm text-muted">Use a repository under <code>nuplane/</code>.</span>}</label>
+          defaultValue={value?.repository ?? undefined} placeholder={`${managed ? workspace.managedRepositoryPrefix : 'team/'}hello-host`} />
+        {managed && <span className="text-sm text-muted">Use a repository under <code>{workspace.managedRepositoryPrefix}</code>.</span>}</label>
       </div>
     </details>
     <details>

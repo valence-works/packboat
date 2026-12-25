@@ -197,7 +197,7 @@ try {
       ['login', '--cert-dir', trusted, '--authfile', authfile(who), '--username', who, '--password-stdin', host],
       accounts[who] + '\n'
     )
-  // Match AzurePublisher's archive source, candidate tag and digestfile contract.
+  // Match RegistryPublisher's archive source, candidate tag and digestfile contract.
   const digestFile = join(directory, 'digest.txt')
   await run('skopeo', [
     'copy',
