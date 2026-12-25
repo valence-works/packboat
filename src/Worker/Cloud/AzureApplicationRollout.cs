@@ -9,7 +9,7 @@ namespace Nuplane.Portal.Worker;
 /// that serves. Only when all of them are healthy does the traffic move. Each step looks at what Azure has and skips what is
 /// done, so a run that was interrupted can start again from the top.
 /// </summary>
-internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders folders, AzureDatabases databases, AzureCloudScope scope, AzureEnvironment environment,
+internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders folders, AzureDatabases databases, AzureRegistryAccess registries, AzureCloudScope scope, AzureEnvironment environment,
     AzureApplicationInput input, Func<AzureApplicationProgress, Task> report, AzureRolloutPace pace)
 {
     private const string Owner = "packboat-application", Place = "packboat-environment";
@@ -29,6 +29,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
         await RequireUnchangedAsync(ct);
         try
         {
+            await registries.GrantAsync(input.Release, ct);
             await databases.PrepareAsync(input, ct);
             foreach (var service in input.Release.Services)
             {
@@ -173,12 +174,16 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
         }
         var template = Template(service, input.Release.Suffix);
         string? refusal;
-        if (app is not null) refusal = await apps.PatchAsync(service.App, new() { ["configuration"] = configuration, ["template"] = template }, ct);
+        if (app is not null)
+        {
+            var change = new JsonObject { ["configuration"] = configuration, ["template"] = template };
+            refusal = await WhenPullWorksAsync(() => apps.PatchAsync(service.App, change, ct), ct);
+        }
         else
         {
             // The public address opens in the switch, when every service is healthy.
             if (service.Port is not null) configuration["ingress"] = Ingress(service with { Public = false }, name);
-            refusal = await apps.PutAsync(service.App, new()
+            var created = new JsonObject
             {
                 ["location"] = scope.Location,
                 ["tags"] = new JsonObject { ["managed-by"] = "packboat", [Owner] = input.DefinitionId.ToString("D"), [Place] = input.EnvironmentId.ToString("D") },
@@ -188,10 +193,27 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
                     ["environmentId"] = environment.EnvironmentId, ["workloadProfileName"] = "Consumption",
                     ["configuration"] = configuration, ["template"] = template
                 }
-            }, ct);
+            };
+            refusal = await WhenPullWorksAsync(() => apps.PutAsync(service.App, created, ct), ct);
         }
         // The replicas often tell more than Azure's own message, so the health check decides.
         if (refusal is not null) refusals[service.Name] = refusal;
+    }
+
+    /// <summary>Azure pulls the image before it accepts an app, and new access to a registry takes a moment to work.</summary>
+    private async Task<string?> WhenPullWorksAsync(Func<Task<string?>> change, CancellationToken ct)
+    {
+        while (true)
+        {
+            try { return await change(); }
+            catch (CloudOperationException error) when (error.Message.Contains("UNAUTHORIZED", StringComparison.OrdinalIgnoreCase) || error.Message.Contains("unable to pull", StringComparison.OrdinalIgnoreCase))
+            {
+                if (registries.Refused is { } name)
+                    throw new CloudOperationException($"This environment has no pull access to {name}, and Packboat’s Azure login may not give it. Give the login the role for that, or give the access in Azure.", error);
+                if (registries.Since is not { } since || pace.Clock.GetUtcNow() > since + pace.Patience) throw;
+                await Task.Delay(pace.Interval, ct);
+            }
+        }
     }
 
     /// <summary>
@@ -215,7 +237,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
             ["registries"] = new JsonArray([.. containers.Select(container => (string?)container?["image"]).OfType<string>()
                 // The previous version may have to start again.
                 .Concat(Services().Where(other => other.App == service.App).Select(other => other.Image))
-                .Select(image => image.Split('/')[0]).Where(host => host.EndsWith(".azurecr.io", StringComparison.Ordinal)).Distinct()
+                .Select(image => image.Split('/')[0]).Where(AzureRegistryAccess.IsAzure).Distinct()
                 .Select(host => new JsonObject { ["server"] = host, ["identity"] = environment.AppsIdentityId })]),
             ["secrets"] = new JsonArray([.. Secrets(service).Select(secret => (secret.Key, Url: secret.Id)).Concat(kept).DistinctBy(secret => secret.Key)
                 .Select(secret => new JsonObject { ["name"] = secret.Key, ["keyVaultUrl"] = secret.Url, ["identity"] = environment.AppsIdentityId })])

@@ -536,6 +536,40 @@ public sealed class AzureApplicationRolloutTests
         JsonArray Registries() => azure.Apps["orders-web"]["properties"]!["configuration"]!["registries"]!.AsArray();
     }
 
+    [Theory]
+    [InlineData("AbacRepositoryPermissions", "b93aa761-3e63-49ed-ac28-beffa264f7ac")]
+    [InlineData("LegacyRegistryPermissions", "7f951dda-4ed3-4680-a7ca-43fe172d538d")]
+    public async Task An_environment_gets_pull_access_to_a_registry_of_the_same_connection(string mode, string role)
+    {
+        azure.Registry = mode;
+        // Azure needs a moment before new access works.
+        azure.PullsRefused = 3;
+        await RunAsync(AzureApplicationAction.Deploy, FromAzure(Release()), null);
+        var given = Assert.Single(azure.Access);
+        Assert.EndsWith(role, (string?)given["properties"]!["roleDefinitionId"]);
+        Assert.Equal("apps-principal", (string?)given["properties"]!["principalId"]);
+        await RunAsync(AzureApplicationAction.Deploy, FromAzure(Release()), FromAzure(Release()), replace: true);
+        Assert.Single(azure.Access);
+    }
+
+    [Fact]
+    public async Task A_registry_that_somebody_else_manages_is_left_alone()
+    {
+        await RunAsync(AzureApplicationAction.Deploy, FromAzure(Release()), null);
+        Assert.Empty(azure.Access);
+    }
+
+    [Fact]
+    public async Task A_login_that_may_not_give_pull_access_is_only_a_problem_when_the_image_is_refused()
+    {
+        azure.Registry = "LegacyRegistryPermissions";
+        azure.MayGiveAccess = false;
+        await RunAsync(AzureApplicationAction.Deploy, FromAzure(Release()), null);
+        azure.PullsRefused = 1;
+        var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, FromAzure(Release()), null, replace: true));
+        Assert.StartsWith("This environment has no pull access to shop, and Packboat’s Azure login may not give it.", error.Message);
+    }
+
     [Fact]
     public async Task Secrets_that_only_older_versions_used_disappear()
     {
@@ -813,7 +847,8 @@ public sealed class AzureApplicationRolloutTests
 
     private Task<AzureApplicationProgress> RunAsync(AzureApplicationAction action, AzureRelease? release, AzureRelease? current,
         CancellationToken? ct = null, bool replace = false) =>
-        new AzureApplicationRollout(new(Management, Scope), new(Management, Scope, Place), new(Management, Scope, Place), Scope, Place,
+        new AzureApplicationRollout(new(Management, Scope), new(Management, Scope, Place), new(Management, Scope, Place),
+            new(Management, Scope, Place, pace.Clock), Scope, Place,
             new(definition, environment, "Orders", action, release, current, replace, failed),
             progress => { reports.Add(progress); return Task.CompletedTask; },
             pace).RunAsync(ct ?? Stop);

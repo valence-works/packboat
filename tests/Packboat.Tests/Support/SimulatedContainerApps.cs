@@ -49,6 +49,13 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
     public Dictionary<string, int> Jobs { get; } = [];
     public string JobResult { get; set; } = "Succeeded";
 
+    /// <summary>How the registry "shop" in the resource group gives access. Null when it is somewhere else.</summary>
+    public string? Registry { get; set; }
+    public List<JsonObject> Access { get; } = [];
+    public bool MayGiveAccess { get; set; } = true;
+    /// <summary>How many more times Azure can't pull the image of an app.</summary>
+    public int PullsRefused { get; set; }
+
     public string[] Active(string app) => [.. revisions[app].Where(row => row.Value).Select(row => row.Key)];
     public string? Serving(string app) => (string?)apps[app]["properties"]!["configuration"]!["ingress"]?["traffic"]?[0]?["revisionName"];
 
@@ -60,11 +67,19 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
         if (path == Result) return looks++ == 0 ? new(HttpStatusCode.Accepted) : new(HttpStatusCode.BadRequest) {
             Content = JsonContent.Create(new JsonObject { ["error"] = new JsonObject { ["message"] = "No capacity." } }) };
         if (path.Contains("/storageAccounts/") || path.Contains("/storages/")) return await StoreAsync(request, path, ct);
+        if (path.Contains("/registries/")) return await AdmitAsync(request, path, ct);
+        if (path == "/identity") return Json(new JsonObject { ["properties"] = new JsonObject { ["principalId"] = "apps-principal" } });
         if (path.Contains("/jobs/")) return await WorkAsync(request, path[(path.IndexOf("/jobs/", StringComparison.Ordinal) + 6)..].Split('/'), ct);
         var parts = path[(path.IndexOf("/containerApps", StringComparison.Ordinal) + 14)..].Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
         var body = request.Content is null ? null : (await request.Content.ReadFromJsonAsync<JsonObject>(ct))!;
         if (parts.Length == 0) return Json(new JsonObject { ["value"] = new JsonArray([.. apps.Values.Select(app => app.DeepClone())]) });
         var name = parts[0];
+        if (body?["properties"]?["template"] is not null && PullsRefused > 0)
+        {
+            PullsRefused--;
+            return new(HttpStatusCode.BadRequest) { Content = JsonContent.Create(new JsonObject { ["error"] = new JsonObject
+                { ["message"] = "Field 'template.containers.app.image' is invalid with details: 'GET https: UNAUTHORIZED: authentication required'" } }) };
+        }
         if (request.Method == HttpMethod.Put)
         {
             Do("create " + name);
@@ -152,6 +167,18 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
         }
         Done?.Invoke($"{(parts[3] == "activate" ? "start" : "stop")} {parts[2]}");
         return new(HttpStatusCode.OK);
+    }
+
+    private async Task<HttpResponseMessage> AdmitAsync(HttpRequestMessage request, string path, CancellationToken ct)
+    {
+        if (Registry is null) return new(HttpStatusCode.NotFound);
+        if (path.EndsWith("/registries/shop", StringComparison.Ordinal)) return Json(new JsonObject { ["properties"] = new JsonObject { ["roleAssignmentMode"] = Registry } });
+        if (request.Method != HttpMethod.Put) return Json(new JsonObject { ["value"] = new JsonArray([.. Access.Select(row => row.DeepClone())]) });
+        if (!MayGiveAccess) return new(HttpStatusCode.Forbidden);
+        var given = (await request.Content!.ReadFromJsonAsync<JsonObject>(ct))!;
+        given["properties"]!["createdOn"] = DateTimeOffset.UtcNow;
+        Access.Add(given);
+        return Json(given);
     }
 
     private async Task<HttpResponseMessage> WorkAsync(HttpRequestMessage request, string[] parts, CancellationToken ct)
