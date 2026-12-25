@@ -34,7 +34,7 @@ internal sealed class ClaimedVolume(ArtifactPaths paths, Guid slot, string owner
             catch (Exception error) when (error is JsonException or InvalidDataException) { return new("Conflict", null); }
             if (claim.Id == Guid.Empty) return new("Conflict", null);
         }
-        var volume = await LocalBerths.DockerAsync(["volume", "inspect", volumeName(org)], ct);
+        var volume = await DockerCli.RunAsync(["volume", "inspect", volumeName(org)], ct);
         if (!volume.Success)
         {
             if (!volume.Error.Contains("no such volume", StringComparison.OrdinalIgnoreCase))
@@ -78,11 +78,11 @@ internal sealed class ClaimedVolume(ArtifactPaths paths, Guid slot, string owner
         ];
         if (slot != Guid.Empty) create.AddRange(["--label", $"io.packboat.placement-slot={slot:D}"]);
         create.Add(volumeName(org));
-        await LocalBerths.RequireAsync(create.ToArray(), "Could not create the reviewed Docker volume.", ct);
+        await DockerCli.RequireAsync(create.ToArray(), "Could not create the reviewed Docker volume.", ct);
         if (await ObserveAsync(org, ct) != new TemplateStorage("New", volumeId))
             throw new InvalidOperationException("The Docker volume does not match the reviewed storage identity.");
         if (initialUid is { } uid)
-            await LocalBerths.RequireAsync(["run", "--rm", "--pull", "never", "--network", "none", "--cap-drop", "ALL",
+            await DockerCli.RequireAsync(["run", "--rm", "--pull", "never", "--network", "none", "--cap-drop", "ALL",
                 "--security-opt", "no-new-privileges", "--entrypoint", "/bin/sh",
                 "--mount", $"type=volume,source={volumeName(org)},target={mountPath}",
                 image, "-ec", """test "$(id -u)" = "$1" && test -w "$2" && entries=$(ls -A "$2") && test -z "$entries" """,

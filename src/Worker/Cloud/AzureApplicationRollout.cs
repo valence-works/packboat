@@ -9,7 +9,7 @@ namespace Nuplane.Portal.Worker;
 /// that serves. Only when all of them are healthy does the traffic move. Each step looks at what Azure has and skips what is
 /// done, so a run that was interrupted can start again from the top.
 /// </summary>
-internal sealed class AzureApplicationRollout(ContainerApps apps, AzureCloudScope scope, AzureEnvironment environment,
+internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders folders, AzureDatabases databases, AzureCloudScope scope, AzureEnvironment environment,
     AzureApplicationInput input, Func<AzureApplicationProgress, Task> report, AzureRolloutPace pace)
 {
     private const string Owner = "packboat-application", Place = "packboat-environment";
@@ -29,6 +29,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureCloudScop
         await RequireUnchangedAsync(ct);
         try
         {
+            await databases.PrepareAsync(input, ct);
             foreach (var service in input.Release.Services)
             {
                 await SayAsync(service, AzureServiceState.Starting);
@@ -155,6 +156,13 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureCloudScop
         var app = await apps.FindAsync(service.App, ct);
         var existing = app is null ? null : await apps.RevisionAsync(service.App, name, ct);
         var configuration = await ConfigurationAsync(service, app, keepsTemplate: existing is not null, ct);
+        if (service.Folder is { } folder && (bool?)existing?["properties"]?["active"] != true)
+        {
+            // This version may change files that the one before it can't read, and a rollback doesn't bring them back.
+            // The files can also be from before the application was removed.
+            await folders.SnapshotAsync(folder.Share, ct);
+            await folders.PrepareAsync(folder.Share, ct);
+        }
         if (existing is not null)
         {
             // A rollback, or a run that continues.
@@ -267,20 +275,28 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureCloudScop
                     ["periodSeconds"] = 5, ["timeoutSeconds"] = 5, ["failureThreshold"] = 6
                 } : Open("Readiness", 5, 6));
         }
-        return new()
+        var template = new JsonObject
         {
             ["revisionSuffix"] = suffix, ["containers"] = new JsonArray(container),
             ["scale"] = new JsonObject { ["minReplicas"] = service.Copies, ["maxReplicas"] = service.Copies }
         };
+        if (service.Folder is { } folder)
+        {
+            container["volumeMounts"] = new JsonArray(new JsonObject { ["volumeName"] = "files", ["mountPath"] = folder.Path });
+            template["volumes"] = new JsonArray(new JsonObject { ["name"] = "files", ["storageType"] = "AzureFile", ["storageName"] = folder.Share });
+        }
+        return template;
     }
 
     private async Task WaitUntilHealthyAsync(AzureRelease release, CancellationToken ct)
     {
-        var waiting = release.Services.ToList();
+        var healthy = new HashSet<string>();
         var deadline = pace.Clock.GetUtcNow() + pace.Patience;
         while (true)
         {
-            foreach (var service in waiting.ToArray())
+            // A copy can stop while another service still starts, so everything has to be healthy in the same round.
+            var waiting = false;
+            foreach (var service in release.Services)
             {
                 var name = release.Revision(service);
                 var revision = (await apps.RevisionAsync(service.App, name, ct))?["properties"];
@@ -289,8 +305,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureCloudScop
                     // One healthy copy is enough for Azure to call the revision healthy. The visitors of the old copies need all of them.
                     (service.Copies == 1 || await ReadyAsync(service.App, name, ct) >= service.Copies))
                 {
-                    waiting.Remove(service);
-                    await SayAsync(service, AzureServiceState.Healthy);
+                    if (healthy.Add(service.Name)) await SayAsync(service, AzureServiceState.Healthy);
                     continue;
                 }
                 var late = pace.Clock.GetUtcNow() > deadline;
@@ -298,7 +313,12 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureCloudScop
                 var refusal = refusals.GetValueOrDefault(service.Name);
                 var failed = (string?)revision?["provisioningState"] is "Failed" or "ProvisioningFailed" || running == "Failed" || problem.Restarts >= 3 ||
                     revision is null && refusal is not null;
-                if (!failed && !late) continue;
+                if (!failed && !late)
+                {
+                    waiting = true;
+                    if (healthy.Remove(service.Name)) await SayAsync(service, AzureServiceState.Starting);
+                    continue;
+                }
                 var ready = service.Copies == 1 ? 0 : await ReadyAsync(service.App, name, ct);
                 var reason = problem.Reason ?? (string?)revision?["provisioningError"] ??
                     (ready > 0 && ready < service.Copies ? $"Only {ready} of {service.Copies} copies started in time." : null) ?? (string?)revision?["runningStateDetails"] ?? refusal ??
@@ -306,7 +326,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureCloudScop
                 await SayAsync(service, AzureServiceState.Failed, reason);
                 throw new CloudOperationException($"{service.Name} did not become healthy. {reason}");
             }
-            if (waiting.Count == 0) return;
+            if (!waiting) return;
             await Task.Delay(pace.Interval, ct);
         }
     }

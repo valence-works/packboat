@@ -18,6 +18,7 @@ internal static partial class CloudEndpoints
             ReviewAsync(org, id, CloudOperationKind.Environment, false, connections, db, ct));
         cloud.MapPost("/{id:guid}/retry", RetryEnvironmentAsync);
         cloud.MapPost("/{id:guid}/abandon", AbandonEnvironmentAsync);
+        cloud.MapPost("/{id:guid}/postgres", AddPostgresAsync);
     }
 
     private static async Task<IResult> ReadEnvironmentsAsync(Guid org, PortalDb db, CloudConnections connections, CancellationToken ct)
@@ -27,6 +28,8 @@ internal static partial class CloudEndpoints
             .Where(row => row.Status != CloudOperationStatus.Discarded).Take(50).ToListAsync(ct);
         var environments = await db.ServiceEnvironments.AsNoTracking().Where(row => row.OrganizationId == org)
             .OrderBy(row => row.NameKey).Select(row => new { row.Id, row.Name, row.ExecutionTargetId }).ToListAsync(ct);
+        // An environment that is ready stays ready while its database server is on its way.
+        var ready = operations.Where(row => row.Status == CloudOperationStatus.Succeeded).ToLookup(row => row.Target, row => row.RequestedUtc);
         return Results.Ok(new
         {
             Connections = allowed.Values.Select(connection => new
@@ -39,16 +42,16 @@ internal static partial class CloudEndpoints
                 var input = PortalJson.Decode<EnvironmentProvisionInput>(job.Input);
                 var connection = allowed.GetValueOrDefault(job.ConnectionId);
                 var changed = connection?.ScopeHash != job.ScopeHash;
+                var created = job.Status == CloudOperationStatus.Succeeded && job.Result is not null ? PortalJson.Decode<AzureEnvironment>(job.Result) : null;
                 return new
                 {
                     job.Id, job.Actor, job.RequestedUtc, job.CompletedUtc, Status = job.Status.ToString(), job.Error, input.EnvironmentId,
                     Name = environments.Find(row => row.Id == input.EnvironmentId)?.Name ?? input.Name,
-                    job.ConnectionId, ScopeChanged = changed,
+                    job.ConnectionId, ScopeChanged = changed, input.Postgres, Adds = input.Postgres && ready[job.Target].Any(done => done < job.RequestedUtc),
                     Description = changed ? null : connection!.Scope.EnvironmentTarget(input.Name, input.EnvironmentId).Description,
                     Resources = job.Status == CloudOperationStatus.ReadyToApply && job.Result is not null
                         ? PortalJson.Decode<CloudPreview>(job.Result).NewResources : null,
-                    Domain = job.Status == CloudOperationStatus.Succeeded && job.Result is not null
-                        ? PortalJson.Decode<AzureEnvironment>(job.Result).Domain : null
+                    created?.Domain, CanAddPostgres = !input.Postgres && created?.StorageAccount is not null
                 };
             })
         });
@@ -70,9 +73,28 @@ internal static partial class CloudEndpoints
         var target = Target(org, id);
         // An earlier attempt decides the Azure names, also when the environment was renamed since.
         var earlier = await db.CloudOperations.AsNoTracking().Where(row => row.OrganizationId == org && row.Kind == CloudOperationKind.Environment &&
-            row.Target == target).OrderBy(row => row.RequestedUtc).Select(row => row.Input).FirstOrDefaultAsync(ct);
-        return await QueueEnvironmentAsync(db, connection, earlier is not null ? PortalJson.Decode<EnvironmentProvisionInput>(earlier) :
-            new(existing?.Name ?? name, id), http, clock, ct);
+            row.Target == target).OrderBy(row => row.RequestedUtc).Select(row => new { row.Input, Started = row.Error != null && row.Result != null }).ToListAsync(ct);
+        // A failed attempt may have created the network of the server already, and Packboat never deletes anything from an environment.
+        if (!request.Postgres && earlier.Any(attempt => attempt.Started && PortalJson.Decode<EnvironmentProvisionInput>(attempt.Input).Postgres))
+            return Conflict("An earlier attempt already started on a PostgreSQL server for this environment. Keep it, or choose another name.");
+        var input = earlier.Count > 0 ? PortalJson.Decode<EnvironmentProvisionInput>(earlier[0].Input) : new(existing?.Name ?? name, id);
+        return await QueueEnvironmentAsync(db, connection, input with { Postgres = request.Postgres }, http, clock, ct);
+    }
+
+    /// <summary>Plans a PostgreSQL server for an environment that is ready.</summary>
+    private static async Task<IResult> AddPostgresAsync(Guid org, Guid id, HttpContext http, CloudConnections connections,
+        PortalDb db, TimeProvider clock, CancellationToken ct)
+    {
+        var ready = await Operations(db, org, CloudOperationKind.Environment).SingleOrDefaultAsync(row => row.Id == id, ct);
+        if (ready is null || connections.Find(org, ready.ConnectionId) is not { } connection) return Results.NotFound();
+        var input = PortalJson.Decode<EnvironmentProvisionInput>(ready.Input);
+        if (ready.Status != CloudOperationStatus.Succeeded || input.Postgres || await IsReplacedAsync(db, ready, ct))
+            return Conflict("This environment changed. Refresh and try again.");
+        if (connection.ScopeHash != ready.ScopeHash) return Conflict("The Azure connection changed after this environment was created.");
+        // Its network would have to change, and Packboat never changes what exists.
+        if (ready.Result is null || PortalJson.Decode<AzureEnvironment>(ready.Result).StorageAccount is null)
+            return Conflict("This environment was created before Packboat had databases in Azure. Create a new environment.");
+        return await QueueEnvironmentAsync(db, connection, input with { Postgres = true }, http, clock, ct);
     }
 
     private static async Task<IResult> RetryEnvironmentAsync(Guid org, Guid id, HttpContext http, CloudConnections connections,
@@ -85,7 +107,7 @@ internal static partial class CloudEndpoints
         return await QueueEnvironmentAsync(db, connection, PortalJson.Decode<EnvironmentProvisionInput>(failed.Input), http, clock, ct);
     }
 
-    /// <summary>Stops a failed creation and frees the environment. Packboat leaves what Azure already created where it is.</summary>
+    /// <summary>Stops a failed creation and frees the environment, unless it was ready before. Packboat leaves what Azure already created where it is.</summary>
     private static async Task<IResult> AbandonEnvironmentAsync(Guid org, Guid id, PortalDb db, CancellationToken ct)
     {
         var failed = await Operations(db, org, CloudOperationKind.Environment).SingleOrDefaultAsync(row => row.Id == id, ct);
@@ -96,7 +118,8 @@ internal static partial class CloudEndpoints
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.CloudOperations.Where(row => row.OrganizationId == org && row.Target == failed.Target && row.Status == CloudOperationStatus.Failed)
             .ExecuteUpdateAsync(set => set.SetProperty(row => row.Status, CloudOperationStatus.Discarded), ct);
-        await db.ServiceEnvironments.Where(row => row.OrganizationId == org && row.ExecutionTargetId == environment)
+        await db.ServiceEnvironments.Where(row => row.OrganizationId == org && row.ExecutionTargetId == environment &&
+                !db.CloudOperations.Any(done => done.OrganizationId == org && done.Target == failed.Target && done.Status == CloudOperationStatus.Succeeded))
             .ExecuteUpdateAsync(set => set.SetProperty(row => row.ExecutionTargetId, (string?)null)
                 .SetProperty(row => row.Revision, row => row.Revision + 1).SetProperty(row => row.UpdatedUtc, DateTime.UtcNow), ct);
         await transaction.CommitAsync(ct);
@@ -127,5 +150,5 @@ internal static partial class CloudEndpoints
         }
     }
 
-    private sealed record EnvironmentRequest(Guid ConnectionId, string? Name);
+    private sealed record EnvironmentRequest(Guid ConnectionId, string? Name, bool Postgres = false);
 }

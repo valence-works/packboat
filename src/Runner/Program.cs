@@ -87,7 +87,7 @@ berths.MapGet("/container-volumes/{name}", async (Guid org, Guid project, string
     project == Guid.Empty && ContainerSettings.ValidVolumeName(name)
         ? Results.Ok(await ClaimedVolume.ForContainer(storage, name).ObserveAsync(org, ct)) : Results.BadRequest());
 berths.MapGet("/platform", async (Guid org, IConfiguration config, CancellationToken ct) =>
-    Results.Ok(new BerthPlatform(await LocalBerths.PlatformAsync(ct), OciSources.For(org, registry, config).ToArray())));
+    Results.Ok(new BerthPlatform(await DockerCli.PlatformAsync(ct), OciSources.For(org, registry, config).ToArray())));
 berths.MapPost("/", async (Guid org, Guid project, BerthRequest request, LocalBerths service, CancellationToken ct) =>
 {
     if (request.Launch is not { } launch || !launch.IsValid() || !service.Accepts(org, project, request))

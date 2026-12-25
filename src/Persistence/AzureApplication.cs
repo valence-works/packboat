@@ -20,9 +20,17 @@ public sealed record AzureRelease(Guid Id, DefinitionReference Version, string N
 /// <param name="App">The name of the Container App. Other services in the environment use it as host name.</param>
 /// <param name="Cpu">Processor cores for each copy. Releases from before sizes existed ran half a core and 1 GB.</param>
 /// <param name="Memory">Gigabytes for each copy.</param>
+/// <param name="Folder">The files that every version of this service shares.</param>
 /// <param name="Readiness">The path that must answer before this service gets traffic. Without one, an open port is enough.</param>
 public sealed record AzureService(string Name, string App, string Image, int? Port, bool Http, string? Readiness, bool Public,
-    AzureVariable[] Variables, AzureSecret[] Secrets, int Copies = 1, decimal Cpu = 0.5m, decimal Memory = 1m);
+    AzureVariable[] Variables, AzureSecret[] Secrets, AzureFolder? Folder = null, AzureDatabase? Database = null,
+    int Copies = 1, decimal Cpu = 0.5m, decimal Memory = 1m);
+/// <summary>The PostgreSQL database that one service has for itself, like on a local server.</summary>
+/// <param name="Name">The name of the database, and of the only login that can use it.</param>
+/// <param name="Password">The name of the secret in <see cref="AzureService.Secrets"/> that holds the password.</param>
+public sealed record AzureDatabase(string Name, string Password);
+/// <summary>A folder whose files outlive the containers. The share belongs to the environment and stays when the application goes.</summary>
+public sealed record AzureFolder(string Path, string Share);
 public sealed record AzureVariable(string Name, string Value);
 /// <param name="Id">The Key Vault address of one exact version, never the value.</param>
 public sealed record AzureSecret(string Name, string Id)

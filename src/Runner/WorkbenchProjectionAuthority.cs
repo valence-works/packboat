@@ -159,7 +159,7 @@ internal sealed partial class WorkbenchProjectionAuthority(IConfiguration config
             var engine = await LocalMonitoring.TargetAsync(org, ct);
             if (engine.Id != placement.Engine || engine.Platform != (shared?.Platform ?? template!.Definition.Artifact.Platform))
                 return Missing("refused");
-            var network = await LocalBerths.DockerAsync(["network", "inspect", "--format", "{{.Id}} {{.Driver}}{{range $id, $member := .Containers}} {{$id}}/{{$member.Name}}{{end}}", target.NetworkId], ct);
+            var network = await DockerCli.RunAsync(["network", "inspect", "--format", "{{.Id}} {{.Driver}}{{range $id, $member := .Containers}} {{$id}}/{{$member.Name}}{{end}}", target.NetworkId], ct);
             var members = network.Out.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
             if (!network.Success || members is not [var id, "bridge", ..] || id != target.NetworkId ||
                 stores.Any(store => !members.Contains(store.ContainerId + "/" + store.Host, StringComparer.Ordinal)))
@@ -260,9 +260,9 @@ internal sealed partial class WorkbenchProjectionAuthority(IConfiguration config
     {
         // The qualification grant is scoped to the labelled placement-local server and bridge.
         var marker = $"{target.Scope.Organization:D}/{target.Placement:D}";
-        var bridge = await LocalBerths.DockerAsync(["network", "inspect", "--format", "{{index .Labels \"" + QualificationLabel + "\"}}", target.NetworkId], ct);
+        var bridge = await DockerCli.RunAsync(["network", "inspect", "--format", "{{index .Labels \"" + QualificationLabel + "\"}}", target.NetworkId], ct);
         if (!bridge.Success || bridge.Out.Trim() != marker) return false;
-        var postgres = await LocalBerths.DockerAsync(["container", "inspect", "--format",
+        var postgres = await DockerCli.RunAsync(["container", "inspect", "--format",
             "{{index .Config.Labels \"" + QualificationLabel + "\"}} {{len .HostConfig.PortBindings}} {{len .NetworkSettings.Networks}}",
             store.ContainerId], ct);
         return postgres.Success && postgres.Out.Trim() == marker + " 0 1";
@@ -275,7 +275,7 @@ internal sealed partial class WorkbenchProjectionAuthority(IConfiguration config
         {
             // Run against the exact local PostgreSQL container and database. Do not mount credentials,
             // use environment fallback, or pass the connection string to the observer.
-            var result = await LocalBerths.DockerAsync(["exec", stores[index].ContainerId, "psql",
+            var result = await DockerCli.RunAsync(["exec", stores[index].ContainerId, "psql",
                 "--host=/var/run/postgresql", "--port=" + stores[index].Port.ToString(CultureInfo.InvariantCulture),
                 "--username=" + logins[index].Username, "--dbname=" + stores[index].Database, "--no-password", "--no-psqlrc", "--quiet", "--no-align", "--tuples-only", "--set=ON_ERROR_STOP=1",
                 "--command=" + EmptyStoreSql], ct);

@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using Nuplane.Portal.Persistence;
@@ -18,7 +17,7 @@ internal sealed partial class LocalBerths(ArtifactPaths paths, string registry, 
     public async Task<TemplateTarget> TargetAsync(Guid org, Guid slot, DeploymentTemplate template, CancellationToken ct)
     {
         var target = slot == Guid.Empty ? null : await LocalMonitoring.TargetAsync(org, ct);
-        return new(target?.Platform ?? await PlatformAsync(ct), await new ClaimedVolume(paths, template, slot).ObserveAsync(org, ct),
+        return new(target?.Platform ?? await DockerCli.PlatformAsync(ct), await new ClaimedVolume(paths, template, slot).ObserveAsync(org, ct),
             template.ContractDigest, target?.Id);
     }
 
@@ -39,23 +38,6 @@ internal sealed partial class LocalBerths(ArtifactPaths paths, string registry, 
         var separator = image.IndexOf('@', prefix.Length);
         return separator > prefix.Length && WorkspaceAddresses.IsRepository(image[prefix.Length..separator]) &&
             ContainerRegistryReleases.IsDigest(image[(separator + 1)..]);
-    }
-
-    public static async Task<string> PlatformAsync(CancellationToken ct)
-    {
-        await LocalEndpointAsync(ct);
-        return (await RequireAsync(["version", "--format", "{{.Server.Os}}/{{.Server.Arch}}"], "Could not inspect the Docker platform.", ct)).Out.Trim();
-    }
-
-    private static async Task<string> LocalEndpointAsync(CancellationToken ct)
-    {
-        var host = Environment.GetEnvironmentVariable("DOCKER_HOST");
-        if (string.IsNullOrEmpty(host) || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DOCKER_CONTEXT")))
-            host = (await RequireAsync(["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"], "Could not inspect the Docker context.", ct)).Out.Trim();
-        if (!(host.StartsWith("unix:///", StringComparison.Ordinal) || host.StartsWith("npipe:////./pipe/", StringComparison.Ordinal) ||
-            Uri.TryCreate(host, UriKind.Absolute, out var address) && address.Scheme == "tcp" && address.IsLoopback))
-            throw new InvalidOperationException("External workloads require a local Docker endpoint.");
-        return host;
     }
 
     public async Task<BerthRun?> ReadAsync(Guid org, Guid project, CancellationToken ct, bool probeReadiness = true, string? serviceName = null)
@@ -144,10 +126,10 @@ internal sealed partial class LocalBerths(ArtifactPaths paths, string registry, 
             {
                 if (run.Launch.Source is { } source)
                 {
-                    if (await PlatformAsync(deadline) != source.Platform) throw new InvalidOperationException("The Docker platform changed after review.");
-                    await PullExternalAsync(run.Image, source.Registry, request.PullToken, deadline);
+                    if (await DockerCli.PlatformAsync(deadline) != source.Platform) throw new InvalidOperationException("The Docker platform changed after review.");
+                    await DockerCli.PullAsync(run.Image, source.Registry, request.PullToken, deadline);
                 }
-                else await RequireAsync(["image", "pull", run.Image], "Could not pull the selected digest from the registry.", deadline);
+                else await DockerCli.RequireAsync(["image", "pull", run.Image], "Could not pull the selected digest from the registry.", deadline);
                 berth.Save(run with { Status = "Creating" });
                 List<string> create = ["container", "create", "--name", run.ContainerName!,
                     "--label", $"io.packboat.launch={run.Launch.Id:D}", "--cap-drop", "ALL", "--security-opt", "no-new-privileges"];
@@ -185,10 +167,10 @@ internal sealed partial class LocalBerths(ArtifactPaths paths, string registry, 
                 if (delivery is not null && Invalidated(Store(org), app!.SecretLinks, serviceName!))
                     throw new InvalidOperationException("A credential was revoked. Review a replacement in Shared secrets.");
                 var created = request.Variables is { Length: > 0 } variables
-                    ? await CreateWithEnvironmentAsync(create, run.Image, null, variables.Select(v => $"{v.Name}={v.Value}"), deadline)
+                    ? await DockerCli.CreateWithEnvironmentAsync(create, run.Image, null, variables.Select(v => $"{v.Name}={v.Value}"), deadline)
                     : binding?.EnvironmentProjection is not null
                     ? await CreateWorkbenchAsync(org, project, run, template!, binding, create, deadline)
-                    : await RequireAsync([..create, run.Image], "Could not create the container.", deadline);
+                    : await DockerCli.RequireAsync([..create, run.Image], "Could not create the container.", deadline);
                 var starting = run with { Status = "Starting", ContainerId = created.Out.Trim() };
                 berth.Save(starting);
                 if (data is not null && volume is not null) await data.RequireRetainedAsync(org, volume.Id, deadline);
@@ -196,7 +178,7 @@ internal sealed partial class LocalBerths(ArtifactPaths paths, string registry, 
                 if (binding?.EnvironmentProjection is not null)
                 {
                     var materialized = await workbench.MaterializeAsync(org, project, binding, deadline);
-                    var actual = await RequireAsync(["container", "inspect", "--format", "{{.ImageManifestDescriptor.Digest}}", starting.ContainerId!],
+                    var actual = await DockerCli.RequireAsync(["container", "inspect", "--format", "{{.ImageManifestDescriptor.Digest}}", starting.ContainerId!],
                         "Could not verify the Workbench manifest.", deadline);
                     if (actual.Out.Trim() != run.Launch.Source!.Digest)
                         throw new InvalidOperationException("Docker selected a different Workbench manifest.");
@@ -208,7 +190,7 @@ internal sealed partial class LocalBerths(ArtifactPaths paths, string registry, 
                         await workbench.MaterializeAsync(org, project, binding, deadline);
                     }
                 }
-                await RequireAsync(["container", "start", starting.ContainerId!], "Could not start the container.", deadline);
+                await DockerCli.RequireAsync(["container", "start", starting.ContainerId!], "Could not start the container.", deadline);
                 return await ReconcileAsync(berth, starting, deadline);
             });
             return run;
@@ -278,7 +260,7 @@ internal sealed partial class LocalBerths(ArtifactPaths paths, string registry, 
                             throw new InvalidOperationException("The reviewed Workbench shell settings changed.");
                     }
                 }
-                await RequireAsync(args, $"Could not {command} the container.", deadline);
+                await DockerCli.RequireAsync(args, $"Could not {command} the container.", deadline);
                 if (command == "remove" && run.Launch.Source?.Template?.EnvironmentProjection is not null)
                     File.Delete(WorkbenchOverlay(org, project, run.Launch.Id));
                 return await ReconcileAsync(berth, next, deadline);
@@ -302,33 +284,7 @@ internal sealed partial class LocalBerths(ArtifactPaths paths, string registry, 
         await File.WriteAllBytesAsync(overlay, bytes, ct);
 
         create.AddRange(["--mount", $"type=bind,source={overlay},target={WorkbenchProjection.OverlayPath},readonly"]);
-        return await CreateWithEnvironmentAsync(create, run.Image, inputs.NetworkId, inputs.Environment, ct);
-    }
-
-    internal static async Task<DockerOutput> CreateWithEnvironmentAsync(List<string> create, string image, string? networkId,
-        IEnumerable<string> environment, CancellationToken ct)
-    {
-        var temporary = Directory.CreateTempSubdirectory("packboat-env-");
-        try
-        {
-            var environmentPath = Path.Combine(temporary.FullName, "container.env");
-            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
-            if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-            await using (var stream = new FileStream(environmentPath, options))
-            await using (var writer = new StreamWriter(stream))
-                foreach (var entry in environment)
-                    await writer.WriteLineAsync(entry.AsMemory(), ct);
-
-            if (networkId is not null) create.AddRange(["--network", networkId]);
-            create.AddRange(["--env-file", environmentPath, image]);
-            var created = await DockerAsync(create.ToArray(), ct);
-            if (!created.Success) throw new InvalidOperationException("Could not create the reviewed container.");
-            return created;
-        }
-        finally
-        {
-            temporary.Delete(recursive: true);
-        }
+        return await DockerCli.CreateWithEnvironmentAsync(create, run.Image, inputs.NetworkId, inputs.Environment, ct);
     }
 
     private void StartOperation(Berth berth, BerthRun run, Func<CancellationToken, Task<BerthRun>> action)
@@ -352,7 +308,7 @@ internal sealed partial class LocalBerths(ArtifactPaths paths, string registry, 
                 return new("Container output is hidden because this deployment uses secrets.");
             if (run.Launch.Source?.Template?.EnvironmentProjection is not null)
                 return new("Use the reviewed deployment receipt and application readiness for this managed placement.");
-            var output = await RequireAsync(["container", "logs", "--tail", "100", id], "Could not read the container logs.", ct);
+            var output = await DockerCli.RequireAsync(["container", "logs", "--tail", "100", id], "Could not read the container logs.", ct);
             return new((output.Out + output.Error).TrimEnd());
         }
         finally { berth.Gate.Release(); }
@@ -372,7 +328,7 @@ internal sealed partial class LocalBerths(ArtifactPaths paths, string registry, 
         if (run is null || run.Status == "Removed")
         {
             // An empty journal is insufficient evidence of an available execution target.
-            await RequireAsync(["version", "--format", "{{.Server.Version}}"], "Could not read the local Docker runtime.", ct);
+            await DockerCli.RequireAsync(["version", "--format", "{{.Server.Version}}"], "Could not read the local Docker runtime.", ct);
             return run;
         }
         if (berth.Active) return run;
@@ -434,7 +390,7 @@ internal sealed partial class LocalBerths(ArtifactPaths paths, string registry, 
 
     private static async Task<BerthRun?> InspectAsync(Berth berth, BerthRun run, CancellationToken ct, bool probeReadiness = true, Action<JsonElement>? reuseSettings = null)
     {
-        var result = await DockerAsync(["container", "inspect", run.ContainerId ?? berth.Name(run.Launch)], ct);
+        var result = await DockerCli.RunAsync(["container", "inspect", run.ContainerId ?? berth.Name(run.Launch)], ct);
         if (!result.Success)
         {
             if (result.Error.Contains("No such container", StringComparison.OrdinalIgnoreCase)) return null;
@@ -488,78 +444,4 @@ internal sealed partial class LocalBerths(ArtifactPaths paths, string registry, 
         };
         return run with { Status = observed, HostPort = null, ExitCode = null, Health = null, Readiness = null, FinishedAt = null };
     }
-
-    // External pulls use only a repository-scoped bearer, never ambient workstation credentials.
-    // The owner-only directory and token live for one pull, outside all journals and logs.
-    private static async Task PullExternalAsync(string image, string registry, string? bearer, CancellationToken ct)
-    {
-        var endpoint = await LocalEndpointAsync(ct);
-        var directory = Directory.CreateTempSubdirectory("packboat-oci-");
-        try
-        {
-            var key = registry == "docker.io" ? "https://index.docker.io/v1/" : registry;
-            var auths = new Dictionary<string, object> { [key] = bearer is null ? new { } : new { registrytoken = bearer } };
-            var file = Path.Combine(directory.FullName, "config.json");
-            await File.WriteAllTextAsync(file, JsonSerializer.Serialize(new { auths }), ct);
-            await RequireAsync(["--config", directory.FullName, "--host", endpoint, "image", "pull", image], "Could not pull the reviewed digest from the registry.", ct);
-        }
-        finally { directory.Delete(recursive: true); }
-    }
-
-    internal static async Task<DockerOutput> RequireAsync(string[] args, string error, CancellationToken ct)
-    {
-        var output = await DockerAsync(args, ct);
-        return output.Success ? output : throw new InvalidOperationException(error);
-    }
-
-    internal static async Task<DockerOutput> DockerAsync(string[] args, CancellationToken ct, Stream? input = null, Stream? output = null)
-    {
-        var startInfo = new ProcessStartInfo("docker")
-        {
-            UseShellExecute = false, RedirectStandardInput = input is not null,
-            RedirectStandardOutput = true, RedirectStandardError = true
-        };
-        if (args[0] == "--config")
-        {
-            startInfo.Environment.Remove("DOCKER_AUTH_CONFIG");
-            startInfo.Environment.Remove("DOCKER_CONTEXT");
-        }
-        foreach (var arg in args) startInfo.ArgumentList.Add(arg);
-        using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Could not start Docker.");
-        using var cancellation = ct.Register(() =>
-        {
-            try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
-            catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { }
-        });
-        // Inspect is structured JSON. Log output is bounded independently of a container's line length.
-        var stdout = output is null
-            ? args[1] == "logs" ? ReadTailAsync(process.StandardOutput, ct) : process.StandardOutput.ReadToEndAsync(ct)
-            : null;
-        var copyOut = output is null ? Task.CompletedTask : process.StandardOutput.BaseStream.CopyToAsync(output, ct);
-        var stderr = ReadTailAsync(process.StandardError, ct);
-        if (input is not null)
-        {
-            try { await input.CopyToAsync(process.StandardInput.BaseStream, ct); }
-            finally { process.StandardInput.Close(); }
-        }
-        await process.WaitForExitAsync(ct);
-        await copyOut;
-        return new(process.ExitCode == 0, stdout is null ? "" : await stdout, await stderr);
-    }
-
-    private static async Task<string> ReadTailAsync(StreamReader stream, CancellationToken ct)
-    {
-        const int limit = 12_000;
-        var result = new System.Text.StringBuilder();
-        var buffer = new char[2048];
-        int read;
-        while ((read = await stream.ReadAsync(buffer.AsMemory(), ct)) != 0)
-        {
-            result.Append(buffer, 0, read);
-            if (result.Length > limit) result.Remove(0, result.Length - limit);
-        }
-        return result.ToString();
-    }
-
-    internal sealed record DockerOutput(bool Success, string Out, string Error);
 }

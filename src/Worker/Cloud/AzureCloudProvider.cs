@@ -47,10 +47,12 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
         Guid operation, string plan, CancellationToken ct)
     {
         await SettleAsync(connection, input, ct);
-        var result = AzureEnvironmentStack.Read(await stacks.ApplyAsync(await EnvironmentStackAsync(connection, input, ct), operation, plan, ct));
+        var result = AzureEnvironmentStack.Read(await stacks.ApplyAsync(await EnvironmentStackAsync(connection, input, ct), operation, plan, ct), input.Postgres);
         if (!result.EnvironmentId.Equals(connection.Scope.EnvironmentTarget(input.Name, input.EnvironmentId).Id, StringComparison.OrdinalIgnoreCase) ||
             !await SettleAsync(connection, input, ct))
             throw new InvalidDataException("The Pulumi outputs do not match the approved environment.");
+        if (result.Databases is not null)
+            await new AzureDatabases(new(http, authentication.Credential(connection), TimeSpan.FromSeconds(5)), connection.AzureScope(), result).AllowPasswordsAsync(ct);
         return result;
     }
 
@@ -101,8 +103,9 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
         Func<AzureApplicationProgress, Task> report, CancellationToken ct)
     {
         var pace = new AzureRolloutPace(TimeSpan.FromSeconds(4), TimeSpan.FromMinutes(6), TimeSpan.FromMinutes(12), TimeProvider.System);
-        var apps = new ContainerApps(http, connection.AzureScope(), authentication.Credential(connection), pace.Interval);
-        return new AzureApplicationRollout(apps, connection.AzureScope(), environment, input, report, pace).RunAsync(ct);
+        var azure = new AzureManagement(http, authentication.Credential(connection), pace.Interval);
+        return new AzureApplicationRollout(new(azure, connection.AzureScope()), new(azure, connection.AzureScope(), environment), new(azure, connection.AzureScope(), environment),
+            connection.AzureScope(), environment, input, report, pace).RunAsync(ct);
     }
 
     public async Task<DeploymentResult> DeployAsync(CloudConnection connection, DeploymentInput input, Guid operation, CancellationToken ct)

@@ -42,6 +42,18 @@ public sealed class AzureReleasePlanTests
     }
 
     [Fact]
+    public void A_service_keeps_its_folder_in_the_same_share()
+    {
+        var blog = Shop with { Services = [Web with { Mount = "/app/App_Data" }, Api, Cache] };
+        var before = Build(blog);
+        Assert.Equal(new AzureFolder("/app/App_Data", before.Services[2].App), before.Services[2].Folder);
+        Assert.Null(before.Services[1].Folder);
+        var moved = Build(blog with { Name = "Blog", Services = [Web with { Mount = "/data" }, Api, Cache] }, before);
+        Assert.Equal(new AzureFolder("/data", before.Services[2].App), moved.Services[2].Folder);
+        Assert.Contains("kept folder", AzureReleasePlan.Differences(before.Services[2], moved.Services[2]));
+    }
+
+    [Fact]
     public void The_public_address_is_proposed_only_when_there_is_one_candidate_and_stays_where_it_was()
     {
         Assert.Equal("web", AzureReleasePlan.Site(Shop, null));
@@ -76,13 +88,41 @@ public sealed class AzureReleasePlanTests
     public void It_says_what_Azure_can_not_run_yet()
     {
         Assert.Null(AzureReleasePlan.Problem(Shop));
-        Assert.Contains("database", AzureReleasePlan.Problem(Shop with { Resources = [new("store", "postgres")] }));
-        Assert.StartsWith("api keeps files", AzureReleasePlan.Problem(Shop with { Services = [Web, Api with { Mount = "/data" }] }));
+        Assert.Null(AzureReleasePlan.Problem(Shop with { Resources = [new("store", "postgresql")] }));
+        Assert.StartsWith("This version needs MongoDB", AzureReleasePlan.Problem(Shop with { Resources = [new("store", "mongodb")] }));
         Assert.StartsWith("cache listens on port 443", AzureReleasePlan.Problem(Shop with { Services = [Web, Api, Cache with { Port = 443 }] }));
         Assert.StartsWith("api sets a user", AzureReleasePlan.Problem(Shop with { Services = [Web, Api with { User = "1000" }] }));
     }
 
-    private static AzureRelease Build(ApplicationDefinition definition, AzureRelease? known = null, string? site = "web", ServiceScale[]? scales = null) =>
-        AzureReleasePlan.Build(new(new(Definition, 1), definition), null, site, known, Place, Domain, definition.Services.ToDictionary(service => service.Name, service => service.Name + "@sha256:0"), scales);
+    [Fact]
+    public void Every_service_gets_a_database_of_its_own_and_a_new_name_keeps_the_data()
+    {
+        var stored = Shop with { Resources = [new("store", "postgresql")], Connections = [.. Shop.Connections,
+            new("web", "store", "DB_HOST", "host", null, new("DB_", "main")), new("api", "store", "PG_HOST", "host", null, new("PG_", "main"))] };
+        var release = Build(stored);
+        var (api, web) = (release.Services[1], release.Services[2]);
+        Assert.Null(release.Services[0].Database);
+        Assert.NotEqual(web.Database!.Name, api.Database!.Name);
+        Assert.Matches(@"\A[a-z][a-z0-9_]{0,31}\z", web.Database.Name);
+        Assert.Equal([new("MODE", "live"), new("API_URL", "http://" + api.App), new("DB_HOST", "db.example"), new("DB_DATABASE", web.Database.Name), new("DB_USER", web.Database.Name)], web.Variables);
+        // Nobody is asked for a password.
+        Assert.DoesNotContain(AzureReleasePlan.Secrets(stored, release), secret => secret.Name.EndsWith("PASSWORD"));
+
+        web = release.Services[2] = web with { Secrets = [new("DB_PASSWORD", "https://vault.example/secrets/password/1")] };
+        var renamed = Build(stored with { Name = "Webshop" }, release).Services[2];
+        Assert.Equal((web.Database, web.Secrets.Single()), (renamed.Database, renamed.Secrets.Single()));
+        // The serving version still signs in with this password, so another prefix must not replace it.
+        var moved = Build(stored with { Connections = [new("web", "store", "SQL_HOST", "host", null, new("SQL_", "main"))] }, release).Services.Single(service => service.Name == "web");
+        Assert.Equal((web.Database.Name, web.Secrets.Single() with { Name = "SQL_PASSWORD" }), (moved.Database!.Name, moved.Secrets.Single()));
+        // Also when a failed version in between had no database, or not even the service.
+        foreach (var failed in new[] { Build(Shop, release), Build(new("Other", [Cache], [], []), release, null) })
+        {
+            var again = Build(stored, failed, current: release).Services[2];
+            Assert.Equal((web.App, web.Database, web.Secrets.Single()), (again.App, again.Database, again.Secrets.Single()));
+        }
+    }
+
+    private static AzureRelease Build(ApplicationDefinition definition, AzureRelease? known = null, string? site = "web", AzureRelease? current = null, ServiceScale[]? scales = null) =>
+        AzureReleasePlan.Build(new(new(Definition, 1), definition), null, site, known, Place, Domain, definition.Services.ToDictionary(service => service.Name, service => service.Name + "@sha256:0"), "db.example", current, scales);
     private static ImageIdentity Image(string name) => new("docker.io", "library/" + name, "sha256:" + new string('0', 64));
 }

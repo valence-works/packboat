@@ -41,10 +41,12 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
       { name: 'GREETING', secret: false, value: null }, { name: 'API_KEY', secret: true, value: null }, ...settings], ...extra },
     { name: 'cache', image, port: 6379, path: null, settings: [], restart: 'always' }],
     connections: [{ consumer: 'web', provider: 'cache', variable: 'CACHE_ADDRESS', format: 'host-port', port: 6379 }] })
+  const stored = definition => ({ ...definition, resources: [{ name: 'store', kind: 'postgresql' }], connections: [...definition.connections,
+    { consumer: 'web', provider: 'store', variable: 'DB_HOST', format: 'host', port: null, binding: { prefix: 'DB_', scope: 'main' } }] })
   let parent
   const save = async definition => parent = (await body(await post(owner, root + '/applications/definitions', { definition, parent }))).reference
   const v1 = await save(shop())
-  const v2 = await save(shop([{ name: 'THEME', secret: false, value: 'dark' }]))
+  const v2 = await save(stored(shop([{ name: 'THEME', secret: false, value: 'dark' }], { mount: '/data' })))
   const broken = await save(shop([{ name: 'FIXTURE', secret: false, value: 'fail' }]))
   const { environments } = await read()
   assert.deepEqual(environments.map(item => item.name).sort(), ['Acceptance', 'Production'])
@@ -56,7 +58,11 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   await refused(v1, /No value for .*GREETING.* Production/)
   await body(await post(owner, `${root}/applications/definitions/${v1.id}/settings/${production}`, { previous: 0,
     values: [{ service: 'web', name: 'GREETING', value: 'Hello from production' }] }))
-  await refused(await save(shop([], { mount: '/data' })), /keeps files/)
+  const older = environments.find(item => item.name === 'Acceptance').id
+  await body(await post(owner, `${root}/applications/definitions/${v1.id}/settings/${older}`, { previous: 0,
+    values: [{ service: 'web', name: 'GREETING', value: 'Hello' }] }))
+  assert.match((await body(await post(owner, azure + '/review', { version: v2, environmentId: older }), 400)).error, /created before Packboat had file storage/)
+  assert.match((await body(await post(owner, azure + '/review', { version: await save(stored(shop())), environmentId: older }), 400)).error, /created before Packboat had databases/)
   await refused(await save(shop([], { user: '1000' })), /sets a user/)
   await refused(await save(shop([], { image: pins.arm64 })), /Linux AMD64 build of web/)
   assert.equal((await post(outsider, azure + '/review', { version: v1, environmentId: production })).status(), 404)
@@ -129,20 +135,31 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   // This environment now runs more of one service. The version stays the same for every environment.
   const settings = `${root}/applications/definitions/${v1.id}/settings/${production}`
   const values = [{ service: 'web', name: 'GREETING', value: 'Hello from production' }]
-  await body(await post(owner, settings, { previous: 1, values, scales: [{ service: 'web', copies: 3, size: { cpu: 1, memory: 2 } }] }))
+  const scaled = service => [{ service, copies: 3, size: { cpu: 1, memory: 2 } }]
+  // Version 1 keeps no files, so its web may have copies. Version 2 does, and two copies would write to the same files.
+  await body(await post(owner, settings, { previous: 1, values, scales: scaled('web') }))
+  await refused(v2, /web keeps files/)
+  await body(await post(owner, settings, { previous: 2, values, scales: scaled('cache') }))
   await choice('Saved version').selectOption({ label: 'Shop · v2' })
   assert.equal(await choice('Environment').inputValue(), production)
   await button('Review').click()
-  await page.getByText('Changes: settings, copies, size', { exact: true }).waitFor()
+  await page.getByText('Changes: copies, size', { exact: true }).waitFor()
   await page.getByText('3 copies · 1 core · 2 GB each', { exact: true }).waitFor()
   await page.getByText('Azure charges for 3.5 cores and 7 GB of memory, all the time.', { exact: false }).waitFor()
-  await page.getByText('No change', { exact: true }).waitFor()
+  await page.getByText('Changes: settings, database, kept folder', { exact: true }).waitFor()
+  await page.getByText('Keeps the files in /data in Azure', { exact: true }).waitFor()
+  await page.getByText('Uses its own PostgreSQL database', { exact: false }).waitFor()
+  await page.getByText('Packboat makes a snapshot of the files first.', { exact: false }).waitFor()
   await screen('update')
   await button('Deploy').click()
   await card('Production').getByRole('heading', { name: /Shop · v2/ }).waitFor()
   assert.equal((await sent()).at(-1).release.services[1].secrets[0].id, web.secrets[0].id)
   assert.equal((await sent()).at(-1).release.services[1].app, web.app)
-  assert.deepEqual((await sent()).at(-1).release.services.map(item => [item.copies, item.cpu, item.memory]), [[1, 0.5, 1], [3, 1, 2]])
+  assert.deepEqual((await sent()).at(-1).release.services.map(item => [item.copies, item.cpu, item.memory]), [[3, 1, 2], [1, 0.5, 1]])
+
+  const updated = (await sent()).at(-1).release.services[1]
+  assert.deepEqual(updated.variables.filter(item => item.name.startsWith('DB_')).map(item => item.name), ['DB_HOST', 'DB_DATABASE', 'DB_USER'])
+  assert.match(updated.secrets.find(item => item.name === 'DB_PASSWORD').id, /\/secrets\/.+\/[0-9a-f]{32}$/, 'Packboat makes the password itself')
 
   // An unhealthy version leaves the old one serving and says which service failed.
   await open(`azure-${broken.id}-${broken.version}`)
@@ -162,11 +179,12 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   assert.equal((await post(owner, target + '/rollback', { release: crypto.randomUUID() })).status(), 409)
   assert.equal((await post(outsider, target + '/remove', { release })).status(), 404)
   await card('Production').getByRole('button', { name: 'Roll back', exact: true }).click()
+  await page.getByText('Its files and databases stay as they are now.', { exact: false }).waitFor()
   await button('Go back to v1').click()
   await card('Production').getByRole('heading', { name: /Shop · v1/ }).waitFor()
   const back = (await sent()).at(-1)
   assert.equal(back.release.id, first.release.id)
-  assert.equal(back.release.services[1].copies, 1)
+  assert.equal(back.release.services[0].copies, 1)
   assert.equal(back.release.services[1].secrets[0].id, web.secrets[0].id)
   assert.equal((await deployed()).previous.version.version, 2)
 
@@ -197,6 +215,7 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   await button('Review').click()
   await choice('Public address').selectOption('')
   await page.getByText('Changes: settings, public address', { exact: true }).waitFor()
+  await page.getByText('No change', { exact: true }).waitFor()
   await button('Deploy').click()
   await card('Production').getByRole('heading', { name: /Shop · v1/ }).waitFor()
   assert.equal(await card('Production').getByRole('link').count(), 0)

@@ -291,9 +291,9 @@ internal sealed partial class LocalBerths
                         throw new InvalidOperationException();
                     await AuthorizeAsync(committed, ct);
                     if (other is { ContainerId: { } unused })
-                        await RequireAsync(["container", "rm", "--force", "--volumes", unused], "Could not retire a container.", ct);
+                        await DockerCli.RequireAsync(["container", "rm", "--force", "--volumes", unused], "Could not retire a container.", ct);
                     if (!invalid && retained.Status != "Running")
-                        await RequireAsync(["container", "start", retained.ContainerId!], "Could not restart a service.", ct);
+                        await DockerCli.RequireAsync(["container", "start", retained.ContainerId!], "Could not restart a service.", ct);
                 }
                 for (var attempt = 0; !invalid; attempt++)
                 {

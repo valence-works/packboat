@@ -8,6 +8,7 @@ namespace Packboat.Tests.Support;
 /// The part of Azure Container Apps that a rollout depends on: a change of the template starts a revision beside the others, and
 /// traffic moves only when asked. An image whose name contains "broken" keeps crashing, and "silent" never answers its check.
 /// Of "crowded" only one copy starts, and "restarted" runs after several crashes that Azure hasn't forgotten.
+/// All copies of "waning" start and then all but one stop, and "slow" needs a moment before all copies are there.
 /// A revision never becomes healthy without its secrets in the app, or without sign-in to the Azure registry of its image.
 /// </summary>
 internal sealed class SimulatedContainerApps : HttpMessageHandler
@@ -17,7 +18,9 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
     private readonly Dictionary<string, string> images = [];
     private readonly Dictionary<string, string[]> needs = [];
     private readonly Dictionary<string, int> copies = [];
+    private readonly Dictionary<string, string?> volumes = [];
     private const string Operation = "/operations/refused", Result = "/results/refused";
+    private readonly HashSet<string> seen = [];
     private int looks;
 
     /// <summary>Every change in order, such as "start web--pb-1" or "traffic web--pb-1".</summary>
@@ -31,6 +34,15 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
     /// <summary>Azure tells how a change ends at one of two addresses. This picks the "Location" one.</summary>
     public bool ByLocation { get; set; }
     public IReadOnlyDictionary<string, JsonObject> Apps => apps;
+    /// <summary>The times of the snapshots of every file share.</summary>
+    public Dictionary<string, List<string>> Shares { get; } = [];
+    /// <summary>The shares that apps in the environment can use, with the storage key each was connected with.</summary>
+    public Dictionary<string, string> Connected { get; } = [];
+
+    /// <summary>The last job that ran, and the jobs that exist now with how often each was asked about.</summary>
+    public JsonObject? Job { get; private set; }
+    public Dictionary<string, int> Jobs { get; } = [];
+    public string JobResult { get; set; } = "Succeeded";
 
     public string[] Active(string app) => [.. revisions[app].Where(row => row.Value).Select(row => row.Key)];
     public string? Serving(string app) => (string?)apps[app]["properties"]!["configuration"]!["ingress"]?["traffic"]?[0]?["revisionName"];
@@ -42,6 +54,8 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
         if (path == Operation) return Json(new JsonObject { ["status"] = "Failed", ["error"] = new JsonObject { ["message"] = "No capacity." } });
         if (path == Result) return looks++ == 0 ? new(HttpStatusCode.Accepted) : new(HttpStatusCode.BadRequest) {
             Content = JsonContent.Create(new JsonObject { ["error"] = new JsonObject { ["message"] = "No capacity." } }) };
+        if (path.Contains("/storageAccounts/") || path.Contains("/storages/")) return await StoreAsync(request, path, ct);
+        if (path.Contains("/jobs/")) return await WorkAsync(request, path[(path.IndexOf("/jobs/", StringComparison.Ordinal) + 6)..].Split('/'), ct);
         var parts = path[(path.IndexOf("/containerApps", StringComparison.Ordinal) + 14)..].Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
         var body = request.Content is null ? null : (await request.Content.ReadFromJsonAsync<JsonObject>(ct))!;
         if (parts.Length == 0) return Json(new JsonObject { ["value"] = new JsonArray([.. apps.Values.Select(app => app.DeepClone())]) });
@@ -109,7 +123,7 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
                     ? new JsonObject { ["restartCount"] = 3, ["runningState"] = "Waiting", ["runningStateDetails"] = "Exit code 134." }
                     : new JsonObject { ["restartCount"] = images[parts[2]].Contains("restarted") ? 3 : 0, ["runningState"] = "Running", ["runningStateDetails"] = "Container started at: 12/25/2026 2:39:02 PM.", ["ready"] = true };
                 // Azure calls a revision healthy as soon as one of its copies is.
-                var started = images[parts[2]].Contains("crowded") ? 1 : copies[parts[2]];
+                var started = images[parts[2]].Contains("crowded") || images[parts[2]].Contains(seen.Add(parts[2]) ? "slow" : "waning") ? 1 : copies[parts[2]];
                 return Json(new JsonObject { ["value"] = new JsonArray([.. Enumerable.Range(0, copies[parts[2]]).Select(index =>
                 {
                     var one = container.DeepClone();
@@ -119,6 +133,58 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
             default: return Json(new JsonObject { ["value"] = new JsonArray() });
         }
         return new(HttpStatusCode.OK);
+    }
+
+    private async Task<HttpResponseMessage> WorkAsync(HttpRequestMessage request, string[] parts, CancellationToken ct)
+    {
+        var name = parts[0];
+        if (request.Method == HttpMethod.Put)
+        {
+            Job = await request.Content!.ReadFromJsonAsync<JsonObject>(ct);
+            Jobs[name] = 0;
+        }
+        if (!Jobs.ContainsKey(name)) return new(HttpStatusCode.NotFound);
+        if (request.Method == HttpMethod.Delete) Jobs.Remove(name);
+        else if (parts.ElementAtOrDefault(1) == "start") Do("databases");
+        else if (parts.ElementAtOrDefault(1) == "executions")
+            // Not listed at first, then running, then done.
+            return Json(new JsonObject { ["value"] = Jobs[name]++ is var look && look == 0 ? new JsonArray() : new JsonArray(new JsonObject
+                { ["properties"] = new JsonObject { ["status"] = look == 1 ? "Running" : JobResult } }) });
+        return Json(new JsonObject { ["properties"] = new JsonObject { ["provisioningState"] = "Succeeded" } });
+    }
+
+    private async Task<HttpResponseMessage> StoreAsync(HttpRequestMessage request, string path, CancellationToken ct)
+    {
+        var name = path.Split('/')[^1];
+        if (name == "listKeys") return Json(new JsonObject { ["keys"] = new JsonArray(new JsonObject { ["value"] = "storage-key" }) });
+        if (path.Contains("/storages/"))
+        {
+            var file = (await request.Content!.ReadFromJsonAsync<JsonObject>(ct))!["properties"]!["azureFile"]!;
+            Do("connect " + (string?)file["shareName"]);
+            Connected[name] = (string)file["accountKey"]!;
+            return Json([]);
+        }
+        var snapshots = request.RequestUri!.Query.Contains("$expand=snapshots");
+        // Like Azure, the list only has metadata when the request asks for it.
+        var metadata = request.RequestUri.Query.Contains("$expand=snapshots,metadata");
+        if (name == "shares")
+            return Json(new JsonObject { ["value"] = new JsonArray([.. Shares.SelectMany(share => share.Value.Select(time => new JsonObject
+                { ["name"] = share.Key, ["properties"] = new JsonObject { ["snapshotTime"] = time, ["metadata"] = metadata ? new JsonObject { ["packboat"] = "update" } : null } })
+                .Append(new JsonObject { ["name"] = share.Key, ["properties"] = new JsonObject() }))]) });
+        if (request.Method == HttpMethod.Delete)
+        {
+            // Without the header, Azure deletes the share itself.
+            if (request.Headers.TryGetValues("x-ms-snapshot", out var time)) Shares[name].Remove(time.Single());
+            else Shares.Remove(name);
+            return new(HttpStatusCode.OK);
+        }
+        if (request.Method == HttpMethod.Put && snapshots)
+        {
+            Do("snapshot " + name);
+            Shares[name].Add(DateTime.UnixEpoch.AddDays(Log.Count).ToString("O"));
+        }
+        else if (request.Method == HttpMethod.Put) Shares.Add(name, []);
+        return Shares.ContainsKey(name) ? Json([]) : new(HttpStatusCode.NotFound);
     }
 
     /// <summary>What happens when somebody changes the image in the Azure portal.</summary>
@@ -143,6 +209,7 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
         var container = properties["template"]!["containers"]![0]!;
         images[revision] = (string)container["image"]!;
         copies[revision] = (int)properties["template"]!["scale"]!["minReplicas"]!;
+        volumes[revision] = container["volumeMounts"] is null ? null : (string)properties["template"]!["volumes"]![0]!["storageName"]!;
         needs[revision] = [.. References(container)];
         properties["latestRevisionName"] = revision;
     }
@@ -153,7 +220,8 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
         var host = images[revision].Split('/')[0];
         var known = !host.EndsWith(".azurecr.io", StringComparison.Ordinal) ||
             apps[app]["properties"]!["configuration"]!["registries"]!.AsArray().Any(registry => (string?)registry!["server"] == host);
-        var healthy = active && known && !needs[revision].Except(Secrets(app)).Any() && !images[revision].Contains("broken") && !images[revision].Contains("silent") && !images[revision].Contains("restarted");
+        var folder = (string?)volumes[revision];
+        var healthy = active && known && (folder is null || Connected.ContainsKey(folder)) && !needs[revision].Except(Secrets(app)).Any() && !images[revision].Contains("broken") && !images[revision].Contains("silent") && !images[revision].Contains("restarted");
         return new()
         {
             ["name"] = revision,

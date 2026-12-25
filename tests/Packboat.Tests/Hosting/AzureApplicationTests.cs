@@ -49,7 +49,9 @@ public sealed class AzureApplicationTests
 public sealed class AzureApplicationRolloutTests
 {
     private static readonly AzureCloudScope Scope = new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.Empty, "packboat-test", "westeurope", null, false, null, null);
-    private static readonly AzureEnvironment Place = new("/environments/staging", "calm-sea.example", "/network", "/logs", "https://vault.example", "/identity", Guid.NewGuid());
+    private static readonly AzureEnvironment Place = new("/environments/staging", "calm-sea.example", "/network", "/logs", "https://vault.example", "/identity", Guid.NewGuid(), "pbstaging",
+        new("staging.postgres.example", "/setup-identity", Guid.NewGuid(), "pb-staging-databases"));
+    private AzureManagement Management => new(new(azure), new Credential(), TimeSpan.Zero);
     private readonly SimulatedContainerApps azure = new();
     private readonly Guid definition = Guid.NewGuid(), environment = Guid.NewGuid();
     private readonly List<AzureApplicationProgress> reports = [];
@@ -133,6 +135,16 @@ public sealed class AzureApplicationRolloutTests
 
         AzureRelease Scaled(string image, int copies) => Release(image) is var release
             ? release with { Services = [release.Services[0], release.Services[1] with { Copies = copies, Cpu = 1.25m, Memory = 2.5m }] } : release;
+    }
+
+    [Fact]
+    public async Task Visitors_stay_when_a_copy_stops_while_another_service_still_starts()
+    {
+        var release = Release("slow");
+        release = release with { Services = [release.Services[0] with { Image = "waning", Copies = 2 }, release.Services[1] with { Copies = 2 }] };
+        var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, release, null));
+        Assert.StartsWith("api did not become healthy. Only 1 of 2 copies started in time.", error.Message);
+        Assert.DoesNotContain(azure.Log, change => change.StartsWith("traffic", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -364,6 +376,46 @@ public sealed class AzureApplicationRolloutTests
     }
 
     [Fact]
+    public async Task Every_version_of_a_service_uses_the_same_files_and_an_update_starts_with_a_snapshot()
+    {
+        AzureRelease Keeping(string image = "ok")
+        {
+            var release = Release(image);
+            return release with { Services = [release.Services[0], release.Services[1] with { Folder = new("/app/App_Data", "orders-web") }] };
+        }
+        var (first, second) = (Keeping(), Keeping());
+        await RunAsync(AzureApplicationAction.Deploy, first, null);
+        Assert.Equal("storage-key", azure.Connected["orders-web"]);
+        Assert.Empty(azure.Shares["orders-web"]);
+        var template = azure.Apps["orders-web"]["properties"]!["template"]!;
+        Assert.Equal("/app/App_Data", (string?)template["containers"]![0]!["volumeMounts"]![0]!["mountPath"]);
+        Assert.Null(azure.Apps["orders-api"]["properties"]!["template"]!["volumes"]);
+
+        azure.Log.Clear();
+        await RunAsync(AzureApplicationAction.Deploy, second, first);
+        var web = second.Services[1];
+        Assert.True(azure.Log.IndexOf("snapshot orders-web") < azure.Log.IndexOf($"start {second.Revision(web)}"));
+        await RunAsync(AzureApplicationAction.Rollback, first, second);
+        Assert.Equal(2, azure.Shares["orders-web"].Count);
+
+        // The files stay when the application goes. A new deployment finds them, and may change them too.
+        var current = Keeping();
+        await RunAsync(AzureApplicationAction.Remove, null, first);
+        await RunAsync(AzureApplicationAction.Deploy, current, null);
+        Assert.Equal(3, azure.Shares["orders-web"].Count);
+
+        // Azure stops making snapshots at 200, so the oldest ones go.
+        for (var update = 0; update < 20; update++)
+        {
+            var next = Keeping();
+            await RunAsync(AzureApplicationAction.Deploy, next, current);
+            current = next;
+        }
+        Assert.Equal(20, azure.Shares["orders-web"].Count);
+        Assert.DoesNotContain(azure.Log, change => change.Contains("orders-api") && change.StartsWith("snapshot", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task A_rollout_that_takes_too_long_stops_and_changes_nothing()
     {
         var first = Release();
@@ -460,12 +512,77 @@ public sealed class AzureApplicationRolloutTests
         Assert.Equal([first.Revision(first.Services[0])], azure.Active("orders-api"));
     }
 
+    [Fact]
+    public async Task Databases_are_ready_before_the_first_service_starts_and_later_versions_reuse_them()
+    {
+        var first = WithDatabase(Release());
+        await RunAsync(AzureApplicationAction.Deploy, first, null);
+        Assert.Equal("databases", azure.Log[0]);
+        Assert.Empty(azure.Jobs);
+        var container = azure.Job!["properties"]!["template"]!["containers"]![0]!;
+        var variables = container["env"]!.AsArray().ToDictionary(row => (string)row!["name"]!, row => row!);
+        Assert.Equal("orders_web", (string?)variables["DATABASES"]["value"]);
+        var secret = Assert.Single(azure.Job["properties"]!["configuration"]!["secrets"]!.AsArray())!;
+        Assert.Equal((string?)secret["name"], (string?)variables["PASSWORD_orders_web"]["secretRef"]);
+        // The administrator reads no secrets, and no application gets the administrator.
+        Assert.Equal("/identity", (string?)secret["identity"]);
+        Assert.DoesNotContain("/setup-identity", azure.Apps["orders-web"].ToJsonString());
+
+        azure.Log.Clear();
+        await RunAsync(AzureApplicationAction.Deploy, first with { Id = Guid.NewGuid() }, first);
+        Assert.DoesNotContain("databases", azure.Log);
+    }
+
+    [Fact]
+    public async Task A_database_server_accepts_passwords_after_one_change_and_nobody_learns_the_administrators()
+    {
+        var (looks, bodies) = (0, new List<string>());
+        AzureManagement Server(string outcome) => new(new(new RoutingHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/operation") return Json(new() { ["status"] = outcome, ["error"] = new JsonObject { ["message"] = "Not now." } });
+            Assert.EndsWith("/flexibleServers/staging", request.RequestUri.AbsolutePath);
+            if (request.Method == HttpMethod.Get)
+                return Json(new() { ["properties"] = new JsonObject { ["state"] = looks++ == 1 ? "Updating" : "Ready",
+                    ["authConfig"] = new JsonObject { ["passwordAuth"] = bodies.Count > 0 && outcome == "Succeeded" ? "Enabled" : "Disabled" } } });
+            bodies.Add(request.Content!.ReadAsStringAsync().Result);
+            return new(System.Net.HttpStatusCode.Accepted) { Headers = { { "Azure-AsyncOperation", "https://management.azure.com/operation" } } };
+        })), new Credential(), TimeSpan.Zero);
+        await new AzureDatabases(Server("Succeeded"), Scope, Place).AllowPasswordsAsync(Stop);
+        await new AzureDatabases(Server("Succeeded"), Scope, Place).AllowPasswordsAsync(Stop);
+        var properties = JsonNode.Parse(Assert.Single(bodies))!["properties"]!;
+        Assert.Equal("Enabled", (string?)properties["authConfig"]!["activeDirectoryAuth"]);
+        var error = await Assert.ThrowsAsync<CloudOperationException>(() => new AzureDatabases(Server("Failed"), Scope, Place).AllowPasswordsAsync(Stop));
+        Assert.Equal("PostgreSQL server: Not now.", error.Message);
+        Assert.NotEqual((string?)properties["administratorLoginPassword"], (string?)JsonNode.Parse(bodies[1])!["properties"]!["administratorLoginPassword"]);
+
+        static HttpResponseMessage Json(JsonObject body) => new(System.Net.HttpStatusCode.OK) { Content = System.Net.Http.Json.JsonContent.Create(body) };
+    }
+
+    [Fact]
+    public async Task Nothing_starts_when_the_database_could_not_be_prepared()
+    {
+        azure.JobResult = "Failed";
+        var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, WithDatabase(Release()), null));
+        Assert.Contains("The database could not be prepared.", error.Message);
+        Assert.Equal(["databases"], azure.Log);
+        Assert.Empty(azure.Jobs);
+    }
+
+    private static AzureRelease WithDatabase(AzureRelease release) => release with
+    {
+        Services = [release.Services[0], release.Services[1] with
+        {
+            Database = new("orders_web", "DB_PASSWORD"),
+            Secrets = [.. release.Services[1].Secrets, new("DB_PASSWORD", "https://vault.example/secrets/password/1")]
+        }]
+    };
+
     private AzureRelease Release(string image = "ok", string secret = "1") => new(Guid.NewGuid(), new(definition, 1), "Orders", null,
         [AzureApplicationTests.Service("api"), AzureApplicationTests.Service("web", image, true, new AzureSecret("KEY", "https://vault.example/secrets/key/" + secret))]);
 
     private Task<AzureApplicationProgress> RunAsync(AzureApplicationAction action, AzureRelease? release, AzureRelease? current,
         CancellationToken? ct = null, bool replace = false) =>
-        new AzureApplicationRollout(new ContainerApps(new(azure), Scope, new Credential(), TimeSpan.Zero), Scope, Place,
+        new AzureApplicationRollout(new(Management, Scope), new(Management, Scope, Place), new(Management, Scope, Place), Scope, Place,
             new(definition, environment, "Orders", action, release, current, replace, failed),
             progress => { reports.Add(progress); return Task.CompletedTask; },
             pace).RunAsync(ct ?? Stop);
