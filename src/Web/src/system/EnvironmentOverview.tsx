@@ -1,6 +1,9 @@
-import { useLayoutEffect, useMemo, useRef } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Organization } from '../api'
 import { EmptyState, EntityIcon, StatusBadge } from '../design/Primitives'
+import { badge } from '../runtime/ApplicationList'
+import { azureStatus, azureVersion, useAzure } from '../runtime/azurePlaces'
+import { azureRoute } from '../runtime/definitions'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { EnvironmentListLocation, WorkspaceLocation } from '../workspace/navigation'
 import { AzureEnvironments } from './AzureEnvironments'
@@ -36,10 +39,15 @@ export default function EnvironmentOverview({ organization, route, navigate, tok
   const context = useOperationsContext(organization, contextRoute)
   const { data, fullGraph, graph, loading, readAt, error, missingEnvironment } = context
   const rows = useMemo(() => data && fullGraph ? environmentRows(data.environments, fullGraph) : [], [data, fullGraph])
+  const [reads, setReads] = useState(0)
+  const azure = useAzure(`/api/orgs/${organization.id}/runtime`, true, reads)
+  const inAzure = (environment: string) => azure.applications.filter(application => application.environmentId === environment)
+  // Without service placements, only Azure knows whether something runs there.
+  const count = (row: EnvironmentRow, value: number) => row.placements || !azure.loading && !azure.failed && !inAzure(row.id).length ? value : '–'
   const list = route.environmentList ?? {}
   const query = list.query?.trim().toLocaleLowerCase() ?? ''
   const shown = rows.filter(row => row.name.toLocaleLowerCase().includes(query)
-    && (!list.placements || (row.placements > 0) === (list.placements === 'with')))
+    && (!list.placements || azure.loading || (row.placements > 0 || inAzure(row.id).length > 0) === (list.placements === 'with')))
   const selected = scope || requested ? context.selection : undefined
   const activeEnvironment = selected?.environment?.id ?? (selected?.selected.kind === 'environment' ? selected.selected.id : undefined)
   const hidden = activeEnvironment && !shown.some(row => row.id === activeEnvironment)
@@ -87,18 +95,33 @@ export default function EnvironmentOverview({ organization, route, navigate, tok
     </WorkspaceLink>
   }
 
+  function refresh() {
+    context.refresh()
+    setReads(value => value + 1)
+  }
+
+  function azureLinks(environment: string) {
+    return inAzure(environment).map(application => <span className="env-azure" key={application.definitionId}>
+      <WorkspaceLink route={{ view: 'applications', organization: organization.id, runtimeApplication: azureRoute() }} navigate={inspect} className="project-text-link">
+        {application.name}{azureVersion(application) && ` · v${azureVersion(application)}`}</WorkspaceLink> {badge(azureStatus(application))}</span>)
+  }
+
+  const observation = (row: EnvironmentRow) => inAzure(row.id).length ? azureLinks(row.id) : <StatusBadge>Unavailable</StatusBadge>
+
   return <section className="env-page" aria-labelledby="env-overview-heading">
     <header className="env-heading">
-      <div><h1 id="env-overview-heading" ref={pageHeading} tabIndex={-1}>Environments</h1><p>Find environments and inspect their configured service placements.</p></div>
+      <div><h1 id="env-overview-heading" ref={pageHeading} tabIndex={-1}>Environments</h1><p>Find environments and see what runs there.</p></div>
       <div className="env-actions">
         {data?.canManage && <WorkspaceLink route={{ ...route, view: 'system-configuration', operation: undefined }}
           className="secondary" navigate={navigate}>Configure environments and services</WorkspaceLink>}
         <button type="button" className="secondary" aria-disabled={loading} onClick={() => {
-          if (!loading) context.refresh()
+          if (!loading) refresh()
         }}>{loading ? 'Reading environments…' : 'Refresh environments'}</button>
       </div>
     </header>
-    {data?.canManage && <AzureEnvironments organization={organization} token={token} onReady={context.refresh}/>}
+    {data?.canManage && <AzureEnvironments organization={organization} token={token} onReady={refresh}/>}
+    {azure.loading && <p role="status">Checking Azure…</p>}
+    {azure.failed && <p className="notice" role="status">Azure could not be checked. Applications there may be missing or their status outdated.</p>}
     {error && <p className="notice" role="alert">{error}{data && ' Showing the last successful read.'}</p>}
     {!data && loading && <p role="status">Reading configured environments…</p>}
     {data && <div className="env-directory">
@@ -107,11 +130,11 @@ export default function EnvironmentOverview({ organization, route, navigate, tok
           <div className="env-toolbar">
             <label>Search environments<input ref={search} type="search" className="field" maxLength={120} value={list.query ?? ''}
               onChange={event => updateList({ query: event.target.value }, true)}/></label>
-            <label>Service placements<select value={list.placements ?? ''} onChange={event => {
+            <label>Applications and services<select value={list.placements ?? ''} onChange={event => {
               const value = event.target.value
               updateList({ placements: value === 'with' || value === 'without' ? value : undefined })
             }}>
-              <option value="">All environments</option><option value="with">With placements</option><option value="without">Without placements</option>
+              <option value="">All environments</option><option value="with">With applications or services</option><option value="without">Without applications or services</option>
             </select></label>
             <div className="env-view" role="group" aria-label="Environment view">
               <button type="button" className="secondary" aria-pressed={!list.layout} onClick={() => updateList({ layout: undefined })}>Cards</button>
@@ -131,17 +154,18 @@ export default function EnvironmentOverview({ organization, route, navigate, tok
               <tbody>{shown.map(row => <tr key={row.id} data-selected={activeEnvironment === row.id || undefined}>
                 <th scope="row">
                   <span className="env-cell"><EntityIcon kind="environment" size={30}/><span>{environmentLink(row)}{mapLink(row)}</span></span>
-                  <span className="env-table-compact-runtime">Runtime observation <StatusBadge>Unavailable</StatusBadge></span>
+                  <span className="env-table-compact-runtime">Runtime observation {observation(row)}</span>
                 </th>
-                <td>{row.placements}</td><td>{row.services}</td><td className="env-table-runtime"><StatusBadge>Unavailable</StatusBadge></td>
+                <td>{count(row, row.placements)}</td><td>{count(row, row.services)}</td><td className="env-table-runtime">{observation(row)}</td>
               </tr>)}</tbody>
             </table> : <ul className="env-cards" aria-label="Configured environments">
               {shown.map(row => <li key={row.id} className="pb-panel env-card" data-selected={activeEnvironment === row.id || undefined}>
                 <div className="env-card-title"><EntityIcon kind="environment" size={54}/><h2>{row.name}</h2></div>
-                <dl><div><dt>Service placements</dt><dd>{row.placements}</dd></div>
-                  <div><dt>Logical services</dt><dd>{row.services}</dd></div>
+                {inAzure(row.id).length > 0 && <dl><div className="env-observation"><dt>Applications in Azure</dt><dd>{azureLinks(row.id)}</dd></div></dl>}
+                {(row.placements > 0 || !inAzure(row.id).length) && <dl><div><dt>Service placements</dt><dd>{count(row, row.placements)}</dd></div>
+                  <div><dt>Logical services</dt><dd>{count(row, row.services)}</dd></div>
                   <div className="env-observation"><dt>Runtime observation</dt><dd><StatusBadge>Unavailable</StatusBadge></dd></div>
-                </dl>
+                </dl>}
                 <div className="env-card-actions">{environmentLink(row, true)}{mapLink(row)}</div>
               </li>)}
             </ul>}
@@ -152,7 +176,8 @@ export default function EnvironmentOverview({ organization, route, navigate, tok
           {hidden && <p className="notice" role="status">The selected environment is outside the filtered results.</p>}
           <OperationsLinks route={contextRoute} selection={selected} navigate={navigate}/>
           <DependencyInspector organization={organization} selection={selected} graph={graph} data={data} route={contextRoute}
-            navigate={inspect} destination={destination} titleRef={heading}/>
+            navigate={inspect} destination={destination} titleRef={heading}
+            applications={selected.selected.kind === 'environment' && inAzure(selected.selected.id).length ? azureLinks(selected.selected.id) : undefined}/>
         </> : <EmptyState icon="environment" title={missingEnvironment ? 'Environment unavailable' : 'Resource unavailable'}>
           Select an environment or resource you can access.
         </EmptyState>}

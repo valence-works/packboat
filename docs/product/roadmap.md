@@ -2,16 +2,16 @@
 
 The owner approved this order on 25 December 2026. It replaces the [Connected Harbor roadmap](https://github.com/valence-works/packboat/blob/996d60a4b6b496021fd7582ce5366fad64a3a7c3/docs/product/roadmap.md) of 2 December. The [checkpoint](checkpoint.md) shows what is already on `main`.
 
-**Goal:** make DevOps simple. You compose an application, deploy it to your own cloud, and manage it from the same place. The next proof is one real application running on Azure: an Orchard Core site with a few blog posts.
+**Goal:** make DevOps simple. You compose an application, deploy it to your own cloud, and manage it from the same place. The first real application, an Orchard Core site with a few blog posts, has run on Azure since 25 December 2026.
 
 ## Order of work
 
 | | Work | Status | Done when |
 | --- | --- | --- | --- |
-| 1 | **Deploy to Azure.** Run a composed application, with its PostgreSQL database, on Azure Container Apps. | Built and tested in a real subscription | Several connected services and their database can be deployed, updated, rolled back and removed in a real Azure subscription. A service can keep files, which Orchard Core needs. |
+| 1 | **Deploy to Azure.** Run a composed application, with its PostgreSQL database, on Azure Container Apps. | Done, tested in a real subscription | Several connected services and their database can be deployed, updated, rolled back and removed in a real Azure subscription. A service can keep files, which Orchard Core needs. |
 | 2 | **Settings per environment.** Use the same setting and secret names everywhere, with values and secrets that belong to each environment. Describe the application in a file as well as on the canvas. | Design approved in [decision 0019](decisions/0019-environment-values.md), being built in this order: values per environment and their use on Azure (both work, including copies and size), then the application file | One saved version runs in two environments with different values, and no secret value is stored in the version. |
 | 3 | **Packboat's own backup and restore.** Packboat will hold access to a cloud account and the history of every application. | Not started, needs a design | A lost Packboat installation is restored from a backup, and it can still manage the applications it deployed. The limits of rolling back data are written down. |
-| 4 | **First real application live on Azure.** An Orchard Core site that the owner hosts. | The site is online since 25 December 2026. Its update and rollback are next. It runs before step 3, so its Packboat has no backup yet | Packboat deployed the site and has updated it and rolled it back once. The blog posts and uploaded files are still there. Azure's own address is enough. A custom domain name can follow. The freeze ends earlier, as soon as the site is live. |
+| 4 | **First real application live on Azure.** An Orchard Core site that the owner hosts. | Done on 25 December 2026. It ran before step 3, so the Packboat that manages the site has no backup yet | Packboat deployed the site and has updated it and rolled it back once. The blog posts and uploaded files are still there. Azure's own address is enough. A custom domain name can follow. |
 | 5 | **Smoke on the canvas.** Show which service is degraded or down, and which version it started after. | Not started, needs a design | A failing service in a running application shows up on the canvas without opening the Azure portal. |
 
 Each step ships as small pull requests. A later step can be designed while an earlier one is being built.
@@ -23,23 +23,23 @@ Each step ships as small pull requests. A later step can be designed while an ea
 
 Whether these come before or after step 5 is still open.
 
-**The new menu and canvas** are approved and are being built alongside step 1, in three pull requests: the menu, the service icons and canvas, then the Deploy and Operate screens. Both build on [PR 129](https://github.com/valence-works/packboat/pull/129), merged on 25 December, which saves versions without the local runner.
+**The new menu and canvas** are approved and on `main`: the menu, the service icons and canvas, and the Deploy and Operate screens. Both build on [PR 129](https://github.com/valence-works/packboat/pull/129), merged on 25 December, which saves versions without the local runner.
 
 **Between the steps**, when it fits:
 
 - Rename Nuplane to Packboat in the code. This gets harder with every feature. Whether and when to do it is still open. Identifiers of existing Azure installations [must keep working](../../deploy/azure/README.md).
 
-## Frozen until the first real application runs on Azure
+## Frozen until 25 December 2026
 
-| Frozen | What exists today |
+The first real application on Azure ended this freeze. Ask the owner before resuming one of these areas, because the steps above come first.
+
+| Area | What exists today |
 | --- | --- |
 | Kubernetes | The [local pilot](../reviews/application-composer/kubernetes.md) and its [managed mode](../reviews/application-composer/managed-kubernetes.md) |
 | Business map | The map and its [layered view](../guide.md#work-from-projects-and-environments) |
 | Template gallery | Marketplace templates and the [service gallery](../reviews/application-composer/service-gallery.md) |
 
-Frozen means no new features and no new design work. The code stays, its tests keep running, and bugs and security problems still get fixed. The new menu may move these screens, and the canvas has its own approved list of services to drag in. Orchard Core has a [Marketplace template](../orchard-core-template.md) for local Docker. Running it on Azure is step 4, so the freeze does not block it.
-
-The freeze ends when the site is live, with no trial period. Step 5 is still next. Ask the owner before resuming a frozen area.
+Their code stays, its tests keep running, and bugs and security problems get fixed. The canvas has its own approved list of services to drag in.
 
 ## Later
 
@@ -66,7 +66,7 @@ Open issues from the Connected Harbor milestone are not scheduled unless this pa
 
 - [#55](https://github.com/valence-works/packboat/issues/55) is split. Promotion and comparing settings belong to step 2. Backup, restore and rollback limits belong to step 3.
 - [#75](https://github.com/valence-works/packboat/issues/75), [#77](https://github.com/valence-works/packboat/issues/77) and [#78](https://github.com/valence-works/packboat/issues/78) cover settings and shared connections. Use them as input for step 2. They are not scheduled separately.
-- [#64](https://github.com/valence-works/packboat/issues/64) designs the operations screens. The approved menu and canvas come first, and its map part is frozen.
-- [#67](https://github.com/valence-works/packboat/issues/67) adds architecture views to the business map, so it is frozen.
+- [#64](https://github.com/valence-works/packboat/issues/64) designs the operations screens. The approved menu and canvas come first, and ask the owner before resuming its map part.
+- [#67](https://github.com/valence-works/packboat/issues/67) adds architecture views to the business map, so ask the owner before starting it.
 
 Check with the owner before starting any other issue from that milestone.

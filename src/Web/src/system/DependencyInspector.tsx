@@ -1,4 +1,4 @@
-import { useEffect, useState, type Ref } from 'react'
+import { useEffect, useState, type ReactNode, type Ref } from 'react'
 import { request, type Organization } from '../api'
 import { connectionChange, endpointHealthTitle } from '../deployment-preview/contract'
 import { EntityIcon } from '../design/Primitives'
@@ -37,9 +37,9 @@ function MonitorObservation({ organization, execution, showSource }: { organizat
     {showSource && <p className="bm-muted">This sample applies to the bound HTTP endpoint.</p>}</section>
 }
 
-export function DependencyInspector({ organization, selection, graph, data, route, navigate, destination, titleRef }: {
+export function DependencyInspector({ organization, selection, graph, data, route, navigate, destination, titleRef, applications }: {
   organization: Organization; selection: SelectedResource; titleRef?: Ref<HTMLHeadingElement>; graph: MapGraph; data: SystemInventory; route: WorkspaceLocation
-  navigate: Navigate; destination: (node: BusinessNode) => WorkspaceLocation
+  navigate: Navigate; destination: (node: BusinessNode) => WorkspaceLocation; applications?: ReactNode
 }) {
   const { selected, realization, environment } = selection
   const placed = realization?.placement
@@ -102,7 +102,8 @@ export function DependencyInspector({ organization, selection, graph, data, rout
       {selected.revision != null && <><dt>Configuration revision</dt><dd>{selected.revision}</dd></>}
       <dt>Configuration updated</dt><dd>{selected.updatedUtc ? asTime(selected.updatedUtc) : 'Time not recorded'}</dd>
     </dl>
-    {selected.kind === 'environment' && !incoming.length && <p>No service placements are configured in this environment.</p>}
+    {applications ? <section><h3>Applications in Azure</h3>{applications}</section>
+      : selected.kind === 'environment' && !incoming.length && <p>No service placements are configured in this environment.</p>}
     {route.view === 'business-map' && !route.mapLayer && placed?.environment && <WorkspaceLink route={{ view:'deployment-preview', organization:organization.id, project:projectId,
       preview:{ environment:placed.environment.id, application:placed.monitoringExecutionId ? undefined : realization?.id, execution:placed.monitoringExecutionId } }}
       navigate={navigate}>{placed.monitoringExecutionId ? 'View monitoring deployment' : 'Add monitoring to this application'}</WorkspaceLink>}

@@ -16,7 +16,7 @@ The .NET tests cover the limits, older saved settings and releases, and a rollou
 
 A database connection can also fill one setting with the complete connection string, for programs such as Orchard Core that read nothing else. Packboat writes it to the Key Vault next to the password, and it works the same on local Docker and Kubernetes. Setting names may have 128 characters. The [guide](../orchard-core-azure.md) has every setting for a blog. `--design-only`, `--service-gallery` and `--azure-environment` cover it in the browser.
 
-On 25 December 2026 Packboat created an environment in a real subscription in under 9 minutes and put Orchard Core 3.0.0 online in about 2, with its own database and a kept folder. Still to prove there: posts and uploaded files survive an update, a rollback and a restart.
+On 25 December 2026 Packboat created an environment in a real subscription in under 9 minutes and put Orchard Core 3.0.0 online in about 2, with its own database and a kept folder. Three posts and an uploaded picture survived an update to 3.0.1 (77 seconds), a rollback (67 seconds), a second update and a restart. None of 743 visits during the first update and the rollback failed. **Environments** names the applications that run in Azure, with their version and status.
 
 ## Databases and files in Azure · step 3 of 4
 

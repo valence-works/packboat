@@ -25,6 +25,7 @@
 .env-card-title h2 { font-size:1.16rem;font-weight:670; }
 .env-card dl { display:grid;grid-template-columns:1fr 1fr;width:100%;margin:0;gap:9px 10px; }
 .env-card dt { font-size:.78rem;color:var(--pb-muted); }
+.env-azure { display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;overflow-wrap:anywhere; }
 .env-card dd { margin:2px 0 0;font-weight:680; }
 .env-observation { grid-column:1/-1; }
 .env-table { width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;border:1px solid var(--pb-line);border-radius:8px;background:var(--pb-panel); }
