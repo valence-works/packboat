@@ -31,6 +31,8 @@ internal sealed class Restic(string folder, BackupPlace place, string recoveryKe
         var (exit, _, error) = await RunAsync(["cat", "config", "--no-lock"], Patience, ct);
         if (exit == NoRepository) (exit, _, error) = await RunAsync(["init"], Patience, ct);
         else if (exit == WrongKey) throw new CommandException($"{place.Address} already holds backups with another recovery key. Choose an empty place.");
+        if (error.Contains("already contains keys", StringComparison.Ordinal))
+            throw new CommandException($"An earlier attempt to use {place.Address} stopped halfway. Empty that place or choose another one.");
         if (exit != 0) throw await UnreachableAsync(error, ct);
     }
 
@@ -55,7 +57,7 @@ internal sealed class Restic(string folder, BackupPlace place, string recoveryKe
         await RequireAsync(["forget", "--quiet", "--host", Host, "--tag", Unfinished, "--unsafe-allow-remove-all"], ct);
         await RequireAsync(["backup", "--quiet", "--host", Host, "--tag", Unfinished,
             // Built images are large and can be built again. The others only exist while an image is being built.
-            .. new[] { "verified-image.tar", "checked-image.tar", "*.tmp", "dependency-cache", "prepare-*" }.SelectMany(name => new[] { "--exclude", name }),
+            .. new[] { "verified-image.tar", "checked-image.tar", "*.tmp", "dependency-cache", "prepare-" + new string('?', 32) }.SelectMany(name => new[] { "--exclude", name }),
             "/source"], ct, folders.SelectMany(row => new[] { "--volume", $"{row.Value}:/source/{row.Key}:ro" }).ToArray());
         await RequireAsync(["tag", "--quiet", "--host", Host, "--tag", Unfinished, "--set", "packboat-" + version], ct);
     }
@@ -66,7 +68,11 @@ internal sealed class Restic(string folder, BackupPlace place, string recoveryKe
     public async Task CleanAsync(CancellationToken ct)
     {
         await RequireAsync([.. Forget, "--prune"], ct);
-        await RequireAsync(["check", "--quiet"], ct);
+        try { await RequireAsync(["check", "--quiet"], ct); }
+        catch (CommandException error)
+        {
+            throw new CommandException($"{error.Message}\nThe newest backup was made, but older ones can be damaged. To start with fresh ones, run: sudo packboat backup --to <another, empty place>");
+        }
     }
 
     private static string[] Forget => ["forget", "--quiet", "--host", Host, "--group-by", "host", "--keep-hourly", "24", "--keep-daily", "14", "--keep-weekly", "8"];
@@ -77,12 +83,13 @@ internal sealed class Restic(string folder, BackupPlace place, string recoveryKe
     private async Task RequireAsync(string[] arguments, CancellationToken ct, params string[] container)
     {
         var (exit, _, error) = await RunAsync(arguments, null, ct, container);
-        if (exit != 0) throw new CommandException($"The backup at {place.Address} failed: {Last(error)}");
+        if (exit != 0) throw new CommandException($"The backup at {place.Address} failed: {error.Trim()}");
     }
 
     private async Task<CommandException> UnreachableAsync(string error, CancellationToken ct) => new($"Can't use {place.Address}: {Last(error)}" +
         (place.IsSftp ? $"\nThis server signs in with its own key. Add this line to ~/.ssh/authorized_keys of that user, check that the folder exists, and try again:\n{await File.ReadAllTextAsync(Path.Combine(Ssh, "id_ed25519.pub"), ct)}" : ""));
 
+    /// <summary>What it said last. While restic keeps trying, it repeats the same problem many times.</summary>
     private static string Last(string error) => error.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? "it doesn't answer.";
 
     private async Task<(int ExitCode, string Output, string Error)> RunAsync(string[] arguments, TimeSpan? limit, CancellationToken ct, params string[] container)

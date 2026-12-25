@@ -5,6 +5,8 @@ Description=Back up Packboat every hour
 OnCalendar=hourly
 RandomizedDelaySec=15min
 FixedRandomDelay=true
+# Also after a power cut, which can leave the worker off.
+OnBootSec=2min
 Persistent=true
 
 [Install]
