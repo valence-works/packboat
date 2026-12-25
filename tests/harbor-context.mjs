@@ -34,7 +34,7 @@ export async function proveHarborContext({ owner, outsider, login, portalUrl, pu
   const { page } = actor
   try {
     await page.setViewportSize({ width: 1440, height: 1000 })
-    const harbor = page.getByRole('region', { name: 'Project delivery', exact: true })
+    const harbor = page.getByRole('region', { name: 'Service delivery', exact: true })
     const cargo = harbor.getByRole('region', { name: 'Published images', exact: true })
     const available = cargo.getByRole('status').getByText('Available in registry', { exact: true })
     const exact = cargo.getByText('docker pull ' + image, { exact: true })

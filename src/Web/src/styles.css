@@ -8,7 +8,6 @@
   --app-surface: var(--pb-panel);
   --app-control: var(--pb-raised);
   --app-inset: var(--pb-inset);
-  --app-rail: var(--pb-rail);
   --app-hover: var(--pb-raised);
   --app-selected: var(--pb-selected);
   --app-line: var(--pb-line);

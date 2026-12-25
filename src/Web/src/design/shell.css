@@ -85,6 +85,6 @@ code,pre,kbd { font-family: var(--pb-mono); }
 .pb-main .project-operation-header { border-bottom:1px solid var(--pb-line);padding-bottom:12px; }
 
 @media (max-width:600px) {
-  .pb-primary-nav { justify-content:flex-start; }
+  .pb-primary-nav { flex-wrap:wrap;justify-content:flex-start; }
   .pb-primary-nav a { padding-inline:7px; }
 }

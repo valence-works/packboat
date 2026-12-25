@@ -61,7 +61,7 @@ export function WorkspaceShell({ session, organization, organizations, project, 
 
   function openArea(next: Area): WorkspaceLocation {
     // Keep the recorded run when moving to its map.
-    if (next === 'environments' && isConnectedView(route.view)) return navigateTo('business-connected-services')
+    if (next === 'environments' && isConnectedView(route.view) && area !== 'environments') return navigateTo('business-connected-services')
     return navigateTo(next === 'settings' && !organization ? 'access' : sections.find(item => item.area === next)!.view)
   }
   function navigateTo(view: WorkspaceView): WorkspaceLocation {
@@ -72,7 +72,7 @@ export function WorkspaceShell({ session, organization, organizations, project, 
   }
 
   function followSection(next: WorkspaceLocation) {
-    if (next.view !== route.view || next.organization !== route.organization) {
+    if (next.view !== route.view || areaOf(next) !== area || next.organization !== route.organization) {
       document.getElementById('workspace-main')?.focus({ preventScroll: true })
     }
     navigate(next)
@@ -103,7 +103,7 @@ export function WorkspaceShell({ session, organization, organizations, project, 
           {inProjectContext && project && <><i>/</i><span>{project.name}</span></>}
           <i>/</i><strong>{label}</strong>
         </div>}
-        {inProject && <nav aria-label="Project workspace" className="pb-project-tabs">
+        {inProject && <nav aria-label="Service pages" className="pb-project-tabs">
           {projectNavigation.map(item => <WorkspaceLink key={item.view} navigate={navigate} current={item.view === route.view || (item.view === 'project' && route.view === 'profile')}
             route={item.view === 'project' && route.view === 'profile' ? { ...route, planSection: 'packages', packageQuery: undefined } : { ...navigateTo(item.view), operation: item.view === route.view ? route.operation : undefined }}>{item.label}</WorkspaceLink>)}
         </nav>}

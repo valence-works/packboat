@@ -113,7 +113,7 @@ export function ApplicationReleases({ url, token, build, titles, canPublish, imp
         </button>
         {review && <button disabled={pending} onClick={() => setReview(undefined)}>Cancel</button>}
       </div>
-    </> : <p>A project publisher can publish this build.</p>)}
+    </> : <p>A publisher can publish this build.</p>)}
     {error && <p role="alert">{error} {!history && <button onClick={() => { setError(''); setReload(reload + 1) }}>Retry</button>}</p>}
     {current && <section aria-label="Published application release" className="grid min-w-0 gap-2 border-t border-line pt-3">
       <h3 className="font-semibold">Application release published</h3>

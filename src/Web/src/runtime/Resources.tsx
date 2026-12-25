@@ -80,7 +80,7 @@ function ScopedResources({initialProvider,organization,navigate,client,sources,i
     <EnvironmentSettings client={client} environments={[environment]} server={connection} change={()=>{}}
       close={()=>{editConnection(undefined);refresh()}}/>
   </section>
-  return <section className="pb-applications" aria-label="Resources">
+  return <section className="pb-applications" aria-label="Databases">
     <header className="pa-row pc-heading"><div><h1>Databases</h1>
       <p>Applications get private databases by default. Share data through a separate read-only account.</p></div>
       {sources?.canManage && sources.enabled && !!providers.length && !creating &&
@@ -181,7 +181,7 @@ export function BindingInspector({edge,app,enabled,client,onChange}: {
     <strong>Read only · {binding.requirement} · v{app.definition?.version}</strong>
     <details><summary>Database · {binding.scope} · Read only</summary><code>{binding.database}</code>
       <p>Scoped user · <code>{binding.username}</code></p><p>Allocation ID · <code>{binding.allocation?.id}</code></p></details>
-    <small>Workspace owners manage this permission in Resources.</small>
+    <small>Workspace owners manage this permission in Databases.</small>
   </div>
   const canChange = consumer.readinessPath && !consumer.launch.source.container?.volume && !app.connections?.some(e => e.provider === edge.consumer)
   async function submit() {

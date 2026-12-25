@@ -49,7 +49,7 @@ export type ConnectedView = keyof typeof connectedViews
 export function isConnectedView(view: string | null): view is ConnectedView {
   return view !== null && Object.hasOwn(connectedViews, view)
 }
-export type WorkspaceView = ConnectedView | typeof sections[number]['view'] | ProjectView | 'profile' | 'releases' | 'workshop' | 'harbor-review' | 'hosted-deployment' | 'project-runtime' | 'project-images' | 'business-map' | 'deployment-preview' | 'harbor-change-preview' | 'system-configuration' | 'blueprint' | 'world' | 'marketplace' | 'access'
+export type WorkspaceView = ConnectedView | typeof sections[number]['view'] | ProjectView | 'profile' | 'releases' | 'workshop' | 'harbor-review' | 'hosted-deployment' | 'project-runtime' | 'project-images' | 'deployment-preview' | 'harbor-change-preview' | 'system-configuration' | 'blueprint' | 'world'
 export type HarborLocation = {
   facility?: string; resource?: string; registry?: string; digest?: string; publication?: string
   zoom?: number; study?: 'studies' | 'construction'; launch?: string; berthTab?: 'history'
@@ -98,7 +98,7 @@ export function readWorkspaceLocation(): WorkspaceLocation {
   const defaultView = !view && !query.has('project') && !query.has('operation') ? 'applications' : 'project'
   const template = query.get('template')
   return conventionalLocation({
-    view: isConnectedView(view) || isPreviewView(view) || view === 'profile' || view === 'business-map' || view === 'system-configuration' || view === 'blueprint' || view === 'world' || view === 'marketplace' || view === 'access' || view === 'harbor-review' || view === 'hosted-deployment' || view === 'project-runtime' || view === 'project-images' || view === 'workshop' || view === 'releases' ? view
+    view: isConnectedView(view) || isPreviewView(view) || view === 'profile' || view === 'system-configuration' || view === 'blueprint' || view === 'world' || view === 'harbor-review' || view === 'hosted-deployment' || view === 'project-runtime' || view === 'project-images' || view === 'workshop' || view === 'releases' ? view
       : projectViews.find(item => item.view === view)?.view ?? sections.find(section => section.view === view)?.view ?? defaultView,
     ...((view === 'business-map' || isConnectedView(view)) && { mapLayer: mapLayers.find(layer => layer === query.get('mapLayer')) }),
     ...(view === 'environments' && { environmentList: readEnvironmentList(query) }),

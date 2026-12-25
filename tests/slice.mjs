@@ -822,7 +822,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.equal(unknown.status(), 404)
   assert.deepEqual(await developer.page.getByRole('navigation', { name: 'Packboat', exact: true }).getByRole('link').allTextContents(),
     ['Build', 'Applications', 'Environments', 'Settings'])
-  const projectViews = developer.page.getByRole('navigation', { name: 'Project workspace', exact: true })
+  const projectViews = developer.page.getByRole('navigation', { name: 'Service pages', exact: true })
   assert.deepEqual(await projectViews.getByRole('link').allTextContents(), ['Build plan', 'Packages', 'Builds', 'Candidates', 'Build and publish', 'Releases'])
   const currentProjectView = () => projectViews.locator('[aria-current="page"]').innerText()
   await developer.page.getByRole('link', { name: 'Add packages' }).click()
@@ -1311,7 +1311,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await managed.page.goto(portalUrl + '?project=' + configured.id)
   await managed.page.getByRole('heading', { name: 'managed-host' }).waitFor()
   const electedNav = managed.page.getByRole('navigation', { name: 'Workspace', exact: true })
-  const managedViews = managed.page.getByRole('navigation', { name: 'Project workspace', exact: true })
+  const managedViews = managed.page.getByRole('navigation', { name: 'Service pages', exact: true })
   await openPage(managed.page, 'Settings', 'Base images')
   await managed.page.getByText('Stock CShells Host', { exact: true }).waitFor()
   assert.equal(await managed.page.getByRole('button', { name: 'Add base image' }).count(), 0)

@@ -8,7 +8,7 @@ import { AcceptInvitation, clearInvitation, OrganizationSetup, readInvitation } 
 import { MemberResources, OrganizationWorkspace } from './workspace/OrganizationWorkspace'
 import { BuildHeading, ProjectList } from './workspace/ProjectList'
 import { EntryShell, WorkspaceLink, WorkspaceShell } from './workspace/WorkspaceShell'
-import { conventionalLocation, isRetiredView, isConnectedView, isPreviewView, isProjectView, readWorkspaceLocation, resourceSections, sections, viewForOperation, workspaceHref,
+import { conventionalLocation, isRetiredView, isConnectedView, isWebServer, isPreviewView, isProjectView, readWorkspaceLocation, resourceSections, sections, viewForOperation, workspaceHref,
   type WorkspaceLocation, type ResourceView } from './workspace/navigation'
 import { EmptyState } from './design/Primitives'
 import { RecordConnectedRun } from './connected-services/RecordConnectedRun'
@@ -143,7 +143,7 @@ function App() {
     environment: locationState.environment, business: locationState.business, deployment: view === 'blueprint' ? locationState.deployment : undefined, catalog: locationState.catalog, template: locationState.template,
     runtimePlacement: view === 'deployments' ? locationState.runtimePlacement : undefined,
     resourceProvider: view === 'resources' ? locationState.resourceProvider : undefined,
-    runtimeApplication: view === 'applications' ? locationState.runtimeApplication : undefined,
+    runtimeApplication: view === 'applications' && (session.webServers || locationState.runtimeApplication !== 'server') ? locationState.runtimeApplication : undefined,
     runtimeService: view === 'deployments' ? locationState.runtimeService : undefined,
     registryImage: view === 'deployments' && locationState.registryImage,
     harbor: view === 'project-runtime' || view === 'project-images' || view === 'hosted-deployment' || view === 'deployments' ? locationState.harbor : undefined,
@@ -184,11 +184,11 @@ function App() {
       <SystemManagement key={organization.id + session.subject} organization={organization} token={session.csrfToken} route={route} navigate={navigate}/>
     </Suspense> : <EmptyState title="Owner access required" icon="organization">Open the business map to inspect configured dependencies.</EmptyState>
     : organization && view === 'environments' ? <Suspense fallback={<p role="status">Opening environments…</p>}>
-      <EnvironmentOverview key={organization.id + session.subject} organization={organization} route={route} navigate={navigate} webServers={session.webServers}/>
+      <EnvironmentOverview key={organization.id + session.subject} organization={organization} route={route} navigate={navigate}/>
     </Suspense>
     : organization && view === 'business-map' ? <Suspense fallback={<p role="status">Opening business map…</p>}>
       <BusinessMap key={organization.id + session.subject} organization={organization} route={route} navigate={navigate}/>
-    </Suspense> : organization && session.webServers && view === 'applications' && route.runtimeApplication === 'server' ? <Suspense fallback={<p role="status">Opening web server…</p>}>
+    </Suspense> : organization && isWebServer(route) ? <Suspense fallback={<p role="status">Opening web server…</p>}>
       <WebServer key={organization.id + session.subject} organization={organization} token={session.csrfToken} navigate={navigate}/>
     </Suspense> : organization && (view === 'applications' || view === 'resources') ? <Suspense fallback={<p role="status">Opening applications…</p>}>
       <Applications webServers={session.webServers} key={organization.id + session.subject + view} organization={organization} token={session.csrfToken} route={route} navigate={navigate}/>

@@ -182,7 +182,7 @@ The provider reader verifies the configured app, tenant, identity and container.
 
 1. Sign in as the local `portal-operator` account. Use **Create an organization** to provision the organization's `hello-host` starter project and create its first owner's invite. Use `pilot-owner@example.invalid` for the local owner.
 2. Copy the invitation link and open it in a separate browser profile. Sign in as `pilot-owner` and accept the invitation.
-3. As the owner, open **Organization access** and use **Invite a member** with `pilot-dev@example.invalid`. Open that invite as `pilot-dev` and accept it to get access to the project. The local accounts use the password `nuplane-local-only`.
+3. As the owner, open **Settings → People and access** and use **Invite a member** with `pilot-dev@example.invalid`. Open that invite as `pilot-dev` and accept it to get access to the project. The local accounts use the password `nuplane-local-only`.
 
 Owners can review members and pending invitations, revoke links, switch members between Owner and Developer, and remove memberships. Developers have **Build images** and **Publish candidates** permissions by default. Owners can change each permission independently. The final owner keeps their role and membership.
 
