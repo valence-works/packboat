@@ -190,11 +190,14 @@ internal sealed record ComposerCatalog(string Revision, ComposerCatalog.Image[] 
                 continue;
             }
             if (setting.Secret != input.Secret) return $"Check the secret designation for {setting.Name}.";
-            if (!input.Secret && (input.Value is null || !setting.Accepts(input.Value)))
-                return $"Enter a valid {setting.Type} for {setting.Title} ({setting.Name}).";
+            if (!input.Secret && input.Value is not null && CheckValue(pin, input.Name, input.Value) is { } problem) return problem;
         }
         return null;
     }
+
+    public string? CheckValue(ImageIdentity pin, string name, string value) =>
+        Find(pin)?.Settings?.FirstOrDefault(s => s.Name == name) is { Secret: not true } setting && !setting.Accepts(value)
+            ? $"Enter a valid {setting.Type} for {setting.Title} ({setting.Name})." : null;
 
     // Recheck resolved launches, including versions saved before a description was added.
     public string? Check(ContainerApplication app, IEnumerable<BerthRequest> starts)

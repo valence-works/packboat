@@ -16,7 +16,7 @@ export type Binding = { id?:string; grantId?:string|null; requirement?:string; s
 export type Edge = { binding?:Binding | null; consumer: string; provider: string; variable: string; format: 'host'|'host-port'|'port'|'http'|'https'|'tcp'; port: number | null }
 export type SecretOption = { id:string; name:string; service:string; variable:string; current:number; following:boolean; versions:number[] }
 export type SecretLink = { service:string; variable:string; grant:string; source:string; sourceName:string; version:number; pinned:boolean }
-export type Application = { secretLinks?:SecretLink[]; environment?:{id:string;name:string;revision:number;firstUse:boolean}; definition?:VersionRef; resourceOnly?:boolean; id: string; revision: string; name: string; members: Member[]; connections?: Edge[] | null }
+export type Application = { secretLinks?:SecretLink[]; environment?:{id:string;name:string;revision:number;firstUse:boolean}; definition?:VersionRef; settingsVersion?:number; resourceOnly?:boolean; id: string; revision: string; name: string; members: Member[]; connections?: Edge[] | null }
 export type Receipt = { application: Application; phase: string; error?: string }
 export type DockerEnvironment = {id:string;name:string;assigned:boolean;compatible:boolean}
 export type Target = {managed?:boolean; id:string; name:string; enabled:boolean; environments?:DockerEnvironment[]}
@@ -25,10 +25,11 @@ export type Readiness = {
   platform:string; cpuRequest:string; cpuLimit:string; memoryRequest:string; memoryLimit:string
   images:{service:string;image:string;access:string}[]
 }
-export type Review = { application: Application; ticket: string; target?:string; readiness?:Readiness }
+export type ResolvedSetting = {service:string;name:string;value:string;fromEnvironment:boolean}
+export type Review = { settings?:ResolvedSetting[] | null; application: Application; ticket: string; target?:string; readiness?:Readiness }
 export type Client = { root: string; token: string; target?:string; environmentId?:string }
 export type ImageInfo = { source: ExternalImage; ports: number[]; volumes: string[]; variables: string[] }
-export type Variable = { name: string; value: string; secret: boolean; grant?:string; pin?:number }
+export type Variable = { name: string; value: string; secret: boolean; perEnvironment?:boolean; grant?:string; pin?:number }
 export type Draft = {
   readOnly?: {consumer:string;grantId:string}[]
   pin?: ImagePin; requirement?:string
