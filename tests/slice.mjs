@@ -820,7 +820,9 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   })
   assert.equal(unknown.status(), 404)
   const projectNav = developer.page.getByRole('navigation', { name: 'Workspace', exact: true })
-  assert.deepEqual(await projectNav.getByRole('link').allTextContents(), ['Projects', 'Base images', 'Packages', 'Package feeds', 'Container registries', 'Deployments', 'Environments'])
+  assert.deepEqual(await projectNav.getByRole('link').allTextContents(), [
+    'Applications', 'Resources', 'Projects', 'Base images', 'Packages', 'Package feeds', 'Container registries', 'Deployments', 'Environments',
+  ])
   const projectViews = developer.page.getByRole('navigation', { name: 'Project workspace', exact: true })
   assert.deepEqual(await projectViews.getByRole('link').allTextContents(), ['Build plan', 'Builds', 'Candidates', 'Build and publish', 'Releases'])
   const currentProjectView = () => projectViews.locator('[aria-current="page"]').innerText()
