@@ -11,4 +11,7 @@
     <PackageReference Include="Pulumi.AzureNative" />
     <PackageReference Include="YamlDotNet" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Cloud/create-databases.sh" LogicalName="create-databases.sh" />
+  </ItemGroup>
 </Project>

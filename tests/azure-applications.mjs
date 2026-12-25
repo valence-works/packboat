@@ -41,6 +41,8 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
       { name: 'GREETING', secret: false, value: null }, { name: 'API_KEY', secret: true, value: null }, ...settings], ...extra },
     { name: 'cache', image, port: 6379, path: null, settings: [], restart: 'always' }],
     connections: [{ consumer: 'web', provider: 'cache', variable: 'CACHE_ADDRESS', format: 'host-port', port: 6379 }] })
+  const stored = definition => ({ ...definition, resources: [{ name: 'store', kind: 'postgresql' }], connections: [...definition.connections,
+    { consumer: 'web', provider: 'store', variable: 'DB_HOST', format: 'host', port: null, binding: { prefix: 'DB_', scope: 'main' } }] })
   let parent
   const save = async (definition, from = parent) => {
     const { reference } = await body(await post(owner, root + '/applications/definitions', { definition, parent: from ?? undefined }))
@@ -48,7 +50,7 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
     return reference
   }
   const v1 = await save(shop())
-  const v2 = await save(shop([{ name: 'THEME', secret: false, value: 'dark' }]))
+  const v2 = await save(stored(shop([{ name: 'THEME', secret: false, value: 'dark' }], { mount: '/data' })))
   const broken = await save(shop([{ name: 'FIXTURE', secret: false, value: 'fail' }]))
   const { environments } = await read()
   assert.deepEqual(environments.map(item => item.name).sort(), ['Acceptance', 'Production'])
@@ -60,7 +62,11 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   await refused(v1, /No value for .*GREETING.* Production/)
   await body(await post(owner, `${root}/applications/definitions/${v1.id}/settings/${production}`, { previous: 0,
     values: [{ service: 'web', name: 'GREETING', value: 'Hello from production' }] }))
-  await refused(await save(shop([], { mount: '/data' })), /keeps files/)
+  const older = environments.find(item => item.name === 'Acceptance').id
+  await body(await post(owner, `${root}/applications/definitions/${v1.id}/settings/${older}`, { previous: 0,
+    values: [{ service: 'web', name: 'GREETING', value: 'Hello' }] }))
+  assert.match((await body(await post(owner, azure + '/review', { version: v2, environmentId: older }), 400)).error, /created before Packboat had file storage/)
+  assert.match((await body(await post(owner, azure + '/review', { version: await save(stored(shop())), environmentId: older }), 400)).error, /created before Packboat had databases/)
   await refused(await save(shop([], { user: '1000' })), /sets a user/)
   await refused(await save(shop([], { image: pins.arm64 })), /Linux AMD64 build of web/)
   assert.equal((await post(outsider, azure + '/review', { version: v1, environmentId: production })).status(), 404)
@@ -184,13 +190,20 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   await choice('Saved version').selectOption({ label: 'Shop · v2' })
   assert.equal(await choice('Environment').inputValue(), production)
   await button('Review').click()
-  await page.getByText('Changes: settings', { exact: true }).waitFor()
+  await page.getByText('Changes: settings, database, kept folder', { exact: true }).waitFor()
+  await page.getByText('Keeps the files in /data in Azure', { exact: true }).waitFor()
+  await page.getByText('Uses its own PostgreSQL database', { exact: false }).waitFor()
+  await page.getByText('Packboat makes a snapshot of the files first.', { exact: false }).waitFor()
   await page.getByText('No change', { exact: true }).waitFor()
   await screen('update')
   await button('Deploy').click()
   await card('Production').getByRole('heading', { name: /Shop · v2/ }).waitFor()
   assert.equal((await sent()).at(-1).release.services[1].secrets[0].id, web.secrets[0].id)
   assert.equal((await sent()).at(-1).release.services[1].app, web.app)
+
+  const updated = (await sent()).at(-1).release.services[1]
+  assert.deepEqual(updated.variables.filter(item => item.name.startsWith('DB_')).map(item => item.name), ['DB_HOST', 'DB_DATABASE', 'DB_USER'])
+  assert.match(updated.secrets.find(item => item.name === 'DB_PASSWORD').id, /\/secrets\/.+\/[0-9a-f]{32}$/, 'Packboat makes the password itself')
 
   // An unhealthy version leaves the old one serving and says which service failed.
   await open(`azure-${broken.id}-${broken.version}`)
@@ -210,6 +223,7 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   assert.equal((await post(owner, target + '/rollback', { release: crypto.randomUUID() })).status(), 409)
   assert.equal((await post(outsider, target + '/remove', { release })).status(), 404)
   await card('Production').getByRole('button', { name: 'Roll back', exact: true }).click()
+  await page.getByText('Its files and databases stay as they are now.', { exact: false }).waitFor()
   await button('Go back to v1').click()
   await card('Production').getByRole('heading', { name: /Shop · v1/ }).waitFor()
   const back = (await sent()).at(-1)

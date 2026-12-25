@@ -6,9 +6,15 @@ The [roadmap](roadmap.md) decides what comes next. A next step named in a sectio
 
 Keep only the current work here. When a delivery is no longer current, move its section to the top of the [delivery history](history.md).
 
+## Databases and files in Azure · step 3 of 4
+
+An environment in Azure can have a private PostgreSQL server, chosen when it is created or added later without touching what exists. Each service that needs PostgreSQL gets its own database and login, prepared before the new version starts. A service can keep files in its own file share; it then runs as one copy, and Packboat takes a snapshot before every update. A rollback changes the version, never the data. Removing an application keeps its databases, files and secrets. [Decision 0022](decisions/0022-azure-postgresql.md)
+
+The .NET tests run this against a simulated Azure, and `--azure-environment` covers it in the browser. On 25 December 2026 a real subscription got a server in an existing environment and ran four connected services with a database and files. None of 1280 requests during the updates and the rollback failed.
+
 ## Applications in Azure · step 2 of 4
 
-[PR 140](https://github.com/valence-works/packboat/pull/140). In **Deploy**, an Azure environment is one of the places a saved version can run. The review shows what changes per service, the public address and the secrets that are missing. All new services must be healthy before visitors move to them. When one isn't, the page names it with the reason and the old version keeps serving. The owner can update, roll back and remove. It uses the values of that environment. Databases and file storage follow in step 3. [Decision 0021](decisions/0021-azure-rollout.md)
+[PR 140](https://github.com/valence-works/packboat/pull/140). In **Deploy**, an Azure environment is one of the places a saved version can run. The review shows what changes per service, the public address and the secrets that are missing. All new services must be healthy before visitors move to them. When one isn't, the page names it with the reason and the old version keeps serving. The owner can update, roll back and remove. It uses the values of that environment. [Decision 0021](decisions/0021-azure-rollout.md)
 
 The .NET tests run the rollout against a simulated Container Apps service, and `--azure-environment` runs the journey in the browser. On 25 December 2026 a real subscription deployed three connected services, updated them, refused a broken version, rolled back and removed them. None of 1217 requests during the updates and the rollback failed.
 
