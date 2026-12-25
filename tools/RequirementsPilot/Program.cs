@@ -107,19 +107,19 @@ try
     if (secondary is not null)
         create.AddRange(["--label", "io.packboat.continuity=" + inputs.Continuity,
                          "--label", $"io.packboat.secondary={secondary.Connection.Id:D}"]);
-    var created = await LocalBerths.CreateWithEnvironmentAsync(create, approved.ImageIndex, inputs.NetworkId,
+    var created = await DockerCli.CreateWithEnvironmentAsync(create, approved.ImageIndex, inputs.NetworkId,
         inputs.Environment.Concat(settings), ct);
     var id = created.Out.Trim();
     var handedOff = false;
     try
     {
-        var actual = await LocalBerths.RequireAsync(["container", "inspect", "--format",
+        var actual = await DockerCli.RequireAsync(["container", "inspect", "--format",
             "{{.ImageManifestDescriptor.Digest}}", id], "Missing manifest.", ct);
         if (actual.Out.Trim() != target.ImageDigest) throw new InvalidDataException();
         await ConfirmAsync();
         if (active is null)
         {
-            await LocalBerths.RequireAsync(["container", "start", id], "Launch failed.", ct);
+            await DockerCli.RequireAsync(["container", "start", id], "Launch failed.", ct);
             await ActiveDeployment.ReadyAsync(id, ct);
         }
         else
@@ -132,7 +132,7 @@ try
                     imageDigest = actual.Out.Trim(), reviewDigest = Sha256(reviewed) }, json));
                 return 3;
             }
-            await LocalBerths.RequireAsync(["container", "rm", active.Container], "Retirement failed.", ct);
+            await DockerCli.RequireAsync(["container", "rm", active.Container], "Retirement failed.", ct);
         }
         Console.WriteLine(JsonSerializer.Serialize(new
         {
@@ -147,7 +147,7 @@ try
     }
     catch
     {
-        if (!handedOff) await LocalBerths.DockerAsync(["container", "rm", "-f", "-v", id], CancellationToken.None);
+        if (!handedOff) await DockerCli.RunAsync(["container", "rm", "-f", "-v", id], CancellationToken.None);
         else
         {
             Console.Error.WriteLine("Replacement or recovery incomplete. Inspect the placement before retrying.");

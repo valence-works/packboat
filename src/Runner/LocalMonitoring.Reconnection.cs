@@ -49,7 +49,7 @@ internal sealed partial class LocalMonitoring
         // and records the existing attachment without cycling the relay again.
         if (relay.State == "Succeeded" && started == claim.PreviousStart)
         {
-            await LocalBerths.RequireAsync(["container", "stop", "--time", "2", claim.Receipt], "Docker did not acknowledge stopping the owned relay.", ct);
+            await DockerCli.RequireAsync(["container", "stop", "--time", "2", claim.Receipt], "Docker did not acknowledge stopping the owned relay.", ct);
             // Starting the relay is a separate dispatch with a fresh placement and owner check.
             return Report("RestartPending");
         }
@@ -59,7 +59,7 @@ internal sealed partial class LocalMonitoring
             if (!SameApplication(current, plan)) return Report("NeedsReview");
             if (current.Run!.Status != "Running") return Report("ApplicationStopped");
             if (await SandboxAsync(plan.Endpoint.RuntimeRevision, ct) != sandbox) return Report("ReconnectRequired");
-            await LocalBerths.RequireAsync(["container", "start", claim.Receipt], "Docker did not acknowledge starting the owned relay.", ct);
+            await DockerCli.RequireAsync(["container", "start", claim.Receipt], "Docker did not acknowledge starting the owned relay.", ct);
             relay = await InspectAsync(plan, "connect", claim, ct);
         }
         if (relay.State != "Succeeded" || relay.ProviderId != claim.Receipt || await StartedAsync(claim.Receipt, ct) == claim.PreviousStart)
@@ -74,6 +74,6 @@ internal sealed partial class LocalMonitoring
     }
 
     private static async Task<string> StartedAsync(string relay, CancellationToken ct) =>
-        (await LocalBerths.RequireAsync(["container", "inspect", "--format", "{{.State.StartedAt}}", relay],
+        (await DockerCli.RequireAsync(["container", "inspect", "--format", "{{.State.StartedAt}}", relay],
             "Cannot verify the relay start time.", ct)).Out.Trim();
 }

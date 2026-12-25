@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using Nuplane.Portal.Persistence;
-using static Nuplane.Portal.Runner.LocalBerths;
 
 namespace Nuplane.Portal.Runner;
 
@@ -29,7 +28,7 @@ internal static partial class LocalApplications
 
         var engine = await LocalMonitoring.TargetAsync(org, ct);
         if (input.Images.Single().Platform != engine.Platform ||
-            !(await DockerAsync(["image", "inspect", "--format", "{{.Id}}", Postgres], ct)).Success)
+            !(await DockerCli.RunAsync(["image", "inspect", "--format", "{{.Id}}", Postgres], ct)).Success)
             return Results.Ok(new { error = "Check the local Docker platform and install the approved PostgreSQL image." });
 
         var subnetFile = Path.Combine(config["Runner:PresetRoot"]!, "postgres-subnets.json");
@@ -61,13 +60,13 @@ internal static partial class LocalApplications
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(staging, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             var secrets = profile.SecretKinds.ToDictionary(kv => kv.Key, kv => GenerateSecret(kv.Value));
             var password = GenerateSecret("password");
-            var bridge = await DockerAsync(["network", "create", "--internal", "--label", label, host], token);
+            var bridge = await DockerCli.RunAsync(["network", "create", "--internal", "--label", label, host], token);
             if (!bridge.Success && bridge.Error.Contains("address pools", StringComparison.OrdinalIgnoreCase))
             {
                 // Only try ranges assigned to this runner. Docker rejects overlaps atomically.
                 foreach (var subnet in subnets)
                 {
-                    bridge = await DockerAsync(["network", "create", "--internal", "--label", label, "--subnet", subnet, host], token);
+                    bridge = await DockerCli.RunAsync(["network", "create", "--internal", "--label", label, "--subnet", subnet, host], token);
                     if (bridge.Success || !bridge.Error.Contains("overlap", StringComparison.OrdinalIgnoreCase)) break;
                 }
                 if (!bridge.Success)
@@ -75,13 +74,13 @@ internal static partial class LocalApplications
             }
             if (!bridge.Success) return Results.Ok(new { error = "Docker could not create the isolated PostgreSQL network." });
             network = bridge.Out.Trim();
-            container = (await CreateWithEnvironmentAsync(["container", "create", "--pull=never", "--name", host,
+            container = (await DockerCli.CreateWithEnvironmentAsync(["container", "create", "--pull=never", "--name", host,
                 "--label", label, "--tmpfs", "/var/lib/postgresql/data"], Postgres, network,
                 ["POSTGRES_PASSWORD=" + password, "POSTGRES_DB=" + database], token)).Out.Trim();
-            await RequireAsync(["container", "start", container], "Could not start PostgreSQL.", token);
-            while (!(await DockerAsync(["exec", container, "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", database], token)).Success)
+            await DockerCli.RequireAsync(["container", "start", container], "Could not start PostgreSQL.", token);
+            while (!(await DockerCli.RunAsync(["exec", container, "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", database], token)).Success)
                 await Task.Delay(500, token);
-            await RequireAsync(["exec", container, "createdb", "-U", "postgres", database + "_alternate"],
+            await DockerCli.RequireAsync(["exec", container, "createdb", "-U", "postgres", database + "_alternate"],
                 "Could not prepare the alternate database.", token);
 
             var settings = PortalJson.Encode(profile.Profile);
@@ -104,8 +103,8 @@ internal static partial class LocalApplications
             UnauthorizedAccessException or OperationCanceledException or CryptographicException)
         {
             using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            if (container is not null) await DockerAsync(["container", "rm", "-fv", container], cleanup.Token);
-            if (network is not null) await DockerAsync(["network", "rm", network], cleanup.Token);
+            if (container is not null) await DockerCli.RunAsync(["container", "rm", "-fv", container], cleanup.Token);
+            if (network is not null) await DockerCli.RunAsync(["network", "rm", network], cleanup.Token);
             return Results.Ok(new { error = container is null
                 ? "Docker could not create PostgreSQL. Check the local image and retry."
                 : "PostgreSQL failed its startup or access checks. Refresh the environment and retry." });

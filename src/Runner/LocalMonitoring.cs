@@ -30,8 +30,8 @@ internal sealed partial class LocalMonitoring(LocalBerths berths, ArtifactPaths 
 
     internal static async Task<ExecutionTarget> TargetAsync(Guid org, CancellationToken ct)
     {
-        var platform = await LocalBerths.PlatformAsync(ct);
-        var engine = (await LocalBerths.RequireAsync(["info", "--format", "{{.ID}}"], "The local engine identity is unavailable.", ct)).Out.Trim();
+        var platform = await DockerCli.PlatformAsync(ct);
+        var engine = (await DockerCli.RequireAsync(["info", "--format", "{{.ID}}"], "The local engine identity is unavailable.", ct)).Out.Trim();
         if (string.IsNullOrEmpty(engine)) throw new InvalidOperationException("The engine has no stable identity.");
         return new("LocalDocker", MonitoringContract.Identity(org.ToString("D"), engine).ToString("D"), platform);
     }
@@ -58,7 +58,7 @@ internal sealed partial class LocalMonitoring(LocalBerths berths, ArtifactPaths 
     private sealed record Claim(Guid Id, string? Receipt, string? Sandbox = null, string? PendingSandbox = null, string? PreviousStart = null, DateTime? ReconnectedUtc = null);
     private static async Task<string?> SandboxAsync(string application, CancellationToken ct)
     {
-        var inspect = await LocalBerths.DockerAsync(["container", "inspect", "--format", "{{.NetworkSettings.SandboxID}}", application], ct);
+        var inspect = await DockerCli.RunAsync(["container", "inspect", "--format", "{{.NetworkSettings.SandboxID}}", application], ct);
         return inspect.Success && inspect.Out.Trim() is { Length: > 0 } sandbox ? sandbox : null;
     }
     private string Marker(MonitoringPlan p, string key) => Path.Combine(paths.Project(p.Organization, p.Endpoint.Slot),
@@ -76,7 +76,7 @@ internal sealed partial class LocalMonitoring(LocalBerths berths, ArtifactPaths 
     private async Task<ActionObservation> InspectAsync(MonitoringPlan p, string key, Claim? claim, CancellationToken ct, bool reconnecting = false)
     {
         var volume = Volume(key);
-        var result = await LocalBerths.DockerAsync([volume ? "volume" : "container", "inspect", Name(p, key)], ct);
+        var result = await DockerCli.RunAsync([volume ? "volume" : "container", "inspect", Name(p, key)], ct);
         if (!result.Success)
         {
             var missing = result.Error.Contains("no such", StringComparison.OrdinalIgnoreCase);
@@ -198,7 +198,7 @@ internal sealed partial class LocalMonitoring(LocalBerths berths, ArtifactPaths 
                 args.AddRange([ResourceImage(p, key), "python", "-IBuc", program]);
                 if (app) args.AddRange([p.Endpoint.Port.ToString(System.Globalization.CultureInfo.InvariantCulture), p.Endpoint.Path]);
             }
-            await LocalBerths.RequireAsync(args.ToArray(), "Docker did not acknowledge resource creation.", ct);
+            await DockerCli.RequireAsync(args.ToArray(), "Docker did not acknowledge resource creation.", ct);
             observed = await InspectAsync(p, key, claim, ct);
         }
         if (observed.State == "Created")
@@ -209,7 +209,7 @@ internal sealed partial class LocalMonitoring(LocalBerths berths, ArtifactPaths 
                 if (sandbox == null) return Results.Ok(new ActionObservation("Failed", Detail: "Start the reviewed application before connecting its endpoint."));
                 if (claim!.Sandbox != sandbox) { claim = claim with { Sandbox = sandbox }; Save(marker, claim, true); }
             }
-            await LocalBerths.RequireAsync(["container", "start", observed.ProviderId!], "Docker did not acknowledge container startup.", ct);
+            await DockerCli.RequireAsync(["container", "start", observed.ProviderId!], "Docker did not acknowledge container startup.", ct);
             observed = await InspectAsync(p, key, claim, ct);
         }
         if (observed.State == "Succeeded" && claim!.Receipt == null) Save(marker, claim with { Receipt = observed.ProviderId }, true);
@@ -234,7 +234,7 @@ internal sealed partial class LocalMonitoring(LocalBerths berths, ArtifactPaths 
         else
         {
             const string query = "import sqlite3,json; db=sqlite3.connect('file:/history/history.db?mode=ro',uri=True); print(json.dumps(db.execute('SELECT observed,status FROM samples ORDER BY id DESC LIMIT 1').fetchone()))";
-            var value = await LocalBerths.DockerAsync(["exec", state.ProviderId!, "python", "-IBc", query], ct);
+            var value = await DockerCli.RunAsync(["exec", state.ProviderId!, "python", "-IBc", query], ct);
             if (!value.Success) return new("Unknown", null, null);
             using var doc = JsonDocument.Parse(value.Out);
             if (doc.RootElement.ValueKind != JsonValueKind.Array) return new("Unknown", null, null);

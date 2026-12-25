@@ -35,7 +35,7 @@ internal static class WorkbenchSqlitePreparation
         await RequireFreshAsync(container, ct);
         foreach (var name in new[] { Destination, Destination + "-wal", Destination + "-shm", Destination + "-journal" })
         {
-            var existing = await LocalBerths.DockerAsync(["cp", container + ":" + name, "-"], ct, output: Stream.Null);
+            var existing = await DockerCli.RunAsync(["cp", container + ":" + name, "-"], ct, output: Stream.Null);
             if (existing.Success || !existing.Error.Contains("Could not find the file " + name, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("The new Workbench container has an existing or unverifiable SQLite destination.");
         }
@@ -51,11 +51,11 @@ internal static class WorkbenchSqlitePreparation
         }
 
         tar.Position = 0;
-        var copied = await LocalBerths.DockerAsync(["cp", "--archive", "-", container + ":/app"], ct, input: tar);
+        var copied = await DockerCli.RunAsync(["cp", "--archive", "-", container + ":/app"], ct, input: tar);
         if (!copied.Success) throw new InvalidOperationException("Could not install the reviewed Workbench SQLite file.");
 
         using var returned = new MemoryStream();
-        var observed = await LocalBerths.DockerAsync(["cp", container + ":" + Destination, "-"], ct, output: returned);
+        var observed = await DockerCli.RunAsync(["cp", container + ":" + Destination, "-"], ct, output: returned);
         if (!observed.Success) throw new InvalidOperationException("Could not read back the prepared Workbench SQLite file.");
         returned.Position = 0;
         using var reader = new TarReader(returned);
@@ -72,7 +72,7 @@ internal static class WorkbenchSqlitePreparation
 
     private static async Task RequireFreshAsync(string container, CancellationToken ct)
     {
-        var state = await LocalBerths.RequireAsync(["container", "inspect", "--format", "{{.State.Status}} {{.State.StartedAt}} {{.RestartCount}}", container],
+        var state = await DockerCli.RequireAsync(["container", "inspect", "--format", "{{.State.Status}} {{.State.StartedAt}} {{.RestartCount}}", container],
             "Could not verify the new Workbench container.", ct);
         if (state.Out.Trim() != "created 0001-01-01T00:00:00Z 0")
             throw new InvalidOperationException("Workbench SQLite preparation requires a fresh, never-started container.");
