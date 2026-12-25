@@ -23,15 +23,18 @@ internal sealed class AzureRegistryAccess(AzureManagement azure, AzureCloudScope
 
     public async Task GrantAsync(AzureRelease release, CancellationToken ct)
     {
-        foreach (var host in release.Services.Select(service => service.Image.Split('/')[0]).Where(IsAzure).Distinct()) await GrantAsync(host[..host.IndexOf('.')], ct);
+        foreach (var host in release.Services.Select(service => service.Image.Split('/')[0]).Where(IsAzure).Distinct()) await GrantAsync(host, ct);
     }
 
     public static bool IsAzure(string host) => host.EndsWith(".azurecr.io", StringComparison.Ordinal);
 
-    private async Task GrantAsync(string name, CancellationToken ct)
+    private async Task GrantAsync(string host, CancellationToken ct)
     {
+        // A name has only letters and digits. Azure can put a hyphen and a code behind it in the address.
+        var name = host[..host.IndexOfAny(['.', '-'])];
         var id = scope.RegistryId(name);
-        if (await azure.ReadAsync(id, Registries, ct) is not { } registry) return;
+        if (await azure.ReadAsync(id, Registries, ct) is not { } registry ||
+            !host.Equals((string?)registry["properties"]?["loginServer"], StringComparison.OrdinalIgnoreCase)) return;
         var role = (string?)registry["properties"]?["roleAssignmentMode"] == "AbacRepositoryPermissions" ? RepositoryReader : AcrPull;
         var principal = (string?)(await azure.ReadAsync(environment.AppsIdentityId, Identities, ct))?["properties"]?["principalId"]
             ?? throw new CloudOperationException("The identity of this environment no longer exists in Azure.");

@@ -59,9 +59,11 @@ public static class InstallationData
     public static async Task<KnownInCloud> ListCloudAsync(PortalDb db, CancellationToken ct)
     {
         var environments = await db.ServiceEnvironments.Where(row => row.ExecutionTargetId != null).Select(row => new { row.Id, row.ExecutionTargetId }).ToListAsync(ct);
-        var done = await db.CloudOperations.Where(row => row.Status == CloudOperationStatus.Succeeded).Select(row => new { row.Kind, row.Input }).ToListAsync(ct);
+        // Also what failed halfway, because Packboat can try that again.
+        var done = await db.CloudOperations.Where(row => row.Status != CloudOperationStatus.Discarded).Select(row => new { row.Kind, row.Input }).ToListAsync(ct);
         return new(
             [.. environments.Where(row => row.ExecutionTargetId == AzureEnvironment.TargetId(row.Id)).Select(row => row.Id)],
+            [.. done.Where(row => row.Kind == CloudOperationKind.Environment).Select(row => PortalJson.Decode<EnvironmentProvisionInput>(row.Input)).Where(input => input.Postgres).Select(input => input.EnvironmentId).Distinct()],
             [.. done.Where(row => row.Kind == CloudOperationKind.Application).Select(row => PortalJson.Decode<AzureApplicationInput>(row.Input))
                 .Select(input => $"{input.EnvironmentId}/{input.DefinitionId}").Distinct()],
             [.. done.Where(row => row.Kind == CloudOperationKind.Registry).Select(row => PortalJson.Decode<RegistryProvisionInput>(row.Input).RegistryName).Distinct()]);
@@ -108,5 +110,6 @@ public static class InstallationData
     }
 }
 
+/// <param name="Databases">The environments with a PostgreSQL server.</param>
 /// <param name="Applications">The ID of the environment and the ID of the application, with a slash between them.</param>
-public sealed record KnownInCloud(Guid[] Environments, string[] Applications, string[] Registries);
+public sealed record KnownInCloud(Guid[] Environments, Guid[] Databases, string[] Applications, string[] Registries);

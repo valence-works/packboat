@@ -85,7 +85,7 @@ public sealed class AzureTests : IDisposable
         var account = new AzureAccount(new(new RoutingHandler(_ => Json(HttpStatusCode.Unauthorized,
             """{"error":"invalid_client","error_description":"AADSTS7000222: The provided client secret keys are expired. Trace ID: 1 Correlation ID: 2"}"""))), Login, "very-secret");
         var error = await Assert.ThrowsAsync<AzureException>(() => account.SignInAsync(Stop));
-        Assert.Equal("Azure doesn't accept the login. AADSTS7000222: The provided client secret keys are expired.", error.Message);
+        Assert.Equal("Azure doesn't accept the login. AADSTS7000222: The provided client secret keys are expired. To renew the login, run: sudo packboat azure connect", error.Message);
         Assert.False(error.Early);
     }
 
@@ -101,16 +101,18 @@ public sealed class AzureTests : IDisposable
     public void After_a_restore_only_what_the_backup_does_not_know_is_reported()
     {
         AzureResource Resource(string name, string type, params string[] tags) => new(name, type, tags.Select(tag => tag.Split('=')).ToDictionary(tag => tag[0], tag => tag[1]));
-        Assert.Equal(["application service shop-web", "container registry newer", "environment pb-new"], AzureCommand.Unknown([
+        Assert.Equal(["PostgreSQL server pb-later", "application service shop-web", "container registry newer", "environment pb-new"], AzureCommand.Unknown([
             Resource("pb-old", "Microsoft.App/managedEnvironments", "packboat-environment=e1"),
             Resource("pb-new", "Microsoft.App/managedEnvironments", "packboat-environment=e2"),
             Resource("pb-new-vault", "Microsoft.KeyVault/vaults", "packboat-environment=e2"),
             Resource("blog-web", "Microsoft.App/containerApps", "packboat-environment=e1", "packboat-application=a1"),
             Resource("shop-web", "Microsoft.App/containerApps", "packboat-environment=e1", "packboat-application=a2"),
+            Resource("pb-old-db", "Microsoft.DBforPostgreSQL/flexibleServers", "packboat-environment=e1"),
+            Resource("pb-later", "Microsoft.DBforPostgreSQL/flexibleServers", "packboat-environment=e3"),
             Resource("known", "Microsoft.ContainerRegistry/registries", "managed-by=packboat"),
             Resource("newer", "Microsoft.ContainerRegistry/registries", "managed-by=packboat"),
             Resource("theirs", "Microsoft.ContainerRegistry/registries"),
-            new("untagged", "Microsoft.App/containerApps", null)], new(["e1"], ["e1/a1"], ["known"])));
+            new("untagged", "Microsoft.App/containerApps", null)], new(["e1", "e3"], ["e1"], ["e1/a1"], ["known"])));
     }
 
     private AzureConnections Connections() => new(new Packboat.Cli.Installation(folder));

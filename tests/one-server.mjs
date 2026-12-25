@@ -244,7 +244,7 @@ try {
   process.env.PACKBOAT_RECOVERY_KEY = 'wrong'
   assert.match(refused(...restore), /doesn't belong to these backups/)
   process.env.PACKBOAT_RECOVERY_KEY = recoveryKey
-  assert.match(packboat(...restore), /couldn't compare this backup with the resource group test-group/)
+  assert.match(packboat(...restore), /couldn't compare Packboat with the resource group test-group/)
   assert.match(refused(...restore), /already a Packboat/)
   await visit(address, async page => {
     await returnVisit(page, owner.email, owner.password, owner.secret)

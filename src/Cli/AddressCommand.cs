@@ -9,14 +9,22 @@ internal static class AddressCommand
         using var _ = only;
         var address = PublicAddress.Parse(name, https ?? PublicAddress.From(installation.Settings).Https);
         await address.RequireNameAsync(ct);
+        var compose = new Compose(installation);
+        var worker = new Worker(compose);
+        try { await worker.StopAsync(ct); }
+        catch
+        {
+            await worker.ResumeAsync();
+            throw;
+        }
+        // From here on it can only go forward.
         address.Save(installation.Settings);
         installation.Save();
 
         Console.WriteLine($"Moving Packboat to {address.Url}");
-        var compose = new Compose(installation);
         try
         {
-            await compose.StopAsync(ct, "caddy", "portal", "worker");
+            await compose.StopAsync(ct, "caddy", "portal");
             await compose.StartAsync(ct, "keycloak");
             await new SignIn(compose).MoveAsync(address, ct);
             await compose.ChangeDatabaseAsync("move-members", null, ct);
