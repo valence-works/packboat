@@ -5,8 +5,9 @@ namespace Nuplane.Portal;
 
 internal sealed partial class LocalDockerTarget
 {
-    public async Task<IResult> ReviewDefinitionAsync(Guid org, SavedDefinition saved, DeploymentInputs input, HttpContext http, CancellationToken ct)
+    public async Task<IResult> ReviewDefinitionAsync(Guid org, DeployableDefinition version, DeploymentInputs input, HttpContext http, CancellationToken ct)
     {
+        var saved = version.Saved;
         var sources = await SourcesAsync(org, runner, db, config, ct);
         SecretLink[]? links = null;
         if (input.Secrets?.Any(i => i?.Grant is not null) == true)
@@ -22,10 +23,10 @@ internal sealed partial class LocalDockerTarget
                 var recipient = new SecretRecipient(saved.Reference, secret.Service, secret.Name);
                 var source = snapshot.Sources.SingleOrDefault(s => s.Grants.Any(g => g.Id == grant && !g.Revoked && g.Recipient == recipient));
                 if (source is null || !string.IsNullOrEmpty(secret.Value) || secret.Pin > source.Current ||
-                    source.Active(secret.Pin ?? source.Current) is not { } version)
+                    source.Active(secret.Pin ?? source.Current) is not { } revision)
                     return Invalid("Select an active grant and released revision for this version, service, input and environment.");
-                resolved.Add(new(secret.Service, secret.Name, source.Id, grant, version.Number, version.Reference, secret.Pin.HasValue, source.Name));
-                entries.Add(new(secret.Service, secret.Name, version.Reference.ToString("N")));
+                resolved.Add(new(secret.Service, secret.Name, source.Id, grant, revision.Number, revision.Reference, secret.Pin.HasValue, source.Name));
+                entries.Add(new(secret.Service, secret.Name, revision.Reference.ToString("N")));
             }
             links = [..resolved];
             input = input with { Secrets = [..entries] };
@@ -48,6 +49,6 @@ internal sealed partial class LocalDockerTarget
                     return Invalid("Select an active read-only grant for this exact version, service, requirement and server.");
             }
         }
-        return await ReviewCoreAsync(org, draft, http, ct, saved.Reference, choices, links);
+        return await ReviewCoreAsync(org, draft, http, ct, version, choices, links);
     }
 }

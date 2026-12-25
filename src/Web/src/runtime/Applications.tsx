@@ -15,6 +15,7 @@ import { ApplicationList, badge, NotRunning } from './ApplicationList'
 import { VersionEditor } from './VersionEditor'
 import { EnvironmentSecrets } from './EnvironmentSecrets'
 import { EnvironmentSettings } from './EnvironmentSettings'
+import { EnvironmentValues } from './EnvironmentValues'
 import { deployRoute, versionPath, versionRoute, type Coverage, type SavedDefinition, type VersionRef, type VersionSummary } from './definitions'
 import { accessLabel, MemberFacts } from './ApplicationComposer'
 import { Resources, BindingInspector } from './Resources'
@@ -48,14 +49,15 @@ export default function Applications({ organization, route, token, navigate, web
   const reference:VersionRef|undefined = opened ? {id:opened[2],version:Number(opened[3])} : undefined
   const operating = /^operate-([a-f0-9-]{36})$/.exec(id ?? '')?.[1]
   const items = all?.filter(o => !o.receipt.application.resourceOnly)
+  const values = /^values-([a-f0-9-]{36})$/.exec(id ?? '')?.[1]
   const deploying = !!id?.startsWith('deploy-')
   const editing = id?.startsWith('extend-') ? id.slice(7) : undefined
   const version = deploying || !!id?.startsWith('version-')
   const secrets = id?.startsWith('secrets-')
   const settings = id?.startsWith('settings-')
-  const creating = id === 'gallery' || id === 'requirements' || secrets || settings || version || id === 'new' || id === 'image' || id === 'compose' || !!editing
+  const creating = id === 'gallery' || id === 'requirements' || secrets || settings || !!values || version || id === 'new' || id === 'image' || id === 'compose' || !!editing
   // Composing and saving need only a registry. Everything else on this page needs a deployment target.
-  const designing = id === 'gallery' || id === 'compose' || version || !!operating
+  const designing = id === 'gallery' || id === 'compose' || !!values || version || !!operating
   const location = (runtimeApplication?: string): WorkspaceLocation => ({ view:'applications', organization:organization.id, runtimeApplication })
   // Leaving the editor drops what was typed there, so ask first.
   const leave = (next:WorkspaceLocation) => draft ? ask(next) : navigate(next)
@@ -162,21 +164,21 @@ export default function Applications({ organization, route, token, navigate, web
 
   const running = operating ? items?.filter(item => item.receipt.application.definition?.id === operating) : undefined
   const selected = running ? running[0] : id ? items?.find(item => item.receipt.application.id === (editing ?? id)) : undefined
-  const definition = reference?.id ?? operating ?? selected?.receipt.application.definition?.id
+  const definition = reference?.id ?? operating ?? values ?? selected?.receipt.application.definition?.id
   const history = versions?.filter(v=>v.id===definition).sort((a,b)=>b.version-a.version) ?? []
   const siblings = items?.filter(item => definition && item.receipt.application.definition?.id === definition) ?? []
-  const named = version || !!operating || !creating && !!id
-  const missing = version && !reference || !!operating && !selected && !!versions && !history.length
+  const named = version || !!operating || !!values || !creating && !!id
+  const missing = version && !reference || (!!operating && !selected || !!values) && !!versions && !history.length
   const environments = targets.find(t=>t.id==='local-docker')?.environments?.filter(e=>e.assigned && e.compatible) ?? []
   const destination = selected?.receipt.application.environment?.id ?? environments[0]?.id
   if (route.view === 'resources') return <Resources initialProvider={route.resourceProvider} organization={organization.id} navigate={navigate} client={{root,token}}
     environments={targets.find(t=>t.id==='local-docker')?.environments ?? []} owner={organization.role==='Owner'}
     sources={sources} items={all} error={error || targetError} refresh={() => setRefresh(x => x+1)}/>
   return <section className="pb-applications" aria-label="Applications">
-    {named ? <ApplicationHeader view={deploying ? 'deploy' : version ? 'design' : 'operate'} location={location} navigate={navigate} leave={leave} editable={!!sources?.enabled}
+    {named ? <ApplicationHeader view={values ? 'values' : deploying ? 'deploy' : version ? 'design' : 'operate'} location={location} navigate={navigate} leave={leave} editable={!!sources?.enabled}
       canManage={!!sources?.canManage} version={reference ?? history[0] ?? selected?.receipt.application.definition}
       name={history.find(v=>v.version===reference?.version)?.name ?? selected?.receipt.application.name ?? history[0]?.name ?? 'Application'}>
-        {!version && sources?.canManage && organization.role==='Owner' && selected?.receipt.application.environment && destination && <div className="pa-actions">
+        {!version && !values && sources?.canManage && organization.role==='Owner' && selected?.receipt.application.environment && destination && <div className="pa-actions">
           <WorkspaceLink className="secondary" route={location('secrets-'+destination)} navigate={navigate}>Shared secrets</WorkspaceLink>
           <WorkspaceLink className="secondary" route={location('settings-'+destination)} navigate={navigate}>Shared settings</WorkspaceLink>
         </div>}
@@ -212,6 +214,7 @@ export default function Applications({ organization, route, token, navigate, web
       : (operating && !selected) || (deploying && !sources.enabled) ? <NotRunning version={history[0]} enabled={sources.enabled} known={coverage==='complete' || !sources.enabled} webServers={webServers} location={location} navigate={navigate}/>
       : id === 'requirements' ? <ApplicationImport owner={organization.role==='Owner'} client={{root,token}} sources={sources}
           status={placement=>navigate({view:'deployments',organization:organization.id,runtimePlacement:placement})}/>
+      : values ? <EnvironmentValues key={id} onDraft={setDraft} client={{root,token}} id={values} organization={organization.id} navigate={navigate}/>
       : secrets ? organization.role === 'Owner' && environments.some(e=>e.id===id!.slice(8))
         ? <EnvironmentSecrets key={id} client={{root,token,environmentId:id!.slice(8)}} environments={environments}
             change={next=>select('secrets-'+next)} close={()=>select()}/>
@@ -331,7 +334,7 @@ function ApplicationDetail({item, items, web, history, place, client, organizati
     <Panel>
       <div>
         <div className="pa-row"><h2>{place} {badge(status)}</h2></div>
-        <small>{app.definition && 'Version '+app.definition.version+' · '}{compositionSize(app.members)}</small>
+        <small>{app.definition && 'Version '+app.definition.version+' · '}{app.settingsVersion && app.environment?.name+' values v'+app.settingsVersion+' · '}{compositionSize(app.members)}</small>
       </div>
       <div className="pa-actions">
         {open >= 0 && <a className="primary" href={'http://127.0.0.1:'+ports[open]+app.members[open].launch.appPath} target="_blank" rel="noreferrer">Open app ↗</a>}
