@@ -2,6 +2,8 @@
 
 Everything on this page is on `main`. Unless a section says otherwise, it merged in [PR 125](https://github.com/valence-works/packboat/pull/125) on 25 December 2026. "Local revision" and "local branch" name the commit that was tested before the merge.
 
+The [roadmap](roadmap.md) decides what comes next. A next step named in a section below belongs to that pilot and is not scheduled unless the roadmap says so.
+
 Keep only the current work here. When a delivery is no longer current, move its section to the top of the [delivery history](history.md).
 
 ## Composing without a local runner
