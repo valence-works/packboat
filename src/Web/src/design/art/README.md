@@ -1,23 +1,17 @@
 # Packboat artwork
 
-[art.ts](art.ts) registers the selected pieces from the owner-supplied original Packboat modular art kit. There are 24 world sprites, 28 compact entity sprites and four repeating materials. Their combined encoded size is approximately 1.55 MB. The source sheets, seven reference/UX images and avatar concepts remain in the handoff. Runtime consumers import individual asset URLs through the manifest.
+[art.ts](art.ts) registers the cel-shaded harbor artwork. Use [EntityIcon](../Primitives.tsx) with a visible label. The illustrations are decorative. Preserve the resource name, status text, keyboard target and focus ring when changing artwork.
 
-## Using the art
+- **Entity icons** use a 24-unit view box, dark outlines and flat highlights. The package and base image use simplified silhouettes through 28 px, including the rail that shrinks to 22 px on mobile. Deployment and database switch to full illustrations at 44 px. Other icons keep the same shapes at every size.
+- **Harbor scenery** uses the original ground coordinates. Width and height describe the registered frame. The anchor, footprint, street connections and depth are independent of screen size. The four material patterns repeat on the projected terrain.
+- **Berth cargo** is a separate layer. The hook carries a suspended crate while pulling. Only a confirmed running container gets the connected cable. A stale reading can retain the crate without signaling that it is running. The beacon and socket align with the 490 × 319 station.
+- **Health effects** use the recorded or observed state from the calling view. [HealthSignal](../HealthSignals.tsx) draws smoke for a degraded dependency and fire for a direct failure. The motion control and the system reduced-motion preference leave static cues and labels visible.
 
-| Export | Coordinates and intended use |
-| --- | --- |
-| `worldArt` | `width` and `height` are native pixels. `anchor` is the ground registration point in fractions of the trimmed image, measured from top left. Place its ground center on the projected grid. `footprint` is a logical allocation in cells. |
-| `worldArt.*.connections` | Doors, approaches, dock ends and equipment sockets are local normalized points. The `referenceWidth` supplies the floor projection at a 64 by 32 unit grid cell. Prop crowns and optical weight can be scaled independently of collision. Use the paired Berth geometry for mounted cargo. |
-| `worldArt.*.depthRange` | Bounds of the rectangular allocation along the grid's x + y depth axis, relative to its center. Sort physical instances by their projected ground anchors. An overlay inherits its parent’s depth and elevation. The prefabs support the illustrated orientation. Rotating a ramp or wall to a different compass direction requires a matching construction piece or projected geometry. |
-| `entityArt` | Center each icon with its own aspect ratio inside the UI box. Prefer 40–72 px for catalogs and inspector headers. At 24 px, use a nearby text label. Fine distinctions including verification need explicit state text at every size. |
-| `materials` | Opaque standalone repeat swatches for the upper surfaces and the exposed quay face. Clip them to connected renderer geometry. Grass and paving are 128×128, water is 160×160 and quay stone is 128×64. A shared texture origin makes a road or shoreline continuous across neighboring cells. |
-| `berthRig` | All points are local fractions of the specified sprite. Width is a fraction of the parent Berth. The stationary tower's original amber glass can be composited inside `beaconBounds`. |
+Run `node tests/harbor-art.mjs` from the repository root with Web dependencies and Chromium installed. Inspect [the review sheet](../../../../../docs/reviews/cel-shaded-harbor/artwork.png) for small-icon legibility, light and dark contrast, attachment points and transitions. [Review steps and evidence](../../../../../docs/reviews/cel-shaded-harbor/README.md).
 
-The sleeping cat, trees, boat and courtyard home dress the environment. The home comes from a manually traced house on the compact environment island. Its 95×72 native resolution supports distant neighborhood placements. The registry’s integral stack forms its illustrated silhouette. Actual registry image counts or runtime instance counts come from resource data.
+## Original modular kit
 
-The empty station has an unlit lens. For a fit study or a confirmed retained runtime container, render the crate at `berth.width * berthRig.containerWidth`. Preserve its aspect ratio and subtract its scaled ground anchor from `berthRig.seat`. The cable endpoints are `berthRig.socket` in station space and `berthRig.containerPlug` in mounted crate space. The static loop on the yellow gantry belongs to the hoist. The independent service cable and status beacon follow observed operation state. Retained cargo with stale observation preserves its last recorded placement and requires an explicit observation label.
-
-The compact green-sealed `published` sprite depicts a verified publication. The green-lit `runtime` sprite depicts a running instance. Use a neutral representation for missing observations, including an immutable image whose verification is unknown. Every command, recommendation and status label comes from application data.
+The following records document the earlier owner-supplied raster kit. Its WebP cutouts and review sheets are retained as source references. The running app uses the SVGs. The [original manifest at f197a77](https://github.com/valence-works/packboat/blob/f197a77/src/Web/src/design/art/art.ts) records the source sheet names, crop bounds and registrations used in the original extraction.
 
 ## Extraction and review
 
@@ -36,7 +30,7 @@ The decoded files were checked against the manifest and original sheet bounds. E
 
 ## Source identification
 
-The manifest records the original sheet stem and the upper-left pixel bounds of each selected source region as `[x, y, width, height]`. Material bounds include the edge-overlap samples. Source files can be identified by their SHA-256 digests.
+The original manifest recorded the original sheet stem and the upper-left pixel bounds of each selected source region as `[x, y, width, height]`. Material bounds include the edge-overlap samples. Source files can be identified by their SHA-256 digests.
 
 | Source sheet | SHA-256 |
 | --- | --- |

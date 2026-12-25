@@ -1,0 +1,56 @@
+{
+  "release": "localhost:5318/nuplane/22222222222242228222222222222221/22222222222242228222222222222222/applications@sha256:a0574dc5b461408ff40e9e1d1e4743f5070284e2dfc4f0ec0ddd85c5a9f02b6e",
+  "image": "localhost:5318/nuplane/22222222222242228222222222222221/22222222222242228222222222222222/applications@sha256:6585dd2bbe5f64e0e6b3b60d08d4f266e3bad40988318fc0db4b1e8f4a80011c",
+  "development": "A3DB34AF775032C8192B70D0B90098109E9BE6756C855587A4B6EE699BA0881E",
+  "alternateWorkflow": {
+    "writeLine": {
+      "version": "16AdHP3cvSe",
+      "artifact": "artifact-751e6b06cade",
+      "execution": "99AE7A0285D29BDE9ACD44CE622D79104DCF282C292932DD511B22EF64537BDD",
+      "status": "Completed",
+      "incidents": 0
+    },
+    "approval": {
+      "version": "16AdHXmFJQO",
+      "artifact": "artifact-cde99c83509a",
+      "execution": "599FA66A0D2E50D3F1D0AA02CE190AF69B7F6A706975445901A669AAC8D546DB",
+      "status": "Completed",
+      "incidents": 0
+    },
+    "asset": "decision-6162ded6997941b38e52fd7a9d4ebc7f",
+    "version": "version-d4c9737c96cd4240bb395bdede4a0e35",
+    "contentHash": "4d50ea39b9a201d5540a2ee094ced4bad90722290248ea879926e681ff238f70",
+    "input": 500,
+    "result": "Automatic"
+  },
+  "steps": [
+    {
+      "step": "recovered",
+      "stage": "staging_approval",
+      "execution": "B5AEDFD981A0120016A399F3E5F469759EEEFC32C64E85FFE3A40260E01141CB",
+      "result": "Automatic",
+      "developmentUnchanged": true
+    },
+    {
+      "step": "switched",
+      "stage": "staging_approval_alternate",
+      "execution": "599FA66A0D2E50D3F1D0AA02CE190AF69B7F6A706975445901A669AAC8D546DB",
+      "result": "Automatic",
+      "developmentUnchanged": true
+    },
+    {
+      "step": "restored",
+      "stage": "staging_approval",
+      "execution": "B5AEDFD981A0120016A399F3E5F469759EEEFC32C64E85FFE3A40260E01141CB",
+      "result": "Automatic",
+      "developmentUnchanged": true
+    },
+    {
+      "step": "alternate",
+      "stage": "staging_approval_alternate",
+      "execution": "599FA66A0D2E50D3F1D0AA02CE190AF69B7F6A706975445901A669AAC8D546DB",
+      "result": "Automatic",
+      "developmentUnchanged": true
+    }
+  ]
+}

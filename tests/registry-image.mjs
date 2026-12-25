@@ -9,7 +9,7 @@ export async function buildRegistryFixture(docker, registry, tag, directory) {
   docker('cp', registry + ':/bin/registry', resolve(fixture, 'registry'))
   docker('cp', registry + ':/etc/docker/registry/config.yml', resolve(fixture, 'config.yml'))
   await writeFile(resolve(fixture, 'Dockerfile'), 'FROM scratch\nCOPY registry /registry\nCOPY config.yml /config.yml\nENTRYPOINT ["/registry","serve","/config.yml"]\n')
-  docker('build', '--network=none', '-q', '-t', tag, fixture)
+  docker('build', '--load', '--network=none', '-q', '-t', tag, fixture)
 }
 
 export async function publishRegistryFixture(docker, registry, tag, directory) {

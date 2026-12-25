@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { request, type Operation, type OperationKind, type Project, type StoredPackage } from '../api'
 import { LiveWork, ProgressBadge, QueueMessage, useLiveWork } from './LiveWork'
+import { ImportedBuilds } from './ApplicationReleases'
+import { PresetBuilder } from './PresetBuilder'
 import { ReleaseWorkshop } from './ReleaseWorkshop'
 import { reviewedShells } from './FeatureSettings'
 import { AutomaticBuildWatch } from './AutomaticBuildWatch'
@@ -192,7 +194,7 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
     </div>}
     {error && <p className="notice" role="alert">{error}</p>}
     <section className="panel min-w-0" aria-label="Package library">
-      <h2 className="pb-entity-heading"><EntityIcon kind="feed" size={36}/>Package library</h2>
+      <h2 className="pb-entity-heading"><EntityIcon kind="package" size={36}/>Package library</h2>
       {libraryError ? <p className="notice mt-3" role="alert">{libraryError}</p> : packages ?
         packages.length > 0 ? <ul className="mt-2 divide-y divide-line">
           {packages.map(pkg => <li key={pkg.id} className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 py-4 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
@@ -270,6 +272,8 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
     {!inWorkshop && error && <p className="notice" role="alert">{error}</p>}
     <div className="workspace-build">
       <div className="project-stage">
+        {view === 'project' && !operationId && canBuild && <PresetBuilder key={base} base={base} token={token} canPublish={canPublish} />}
+        {view === 'project' && !operationId && canBuild && <ImportedBuilds key={base + '/imports'} base={base} token={token} canPublish={canPublish} />}
         <section className="panel project-operation" aria-label="Operation details">
           <div className="project-operation-header">
             <div className="flex flex-wrap items-center gap-2">

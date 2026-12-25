@@ -1,0 +1,65 @@
+[
+  {
+    "name": "Orders API", "service": "orders-api", "httpPort": 8080,
+    "gallery": {
+      "version": "1.0.0", "summary": "Take orders, publish events and read cached results.",
+      "profiles": [
+        {"name": "Orders with worker and infrastructure", "values": {}, "include": ["orders-worker", "postgres", "rabbitmq", "redis"]},
+        {"name": "API only · connect services yourself", "values": {}}
+      ],
+      "passwordInputs": {"Broker__Host":"Broker__Password","Cache__Host":"Cache__Password"}
+    },
+    "settings": [
+      {"name":"Broker__Password","title":"Broker password","type":"string","secret":true,"required":true},
+      {"name":"Cache__Password","title":"Cache password","type":"string","secret":true,"required":true}
+    ],
+    "needs": [
+      {"name":"Order database","protocol":"PostgreSQL","role":"read-write","features":[],"host":"PG_HOST","prefix":"PG_"},
+      {"name":"Order events","protocol":"AMQP 0-9-1","role":"publish","features":["publisher confirms"],"host":"Broker__Host","port":"Broker__Port","shared":"orders.placed.v1"},
+      {"name":"Order cache","protocol":"RESP2","role":"read","features":["expiry"],"host":"Cache__Host","port":"Cache__Port","shared":"orders.cache"}
+    ],
+    "offers": [{"protocol":"HTTP","port":8080,"roles":["orders"],"features":[]}]
+  },
+  {
+    "name":"Orders worker","service":"orders-worker",
+    "gallery":{"version":"1.0.0","summary":"Receive orders from RabbitMQ and cache the results in Redis.",
+      "profiles":[{"name":"Background consumer","values":{}}],
+      "passwordInputs":{"Broker__Host":"Broker__Password","Cache__Host":"Cache__Password"}},
+    "settings":[
+      {"name":"Broker__Password","title":"Broker password","type":"string","secret":true,"required":true},
+      {"name":"Cache__Password","title":"Cache password","type":"string","secret":true,"required":true}
+    ],
+    "needs":[
+      {"name":"Order events","protocol":"AMQP 0-9-1","role":"consume","features":[],"host":"Broker__Host","port":"Broker__Port","shared":"orders.placed.v1"},
+      {"name":"Order cache","protocol":"RESP2","role":"write","features":["expiry"],"host":"Cache__Host","port":"Cache__Port","shared":"orders.cache"}
+    ]
+  },
+  {
+    "name":"PostgreSQL","service":"postgres","registry":"docker.io","repository":"library/postgres",
+    "digest":"sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325","resource":"postgresql",
+    "gallery":{"version":"17.12","summary":"Retain relational data and grant access per database.",
+      "profiles":[{"name":"Private database","values":{}}]},
+    "offers":[{"protocol":"PostgreSQL","port":5432,"roles":["read-write","read-only"],"features":[]}]
+  },
+  {
+    "name":"RabbitMQ","service":"rabbitmq",
+    "gallery":{"version":"4.4.2","summary":"Private development broker. Connect as application using the deployment password.",
+      "profiles":[{"name":"Development broker","values":{}}],
+      "passwordInputs":{"5672":"RABBITMQ_DEFAULT_PASS"}},
+    "settings":[
+      {"name":"RABBITMQ_DEFAULT_PASS","title":"Broker password","type":"string","secret":true,"required":true}
+    ],
+    "offers":[{"protocol":"AMQP 0-9-1","port":5672,"roles":["publish","consume"],"features":["publisher confirms"]}]
+  },
+  {
+    "name":"Redis","service":"redis",
+    "gallery":{"version":"8.12.2","summary":"Cache results with expiring keys. Data is disposable.",
+      "profiles":[{"name":"Small cache · 64 MB","values":{"CACHE_MB":"64"}},{"name":"Larger cache · 128 MB","values":{"CACHE_MB":"128"}}],
+      "passwordInputs":{"6379":"REDIS_PASSWORD"}},
+    "settings":[
+      {"name":"REDIS_PASSWORD","title":"Cache password","type":"string","secret":true,"required":true},
+      {"name":"CACHE_MB","title":"Memory limit in MB","type":"integer","required":true}
+    ],
+    "offers":[{"protocol":"RESP2","port":6379,"roles":["read","write"],"features":["expiry"]}]
+  }
+]

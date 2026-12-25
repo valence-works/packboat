@@ -1,0 +1,341 @@
+{
+  "configuration": {
+    "baseline": [
+      {
+        "service": "notes-web",
+        "id": "2b52004c295ae0c58e2643d1ed885102413763b6432b2b4bb01c813c6952a3c3",
+        "host": "team-data",
+        "digest": "sha256:b0408fa0e9fe11fe17b9a335857c54875973d3166d703cadfd90432a3114a0db",
+        "port": 35178,
+        "rows": [
+          "original-5068318d-4ec3-4a80-8661-b37612e4fa29"
+        ],
+        "allocation": "0d1a08e5-ea82-71c1-82b0-e2741237d031"
+      },
+      {
+        "service": "report-web",
+        "id": "b4064f1c9081bf6c1a1a4cf843f1471bb651a139fd85033899418332fc772081",
+        "host": "team-data",
+        "digest": "sha256:b0408fa0e9fe11fe17b9a335857c54875973d3166d703cadfd90432a3114a0db",
+        "port": 35181,
+        "rows": [
+          "original-5068318d-4ec3-4a80-8661-b37612e4fa29"
+        ],
+        "allocation": "0d1a08e5-ea82-71c1-82b0-e2741237d031"
+      },
+      {
+        "service": "customer-web",
+        "id": "ec9b8a363b274f620163cfad8b54662b0b456ec68c0223c0e390c5219a6b5bd8",
+        "host": "team-data",
+        "digest": "sha256:b0408fa0e9fe11fe17b9a335857c54875973d3166d703cadfd90432a3114a0db",
+        "port": 35184,
+        "rows": [
+          "private"
+        ],
+        "allocation": "a610ec1d-25df-090b-31b5-ae4a3d9906bf"
+      }
+    ],
+    "rotated": [
+      {
+        "service": "notes-web",
+        "id": "e990b5d7fcf809ffa32485541d37c3f7d391887c248332690872f9202383fe79",
+        "host": "team-data",
+        "digest": "sha256:b0408fa0e9fe11fe17b9a335857c54875973d3166d703cadfd90432a3114a0db",
+        "port": 35190,
+        "rows": [
+          "original-5068318d-4ec3-4a80-8661-b37612e4fa29"
+        ],
+        "allocation": "0d1a08e5-ea82-71c1-82b0-e2741237d031"
+      },
+      {
+        "service": "report-web",
+        "id": "30097911c50c06289fe1cf25f4888701571928de5fc812318587aab09f99ebc5",
+        "host": "team-data",
+        "digest": "sha256:b0408fa0e9fe11fe17b9a335857c54875973d3166d703cadfd90432a3114a0db",
+        "port": 35196,
+        "rows": [
+          "original-5068318d-4ec3-4a80-8661-b37612e4fa29"
+        ],
+        "allocation": "0d1a08e5-ea82-71c1-82b0-e2741237d031"
+      },
+      {
+        "service": "customer-web",
+        "id": "ec9b8a363b274f620163cfad8b54662b0b456ec68c0223c0e390c5219a6b5bd8",
+        "host": "team-data",
+        "digest": "sha256:b0408fa0e9fe11fe17b9a335857c54875973d3166d703cadfd90432a3114a0db",
+        "port": 35184,
+        "rows": [
+          "private"
+        ],
+        "allocation": "a610ec1d-25df-090b-31b5-ae4a3d9906bf"
+      }
+    ],
+    "recovery": {
+      "operation": "cae9fa54-c160-4eef-9f7a-4307f7906a90",
+      "status": "Restored",
+      "message": "Previous containers and settings were restored.",
+      "forwardOnly": false,
+      "history": [
+        {
+          "at": "2026-12-22T15:52:09.507107Z",
+          "owner": "8e1827db-d68e-4e8a-a8c3-28b83513e670",
+          "service": "",
+          "action": "Change approved"
+        },
+        {
+          "at": "2026-12-22T15:52:10.380941Z",
+          "owner": "8e1827db-d68e-4e8a-a8c3-28b83513e670",
+          "service": "notes-web",
+          "action": "Replacing on the same image"
+        },
+        {
+          "at": "2026-12-22T15:52:21.91649Z",
+          "owner": "8e1827db-d68e-4e8a-a8c3-28b83513e670",
+          "service": "notes-web",
+          "action": "Replacement ready"
+        },
+        {
+          "at": "2026-12-22T15:52:22.668325Z",
+          "owner": "8e1827db-d68e-4e8a-a8c3-28b83513e670",
+          "service": "report-web",
+          "action": "Replacing on the same image"
+        },
+        {
+          "at": "2026-12-22T15:52:51.618221Z",
+          "owner": "8e1827db-d68e-4e8a-a8c3-28b83513e670",
+          "service": "report-web",
+          "action": "Could not verify the replacement"
+        },
+        {
+          "at": "2026-12-22T15:52:53.778155Z",
+          "owner": "8e1827db-d68e-4e8a-a8c3-28b83513e670",
+          "service": "",
+          "action": "Recovery approved"
+        },
+        {
+          "at": "2026-12-22T15:52:55.532403Z",
+          "owner": "8e1827db-d68e-4e8a-a8c3-28b83513e670",
+          "service": "notes-web",
+          "action": "Previous version verified"
+        },
+        {
+          "at": "2026-12-22T15:52:57.147776Z",
+          "owner": "8e1827db-d68e-4e8a-a8c3-28b83513e670",
+          "service": "report-web",
+          "action": "Previous version verified"
+        }
+      ]
+    },
+    "restored": [
+      {
+        "service": "notes-web",
+        "id": "e990b5d7fcf809ffa32485541d37c3f7d391887c248332690872f9202383fe79",
+        "host": "team-data",
+        "digest": "sha256:b0408fa0e9fe11fe17b9a335857c54875973d3166d703cadfd90432a3114a0db",
+        "port": 35208,
+        "rows": [
+          "original-5068318d-4ec3-4a80-8661-b37612e4fa29"
+        ],
+        "allocation": "0d1a08e5-ea82-71c1-82b0-e2741237d031"
+      },
+      {
+        "service": "report-web",
+        "id": "30097911c50c06289fe1cf25f4888701571928de5fc812318587aab09f99ebc5",
+        "host": "team-data",
+        "digest": "sha256:b0408fa0e9fe11fe17b9a335857c54875973d3166d703cadfd90432a3114a0db",
+        "port": 35210,
+        "rows": [
+          "original-5068318d-4ec3-4a80-8661-b37612e4fa29"
+        ],
+        "allocation": "0d1a08e5-ea82-71c1-82b0-e2741237d031"
+      },
+      {
+        "service": "customer-web",
+        "id": "ec9b8a363b274f620163cfad8b54662b0b456ec68c0223c0e390c5219a6b5bd8",
+        "host": "team-data",
+        "digest": "sha256:b0408fa0e9fe11fe17b9a335857c54875973d3166d703cadfd90432a3114a0db",
+        "port": 35184,
+        "rows": [
+          "private"
+        ],
+        "allocation": "a610ec1d-25df-090b-31b5-ae4a3d9906bf"
+      }
+    ],
+    "updated": [
+      {
+        "service": "notes-web",
+        "id": "dfd58195985290bc21316a5df36a2acc36d55987717b7ab8bbd33525ae55b5d1",
+        "host": "team-data",
+        "digest": "sha256:b0408fa0e9fe11fe17b9a335857c54875973d3166d703cadfd90432a3114a0db",
+        "port": 35216,
+        "rows": [
+          "original-5068318d-4ec3-4a80-8661-b37612e4fa29"
+        ],
+        "allocation": "0d1a08e5-ea82-71c1-82b0-e2741237d031"
+      },
+      {
+        "service": "report-web",
+        "id": "cb65729c9c4789eaaaed62c97a956a2613785f6239fee73b81e4ad8182fb596d",
+        "host": "team-data",
+        "digest": "sha256:b0408fa0e9fe11fe17b9a335857c54875973d3166d703cadfd90432a3114a0db",
+        "port": 35218,
+        "rows": [
+          "original-5068318d-4ec3-4a80-8661-b37612e4fa29"
+        ],
+        "allocation": "0d1a08e5-ea82-71c1-82b0-e2741237d031"
+      },
+      {
+        "service": "customer-web",
+        "id": "ec9b8a363b274f620163cfad8b54662b0b456ec68c0223c0e390c5219a6b5bd8",
+        "host": "team-data",
+        "digest": "sha256:b0408fa0e9fe11fe17b9a335857c54875973d3166d703cadfd90432a3114a0db",
+        "port": 35184,
+        "rows": [
+          "private"
+        ],
+        "allocation": "a610ec1d-25df-090b-31b5-ae4a3d9906bf"
+      }
+    ],
+    "authenticationChecked": true,
+    "grantsUnchanged": true
+  },
+  "connection": {
+    "environment": "edfcd197-35e2-45e8-8c67-91fc64bfef15",
+    "server": "f1ad4081-dd34-4b13-bd65-d184a21b0534",
+    "volume": "40307989-ebbd-4e4c-9277-60a5464b2f57",
+    "applications": [
+      {
+        "id": "d2a3172f-16af-40f7-99fe-27ca0d64676c",
+        "version": 1
+      },
+      {
+        "id": "afffb594-8151-4d56-94e5-95262ac4d318",
+        "version": 1
+      },
+      {
+        "id": "09aa64f1-4c11-4a3f-a68d-58bc79d49a81",
+        "version": 1
+      }
+    ],
+    "before": [
+      {
+        "service": "notes-web",
+        "id": "dfd58195985290bc21316a5df36a2acc36d55987717b7ab8bbd33525ae55b5d1",
+        "host": "team-data",
+        "digest": "sha256:b0408fa0e9fe11fe17b9a335857c54875973d3166d703cadfd90432a3114a0db",
+        "port": 35216,
+        "rows": [
+          "original-5068318d-4ec3-4a80-8661-b37612e4fa29"
+        ],
+        "allocation": "0d1a08e5-ea82-71c1-82b0-e2741237d031"
+      },
+      {
+        "service": "report-web",
+        "id": "cb65729c9c4789eaaaed62c97a956a2613785f6239fee73b81e4ad8182fb596d",
+        "host": "team-data",
+        "digest": "sha256:b0408fa0e9fe11fe17b9a335857c54875973d3166d703cadfd90432a3114a0db",
+        "port": 35218,
+        "rows": [
+          "original-5068318d-4ec3-4a80-8661-b37612e4fa29"
+        ],
+        "allocation": "0d1a08e5-ea82-71c1-82b0-e2741237d031"
+      },
+      {
+        "service": "customer-web",
+        "id": "ec9b8a363b274f620163cfad8b54662b0b456ec68c0223c0e390c5219a6b5bd8",
+        "host": "team-data",
+        "digest": "sha256:b0408fa0e9fe11fe17b9a335857c54875973d3166d703cadfd90432a3114a0db",
+        "port": 35184,
+        "rows": [
+          "private"
+        ],
+        "allocation": "a610ec1d-25df-090b-31b5-ae4a3d9906bf"
+      }
+    ],
+    "review": [
+      {
+        "slot": {
+          "application": "6110e01a-57dc-4c1d-bd9e-e2da7235ce4e",
+          "service": "customer-web",
+          "variable": "MONGO_HOST"
+        },
+        "applicationName": "Customer Portal",
+        "before": "team-data",
+        "after": "team-data",
+        "mode": "Override",
+        "version": null,
+        "digest": "sha256:b0408fa0e9fe11fe17b9a335857c54875973d3166d703cadfd90432a3114a0db"
+      },
+      {
+        "slot": {
+          "application": "7c0e567c-d53e-46b3-b2e0-fab9f9a6d146",
+          "service": "notes-web",
+          "variable": "MONGO_HOST"
+        },
+        "applicationName": "Harbor Notes",
+        "before": "team-data",
+        "after": "team-data-f1ad4081",
+        "mode": "Follow",
+        "version": 2,
+        "digest": "sha256:b0408fa0e9fe11fe17b9a335857c54875973d3166d703cadfd90432a3114a0db"
+      },
+      {
+        "slot": {
+          "application": "320b744f-052b-4223-8ac3-9abcca389175",
+          "service": "report-web",
+          "variable": "MONGO_HOST"
+        },
+        "applicationName": "Reporting",
+        "before": "team-data",
+        "after": "team-data-f1ad4081",
+        "mode": "Follow",
+        "version": 2,
+        "digest": "sha256:b0408fa0e9fe11fe17b9a335857c54875973d3166d703cadfd90432a3114a0db"
+      }
+    ],
+    "after": [
+      {
+        "service": "notes-web",
+        "id": "0b14091559827cb27c53ee39462cd62c8fe95bba75b4381b62c4cbafe75653cd",
+        "host": "team-data-f1ad4081",
+        "digest": "sha256:b0408fa0e9fe11fe17b9a335857c54875973d3166d703cadfd90432a3114a0db",
+        "port": 35223,
+        "rows": [
+          "original-5068318d-4ec3-4a80-8661-b37612e4fa29"
+        ],
+        "allocation": "0d1a08e5-ea82-71c1-82b0-e2741237d031"
+      },
+      {
+        "service": "report-web",
+        "id": "0a820795416584636689bd7e2a3afa528aa2a478413c3acd582a3bbfb99b1f15",
+        "host": "team-data-f1ad4081",
+        "digest": "sha256:b0408fa0e9fe11fe17b9a335857c54875973d3166d703cadfd90432a3114a0db",
+        "port": 35225,
+        "rows": [
+          "original-5068318d-4ec3-4a80-8661-b37612e4fa29"
+        ],
+        "allocation": "0d1a08e5-ea82-71c1-82b0-e2741237d031"
+      },
+      {
+        "service": "customer-web",
+        "id": "ec9b8a363b274f620163cfad8b54662b0b456ec68c0223c0e390c5219a6b5bd8",
+        "host": "team-data",
+        "digest": "sha256:b0408fa0e9fe11fe17b9a335857c54875973d3166d703cadfd90432a3114a0db",
+        "port": 35184,
+        "rows": [
+          "private"
+        ],
+        "allocation": "a610ec1d-25df-090b-31b5-ae4a3d9906bf"
+      }
+    ],
+    "staleRejected": true,
+    "ambiguousAliasRejected": true,
+    "missingVolumeClaimRefused": true,
+    "pinAndReset": true,
+    "grantPreserved": true,
+    "laterRevocationBlockedApply": true,
+    "readOnlyWriteRefused": true,
+    "freshWriteVisibleAfterRestart": true,
+    "overridePreserved": true
+  }
+}

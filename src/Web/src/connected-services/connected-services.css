@@ -97,4 +97,7 @@
 .cs-fault-location button { min-height:24px; }
 .cs-service-art { position:relative;display:inline-flex;flex-shrink:0; }
 .cs-impact-label { display:flex;align-items:center;justify-content:center;gap:3px;font-weight:650; }
-@media (max-width:590px) { .cs-impact-label { justify-content:flex-start; } }
+@media (max-width:590px) {
+  .cs-impact-label { justify-content:flex-start; }
+  .cs-diagram .cs-service-art .pb-entity-icon { max-width:40px;max-height:40px; }
+}

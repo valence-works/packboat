@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>Packboat.RequirementsPilot</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="approved-image.json" LogicalName="approved-image.json" />
+    <EmbeddedResource Include="approved-rivetline.json" LogicalName="approved-rivetline.json" />
+    <ProjectReference Include="../../src/Runner/Runner.csproj" />
+  </ItemGroup>
+</Project>

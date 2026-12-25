@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Orders · Packboat sample</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f2e9;color:#183634;font:16px/1.5 system-ui}main{max-width:43rem;margin:6vh auto;padding:1.2rem}header{font-weight:700;color:#276b5b}h1{font-size:2rem;margin:.5rem 0}article{background:#fffdf6;border:1px solid #d5dacd;border-radius:14px;padding:1.4rem}form,li{display:flex;flex-wrap:wrap;gap:.7rem;align-items:center}input,button{padding:.75rem;border-radius:8px;font:inherit;border:1px solid #95a7a3}button{background:#225e52;color:white;cursor:pointer;font-weight:600}input{min-width:0;flex:1 1 12rem}ul{padding:0}li{justify-content:space-between;padding:1rem 0;border-bottom:1px solid #d3d8cf;overflow-wrap:anywhere}small{color:#236052}#status{margin-top:1rem}
+</style>
+<main><header>Packboat / Sample application</header><h1>Orders</h1>
+<article><form><input aria-label="Item" placeholder="What would you like to order?" maxlength="100" required><button>Place order</button></form>
+<div role="status" id="status"></div><ul></ul></article>
+<p>PostgreSQL stores each order. The worker receives it through RabbitMQ and caches it in Redis for 30 minutes.</p></main>
+<script>
+const form=document.querySelector('form'),list=document.querySelector('ul'),statusLine=document.querySelector('#status')
+async function load(){
+  const response=await fetch('/orders')
+  if(!response.ok)throw Error('Could not load orders.')
+  const orders=await response.json()
+  const rows=await Promise.all(orders.map(async order=>{
+    const row=document.createElement('li'),label=document.createElement('strong'),source=document.createElement('small')
+    label.textContent=order.item
+    const detail=await fetch('/orders/'+order.id)
+    source.textContent=detail.ok && (await detail.json()).source==='Redis'?'Worker processed · Redis':'Saved · PostgreSQL'
+    row.append(label,source)
+    return row
+  }))
+  list.replaceChildren(...rows)
+}
+form.onsubmit=async e=>{
+  e.preventDefault()
+  const input=form.querySelector('input'),button=form.querySelector('button')
+  button.disabled=true
+  try{
+    const response=await fetch('/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({item:input.value})})
+    if(!response.ok)throw Error(response.status===503?'Saved, but delivery is unconfirmed.':'Check your item and try again.')
+    input.value=''
+    statusLine.textContent='Order placed.'
+    await load()
+  }catch(error){statusLine.textContent=error.message}finally{button.disabled=false}
+}
+async function refresh(){try{await load()}catch{statusLine.textContent='Waiting for the API…'}finally{setTimeout(refresh,3000)}}
+refresh()
+</script></html>

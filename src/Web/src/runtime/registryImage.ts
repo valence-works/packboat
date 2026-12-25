@@ -1,6 +1,10 @@
 export type RegistrySource = { id: string; name: string; registry: string; namespace: string }
+export type DatabaseProvider = { id:string; name:string; port:number; prefix:string; repository:string }
 export type RuntimeSources = {
-  enabled: boolean; canManage: boolean; target: string; berth: string; sources: RegistrySource[]
+  composerRevision?: string
+  composer?: import('./Guidance').Description[]
+  databaseProviders: DatabaseProvider[]
+  enabled: boolean; canManage: boolean; localExample?: string; connections?: { id: string; application: string; environment: string }[]; target: string; berth: string; sources: RegistrySource[]
 }
 
 export type PostgresLayout = 'shared-primary' | 'paired-diagnostics'
@@ -28,7 +32,21 @@ export type OrchardBinding = {
   placement?: { environmentName: string; serviceName: string; targetId: string; engine: string }
 }
 
+export type ContainerService = {
+  managedResource?: boolean; serviceName: string; name: string; launchId: string; image: string; status: string; occupied: boolean
+  volume: string | null; dependency: string | null; dependencies?: string[] | null
+}
+
+export type ContainerDependency = { name:string; launchId:string; next?:ContainerDependency | null }
+
+export type ContainerSettings = {
+  serviceName?: string | null; dependency?: ContainerDependency | null
+  restart: string; user: string | null; variables: string; secrets: string
+  volume: { name: string; mountPath: string; state: 'New' | 'Retained'; id: string } | null
+}
+
 export type ExternalImage = {
+  container?: ContainerSettings | null
   template?: OrchardBinding | null
   sourceId: string; registry: string; repository: string; image: string; reference: string
   sourceDigest: string; digest: string; platform: string; verification: string

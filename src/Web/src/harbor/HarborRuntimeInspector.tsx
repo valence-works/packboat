@@ -11,7 +11,8 @@ export type HarborRuntime = ReturnType<typeof useLocalBerth>
 type Tab = 'Overview' | 'Logs' | 'Config' | 'History'
 
 export function HarborRuntimeInspector({ base, projectName, runtime, observed, onWorkshop, organizationRuntime = false, projectRuntime = false,
-  launchId, historyOpen, onHistory, historyHref, historyScope, onBrowseCargo, placement }: {
+  launchId, historyOpen, onHistory, historyHref, historyScope, onBrowseCargo, placement, managedResource, affectedServices }: {
+  managedResource?: boolean; affectedServices?: string[]
   base: string; projectName: string; runtime: HarborRuntime; observed?: BerthObservation; onWorkshop?: () => void; organizationRuntime?: boolean; projectRuntime?: boolean
   launchId?: string; historyOpen?: boolean; onHistory?: (launchId?: string, open?: boolean) => void
   historyHref?: (launchId?: string) => string; historyScope?: string; onBrowseCargo?: () => void
@@ -21,6 +22,8 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
   const [tab, setTab] = useState<Tab>('Overview')
   const logsTab = useRef<HTMLButtonElement>(null)
   const [localLaunch, setLocalLaunch] = useState<string>()
+  const [stopReview, reviewStop] = useState<string>()
+  const stopImpact = affectedServices?.length ? JSON.stringify([run?.launch.id,...affectedServices]) : undefined
   const [removingId, setRemovingId] = useState<string>()
   const removing = Boolean(run && removingId === run.launch.id)
   const [log, setLog] = useState<{ url: string; text: string; failed?: boolean }>()
@@ -31,15 +34,17 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
   const status = standard && phase === 'empty' ? 'No active deployment' : phase ? phaseLabels[phase] : 'Connecting'
   const running = live && run?.status === 'Running'
   const readiness = running && run.health ? run.health : undefined
-  const logsAvailable = Boolean(live && run?.containerId)
-  const endpoint = running && run.hostPort ? `http://127.0.0.1:${run.hostPort}${run.launch.appPath}` : undefined
+  const logsAvailable = Boolean(live && run?.containerId && !run.launch.source?.container?.secrets)
+  const container = run?.launch.source?.container
+  const tcp = running && run.hostPort && !run.launch.appPath ? `127.0.0.1:${run.hostPort}` : undefined
+  const endpoint = running && run.hostPort && run.launch.appPath ? `http://127.0.0.1:${run.hostPort}${run.launch.appPath}` : undefined
   const separator = run?.image.lastIndexOf('@') ?? -1
   const image = separator >= 0 ? run?.image.slice(0, separator) : run?.image
   const digest = separator >= 0 ? run?.image.slice(separator + 1) : undefined
   const canAct = live && !runtime.busy && runtime.state?.canManage
   const bootstrap = run?.launch.source?.template?.projectionTarget?.disposableBootstrap === true
   const restartable = run?.containerId && ['Created','Exited','Stopped'].includes(run.status)
-  const removable = run?.containerId && ['Created','Exited','Stopped','Dead'].includes(run.status)
+  const removable = !managedResource && run?.containerId && ['Created','Exited','Stopped','Dead'].includes(run.status)
   const showHistory = onHistory ? Boolean(historyOpen || launchId) : tab === 'History'
   const showTab = showHistory ? 'History' : tab === 'Logs' && !logsAvailable ? 'Overview' : tab
   function openHistory(id?: string) {
@@ -113,7 +118,14 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
             <dt>Source digest</dt><dd><code>{run.launch.source.sourceDigest}</code></dd>
             <dt>Platform</dt><dd>{run.launch.source.platform}</dd></>}
           {run.launch.containerPort != null && <><dt>Container port</dt><dd>{run.launch.containerPort}/tcp</dd>
-            <dt>App path</dt><dd><code>{run.launch.appPath}</code></dd></>}
+            {run.launch.appPath && <><dt>App path</dt><dd><code>{run.launch.appPath}</code></dd></>}</>}
+          {container?.serviceName && <><dt>Service name</dt><dd><code>{container.serviceName}</code></dd></>}
+          {container?.dependency && <><dt>Connects to</dt><dd><code>{container.dependency.name}</code></dd></>}
+          {container && <><dt>Restart policy</dt><dd>{container.restart}</dd></>}
+          {container?.user && <><dt>Container user</dt><dd>{container.user}</dd></>}
+          {container?.variables && <><dt>Environment variables</dt><dd>{container.variables}</dd></>}
+          {container?.secrets && <><dt>Secrets</dt><dd>{container.secrets} · hidden</dd></>}
+          {container?.volume && <><dt>Volume</dt><dd>{container.volume.name} → {container.volume.mountPath}</dd></>}
           {run.containerName && <><dt>Container name</dt><dd><code>{run.containerName}</code></dd></>}
           {run.containerId && <><dt>Container ID</dt><dd><code>{run.containerId}</code></dd></>}
           {run.exitCode != null && <><dt>Exit code</dt><dd>{run.exitCode}</dd></>}
@@ -134,7 +146,9 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
         </>}
         {runtime.error && runtime.state?.enabled && <><dt>Last known occupancy</dt><dd>{run?.containerId ? 'Container retained' : 'No container recorded'}</dd>
           {run && <><dt>Last observed state</dt><dd>{run.status}</dd></>}</>}
-        <dt>Endpoint</dt><dd>{endpoint ? <code>{endpoint.slice('http://'.length)}</code> : 'No observed endpoint'}</dd>
+        {!vacant && container?.volume && <><dt>Persistent storage</dt><dd><code>{container.volume.name}</code> → <code>{container.volume.mountPath}</code></dd></>}
+        {!vacant && container?.secrets && <><dt>Logs</dt><dd>Hidden for deployments with secrets</dd></>}
+        <dt>{tcp ? 'TCP endpoint' : 'Endpoint'}</dt><dd>{tcp ? <code>{tcp}</code> : endpoint ? <code>{endpoint.slice('http://'.length)}</code> : 'No observed endpoint'}</dd>
         {vacant && (!standard || phase !== 'empty') && <><dt>Occupancy</dt>
           <dd>{standard ? 'No container occupies this runtime.' : 'The pad is vacant.'}</dd></>}
       </dl>}
@@ -147,11 +161,16 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
         logsTab.current?.focus()
       }}>View logs</button>}
       {!showHistory && live && run && runtime.state?.canManage && <>
-        {running && <button type="button" disabled={!canAct} onClick={() => void runtime.stop(run.launch.id)}>Stop container</button>}
+        {(running || run.status === 'Restarting') && (stopImpact && stopReview === stopImpact ?
+          <div className="harbor-confirm">
+            <p>Stop this resource? {affectedServices?.join(', ')} will lose access until it restarts.</p>
+            <button type="button" disabled={!canAct} onClick={() => {reviewStop(undefined);void runtime.stop(run.launch.id)}}>Confirm stop</button>
+            <button type="button" onClick={() => reviewStop(undefined)}>Cancel</button>
+          </div> : <button type="button" disabled={!canAct} onClick={() => stopImpact ? reviewStop(stopImpact) : void runtime.stop(run.launch.id)}>Stop container</button>)}
         {restartable && (bootstrap ? <p>Remove the bootstrap container and review a new deployment to continue.</p>
           : <button type="button" disabled={!canAct} onClick={() => void runtime.restart(run.launch.id)}>{run.status === 'Created' ? 'Start container' : 'Restart container'}</button>)}
         {removable && !removing && <button type="button" disabled={!canAct} onClick={() => setRemovingId(run.launch.id)}>Remove container</button>}
-        {removable && removing && <div className="harbor-confirm"><p>Remove this container and its writable data? {run.launch.source?.template && <>The named volume <code>{run.launch.source.template.volumeName}</code> and its site data will be retained. </>}{organizationRuntime ? 'The source image stays in its registry.' : 'The published image stays in the Cargo Yard.'}</p>
+        {removable && removing && <div className="harbor-confirm"><p>Remove this container and its writable data? {container?.volume && <>The named volume <code>{container.volume.name}</code> will be retained. </>}{run.launch.source?.template && <>The named volume <code>{run.launch.source.template.volumeName}</code> and its site data will be retained. </>}{organizationRuntime ? 'The source image stays in its registry.' : 'The published image stays in the Cargo Yard.'}</p>
           <button type="button" disabled={!canAct} onClick={async () => { if (await runtime.remove(run.launch.id)) setRemovingId(undefined) }}>Confirm removal</button>
           <button type="button" onClick={() => setRemovingId(undefined)}>Cancel</button></div>}
       </>}

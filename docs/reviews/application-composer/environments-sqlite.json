@@ -1,0 +1,32 @@
+{
+  "version": {
+    "id": "dc808200-61a3-40cd-9ec7-d4a9c5dda434",
+    "version": 1
+  },
+  "digest": "sha256:dde49c2484a0f5abccbd0f9eb6d5fc04ed6561fcc8c12678af626faa3b2511cb",
+  "local": "69db1b4c-7c0d-4ce8-896b-d1035ff8d541",
+  "stage": {
+    "deployment": "33f07681-8d70-40e7-b779-e1c08fbf3263",
+    "environment": "f026d4f1-2bf2-49d5-9e68-08f81a2dbf8e",
+    "network": "packboat-services-b472d261f0e1416588861a0d6ff3cf8b-f026d4f12bf249d59e6808f81a2dbf8e",
+    "resolved": "10.228.212.114",
+    "origin": "34e7d45fa715430fe60c4f559387193f4438c53c2d0ab427464a51cca674b0f0",
+    "client": "0b9f3822d1631e6fa0f76ae68b1a833daea884cc754b07c4885f910c29116239"
+  },
+  "prod": {
+    "deployment": "3af82fa0-c42c-40b1-a793-b75bc6f3c396",
+    "environment": "5c5ab8d4-4125-45a5-98ea-78c46c94e54f",
+    "network": "packboat-services-b472d261f0e1416588861a0d6ff3cf8b-5c5ab8d4412545a598ea78c46c94e54f",
+    "resolved": "10.228.213.114",
+    "origin": "1b59fe6d5aee4306e0024519db1eb5cdda817318d56e0d07c5ad8243fba10d0c",
+    "client": "c50f47aec512755d07f4cbfd6286baf59c6983654ce1b9dbe915ee39a4463b34"
+  },
+  "restart": true,
+  "staleReviewDenied": true,
+  "crossEnvironmentDenied": true,
+  "unaffectedAfterRemoval": true,
+  "distinctVolumes": [
+    "8e725dc9-b146-486c-a2cf-fe981982d03f",
+    "b2f52c05-ac3e-4968-8892-0964660fcf9d"
+  ]
+}

@@ -28,6 +28,22 @@ internal sealed class LocalBerthClient(HttpClient http, IWebHostEnvironment envi
         return await response.Content.ReadFromJsonAsync<T>(cancellationToken: ct);
     }
 
+    internal Task<IResult> ApplicationAsync(ImageProject project, LocalApplicationRequest input, CancellationToken ct)
+    {
+        if (input.Command.Action is "setup" or "deploy" or "apply-change" or "recover") http.Timeout = TimeSpan.FromMinutes(4);
+        return ForwardAsync<System.Text.Json.Nodes.JsonObject>(project, HttpMethod.Post, "application", input,
+            result => result["error"] is null ? Results.Ok(result) : Results.Conflict(result), ct,
+            "The local runner did not respond. Refresh deployment status before trying again.");
+    }
+
+    public Task<IResult> ConnectionChangeAsync(Guid org, ConnectionCommand command, Func<ConnectionChange, IResult> success, CancellationToken ct)
+    {
+        // This typed client is transient. Only an explicit cutover needs the extended recovery deadline.
+        if (command.Action == "apply") http.Timeout = TimeSpan.FromMinutes(4);
+        return ForwardAsync<ConnectionChange>(org, command.Placement.SlotId, HttpMethod.Post, "connection-change",
+            command, success, ct, "Unable to verify the local deployment. Check its status before trying again.");
+    }
+
     public async Task<ProjectionReview?> ReviewWorkbenchAsync(Guid org, Guid slot, ProjectionReviewRequest body, CancellationToken ct)
     {
         using var request = Message(org, slot, HttpMethod.Post, "workbench-projection/review");
@@ -63,6 +79,20 @@ internal sealed class LocalBerthClient(HttpClient http, IWebHostEnvironment envi
             using var response = await http.SendAsync(request, ct);
             return response.StatusCode switch
             {
+                HttpStatusCode.Conflict when path.EndsWith("/secrets", StringComparison.Ordinal) =>
+                    Results.Conflict(new { error = "Check access, current revisions and active consumers. Refresh and review the secret again." }),
+                HttpStatusCode.Conflict when path.EndsWith("/settings", StringComparison.Ordinal) || path.EndsWith("/settings/recover", StringComparison.Ordinal) =>
+                    Results.Conflict(new { error = "A setting or service changed, or another operation is in progress. Refresh and review again." }),
+                HttpStatusCode.Conflict when path.StartsWith("kubernetes/", StringComparison.Ordinal) =>
+                    Results.Conflict(new { error = "The Kubernetes destination or workload changed. Check its current state and review again." }),
+                HttpStatusCode.Conflict when path.StartsWith("applications/grants", StringComparison.Ordinal) =>
+                    Results.Conflict(new { error = "Check the server and current bindings. Refresh access and retry any pending revocation." }),
+                HttpStatusCode.Conflict when path.StartsWith("applications", StringComparison.Ordinal) =>
+                    Results.Conflict(new { error = path.EndsWith("/remove", StringComparison.Ordinal)
+                        ? "Check for active bindings, shared consumers or an operation in progress before removal."
+                        : "A service, name or volume changed, or another application operation is in progress. Refresh and review again." }),
+                HttpStatusCode.Conflict when path.StartsWith("services/", StringComparison.Ordinal) && path.EndsWith("/remove", StringComparison.Ordinal) =>
+                    Results.Conflict(new { error = "Check Applications and Resources for active connections and ownership before removal." }),
                 HttpStatusCode.Conflict => Results.Conflict(new { error = "This berth changed. Check its current container before trying again." }),
                 HttpStatusCode.NotFound => Results.NotFound(),
                 _ when response.IsSuccessStatusCode && await response.Content.ReadFromJsonAsync<T>(cancellationToken: ct) is { } value => success(value),

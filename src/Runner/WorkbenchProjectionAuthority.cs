@@ -12,7 +12,7 @@ namespace Nuplane.Portal.Runner;
 
 /// <summary>Provisions the bounded Workbench Docker target with scoped grants from its operator. The
 /// adapter consumes connection and resource identities rather than owning their canonical lifecycle.</summary>
-internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
+internal sealed partial class WorkbenchProjectionAuthority(IConfiguration configuration)
 {
     private static readonly JsonSerializerOptions Strict = new(JsonSerializerDefaults.Web)
     {
@@ -26,8 +26,8 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
     private const string QualificationLabel = "io.packboat.workbench-qualification";
     private const string EmptyStoreSql = """
         BEGIN READ ONLY;
-        SELECT CASE WHEN NOT pg_is_in_recovery()
-          AND NOT EXISTS (SELECT FROM pg_namespace WHERE nspname NOT IN ('pg_catalog', 'information_schema', 'public') AND left(nspname::text, 3) <> 'pg_')
+        SELECT CASE WHEN pg_is_in_recovery() THEN 'unavailable'
+          WHEN NOT EXISTS (SELECT FROM pg_namespace WHERE nspname NOT IN ('pg_catalog', 'information_schema', 'public') AND left(nspname::text, 3) <> 'pg_')
           AND NOT EXISTS (SELECT FROM pg_class WHERE relnamespace = 'public'::regnamespace)
           AND NOT EXISTS (SELECT FROM pg_proc WHERE pronamespace = 'public'::regnamespace)
           AND NOT EXISTS (SELECT FROM pg_type WHERE typnamespace = 'public'::regnamespace)
@@ -54,7 +54,7 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
     private sealed record Assignment(Scope Scope, Guid? Placement, string Slot, Guid Id, int Revision, Guid ConnectionId);
     private sealed record Authority(int SchemaVersion, EngineGrant[] Targets, Store[] Stores, Assignment[] Assignments);
     private sealed record PgLogin(string Username, string Password);
-    internal sealed record Inputs(ProjectionReview Review, string NetworkId, string[] Environment, byte[]? AuxiliarySqlite = null);
+    internal sealed record Inputs(ProjectionReview Review, string NetworkId, string[] Environment, byte[]? AuxiliarySqlite = null, string? Continuity = null, string[]? Databases = null);
 
     public async Task<ProjectionReview> ReviewAsync(Guid org, Guid slot, ProjectionReviewRequest request, CancellationToken ct) =>
         (await ResolveAsync(org, slot, request, materialize: false, ct)).Review;
@@ -68,10 +68,21 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
         return resolved;
     }
 
-    private async Task<Inputs> ResolveAsync(Guid org, Guid slot, ProjectionReviewRequest request, bool materialize, CancellationToken ct)
+    // Headless qualification shares the scoped authority and empty-store guards. It has no Workbench overlay.
+    internal sealed record SharedProfile(string ManifestSha256, string SettingsSha256, string Platform, string[] RequiredSettings,
+        bool Split = false, string? ActiveContainer = null, string? ConnectionVariable = null,
+        string? ReleaseMember = null, bool InspectExisting = false);
+    private const string SecondarySlot = "secondary-persistence";
+
+    internal Task<Inputs> ResolveSharedAsync(Guid org, TemplatePlacement placement, SharedProfile profile, bool materialize, CancellationToken ct) =>
+        ResolveAsync(org, placement.SlotId, new(WorkbenchProjection.Shared, placement), materialize, ct, profile);
+
+    private async Task<Inputs> ResolveAsync(Guid org, Guid slot, ProjectionReviewRequest request, bool materialize, CancellationToken ct,
+        SharedProfile? shared = null)
     {
+        var template = shared is null ? DeploymentTemplates.ById(WorkbenchProjection.Id) : null;
         if (org == Guid.Empty || request.Placement is not { } placement || !placement.IsValid() || placement.SlotId != slot ||
-            !WorkbenchProjection.Supports(request.Layout) || DeploymentTemplates.ById(WorkbenchProjection.Id) is not { } template)
+            !WorkbenchProjection.Supports(request.Layout) || (shared is null && template is null))
             return Missing("unsupported");
         if (configuration["Runner:WorkbenchPostgres:AuthorityFile"] is not { Length: > 0 } path || !Path.IsPathFullyQualified(path))
             return Missing("unavailable");
@@ -84,17 +95,23 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
             var targets = authority.Targets.Where(x => x.Scope == scope && x.Placement == placement.Id).ToArray();
             if (targets.Length != 1) return Missing(targets.Length == 0 ? "unresolved" : "conflicting");
             var target = targets[0];
+            var split = shared?.Split == true;
+            var replacing = shared?.ActiveContainer is not null;
+            if (shared is not null && (replacing == target.BootstrapEmptyStores || target.AuxiliarySqlite is not null ||
+                replacing && (!split || !DockerId(shared.ActiveContainer))))
+                return Missing("bootstrap-refused");
             if (target.Engine != placement.Engine || target.Revision <= 0 || !DockerId(target.NetworkId) ||
                 !ValidAccess(target.HostSettings.Reference, target.HostSettings.Sha256))
                 return Missing("refused");
 
             var scopeAssignments = authority.Assignments.Where(x => x.Scope == scope && (x.Placement is null || x.Placement == placement.Id)).ToArray();
-            if (scopeAssignments.Any(x => x.Slot is not (WorkbenchProjection.PrimarySlot or WorkbenchProjection.DiagnosticsSlot) ||
-                x.Placement is null && x.Slot == WorkbenchProjection.DiagnosticsSlot))
+            var secondSlot = split ? SecondarySlot : WorkbenchProjection.DiagnosticsSlot;
+            if (scopeAssignments.Any(x => x.Slot != WorkbenchProjection.PrimarySlot &&
+                (x.Slot != secondSlot || x.Placement is null || shared is not null && !split)))
                 return Missing("conflicting");
 
-            var slots = request.Layout == WorkbenchProjection.Shared ? new[] { WorkbenchProjection.PrimarySlot } :
-                [WorkbenchProjection.PrimarySlot, WorkbenchProjection.DiagnosticsSlot];
+            var slots = !split && request.Layout == WorkbenchProjection.Shared ? new[] { WorkbenchProjection.PrimarySlot } :
+                [WorkbenchProjection.PrimarySlot, secondSlot];
             var projected = ImmutableArray.CreateBuilder<ProjectionAssignment>(slots.Length);
             var stores = new List<Store>(slots.Length);
             foreach (var name in slots)
@@ -119,9 +136,11 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
                 primary.Host != diagnostics.Host || primary.Port != diagnostics.Port || primary.Database == diagnostics.Database))
                 return Missing("conflicting");
 
-            var declaration = template.Definition.EnvironmentProjection!;
-            var projection = new EnvironmentProjection(WorkbenchProjection.Id, 1, request.Layout, template.ContractDigest,
-                declaration.OverlaySha256[request.Layout], projected.MoveToImmutable());
+            var projection = shared is null
+                ? new EnvironmentProjection(WorkbenchProjection.Id, 1, request.Layout, template!.ContractDigest,
+                    template.Definition.EnvironmentProjection!.OverlaySha256[request.Layout], projected.MoveToImmutable())
+                : new EnvironmentProjection("application-requirements", 1, split ? "explicit-secondary" : request.Layout, shared.ManifestSha256,
+                    shared.SettingsSha256, projected.MoveToImmutable());
             var authorityBytes = JsonSerializer.SerializeToUtf8Bytes(new
             {
                 target.Scope, target.Placement, target.Engine, target.Revision, target.NetworkId, target.BootstrapEmptyStores,
@@ -133,25 +152,52 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
             var authorityKey = Encoding.UTF8.GetBytes(configuration["Runner:Token"]!);
             var targetFingerprint = "sha256:" + Convert.ToHexStringLower(HMACSHA256.HashData(authorityKey, authorityBytes));
             var reviewedTarget = new ProjectionTarget(target.Revision, targetFingerprint, target.BootstrapEmptyStores, target.AuxiliarySqlite?.File);
-            if (!WorkbenchProjection.Matches(template, projection, reviewedTarget)) return Missing("refused");
+            if (shared is null ? !WorkbenchProjection.Matches(template!, projection, reviewedTarget)
+                : projection.Assignments.Where((item, index) => !WorkbenchProjection.ValidAssignment(item, slots[index])).Any())
+                return Missing("refused");
 
             var engine = await LocalMonitoring.TargetAsync(org, ct);
-            if (engine.Id != placement.Engine || engine.Platform != template.Definition.Artifact.Platform)
+            if (engine.Id != placement.Engine || engine.Platform != (shared?.Platform ?? template!.Definition.Artifact.Platform))
                 return Missing("refused");
             var network = await LocalBerths.DockerAsync(["network", "inspect", "--format", "{{.Id}} {{.Driver}}{{range $id, $member := .Containers}} {{$id}}/{{$member.Name}}{{end}}", target.NetworkId], ct);
             var members = network.Out.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
             if (!network.Success || members is not [var id, "bridge", ..] || id != target.NetworkId ||
                 stores.Any(store => !members.Contains(store.ContainerId + "/" + store.Host, StringComparer.Ordinal)))
                 return Missing("unavailable");
-            if (members.Length != 3) return Missing("network-occupied");
+            string? continuity = null;
+            if (split)
+            {
+                // Only the explicit secondary binding may change. Pin the physical default and host access too.
+                var stable = JsonSerializer.SerializeToUtf8Bytes(new
+                {
+                    scope, placement, target.NetworkId, target.HostSettings, shared!.ManifestSha256,
+                    shared.SettingsSha256, Primary = stores[0], Assignment = projection.Assignments[0]
+                });
+                continuity = Convert.ToHexStringLower(HMACSHA256.HashData(authorityKey, stable));
+            }
+            // Only a runner-identified member of this release may share the bootstrap network.
+            if (shared?.ReleaseMember is { } member)
+            {
+                if (split || replacing || shared.ConnectionVariable is null || !DockerId(member) ||
+                    members.Length != 4 || !members.Skip(2).Any(x => x.StartsWith(member + "/", StringComparison.Ordinal)) ||
+                    stores[0].ContainerId == member || !await IsDisposableTargetAsync(target, stores[0], ct))
+                    return Missing("active-target-required");
+            }
+            else if (replacing)
+            {
+                if (members.Length != 4 || !members.Skip(2).Any(x => x.StartsWith(shared!.ActiveContainer + "/", StringComparison.Ordinal)) ||
+                    stores[0].ContainerId == shared!.ActiveContainer || !await IsDisposableTargetAsync(target, stores[0], ct))
+                    return Missing("active-target-required");
+            }
+            else if (members.Length != 3) return Missing("network-occupied");
 
-            if (!target.BootstrapEmptyStores && target.AuxiliarySqlite is null) return Missing("auxiliary-required");
+            if (!replacing && !target.BootstrapEmptyStores && target.AuxiliarySqlite is null) return Missing("auxiliary-required");
 
             var directory = Path.GetDirectoryName(path)!;
             byte[]? auxiliary = null;
             if (target.AuxiliarySqlite is { } preparation)
             {
-                if (preparation.ImageManifest != template.Definition.Artifact.Digest ||
+                if (preparation.ImageManifest != template!.Definition.Artifact.Digest ||
                     preparation.ToolSha256 != WorkbenchSqlitePreparation.ToolSha256 ||
                     !await IsDisposableTargetAsync(target, stores[0], ct))
                     return Missing("auxiliary-refused");
@@ -166,20 +212,27 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
             var hostBytes = ReadAccess(hostPath, target.HostSettings.Sha256);
             var storeBytes = stores.Select((store, index) => ReadAccess(storePaths[index], store.AccessSha256)).ToArray();
             var review = new ProjectionReview("resolved", projection, reviewedTarget);
-            if (!materialize && !target.BootstrapEmptyStores) return new(review, target.NetworkId, []);
+            var databases = shared is not null ? stores.Select(store => store.Database).ToArray() : null;
+            // A retained container already has its settings. Never grant a fresh launch on an occupied store.
+            var existing = shared?.InspectExisting == true;
+            if (existing && (materialize || shared!.ReleaseMember is null)) return Missing("refused");
+            if (!materialize && !target.BootstrapEmptyStores) return new(review, target.NetworkId, [], Continuity: continuity, Databases: databases);
             var logins = storeBytes.Select(Decode<PgLogin>).ToArray();
             if (logins.Any(login => !SafeValue(login.Username) || !SafeValue(login.Password)))
                 return Missing("refused");
-            if (target.BootstrapEmptyStores && !await IndependentlyEmptyAsync(target, stores, logins, ct))
+            if (target.BootstrapEmptyStores && !await MatchesStoreStateAsync(target, stores, logins, existing, ct))
                 return Missing("bootstrap-refused");
-            if (!materialize) return new(review, target.NetworkId, []);
+            if (!materialize) return new(review, target.NetworkId, [], Continuity: continuity, Databases: databases);
 
             var settings = Decode<Dictionary<string, string>>(hostBytes);
-            if (settings.Count != HostSettings.Length || HostSettings.Any(name => !settings.TryGetValue(name, out var value) || !SafeValue(value)))
+            var requiredSettings = shared?.RequiredSettings ?? HostSettings;
+            if (settings.Count != requiredSettings.Length || requiredSettings.Any(name => !settings.TryGetValue(name, out var value) || !SafeValue(value)))
                 return Missing("refused");
             var policy = target.BootstrapEmptyStores ? "AutoMigrate" : "Validate";
             var environment = settings.Select(x => x.Key + "=" + x.Value).ToList();
-            environment.Add("Elsa__Persistence__EntityFramework__Migrate__Policy=" + policy);
+            // Release adapters own the host's variable names and migration settings.
+            if (shared?.ConnectionVariable is null)
+                environment.Add("Elsa__Persistence__EntityFramework__Migrate__Policy=" + policy);
             for (var index = 0; index < stores.Count; index++)
             {
                 var store = stores[index];
@@ -189,10 +242,12 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
                     ["Host"] = store.Host, ["Port"] = store.Port, ["Database"] = store.Database,
                     ["Username"] = login.Username, ["Password"] = login.Password
                 };
-                environment.Add((index == 0 ? "ConnectionStrings__Shared=" : "ConnectionStrings__Diagnostics=") + connection.ConnectionString);
+                var variable = index == 0 ? shared?.ConnectionVariable ?? "ConnectionStrings__Shared"
+                    : split ? "ConnectionStrings__Separate" : "ConnectionStrings__Diagnostics";
+                environment.Add(variable + "=" + connection.ConnectionString);
             }
 
-            return new(review, target.NetworkId, environment.ToArray(), auxiliary);
+            return new(review, target.NetworkId, environment.ToArray(), auxiliary, continuity, databases);
         }
         catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException)
         {
@@ -213,7 +268,7 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
         return postgres.Success && postgres.Out.Trim() == marker + " 0 1";
     }
 
-    private static async Task<bool> IndependentlyEmptyAsync(EngineGrant target, List<Store> stores, PgLogin[] logins, CancellationToken ct)
+    private static async Task<bool> MatchesStoreStateAsync(EngineGrant target, List<Store> stores, PgLogin[] logins, bool existing, CancellationToken ct)
     {
         if (!await IsDisposableTargetAsync(target, stores[0], ct)) return false;
         for (var index = 0; index < stores.Count; index++)
@@ -224,7 +279,7 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
                 "--host=/var/run/postgresql", "--port=" + stores[index].Port.ToString(CultureInfo.InvariantCulture),
                 "--username=" + logins[index].Username, "--dbname=" + stores[index].Database, "--no-password", "--no-psqlrc", "--quiet", "--no-align", "--tuples-only", "--set=ON_ERROR_STOP=1",
                 "--command=" + EmptyStoreSql], ct);
-            if (!result.Success || result.Out.Trim() != "empty") return false;
+            if (!result.Success || result.Out.Trim() != (existing ? "populated" : "empty")) return false;
         }
         return true;
     }

@@ -1,0 +1,22 @@
+{
+  "definition": {
+    "id": "53227414-ac0e-4c34-a722-f95635b85b12",
+    "version": 1
+  },
+  "docker": "92bf1d07-44f7-44bb-b5f0-bd7822926044",
+  "namespace": "pb-test-271af77b",
+  "kubernetes": "df789fa9-bd22-4b44-91b4-c1bf18471288",
+  "workloadDigests": {
+    "mosquitto": "sha256:86edda60ea221ec0b14aa6775b7e1c5d8df3bd716e419e1a43d7719fb91cbdac",
+    "dispatch-board": "sha256:1d020bdc5b9ccc60bc5dc60d3c422a8ea9fc34dd08b543fddf1fabc089c08389",
+    "order-desk": "sha256:9b2bc202d913a81bd6e61e55ed1dea7a84714f948eab78f859459dd9865578f5"
+  },
+  "dockerOrder": "113ee722-0bfe-4c26-8063-4a6c1409d3ac",
+  "kubernetesOrder": "de2f9f5b-442f-495f-bd46-e0a0f1577b01",
+  "readOnlyRefused": true,
+  "staleCatalogRefused": true,
+  "incompatibleBrokerRefused": true,
+  "dockerSurvivedClusterRemoval": true,
+  "namespaceDataRetained": true,
+  "clusterOrderAfterDockerRemoval": "52e6a374-fe26-42cf-8dc5-8649e711c737"
+}

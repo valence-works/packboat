@@ -1,6 +1,6 @@
-.harbor-pixel-berth { display:block;position:relative;width:100%; }
-.harbor-pixel-berth > img:first-child { width:100%;height:auto;display:block; }
-.harbor-pixel-berth > .berth-cargo { position:absolute; }
-.harbor-pixel-berth > svg { position:absolute;inset:0;width:100%;height:100%;pointer-events:none; }
-.harbor-pixel-berth[data-phase=unknown] .berth-cargo { filter:saturate(.38); }
-.harbor-pixel-berth img { image-rendering:pixelated;user-select:none; }
+.harbor-berth-art { display:block;position:relative;width:100%; }
+.harbor-berth-art > img:first-child { width:100%;height:auto;display:block; }
+.harbor-berth-art > .berth-cargo { position:absolute; }
+.harbor-berth-art > svg { position:absolute;inset:0;width:100%;height:100%;pointer-events:none; }
+.harbor-berth-art[data-phase=unknown] .berth-cargo { filter:saturate(.38); }
+.harbor-berth-art img { user-select:none; }

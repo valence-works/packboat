@@ -1,0 +1,151 @@
+{
+  "failed": [
+    {
+      "application": "Portable relay",
+      "service": "client",
+      "previous": "Exited",
+      "candidate": "Running",
+      "running": "Configuration r7",
+      "action": "Restart the previous container. Remove the replacement.",
+      "digest": "sha256:8b8816c178cc11b2ef921114007d757e34abdd99a537bea7ebc0a926d5df831c",
+      "previousId": "bd3073fe8554e1f556d2dacbbfe22fa805417441ef66936c4e50cced22e5eafc",
+      "candidateId": "31e74a722474c28cddbfb000bc51d6fc888bb87ff8a32eeb72cf1a95bc36db6a",
+      "readiness": "Passed"
+    },
+    {
+      "application": "Reporting",
+      "service": "report-web",
+      "previous": "Exited",
+      "candidate": "Running",
+      "running": "Configuration r7",
+      "action": "Restart the previous container. Remove the replacement.",
+      "digest": "sha256:8b8816c178cc11b2ef921114007d757e34abdd99a537bea7ebc0a926d5df831c",
+      "previousId": "2622c5c1edd3ffe1129a9ed12ed1f35a5055a383038ef0eebc418ecfc99b7977",
+      "candidateId": "54805dd1e9147cce42401fcf9de337a6335b8e7ad538e51363f6635ff08519d4",
+      "readiness": "Failed"
+    }
+  ],
+  "secondFailed": [
+    {
+      "at": "2026-12-22T15:49:05.389789Z",
+      "owner": "7539e7da-76e8-488f-a274-bc52253000ba",
+      "service": "",
+      "action": "Change approved"
+    },
+    {
+      "at": "2026-12-22T15:49:05.86241Z",
+      "owner": "7539e7da-76e8-488f-a274-bc52253000ba",
+      "service": "client",
+      "action": "Replacing on the same image"
+    },
+    {
+      "at": "2026-12-22T15:49:06.393815Z",
+      "owner": "7539e7da-76e8-488f-a274-bc52253000ba",
+      "service": "client",
+      "action": "Replacement ready"
+    },
+    {
+      "at": "2026-12-22T15:49:06.844065Z",
+      "owner": "7539e7da-76e8-488f-a274-bc52253000ba",
+      "service": "report-web",
+      "action": "Replacing on the same image"
+    },
+    {
+      "at": "2026-12-22T15:49:24.313332Z",
+      "owner": "7539e7da-76e8-488f-a274-bc52253000ba",
+      "service": "report-web",
+      "action": "Could not verify the replacement"
+    },
+    {
+      "at": "2026-12-22T15:49:28.033068Z",
+      "owner": "7539e7da-76e8-488f-a274-bc52253000ba",
+      "service": "",
+      "action": "Recovery approved"
+    },
+    {
+      "at": "2026-12-22T15:49:29.123982Z",
+      "owner": "7539e7da-76e8-488f-a274-bc52253000ba",
+      "service": "client",
+      "action": "Previous version verified"
+    },
+    {
+      "at": "2026-12-22T15:49:30.063772Z",
+      "owner": "7539e7da-76e8-488f-a274-bc52253000ba",
+      "service": "report-web",
+      "action": "Previous version verified"
+    }
+  ],
+  "interrupted": "cd515496-fe9b-443d-81af-faabc7f0814f",
+  "changedOwner": [
+    {
+      "application": "Portable relay",
+      "service": "client",
+      "previous": "Exited",
+      "candidate": "Running",
+      "running": "Configuration r7",
+      "action": "Restart the previous container. Remove the replacement.",
+      "digest": "sha256:8b8816c178cc11b2ef921114007d757e34abdd99a537bea7ebc0a926d5df831c",
+      "previousId": "bd3073fe8554e1f556d2dacbbfe22fa805417441ef66936c4e50cced22e5eafc",
+      "candidateId": "2aff54b19801c3eaf9b769a3cd79db5d08dfa4617c6f1598583e1a6a8ae6f62e",
+      "readiness": "Passed"
+    },
+    {
+      "application": "Reporting",
+      "service": "report-web",
+      "previous": "Running",
+      "candidate": "Absent",
+      "running": "Configuration r6",
+      "action": "Keep the previous container.",
+      "digest": "sha256:8b8816c178cc11b2ef921114007d757e34abdd99a537bea7ebc0a926d5df831c",
+      "previousId": "2622c5c1edd3ffe1129a9ed12ed1f35a5055a383038ef0eebc418ecfc99b7977",
+      "candidateId": null,
+      "readiness": "Passed"
+    }
+  ],
+  "renewed": [
+    {
+      "at": "2026-12-22T15:49:51.682854Z",
+      "owner": "620eabae-9aaf-48ad-af5c-83557467f5d4",
+      "service": "",
+      "action": "Change approved"
+    },
+    {
+      "at": "2026-12-22T15:49:52.037626Z",
+      "owner": "620eabae-9aaf-48ad-af5c-83557467f5d4",
+      "service": "client",
+      "action": "Replacing on the same image"
+    },
+    {
+      "at": "2026-12-22T15:49:56.984993Z",
+      "owner": "620eabae-9aaf-48ad-af5c-83557467f5d4",
+      "service": "client",
+      "action": "Replacement ready"
+    },
+    {
+      "at": "2026-12-22T15:49:57.407094Z",
+      "owner": "620eabae-9aaf-48ad-af5c-83557467f5d4",
+      "service": "",
+      "action": "Approval or target could no longer be verified"
+    },
+    {
+      "at": "2026-12-22T15:50:01.688041Z",
+      "owner": "7539e7da-76e8-488f-a274-bc52253000ba",
+      "service": "",
+      "action": "Recovery approved"
+    },
+    {
+      "at": "2026-12-22T15:50:02.736633Z",
+      "owner": "7539e7da-76e8-488f-a274-bc52253000ba",
+      "service": "client",
+      "action": "Previous version verified"
+    },
+    {
+      "at": "2026-12-22T15:50:03.071727Z",
+      "owner": "7539e7da-76e8-488f-a274-bc52253000ba",
+      "service": "report-web",
+      "action": "Previous version verified"
+    }
+  ],
+  "staleRejected": true,
+  "unrelatedPreserved": true
+}

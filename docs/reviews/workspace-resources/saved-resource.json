@@ -1,0 +1,21 @@
+{
+  "saved": {
+    "id": "5e6d58aa-0ed2-4efc-8396-919c068d2d28",
+    "version": 1
+  },
+  "newer": {
+    "id": "5e6d58aa-0ed2-4efc-8396-919c068d2d28",
+    "version": 2
+  },
+  "deployment": "73c56c99-4c5b-4b04-833a-a456d221fbab",
+  "reviewed": "sha256:64a2be3a99ae3e830b41d0f3f04656f9f257f16372f82776db9b9323ca9e468c",
+  "applied": {
+    "id": "5e6d58aa-0ed2-4efc-8396-919c068d2d28",
+    "version": 1
+  },
+  "resourceLaunch": "c22fe12e-ebf1-4214-bcde-38ef4ffd9278",
+  "container": "85cbbc518b9798ec8021bf8fff4c8d1fa84cc2df30c444dcd6764fd1defdd8b8",
+  "image": "127.0.0.1:34382/packboat/external/f833876ea5c74c68a5d69647cceff860/harbor-notes@sha256:64a2be3a99ae3e830b41d0f3f04656f9f257f16372f82776db9b9323ca9e468c",
+  "writeAndIndependentRead": true,
+  "unchangedAfterSave": true
+}

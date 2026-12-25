@@ -153,7 +153,7 @@ public sealed partial class ContainerRegistryReleases(HttpClient http, PortalDb 
         // A short-lived pull grant may be forwarded only to the loopback runner for this repository.
         public string? PullToken => bearer;
 
-        public async Task<JsonDocument> ReadConfigAsync(string digest, HttpClient publicDownloads, CancellationToken ct)
+        public async Task<JsonDocument> ReadConfigAsync(string digest, HttpClient? publicDownloads, CancellationToken ct)
         {
             if (!IsDigest(digest)) throw new InvalidDataException("Invalid image configuration digest.");
             using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(endpoint, "../blobs/" + digest));
@@ -163,7 +163,7 @@ public sealed partial class ContainerRegistryReleases(HttpClient http, PortalDb 
             {
                 // Distribution registries can return a signed CDN URL for a blob. Start an
                 // anonymous request on the public-only transport; never copy registry headers.
-                if (response.Headers.Location is not { IsAbsoluteUri: true, Scheme: "https", UserInfo.Length: 0 } location)
+                if (publicDownloads is null || response.Headers.Location is not { IsAbsoluteUri: true, Scheme: "https", UserInfo.Length: 0 } location)
                     throw new InvalidDataException("Unsupported registry blob redirect.");
                 using var redirected = await publicDownloads.GetAsync(location, HttpCompletionOption.ResponseHeadersRead, ct);
                 return await Decode(redirected);
@@ -181,9 +181,50 @@ public sealed partial class ContainerRegistryReleases(HttpClient http, PortalDb 
             }
         }
 
-        public async Task WriteStableAsync(Manifest manifest, CancellationToken ct)
+        // The preset pilot writes only to the operator's anonymous loopback registry.
+        private void RequireLocal()
         {
-            using var request = Request(HttpMethod.Put, "stable");
+            if (!endpoint.IsLoopback || endpoint.Scheme != "http" || bearer is not null)
+                throw new InvalidDataException("A local registry is required.");
+        }
+
+        public async Task UploadLocalBlobAsync(string digest, Stream stream, long length, CancellationToken ct)
+        {
+            RequireLocal();
+            if (!IsDigest(digest)) throw new InvalidDataException("Invalid blob digest.");
+            using var head = new HttpRequestMessage(HttpMethod.Head, new Uri(endpoint, "../blobs/" + digest));
+            using var existing = await http.SendAsync(head, ct);
+            if (existing.StatusCode == HttpStatusCode.OK) return;
+            if (existing.StatusCode != HttpStatusCode.NotFound) existing.EnsureSuccessStatusCode();
+
+            var uploads = new Uri(endpoint, "../blobs/uploads/");
+            using var start = await http.PostAsync(uploads, null, ct);
+            start.EnsureSuccessStatusCode();
+            if (start.Headers.Location is not { } location || !Uri.TryCreate(uploads, location, out var upload) ||
+                !uploads.IsBaseOf(upload) || upload.UserInfo.Length != 0 || upload.Fragment.Length != 0)
+                throw new InvalidDataException("Unexpected upload location.");
+            using var body = new StreamContent(stream);
+            body.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+            body.Headers.ContentLength = length;
+            using var response = await http.PutAsync(upload.AbsoluteUri + (upload.Query == "" ? "?" : "&") + "digest=" + digest, body, ct);
+            response.EnsureSuccessStatusCode();
+        }
+
+        public async Task PublishLocalAsync(string tag, Manifest manifest, CancellationToken ct)
+        {
+            RequireLocal();
+            if (!OciSources.Reference(tag) || IsDigest(tag)) throw new InvalidDataException("Invalid publication tag.");
+            var existing = await ReadAsync(tag, ct);
+            if (existing is null) await WriteAsync(tag, manifest, ct);
+            else if (existing.Digest != manifest.Digest) throw new InvalidDataException("Publication already exists.");
+            if (await ReadAsync(manifest.Digest, ct) is null) throw new InvalidDataException("Missing published manifest.");
+        }
+
+        public Task WriteStableAsync(Manifest manifest, CancellationToken ct) => WriteAsync("stable", manifest, ct);
+
+        private async Task WriteAsync(string tag, Manifest manifest, CancellationToken ct)
+        {
+            using var request = Request(HttpMethod.Put, tag);
             request.Content = new ByteArrayContent(manifest.Content);
             request.Content.Headers.ContentType = new MediaTypeHeaderValue(manifest.MediaType);
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);

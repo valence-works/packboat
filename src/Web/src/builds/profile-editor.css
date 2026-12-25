@@ -20,6 +20,10 @@
   margin-bottom: 1rem;
 }
 
+.plan-review > .plan-heading {
+  margin-bottom: 0;
+}
+
 .plan-nav {
   gap: .25rem;
   border-bottom: 1px solid var(--pb-line);
@@ -176,6 +180,10 @@
 }
 
 @container (max-width:420px) {
+  .plan-review .plan-result {
+    grid-template-columns: minmax(0,1fr);
+    gap: .4rem;
+  }
   .plan-nav {
     display: grid;
     grid-template-columns: 1fr 1fr;

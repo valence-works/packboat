@@ -10,6 +10,16 @@
 | [0006 · Explain severity at an observed instant](0006-observed-severity-and-impact.md) | Architecture reviewed for #52 | Server-owned event assessment, expected stops, corroboration and dependency impact |
 | [0007 · Reuse a capability across independently released portals](0007-two-business-portals.md) | Architecture reviewed for #54 | Shared packages, portal-owned configuration, independent release and storage evidence |
 | [0008 · Build and verify with Rivetline](0008-rivetline-runner.md) | Owner approved for #123 | Stock host, reviewed package inputs, offline verification and a clean start |
+| [0008 (pilot) · Image build providers](0008-image-build-providers.md) | Superseded for stock projects by the Rivetline runner | Build provider boundary and independent image deployment |
+| [0009 · Reusable application definitions](0009-application-definitions.md) | Owner-approved direction | Editable compositions, immutable versions and deployment inputs |
+| [0010 · Kubernetes in the runner](0010-kubernetes-runner.md) | Owner-approved execution boundary | Optional local target, single namespace, private service network |
+| [0011 · Read-only access to an existing database](0011-allocation-grants.md) | Owner-approved grant lifetime | One saved version, service, requirement and environment |
+| [0012 · Docker environments](0012-docker-environments.md) | Owner-approved isolation | Separate Docker networks for named environments and an unchanged Local path |
+| [0013 · Protected secret grants](0013-protected-secret-grants.md) | Owner-approved grant lifetime | Reviewed rotations for an exact saved version, service, input and environment |
+| [0014 · Shared connection endpoints](0014-shared-connection-endpoints.md) | Local pilot | Verified aliases for a single managed database |
+| [0015 · Rollout recovery](0015-rollout-recovery.md) | Local pilot | A current owner reviews the actual state before resuming recovery |
+| [0016 · Kubernetes database assignments](0016-kubernetes-bindings.md) | Local pilot | Operator-granted access to an existing Service and Secret |
+| [0017 · Managed Kubernetes readiness](0017-managed-kubernetes.md) | Local pilot | Namespace checks, private pulls and service recovery |
 
 The [typed relationship API](../../api/connected-system.md) implements decision 0002. The [versioned deployment template contract](../../deployment-template-contract.md) and [protected distribution proof](../../protected-distribution.md) describe the two other executable foundations.
 

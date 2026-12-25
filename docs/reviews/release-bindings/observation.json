@@ -1,0 +1,37 @@
+{
+  "writeLine": {
+    "version": "16AIMoHZ7Ct",
+    "artifact": "artifact-3742e2ca6cc0",
+    "execution": "2398C846D3797A49CA9E63986489396905C1865CF7CAD86A0C6A478AF1456796",
+    "status": "Completed",
+    "incidents": 0
+  },
+  "approval": {
+    "version": "16AIMuW27YK",
+    "artifact": "artifact-5510cca7a179",
+    "execution": "D87226BC9B9EC8FA546B3A3BCE68B5194B382C860614A4ADC736C83031BBFCBF",
+    "status": "Completed",
+    "incidents": 0
+  },
+  "asset": "decision-050572410e274b1788cc935f88c7bc15",
+  "version": "version-6362bbde909246ca97db9d38f63a0ef7",
+  "contentHash": "4d50ea39b9a201d5540a2ee094ced4bad90722290248ea879926e681ff238f70",
+  "input": 500,
+  "result": "Automatic",
+  "migrations": {
+    "Decisions": 1,
+    "WorkflowsDesign": 5,
+    "Runtime": 21,
+    "ActivitiesDesign": 2,
+    "PublishingSnapshotReview": 2
+  },
+  "release": "localhost:5318/nuplane/22222222222242228222222222222221/22222222222242228222222222222222/applications@sha256:a0574dc5b461408ff40e9e1d1e4743f5070284e2dfc4f0ec0ddd85c5a9f02b6e",
+  "image": "localhost:5318/nuplane/22222222222242228222222222222221/22222222222242228222222222222222/applications@sha256:6585dd2bbe5f64e0e6b3b60d08d4f266e3bad40988318fc0db4b1e8f4a80011c",
+  "evidence": {
+    "distribution.lock.json": "sha256:cc4db42e9591be551cae31715b12e90ad6f6398fb21ba5341e86579a2f255160",
+    "build-receipt.json": "sha256:e9d510b0cfb480605e236b3d4ca84eaa6f848b8d3e56c31d450b02779df00667",
+    "application-requirements.json": "sha256:5a0fcf1ce4e8086f608672c3cdae4aa95c67ddc79e22624a2d50fdca6f15abd9"
+  },
+  "database": "development_approval_3",
+  "afterRestart": true
+}

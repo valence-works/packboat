@@ -1,0 +1,31 @@
+{
+    "reference": "localhost:5318/nuplane/22222222222242228222222222222221/22222222222242228222222222222222/applications@sha256:b0003a2254965d1ec212feee888e55e080454d3aff8ed9705ac8c0e7d82e7ee6",
+    "release": {
+        "buildId": "bdbbc9df-9974-46f7-adb1-fb261c96cdca",
+        "preset": "pilot.elsa/core",
+        "revision": "02d9d48e1302bd0b5e5e4b37250c4288d2428c31",
+        "capabilities": [
+            "example.scheduling/run-on-schedule"
+        ],
+        "repository": "localhost:5318/nuplane/22222222222242228222222222222221/22222222222242228222222222222222/applications",
+        "images": [
+            {
+                "id": "server",
+                "platform": "linux/arm64",
+                "reference": "localhost:5318/nuplane/22222222222242228222222222222221/22222222222242228222222222222222/applications@sha256:1433a75cbb6b4b1dc69cf156f2e0f70eed39f168d9915bd93f412d72881e71d3",
+                "archiveSha256": "sha256:8bafcc8b8666d01a19325f152c8e9f145c421742e0a910014bb6f36b4bb489e9"
+            },
+            {
+                "id": "studio",
+                "platform": "linux/arm64",
+                "reference": "localhost:5318/nuplane/22222222222242228222222222222221/22222222222242228222222222222222/applications@sha256:60d7a87bfc96d1537d04002d4c528461bdeca5a3e8875919fd1e394b16d600dc",
+                "archiveSha256": "sha256:cb6ab5ccd227cdf89694eba9b087dc7a67c98aff81ffaef4bb7f0cf9a3be0bfb"
+            }
+        ],
+        "evidence": {
+            "plan.json": "sha256:034ba69fe4da22a46e7f93973bb1fae7aecf3d7fe03bd6b66a8ecc54b129f42a",
+            "distribution.lock.json": "sha256:7bb491184ce7a062301606fb4d5cec22df8c8555038b361870943a78b8db8dd7",
+            "build-receipt.json": "sha256:4d3aebcb38426461b4e4b19a9af15e613a45bcf23c83cf947f33b473e3222626"
+        }
+    }
+}

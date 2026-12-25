@@ -1,0 +1,37 @@
+[
+  {
+    "name": "Harbor Notes", "service": "harbor-notes", "httpPort": 8080,
+    "need": {
+      "name": "Document database", "protocol": "MongoDB", "role": "read-write",
+      "features": ["admin authentication", "port 27017"], "host": "MONGO_HOST", "prefix": "MONGO_"
+    }
+  },
+  {
+    "name": "Orders publisher", "service": "orders",
+    "need": {
+      "name": "Order events", "protocol": "MQTT 5", "role": "publish", "features": ["QoS 1", "retained messages"],
+      "shared": "orders/placed/v1", "host": "BROKER_HOST", "port": "BROKER_PORT"
+    }
+  },
+  {
+    "name": "Shipping subscriber", "service": "shipping",
+    "need": {
+      "name": "Order events", "protocol": "MQTT 5", "role": "subscribe", "features": ["QoS 1", "retained messages"],
+      "shared": "orders/placed/v1", "host": "BROKER_HOST", "port": "BROKER_PORT"
+    }
+  },
+  {
+    "name": "MongoDB", "service": "documents", "resource": "mongodb",
+    "registry": "docker.io", "repository": "library/mongo",
+    "digest": "sha256:409c6c0c62512e19f2b24460e17d5114ed147d555ef4b782d72c902cb816c81c",
+    "offer": { "protocol": "MongoDB", "roles": ["read-write"], "features": ["admin authentication", "port 27017"], "port": 27017 }
+  },
+  {
+    "name": "Mosquitto", "service": "mosquitto",
+    "offer": { "protocol": "MQTT 5", "roles": ["publish", "subscribe"], "features": ["QoS 1", "retained messages"], "port": 1883 }
+  },
+  {
+    "name": "EMQX", "service": "emqx",
+    "offer": { "protocol": "MQTT 5", "roles": ["publish", "subscribe"], "features": ["QoS 1", "retained messages"], "port": 1883 }
+  }
+]

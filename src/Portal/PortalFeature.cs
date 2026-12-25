@@ -47,6 +47,17 @@ public sealed class PortalFeature : IWebShellFeature
             return await next(context);
         });
         var build = project.MapGroup("").AddEndpointFilter((context, next) => RequirePermission(context, next, publish: false));
+        build.MapPresets(environment);
+        if (environment?.IsDevelopment() == true)
+        {
+            build.MapGet("/preset/imports", ApplicationReleases.Imports);
+            build.MapGet("/preset/releases", ApplicationReleases.History);
+            build.MapGet("/preset/{id:guid}/deployment", ApplicationReleases.StatusAsync);
+            build.MapPost("/preset/{id:guid}/deployment", ApplicationReleases.DeployAsync);
+            build.MapGet("/preset/{id:guid}/release", ApplicationReleases.ReviewAsync);
+            build.MapPost("/preset/{id:guid}/release", ApplicationReleases.PublishAsync)
+                .AddEndpointFilter((context, next) => RequirePermission(context, next, publish: true));
+        }
         build.MapPost("/packages", BuildEndpoints.UploadAsync);
         build.MapPost("/packages/from-feed", BuildEndpoints.ImportAsync);
         build.MapPost("/plans/{package:guid}", BuildEndpoints.PlanAsync);
@@ -105,7 +116,7 @@ public sealed class PortalFeature : IWebShellFeature
             }).ToListAsync(ct));
 }
 
-public sealed record PortalSession(string Name, string CsrfToken, bool CanProvisionOrganizations, string? Subject);
+public sealed record PortalSession(string Name, string CsrfToken, bool CanProvisionOrganizations, string? Subject, bool WebServers);
 
 [Get("session")]
 public sealed class SessionEndpoint(IAntiforgery antiforgery, PortalDb db) : ApiEndpointWithoutRequest<PortalSession>
@@ -120,6 +131,7 @@ public sealed class SessionEndpoint(IAntiforgery antiforgery, PortalDb db) : Api
                 .ExecuteUpdateAsync(set => set.SetProperty(row => row.DisplayName, name), ct);
         var host = HttpContext.Features.Get<PortalHostServices>()!.Provider;
         var canProvision = await host.GetRequiredService<IAuthorizationService>().AuthorizeAsync(user, OnboardingEndpoints.OperatorPolicy);
-        return new PortalSession(name ?? "Developer", token, canProvision.Succeeded, user.FindFirstValue("sub"));
+        return new PortalSession(name ?? "Developer", token, canProvision.Succeeded, user.FindFirstValue("sub"),
+            host.GetRequiredService<WebServers>().Enabled);
     }
 }

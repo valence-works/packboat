@@ -1,0 +1,138 @@
+{
+  "environment": "928f4027-0f4a-4352-ba64-f4199bc14451",
+  "server": "42981132-a956-4e53-945a-f2253bbe5fdc",
+  "volume": "15268d50-3840-48f6-9520-ce5f7afd84d0",
+  "applications": [
+    {
+      "id": "00c277f1-0fba-4d33-b10b-6a1ab68a0780",
+      "version": 1
+    },
+    {
+      "id": "c83ea9ba-6294-4ab0-96d9-b366f3e78c85",
+      "version": 1
+    },
+    {
+      "id": "7ae6da19-7ae0-4b1f-a392-db9dd9fe54a5",
+      "version": 1
+    }
+  ],
+  "before": [
+    {
+      "service": "notes-web",
+      "id": "136bc7c015f31c892ddfe875fdb38cde5f21b0f0a48e75996ae62ae81c1fa031",
+      "host": "team-data",
+      "digest": "sha256:64a2be3a99ae3e830b41d0f3f04656f9f257f16372f82776db9b9323ca9e468c",
+      "port": 34983,
+      "rows": [
+        "original-98aaa49a-302f-4d46-9943-a4c9cac63163"
+      ],
+      "allocation": "0eaf1a12-6b70-6e49-a94a-f77df39ef328"
+    },
+    {
+      "service": "report-web",
+      "id": "a52081f5cfaa254143b70ea5c49eb653328bee60ffce14496d1c32eeace0352e",
+      "host": "team-data",
+      "digest": "sha256:64a2be3a99ae3e830b41d0f3f04656f9f257f16372f82776db9b9323ca9e468c",
+      "port": 34985,
+      "rows": [
+        "original-98aaa49a-302f-4d46-9943-a4c9cac63163"
+      ],
+      "allocation": "0eaf1a12-6b70-6e49-a94a-f77df39ef328"
+    },
+    {
+      "service": "customer-web",
+      "id": "93736f78ac1f489b92e7bb65b6187ef09feb8ef441c4180750dcccf2199b6c02",
+      "host": "team-data",
+      "digest": "sha256:64a2be3a99ae3e830b41d0f3f04656f9f257f16372f82776db9b9323ca9e468c",
+      "port": 34987,
+      "rows": [
+        "private"
+      ],
+      "allocation": "ef319bf3-e781-e15f-2544-78231ebbdd62"
+    }
+  ],
+  "review": [
+    {
+      "slot": {
+        "application": "d842937a-64bc-4130-a224-3d687c60a014",
+        "service": "customer-web",
+        "variable": "MONGO_HOST"
+      },
+      "applicationName": "Customer Portal",
+      "before": "team-data",
+      "after": "team-data",
+      "mode": "Override",
+      "version": null,
+      "digest": "sha256:64a2be3a99ae3e830b41d0f3f04656f9f257f16372f82776db9b9323ca9e468c"
+    },
+    {
+      "slot": {
+        "application": "a74c2edd-b108-4f5c-8606-e21e305a06be",
+        "service": "notes-web",
+        "variable": "MONGO_HOST"
+      },
+      "applicationName": "Harbor Notes",
+      "before": "team-data",
+      "after": "team-data-42981132",
+      "mode": "Follow",
+      "version": 2,
+      "digest": "sha256:64a2be3a99ae3e830b41d0f3f04656f9f257f16372f82776db9b9323ca9e468c"
+    },
+    {
+      "slot": {
+        "application": "fdd4d1e4-43e8-4515-8019-9d31df352d3a",
+        "service": "report-web",
+        "variable": "MONGO_HOST"
+      },
+      "applicationName": "Reporting",
+      "before": "team-data",
+      "after": "team-data-42981132",
+      "mode": "Follow",
+      "version": 2,
+      "digest": "sha256:64a2be3a99ae3e830b41d0f3f04656f9f257f16372f82776db9b9323ca9e468c"
+    }
+  ],
+  "after": [
+    {
+      "service": "notes-web",
+      "id": "3208f02f7bf5d69fad03e88127f0b93d79436682a55a4ced6d53a898c2e69671",
+      "host": "team-data-42981132",
+      "digest": "sha256:64a2be3a99ae3e830b41d0f3f04656f9f257f16372f82776db9b9323ca9e468c",
+      "port": 35000,
+      "rows": [
+        "original-98aaa49a-302f-4d46-9943-a4c9cac63163"
+      ],
+      "allocation": "0eaf1a12-6b70-6e49-a94a-f77df39ef328"
+    },
+    {
+      "service": "report-web",
+      "id": "2410124676c75853626d538cabce77b5bf57574366eca4f98b17e118d2fc7d41",
+      "host": "team-data-42981132",
+      "digest": "sha256:64a2be3a99ae3e830b41d0f3f04656f9f257f16372f82776db9b9323ca9e468c",
+      "port": 35003,
+      "rows": [
+        "original-98aaa49a-302f-4d46-9943-a4c9cac63163"
+      ],
+      "allocation": "0eaf1a12-6b70-6e49-a94a-f77df39ef328"
+    },
+    {
+      "service": "customer-web",
+      "id": "93736f78ac1f489b92e7bb65b6187ef09feb8ef441c4180750dcccf2199b6c02",
+      "host": "team-data",
+      "digest": "sha256:64a2be3a99ae3e830b41d0f3f04656f9f257f16372f82776db9b9323ca9e468c",
+      "port": 34987,
+      "rows": [
+        "private"
+      ],
+      "allocation": "ef319bf3-e781-e15f-2544-78231ebbdd62"
+    }
+  ],
+  "staleRejected": true,
+  "ambiguousAliasRejected": true,
+  "missingVolumeClaimRefused": true,
+  "pinAndReset": true,
+  "grantPreserved": true,
+  "readOnlyWriteRefused": true,
+  "freshWriteVisibleAfterRestart": true,
+  "overridePreserved": true
+}

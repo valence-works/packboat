@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { isFields, parseSettingsJson, printSettingsJson, type Fields, type Json } from './settingsJson'
 
 export type FeatureMemory = Record<string, Json>
@@ -238,9 +239,10 @@ function JsonSetting({ label, value, array, nullable, editKey, edits, change, pe
     {invalid && <span role="alert">Enter a JSON {array ? 'array' : 'object'}{nullable ? ' or null' : ''}.</span>}</label>
 }
 
-export function FeatureSettings({ groups, settings, onChange, configuration, pickedShell, pickShell, pickedFeature, pickFeature, configure, edits, pending, remembered }: {
+export function FeatureSettings({ groups, settings, onChange, configuration, pickedShell, pickShell, pickedFeature, pickFeature, configure, edits, pending, remembered, action }: {
   configuration: boolean; pickedShell: string; pickShell: (shell: string) => void; pickedFeature: string; pickFeature: (id: string) => void; configure: (id: string) => void
   groups: PackageFeatures[]; settings: string; onChange: (value: string, edit?: FieldEdit, remember?: FeatureMemory) => void; remembered: FeatureMemory; edits: Record<string, string>; pending: (edit: FieldEdit) => void
+  action?: ReactNode
 }) {
   const root = jsonObject(settings)
   const cshellsKey = actualKey(root ?? {}, 'CShells')
@@ -271,7 +273,7 @@ export function FeatureSettings({ groups, settings, onChange, configuration, pic
     } } } }), edit, remember)
   }
   return <section className="grid min-w-0 gap-3" aria-label="Shell features">
-    <h2>{configuration ? 'Configuration' : 'Features'}</h2>
+    <div className="flex flex-wrap items-center justify-between gap-2"><h2>{configuration ? 'Configuration' : 'Features'}</h2>{action}</div>
     {root && names.length <= 1 && <p className="text-sm text-muted">Shell · {name}</p>}
     {root && names.length > 1 && <label className="grid gap-1">Shell<select aria-label="Shell" value={name} onChange={event => pickShell(event.target.value)}>
       {(names.length ? names : [name]).map(n => <option key={n}>{n}</option>)}</select></label>}

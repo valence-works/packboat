@@ -1,0 +1,176 @@
+{
+  "initial": {
+    "launch": "bc904bf4-aa87-4ce2-ba49-f22e9e9a33f4",
+    "environment": "Development",
+    "environmentId": "3dd7d421-fa7e-405e-a69b-0d25bc1853d1",
+    "placementId": "a415d16f-0197-477f-8019-b1241cf2efcf",
+    "planDigest": "sha256:0803c226264cd6b0fcd312b28d29a5be24069980f0a0db4cda5eff72250c0a11",
+    "manifestSha256": "sha256:4a295edf4f242a791321edfb160f5428d4383b8c9e90de025b1067ed16e1aad0",
+    "imageIndex": "sha256:6585dd2bbe5f64e0e6b3b60d08d4f266e3bad40988318fc0db4b1e8f4a80011c",
+    "imageDigest": "sha256:6585dd2bbe5f64e0e6b3b60d08d4f266e3bad40988318fc0db4b1e8f4a80011c",
+    "reviewDigest": "sha256:b10754cfe86831b2effe212ba06826bd7a7d8a0a06d34aeed1e13d32f59e19be",
+    "kind": "environment-default",
+    "connectionId": "01b9839f-ea71-4a5c-b42f-63a89c4c17d4",
+    "resourceId": "9a4e127e-33cb-497c-92b1-eb426475474e",
+    "connectionRevision": 1,
+    "logicalConnection": "primary",
+    "container": "e874aab706727e907b5d8b0d9e643c0c70c19e009a4d8f56650647d67775bc05",
+    "secondary": {
+      "slot": "secondary-persistence",
+      "selection": {
+        "kind": "explicit",
+        "id": "2f5b36a3-be02-4314-abeb-393ce2bd4857",
+        "revision": 1
+      },
+      "connection": {
+        "id": "2158a161-234d-4cec-ba03-d4c5f6df3e2a",
+        "revision": 1,
+        "resourceId": "d3fd28d6-f7a7-47d0-93b7-5d9881835d84",
+        "resourceRevision": 1,
+        "secretReference": {
+          "id": "9bb79cdf-04ff-4efa-b5d8-fd516933ead2",
+          "revision": "1"
+        }
+      }
+    },
+    "previous": null,
+    "databases": [
+      "development_approval",
+      "decisions_current"
+    ],
+    "consumers": [
+      "example/decisions",
+      "example/workflows"
+    ]
+  },
+  "before": {
+    "writeLine": {
+      "version": "168zFUsr3tc",
+      "artifact": "artifact-e996ebdc4daa",
+      "execution": "18F59723F6032EED547A23F5C763C0B302513B9738F7571D0644EF6BBE73CE32",
+      "status": "Completed",
+      "incidents": 0
+    },
+    "approval": {
+      "version": "168zFbb0car",
+      "artifact": "artifact-3430c980fa7c",
+      "execution": "7F00E522710CEEFC7D0E0C5E7363165CC0A9B1FE0249598CBCC5B79DCC59465A",
+      "status": "Completed",
+      "incidents": 0
+    },
+    "asset": "decision-c4d207f6fef5402f82b383e5c6237ba7",
+    "version": "version-b7963350722b4186b13caf345b551d6e",
+    "contentHash": "4d50ea39b9a201d5540a2ee094ced4bad90722290248ea879926e681ff238f70",
+    "input": 500,
+    "result": "Automatic",
+    "migrations": {
+      "Decisions": 1,
+      "WorkflowsDesign": 5,
+      "Runtime": 21,
+      "ActivitiesDesign": 2,
+      "PublishingSnapshotReview": 2
+    }
+  },
+  "rollback": {
+    "recovered": {
+      "container": "e874aab706727e907b5d8b0d9e643c0c70c19e009a4d8f56650647d67775bc05",
+      "launch": "bc904bf4-aa87-4ce2-ba49-f22e9e9a33f4",
+      "started": "2026-12-20T13:43:32.970493202Z",
+      "volume": "4e6fe7b816bbab8d89f2cdd0b58b5ba2a126650806f878097086f1919dcbd1c5",
+      "secondary": "2158a161-234d-4cec-ba03-d4c5f6df3e2a"
+    },
+    "candidate": "ead8c231940b0cf03fc9ea647195e433a532447f8458907920f76dfe081e0a5a",
+    "imageDigest": "sha256:6585dd2bbe5f64e0e6b3b60d08d4f266e3bad40988318fc0db4b1e8f4a80011c",
+    "reviewDigest": "sha256:dbfa6e6ca96b1266574ce790e30cfb767ec58225b0244c5165ce3795e02984ed"
+  },
+  "changed": {
+    "launch": "e73085a9-8a33-4ca5-90bf-9a03987d5126",
+    "environment": "Development",
+    "environmentId": "3dd7d421-fa7e-405e-a69b-0d25bc1853d1",
+    "placementId": "a415d16f-0197-477f-8019-b1241cf2efcf",
+    "planDigest": "sha256:0803c226264cd6b0fcd312b28d29a5be24069980f0a0db4cda5eff72250c0a11",
+    "manifestSha256": "sha256:4a295edf4f242a791321edfb160f5428d4383b8c9e90de025b1067ed16e1aad0",
+    "imageIndex": "sha256:6585dd2bbe5f64e0e6b3b60d08d4f266e3bad40988318fc0db4b1e8f4a80011c",
+    "imageDigest": "sha256:6585dd2bbe5f64e0e6b3b60d08d4f266e3bad40988318fc0db4b1e8f4a80011c",
+    "reviewDigest": "sha256:4d453839fe507b099340bec8db2e29abef4475d2ab5d520655234c36e2218c13",
+    "kind": "environment-default",
+    "connectionId": "01b9839f-ea71-4a5c-b42f-63a89c4c17d4",
+    "resourceId": "9a4e127e-33cb-497c-92b1-eb426475474e",
+    "connectionRevision": 1,
+    "logicalConnection": "primary",
+    "container": "2ca560cceda657aa2bfe20393fdf017e0a8f257ed92f2cd7fd8b7e1fa4e485b0",
+    "secondary": {
+      "slot": "secondary-persistence",
+      "selection": {
+        "kind": "explicit",
+        "id": "2f5b36a3-be02-4314-abeb-393ce2bd4857",
+        "revision": 5
+      },
+      "connection": {
+        "id": "abae401f-44a1-4369-86f1-a56e3451a328",
+        "revision": 1,
+        "resourceId": "c4cea53b-79cb-42a5-bff0-8e61af24b5f6",
+        "resourceRevision": 1,
+        "secretReference": {
+          "id": "9bb79cdf-04ff-4efa-b5d8-fd516933ead2",
+          "revision": "1"
+        }
+      }
+    },
+    "previous": {
+      "container": "e874aab706727e907b5d8b0d9e643c0c70c19e009a4d8f56650647d67775bc05",
+      "launch": "bc904bf4-aa87-4ce2-ba49-f22e9e9a33f4",
+      "started": "2026-12-20T13:43:32.970493202Z",
+      "volume": "4e6fe7b816bbab8d89f2cdd0b58b5ba2a126650806f878097086f1919dcbd1c5",
+      "secondary": "2158a161-234d-4cec-ba03-d4c5f6df3e2a"
+    },
+    "databases": [
+      "development_approval",
+      "decisions_next"
+    ],
+    "consumers": [
+      "example/decisions",
+      "example/workflows"
+    ]
+  },
+  "after": {
+    "writeLine": {
+      "version": "168zIBVr68T",
+      "artifact": "artifact-d538c8403ea4",
+      "execution": "959CF56A092A2CD59CA905A945B4E312C4E1DC2D735CE6B455CEE864EB0C28F2",
+      "status": "Completed",
+      "incidents": 0
+    },
+    "approval": {
+      "version": "168zIHnUI2D",
+      "artifact": "artifact-0379d2592b21",
+      "execution": "525FBAAF6E89645852C8CD5E3744FE815C0779C6AC6F07FE2B7AD02FBB9D0FE7",
+      "status": "Completed",
+      "incidents": 0
+    },
+    "asset": "decision-158d255f57cd4d1b97493340cdb3d3cb",
+    "version": "version-2a38082f4759415f999be3d67bd22880",
+    "contentHash": "4d50ea39b9a201d5540a2ee094ced4bad90722290248ea879926e681ff238f70",
+    "input": 500,
+    "result": "Automatic"
+  },
+  "primary": "development_approval",
+  "decisions": [
+    "decisions_current",
+    "decisions_next"
+  ],
+  "restartedReadback": true,
+  "unavailableDatabaseObserved": true,
+  "recoveredReadback": true,
+  "staleReviewKeptRunning": true,
+  "workflowExecutionsOnPrimary": 4,
+  "newDecisionOnlyOnNext": true,
+  "refused": [
+    "stale-secondary",
+    "stale-access-revision",
+    "changed-primary",
+    "missing-explicit",
+    "pre-recovery",
+    "superseded"
+  ]
+}

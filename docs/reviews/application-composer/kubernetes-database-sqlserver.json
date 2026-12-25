@@ -1,0 +1,55 @@
+{
+  "namespace": "pb-test-042640b6",
+  "services": [
+    {
+      "reference": {
+        "id": "070c3474-92ea-48d3-994e-9a1bbe7b3132",
+        "version": 1
+      },
+      "digest": "sha256:64a2be3a99ae3e830b41d0f3f04656f9f257f16372f82776db9b9323ca9e468c",
+      "host": "primary-store",
+      "access": "readWrite",
+      "allocation": "884b92ff-83ce-4217-a96d-e7c4962ceacc"
+    },
+    {
+      "reference": {
+        "id": "c02d0c22-d75d-49a5-b4fa-4d239e274e9b",
+        "version": 1
+      },
+      "digest": "sha256:64a2be3a99ae3e830b41d0f3f04656f9f257f16372f82776db9b9323ca9e468c",
+      "host": "primary-store",
+      "access": "read",
+      "allocation": "884b92ff-83ce-4217-a96d-e7c4962ceacc"
+    },
+    {
+      "reference": {
+        "id": "25f007b6-dc20-4f79-bb85-2fec3a7ab3f3",
+        "version": 1
+      },
+      "digest": "sha256:64a2be3a99ae3e830b41d0f3f04656f9f257f16372f82776db9b9323ca9e468c",
+      "host": "primary-store",
+      "access": "readWrite",
+      "allocation": "ec7761d9-ac26-4edc-ac06-9d1251cd31b7"
+    },
+    {
+      "reference": {
+        "id": "070c3474-92ea-48d3-994e-9a1bbe7b3132",
+        "version": 1
+      },
+      "digest": "sha256:64a2be3a99ae3e830b41d0f3f04656f9f257f16372f82776db9b9323ca9e468c",
+      "host": "alternate-store",
+      "access": "readWrite",
+      "allocation": "884b92ff-83ce-4217-a96d-e7c4962ceacc"
+    }
+  ],
+  "staleRefused": true,
+  "writerReadBack": true,
+  "readerWriteDenied": true,
+  "isolated": true,
+  "missingCredentialRecovered": true,
+  "operatorObjectsRetained": true,
+  "dockerUnchanged": true,
+  "newVersionRequiresGrant": true,
+  "keyboardLinkInspected": true,
+  "redactionChecked": true
+}

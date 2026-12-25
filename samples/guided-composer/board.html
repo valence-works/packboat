@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f3eb;color:#153a38;font:1rem/1.5 system-ui}main{max-width:680px;margin:6vh auto;padding:24px}
+header{display:flex;align-items:center;gap:12px;color:#226962;font-weight:650}svg{width:44px;background:#193c43;border-radius:12px}
+h1{font-size:clamp(2rem,7vw,3rem);margin:1rem 0 0;letter-spacing:-.05em}p{margin:.25rem 0 1.25rem;color:#486560}
+form,li{border:1px solid #d5d3c7;border-radius:12px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:16px;background:#fffdf6}
+select,button{padding:.75rem;border-radius:8px;font:inherit;border:1px solid #c0bba9;color:inherit}select{flex:1;background:white}
+button{color:white;background:#186659;border:0;font-weight:650;cursor:pointer}button:disabled{opacity:.5}ul{padding:0}li{margin:.7rem 0;justify-content:space-between}small{color:#516862}strong{display:block}
+</style>
+<main><header><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#f3c26a" d="M24 5v23H8zM27 12v16h13z"/><path fill="#72cfbd" d="M5 31h38l-8 9H14z"/></svg>Harbor Supply</header>
+<h1>__TITLE__</h1><p id="subtitle"></p>
+<form hidden style="display:none"><select aria-label="Product"><option>Harbor coffee</option><option>Sailcloth tote</option><option>Brass compass</option></select><button>Place order</button></form>
+<p role="status"></p><ul></ul></main>
+<script>
+const desk=document.title==='Order Desk', form=document.querySelector('form'), list=document.querySelector('ul'), statusLine=document.querySelector('[role=status]')
+document.querySelector('#subtitle').textContent=desk?'Orders saved in MongoDB. Each new order goes to the dispatch team.':'Recent orders received over MQTT. Updates automatically.'
+if(desk){form.hidden=false;form.style.display='flex'}
+async function refresh(){
+  try{
+    const response=await fetch('/orders')
+    if(!response.ok) throw Error()
+    const rows=await response.json()
+    list.replaceChildren(...rows.map(order=>{
+      const li=document.createElement('li'), cell=document.createElement('div'), label=document.createElement('strong'), id=document.createElement('small'), state=document.createElement('span')
+      li.dataset.id=order.id;label.textContent=order.item;id.textContent='#'+order.id.slice(0,8)+' · '+new Date(order.time).toLocaleTimeString()
+      state.textContent=desk?(order.sent?'Published':'Saved only'):'Received'
+      cell.append(label,id);li.append(cell,state);return li
+    }))
+    if(!rows.length)list.textContent=desk?'No orders yet.':'Waiting for the first order…'
+  }catch{list.textContent='Cannot load orders. Check the service and its connections.'}
+}
+form.onsubmit=async e=>{
+  e.preventDefault();form.querySelector('button').disabled=true
+  try{
+    const response=await fetch('/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({item:form.querySelector('select').value})})
+    const data=await response.json()
+    statusLine.textContent=response.ok?'Order #'+data.id.slice(0,8)+' placed.':data.message||'Could not confirm the order.'
+  }catch{statusLine.textContent='Check the order list before retrying.'}
+  finally{form.querySelector('button').disabled=false;await refresh()}
+}
+refresh();if(!desk)setInterval(refresh,1500)
+</script></html>

@@ -74,7 +74,7 @@ public sealed class JobJournal(ArtifactPaths paths)
 }
 
 public sealed class JobExecutor(JobJournal journal, ImageOperations operations, ILogger<JobExecutor> logger,
-    VerificationGate? verificationGate = null) : BackgroundService
+    VerificationGate? verificationGate = null, PresetJobs? presets = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -95,9 +95,9 @@ public sealed class JobExecutor(JobJournal journal, ImageOperations operations, 
 
     internal async Task ExecuteJobAsync(string file, CancellationToken stoppingToken)
     {
-        var input = PortalJson.Decode<OperationInput>(await File.ReadAllTextAsync(file, stoppingToken));
         var directory = Path.GetDirectoryName(file)!;
-        var execution = input.OperationId.ToString("N");
+        var isPreset = Directory.GetParent(directory)?.Name == "preset-builds";
+        var execution = Path.GetFileName(directory);
         if (!await JobJournal.CreateOnceAsync(Path.Combine(directory, "started.json"),
                 PortalJson.Encode(DateTime.UtcNow), stoppingToken))
         {
@@ -120,12 +120,16 @@ public sealed class JobExecutor(JobJournal journal, ImageOperations operations, 
 
         try
         {
-            var output = await operations.ExecuteAsync(input, directory, ReportStageAsync, deadline.Token);
+            var request = await File.ReadAllTextAsync(file, deadline.Token);
+            var output = isPreset
+                ? await (presets ?? throw new InvalidOperationException("Preset builds are unavailable."))
+                    .ExecuteAsync(request, directory, ReportStageAsync, deadline.Token)
+                : await operations.ExecuteAsync(PortalJson.Decode<OperationInput>(request), directory, ReportStageAsync, deadline.Token);
             result = new RunnerReply(execution, "Succeeded", output, Stage: lastStage);
         }
         catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
         {
-            logger.LogWarning(exception, "Runner operation {Id} failed.", input.OperationId);
+            logger.LogWarning(exception, "Runner operation {Id} failed.", execution);
             await File.AppendAllTextAsync(Path.Combine(directory, "build.log"), exception.Message + Environment.NewLine, stoppingToken);
             result = new RunnerReply(execution, "Failed", Error: "The runner operation failed. See its build log.", Stage: lastStage);
         }

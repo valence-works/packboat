@@ -1,0 +1,61 @@
+{
+  "schema": "acs/application-requirements/pilot-1",
+  "application": "example/purchase-approval",
+  "planDigest": "sha256:d3b83dcff87269fcf3bab062b4e205a9a09457c20e36335076108da4ac9f52d4",
+  "mapping": {
+    "id": "trial.elsa/essentials-decisions-postgresql",
+    "revision": "2",
+    "sha256": "ebe9599b369ae55a6edc449dc1d737cca41bc1c297010e9ecf953486d16979d5"
+  },
+  "targets": [
+    {
+      "id": "server",
+      "platform": "linux/arm64",
+      "imageDigest": "sha256:42df308f49020a544d44069e8afdde91558a2fc700824e79c34e62b4583232c2"
+    }
+  ],
+  "connections": [
+    {
+      "id": "primary",
+      "type": "relational",
+      "provider": "postgresql",
+      "roles": [
+        "read-write"
+      ]
+    },
+    {
+      "id": "secondary",
+      "type": "relational",
+      "provider": "postgresql",
+      "roles": [
+        "read-write"
+      ]
+    }
+  ],
+  "requirements": [
+    {
+      "target": "server",
+      "consumer": "example/decisions",
+      "slot": "store",
+      "category": "persistence",
+      "type": "relational",
+      "provider": "postgresql",
+      "role": "read-write",
+      "connection": "secondary",
+      "source": "explicit",
+      "stage": "deployment"
+    },
+    {
+      "target": "server",
+      "consumer": "example/workflows",
+      "slot": "store",
+      "category": "persistence",
+      "type": "relational",
+      "provider": "postgresql",
+      "role": "read-write",
+      "connection": "primary",
+      "source": "default",
+      "stage": "deployment"
+    }
+  ]
+}

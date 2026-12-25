@@ -1,0 +1,29 @@
+{
+  "zone": "apps.packboat.test",
+  "platform": "linux/arm64",
+  "engine": "20.10.24+dfsg1",
+  "gateway": "caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0",
+  "pins": {
+    "cafe": "sha256:e8dd7b71a45ce67ac0ef50145e8e7ddb4b60a5aa157d6aaa8a9cdff145c36aa8",
+    "cycles": "sha256:c10adf94bd681cf02f247802a8a9d8eed9d17766b089b2037a69b4e34652d837",
+    "update": "sha256:80cae236283be969050d1b0b650a7ac9bea7ac9caeae55a3f16329ccf2ae1560"
+  },
+  "checks": [
+    "pairing",
+    "cross-workspace denial",
+    "source restriction",
+    "stale review",
+    "TLS and host isolation",
+    "secret file",
+    "unhealthy update",
+    "rollback",
+    "offline serving",
+    "Docker restart",
+    "agent recovery",
+    "disconnect",
+    "reconnect",
+    "selective removal"
+  ],
+  "publicDns": false,
+  "publicCertificates": false
+}

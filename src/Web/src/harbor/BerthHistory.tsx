@@ -54,6 +54,10 @@ function RecordDetails({ record }: { record: LaunchRecord }) {
       {source && <><dt>Source reference</dt><dd><code>{source.registry}/{source.repository}</code> · <code>{source.reference}</code></dd>
         <dt>Source digest</dt><dd><code>{source.sourceDigest}</code></dd><dt>Platform</dt><dd>{source.platform}</dd>
         <dt>Verification</dt><dd>{source.verification}</dd></>}
+      {source?.container?.volume && <><dt>Volume at review</dt><dd>{source.container.volume.name} · {source.container.volume.state} at {source.container.volume.mountPath}</dd></>}
+      {source?.container?.serviceName && <><dt>Service name</dt><dd><code>{source?.container.serviceName}</code></dd></>}
+      {source?.container?.dependency && <><dt>Connects to</dt><dd><code>{source?.container.dependency.name}</code></dd></>}
+      {source?.container && <><dt>Restart policy</dt><dd>{source.container.restart}</dd></>}
       {source?.template && <OrchardFacts binding={source.template} recorded/>}
       <dt>Reviewed image</dt><dd><code>{separator < 0 ? run.image : run.image.slice(0, separator)}</code></dd>
       {digest && <><dt>Digest</dt><dd><code>{digest}</code></dd></>}

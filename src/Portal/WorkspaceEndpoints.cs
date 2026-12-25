@@ -64,7 +64,7 @@ internal static class WorkspaceEndpoints
         return HttpMethods.IsGet(http.Request.Method) ? await next(context) : await OnboardingEndpoints.ValidateRequestAsync(context, next);
     }
 
-    private static async Task<IResult> ReadAsync(Guid org, PortalDb db, IConfiguration configuration, IHostEnvironment environment, CancellationToken ct)
+    private static async Task<IResult> ReadAsync(Guid org, PortalDb db, IConfiguration configuration, IHostEnvironment environment, LocalBerthClient runner, CancellationToken ct)
     {
         var resources = await db.Resources.AsNoTracking().Where(resource => resource.OrganizationId == org)
             .OrderBy(resource => resource.Name).ToListAsync(ct);
@@ -74,6 +74,8 @@ internal static class WorkspaceEndpoints
         {
             Resources = resources.Select(PublicResource), Projects = projects.Select(PublicProject),
             SuggestedBaseImage = Seed.BaseImage, StarterSettings = Seed.ShellSettings,
+            PublicDockerHub = runner.Enabled && OciSources.For(org, configuration["Workspace:DevelopmentRegistry"], configuration)
+                .Any(source => source is { Id: "docker-hub", Registry: "docker.io", Namespace.Length: 0 }),
             DevelopmentRegistry = environment.IsDevelopment() ? configuration["Workspace:DevelopmentRegistry"] : null
         });
     }

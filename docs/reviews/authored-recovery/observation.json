@@ -1,0 +1,29 @@
+{
+  "release": "localhost:5318/nuplane/22222222222242228222222222222221/22222222222242228222222222222222/applications@sha256:205e5d127ccf0f17b25ba0f403952e446ab7fb3a4caad880dc66519ecd4f9a71",
+  "image": "localhost:5318/nuplane/22222222222242228222222222222221/22222222222242228222222222222222/applications@sha256:6585dd2bbe5f64e0e6b3b60d08d4f266e3bad40988318fc0db4b1e8f4a80011c",
+  "alternate": {
+    "database": "staging_f5d2ed1a_alternate",
+    "writeLine": {
+      "version": "16B1I7zEsoC",
+      "artifact": "artifact-825be56fece1",
+      "execution": "739CB876349B363C620D05376895788CA644C493924AF9C6968E7B7FC60ABE93",
+      "status": "Completed",
+      "incidents": 0
+    },
+    "approval": {
+      "version": "16B1IKHZRpT",
+      "artifact": "artifact-a8617dc9d5df",
+      "execution": "0E72A9FADD4042B30FC7C2FE031E0C160EA77298313EE29AC3E568FEB605BE24",
+      "status": "Completed",
+      "incidents": 0
+    },
+    "asset": "decision-039dbd0cc4814fb5a422012f00c054e6",
+    "version": "version-2acd2f00b7504b13877d9bbdd432f46c",
+    "contentHash": "4d50ea39b9a201d5540a2ee094ced4bad90722290248ea879926e681ff238f70",
+    "input": 500,
+    "result": "Automatic"
+  },
+  "active": "staging_f5d2ed1a",
+  "development": "development_f5d2ed1a",
+  "isolated": true
+}

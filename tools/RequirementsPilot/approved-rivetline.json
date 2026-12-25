@@ -1,0 +1,16 @@
+{
+  "application": "example/purchase-approval",
+  "planDigest": "sha256:d5d3836816c926d05e51238257373d075124d9f4dc639f6446a8de1d3b5082f6",
+  "mapping": {
+    "id": "trial.elsa/studio-postgresql",
+    "revision": "1",
+    "sha256": "d1494889a7e4ea913d473ce716a4ac5f1e7e6a2823ae76ab82cb83ed749c0843"
+  },
+  "imageIndex": "sha256:6585dd2bbe5f64e0e6b3b60d08d4f266e3bad40988318fc0db4b1e8f4a80011c",
+  "imageDigest": "sha256:6585dd2bbe5f64e0e6b3b60d08d4f266e3bad40988318fc0db4b1e8f4a80011c",
+  "consumers": [
+    "example/decisions",
+    "example/workflows"
+  ],
+  "splitPlanDigest": "sha256:0803c226264cd6b0fcd312b28d29a5be24069980f0a0db4cda5eff72250c0a11"
+}

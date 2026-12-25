@@ -43,7 +43,8 @@ internal sealed partial class OciRegistry(IHttpClientFactory clients, ContainerR
         return new(http, endpoint, value);
     }
 
-    public async Task<OciArtifact?> ReviewAsync(Guid org, OciSource source, string repository, string reference, string platform, CancellationToken ct)
+    public async Task<OciArtifact?> ReviewAsync(Guid org, OciSource source, string repository, string reference, string platform, CancellationToken ct,
+        Action<JsonElement>? inspect = null)
     {
         var connection = await OpenAsync(org, source, repository, reference, ct);
         var manifest = await connection.ReadAsync(reference, ct);
@@ -69,6 +70,8 @@ internal sealed partial class OciRegistry(IHttpClientFactory clients, ContainerR
             throw new InvalidDataException("The selected artifact is not a runnable image.");
         using var config = await connection.ReadConfigAsync(descriptor.GetProperty("digest").GetString()!, clients.CreateClient(PublicClient), ct);
         if (!Matches(config.RootElement, platform)) throw new InvalidDataException("The image configuration is incompatible with the local Docker platform.");
+        if (config.RootElement.TryGetProperty("config", out var details) && details.ValueKind == JsonValueKind.Object)
+            inspect?.Invoke(details);
         return new(source.Id, source.Registry, repository, reference, sourceDigest, manifest.Digest, platform, "Unknown");
     }
 

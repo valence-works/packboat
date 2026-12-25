@@ -1,0 +1,36 @@
+{
+  "version": {
+    "id": "fbefacde-daea-4b7f-8b5e-085775779c37",
+    "version": 1
+  },
+  "images": [
+    {
+      "service": "orders-api",
+      "digest": "sha256:2fda9d66cd7c73df18f1dd2698bc56af28eef33e3ef9db91234b12063ffae6bc"
+    },
+    {
+      "service": "orders-worker",
+      "digest": "sha256:bcb479f69bd48ba6f1da96e3b690ebf076f4d00e656e19ce2359a5ccd5a20f0b"
+    },
+    {
+      "service": "rabbitmq",
+      "digest": "sha256:2e0c7e0a7aa98d888f244fafa90ceba4044ab382ee55a09c3b76fd407dca3453"
+    },
+    {
+      "service": "redis",
+      "digest": "sha256:2a379f2b21cde5726a79c0c484e6c329d2c2b68adaa3fc7c45d540ae9cec767e"
+    }
+  ],
+  "docker": {
+    "first": "a463ccc0-2b7e-4399-9f90-8462ec30f5f6",
+    "second": "54208630-f16d-4784-9dc0-e9e2f15c27be",
+    "cacheMissAfterRestart": true
+  },
+  "incompatibleBrokerRejected": true,
+  "kubernetes": {
+    "id": "6c15f9e2-a2f8-46bb-97e4-a13950cda675",
+    "next": "398d8db0-8483-4b68-875a-72db53fe3ba7",
+    "independentDatabase": true,
+    "cacheMissAfterRestart": true
+  }
+}

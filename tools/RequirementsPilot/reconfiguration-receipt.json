@@ -1,0 +1,168 @@
+{
+  "initial": {
+    "launch": "760fc414-eaf1-4f2e-9c9e-fb8378cd0e33",
+    "environment": "Development",
+    "environmentId": "96b2b33e-7b61-47f7-9fa1-3138b2cf31bd",
+    "placementId": "e5db19ec-1204-40bf-a8f5-737ce2816274",
+    "planDigest": "sha256:d3b83dcff87269fcf3bab062b4e205a9a09457c20e36335076108da4ac9f52d4",
+    "manifestSha256": "sha256:2fc512b05e5c7953673c833585271d2ad659e5f59c24b154ce3fa6f46f117dce",
+    "imageIndex": "sha256:13d0f447d02d6ef99ff6c17f329de39aaf2f5b3ddaec95fb30c26f735ae7691d",
+    "imageDigest": "sha256:42df308f49020a544d44069e8afdde91558a2fc700824e79c34e62b4583232c2",
+    "reviewDigest": "sha256:b820e11230479e4d221463bb423a0d6e4f1d2e437cdaa0263c2feee73d3ac19d",
+    "kind": "environment-default",
+    "connectionId": "2de1e6fc-e06c-4c21-9773-1ffd1f6384ec",
+    "resourceId": "17006a38-6c49-46e4-93c6-3c2312086fc1",
+    "connectionRevision": 1,
+    "logicalConnection": "primary",
+    "container": "9f17cb1776531f75d293022d753580099212c3a0bc05e08ef38098913a396955",
+    "secondary": {
+      "slot": "secondary-persistence",
+      "selection": {
+        "kind": "explicit",
+        "id": "9211c062-de06-4ac6-b8ff-a439620d253c",
+        "revision": 1
+      },
+      "connection": {
+        "id": "7a51ca15-c06a-409e-bd71-2caccca7f2a0",
+        "revision": 1,
+        "resourceId": "a2350c75-3dc1-4aea-9ae0-52b7a3ded56a",
+        "resourceRevision": 1,
+        "secretReference": {
+          "id": "adff6553-36e5-4bb4-91b4-e9470cb9f7b3",
+          "revision": "1"
+        }
+      }
+    },
+    "previous": null,
+    "consumers": [
+      "example/decisions",
+      "example/workflows"
+    ]
+  },
+  "before": {
+    "writeLine": {
+      "version": "167mkL7jkWN",
+      "artifact": "artifact-28cf5ca2bced",
+      "execution": "BC0F0FD606BAC93F3564F4422A4ED13D98A1016DA3AAA72FAAE126F65B49F07B",
+      "status": "Completed",
+      "incidents": 0
+    },
+    "approval": {
+      "version": "167mkYh4xth",
+      "artifact": "artifact-7147dcf2a442",
+      "execution": "23092C478278EB764AC83B46ADF70A56F8080E8E80161CA02A1BE5A0A4E40C20",
+      "status": "Completed",
+      "incidents": 0
+    },
+    "asset": "decision-3f43b738e0504caeb0ded34b6cc975c0",
+    "version": "version-d566a13e2da9443a9604b802500fe688",
+    "contentHash": "4d50ea39b9a201d5540a2ee094ced4bad90722290248ea879926e681ff238f70",
+    "input": 500,
+    "result": "Automatic",
+    "migrations": {
+      "Decisions": 1,
+      "WorkflowsDesign": 5,
+      "Runtime": 21,
+      "ActivitiesDesign": 2,
+      "PublishingSnapshotReview": 2
+    }
+  },
+  "rollback": {
+    "recovered": {
+      "container": "9f17cb1776531f75d293022d753580099212c3a0bc05e08ef38098913a396955",
+      "launch": "760fc414-eaf1-4f2e-9c9e-fb8378cd0e33",
+      "started": "2026-12-19T20:21:00.334155604Z",
+      "volume": "d2872df770c9c3efd206db556cd5c93c8e70fa56f77f923517a3889edcd77670",
+      "secondary": "7a51ca15-c06a-409e-bd71-2caccca7f2a0"
+    },
+    "candidate": "597d25f875f9c54de2b4d1ebdc5580fa09395e994e14c4fae156d165b91c6e33",
+    "imageDigest": "sha256:42df308f49020a544d44069e8afdde91558a2fc700824e79c34e62b4583232c2",
+    "reviewDigest": "sha256:4d7c7f29759cec7148be7ef3c68e48c9ccafc35ec4f0666ebaf1edc9c9f8e04a"
+  },
+  "changed": {
+    "launch": "14ee87e8-a67e-4e8f-a4dd-baefc2df4b38",
+    "environment": "Development",
+    "environmentId": "96b2b33e-7b61-47f7-9fa1-3138b2cf31bd",
+    "placementId": "e5db19ec-1204-40bf-a8f5-737ce2816274",
+    "planDigest": "sha256:d3b83dcff87269fcf3bab062b4e205a9a09457c20e36335076108da4ac9f52d4",
+    "manifestSha256": "sha256:2fc512b05e5c7953673c833585271d2ad659e5f59c24b154ce3fa6f46f117dce",
+    "imageIndex": "sha256:13d0f447d02d6ef99ff6c17f329de39aaf2f5b3ddaec95fb30c26f735ae7691d",
+    "imageDigest": "sha256:42df308f49020a544d44069e8afdde91558a2fc700824e79c34e62b4583232c2",
+    "reviewDigest": "sha256:60c1c9d084c8434be0e221bd8fecf69aee7eec233cebceb7e3954ff8c8eb5ce9",
+    "kind": "environment-default",
+    "connectionId": "2de1e6fc-e06c-4c21-9773-1ffd1f6384ec",
+    "resourceId": "17006a38-6c49-46e4-93c6-3c2312086fc1",
+    "connectionRevision": 1,
+    "logicalConnection": "primary",
+    "container": "785d1cc6cd8d0edd0654983ac6977c86090666dc01baebc542a26414f5dca4b7",
+    "secondary": {
+      "slot": "secondary-persistence",
+      "selection": {
+        "kind": "explicit",
+        "id": "9211c062-de06-4ac6-b8ff-a439620d253c",
+        "revision": 5
+      },
+      "connection": {
+        "id": "90941cdc-6eca-478d-975c-c721edc44bc5",
+        "revision": 1,
+        "resourceId": "2bd36bcc-22fe-4ff2-98b4-832ecfa7f6a7",
+        "resourceRevision": 1,
+        "secretReference": {
+          "id": "adff6553-36e5-4bb4-91b4-e9470cb9f7b3",
+          "revision": "1"
+        }
+      }
+    },
+    "previous": {
+      "container": "9f17cb1776531f75d293022d753580099212c3a0bc05e08ef38098913a396955",
+      "launch": "760fc414-eaf1-4f2e-9c9e-fb8378cd0e33",
+      "started": "2026-12-19T20:21:00.334155604Z",
+      "volume": "d2872df770c9c3efd206db556cd5c93c8e70fa56f77f923517a3889edcd77670",
+      "secondary": "7a51ca15-c06a-409e-bd71-2caccca7f2a0"
+    },
+    "consumers": [
+      "example/decisions",
+      "example/workflows"
+    ]
+  },
+  "after": {
+    "writeLine": {
+      "version": "167mnM3IVsv",
+      "artifact": "artifact-e3ca9aed3d5b",
+      "execution": "30D425CAEE4A2DA70419068A0AA1A51A74ED60222482914ABF52CACAE8C42DE5",
+      "status": "Completed",
+      "incidents": 0
+    },
+    "approval": {
+      "version": "167mnRityyz",
+      "artifact": "artifact-dbec8ad81cb1",
+      "execution": "BF3C0CD4A7EE63D4B55C3BA0C7BFA6F8815FF5019D328398556585FF5AC15002",
+      "status": "Completed",
+      "incidents": 0
+    },
+    "asset": "decision-319c4045b7b84853ba123c7ed014cbbf",
+    "version": "version-1e4ca7de01314871a8f314ff93ea2c53",
+    "contentHash": "4d50ea39b9a201d5540a2ee094ced4bad90722290248ea879926e681ff238f70",
+    "input": 500,
+    "result": "Automatic"
+  },
+  "primary": "development_approval",
+  "decisions": [
+    "decisions_current",
+    "decisions_next"
+  ],
+  "restartedReadback": true,
+  "unavailableDatabaseObserved": true,
+  "recoveredReadback": true,
+  "staleReviewKeptRunning": true,
+  "workflowExecutionsOnPrimary": 4,
+  "newDecisionOnlyOnNext": true,
+  "refused": [
+    "stale-secondary",
+    "stale-access-revision",
+    "changed-primary",
+    "missing-explicit",
+    "pre-recovery",
+    "superseded"
+  ]
+}

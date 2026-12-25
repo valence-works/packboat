@@ -1,0 +1,62 @@
+{
+  "buildId": "bcdd69d5-acee-4c49-9a9a-d23dc5fcabf1",
+  "preset": "trial.elsa/essentials",
+  "capabilities": [
+    "example/purchase-approval"
+  ],
+  "release": "localhost:5318/nuplane/22222222222242228222222222222221/22222222222242228222222222222222/applications@sha256:4273b2a749e898c788f6e967f70a38274dc94bb571ec830d6b2e24f503d69346",
+  "image": "localhost:5318/nuplane/22222222222242228222222222222221/22222222222242228222222222222222/applications@sha256:6585dd2bbe5f64e0e6b3b60d08d4f266e3bad40988318fc0db4b1e8f4a80011c",
+  "evidence": {
+    "plan.json": "sha256:fe17db5e54c2eb90dfc5dcaa4be67769440c2b1ba7c010d16e48845d05cd73ef",
+    "distribution.lock.json": "sha256:cc4db42e9591be551cae31715b12e90ad6f6398fb21ba5341e86579a2f255160",
+    "build-receipt.json": "sha256:964f13b4cc99a39ce9bc92e187b9f8dd73c2a5ab353296d629e85c9c482f1dd9",
+    "application-requirements.json": "sha256:5a0fcf1ce4e8086f608672c3cdae4aa95c67ddc79e22624a2d50fdca6f15abd9"
+  },
+  "isolatedAfterRestarts": true,
+  "environments": {
+    "Development": {
+      "database": "development_bcdd69d5",
+      "writeLine": {
+        "version": "16AnNTfg5qF",
+        "artifact": "artifact-1db818b1f9e2",
+        "execution": "F9FD30485C580C90356915B86DBED5DAD996F2862B3B216F575CA1E47B4B385B",
+        "status": "Completed",
+        "incidents": 0
+      },
+      "approval": {
+        "version": "16AnNjSPSve",
+        "artifact": "artifact-461778b5c554",
+        "execution": "3BDE329705174B6EC1C2FFF2F2DE8AD63C57A1E515218B3CF96497697E05B9D4",
+        "status": "Completed",
+        "incidents": 0
+      },
+      "asset": "decision-326ec24e6fb7442791386c2d553323c9",
+      "version": "version-ace843abb6574446a36a7ee4d0caec56",
+      "contentHash": "4d50ea39b9a201d5540a2ee094ced4bad90722290248ea879926e681ff238f70",
+      "input": 500,
+      "result": "Automatic"
+    },
+    "Staging": {
+      "database": "staging_bcdd69d5",
+      "writeLine": {
+        "version": "16AnNubAGX5",
+        "artifact": "artifact-d285a2d56dd3",
+        "execution": "EBE10607E607D8F0692955FFB1D166E5E7323308F9007FC5FD50C4558BD1EC1E",
+        "status": "Completed",
+        "incidents": 0
+      },
+      "approval": {
+        "version": "16AnOARM1R0",
+        "artifact": "artifact-5a3cf5594afc",
+        "execution": "12C4D816432FC619CF633CDBA228EC308523BBD11F29E2CAD353E8D37215048F",
+        "status": "Completed",
+        "incidents": 0
+      },
+      "asset": "decision-15fd7d5b81bb4301a2e7027e300106dd",
+      "version": "version-e213f97e6ffe4192ba3fcd727c66d88b",
+      "contentHash": "4d50ea39b9a201d5540a2ee094ced4bad90722290248ea879926e681ff238f70",
+      "input": 500,
+      "result": "Automatic"
+    }
+  }
+}

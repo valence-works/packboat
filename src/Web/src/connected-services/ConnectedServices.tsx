@@ -11,7 +11,7 @@ import { IncidentAssessment, Severity, type ImpactEvent, type RunImpact, type Se
 import './connected-services.css'
 
 const services = {
-  orchard: { name: 'Orchard Core', role: 'CMS application', icon: 'project', art: 'workshop', lot: 'workshop' },
+  orchard: { name: 'Orchard Core', role: 'CMS application', icon: 'deployment', art: 'workshop', lot: 'workshop' },
   postgres: { name: 'PostgreSQL', role: 'Application database', icon: 'database', art: 'archive', lot: 'secondWorkshop' },
   kuma: { name: 'Uptime Kuma', role: 'HTTP monitor', icon: 'endpoint', art: 'runner', lot: 'yard' },
 } as const
@@ -71,12 +71,12 @@ function Harbor({ selected, select, event }: SelectionProps) {
   </section>
 }
 
-function ServiceButton({ id, selected, select, detail, event, failureCue, buttonRef }: SelectionProps & {
-  id: Service; detail?: string; failureCue?: boolean; buttonRef?: Ref<HTMLButtonElement>
+function ServiceButton({ id, selected, select, detail, event, failureCue, buttonRef, iconSize = 56 }: SelectionProps & {
+  id: Service; detail?: string; failureCue?: boolean; buttonRef?: Ref<HTMLButtonElement>; iconSize?: number
 }) {
   const service = services[id]
   return <button type="button" ref={buttonRef} className="cs-service" aria-label={service.name} aria-description={event.services[id].severity + '. ' + event.services[id].detail} aria-pressed={selected === id} onClick={() => select(id)}>
-    <span className="cs-service-art"><EntityIcon kind={service.icon} size={38}/>
+    <span className="cs-service-art"><EntityIcon kind={service.icon} size={iconSize}/>
       {failureCue && <HealthSignal kind="fire"/>}</span><span className="cs-service-label"><strong>{service.name}</strong><small>{detail ?? service.role}</small></span><Severity value={event.services[id].severity}/>
   </button>
 }
@@ -86,7 +86,7 @@ function Workbench({ run, total, ...selection }: SelectionProps & { run: Run; to
     kuma: total + ' recorded heartbeats' }
   return <section aria-label="Recorded service inventory" className="pb-panel cs-inventory"><h2>Service inventory</h2>
     <p>Inspect the original and replacement containers and the data each service retained.</p>
-    <div className="cs-services">{keys.map(id => <ServiceButton key={id} id={id} detail={notes[id]} {...selection}/>)}</div>
+    <div className="cs-services">{keys.map(id => <ServiceButton key={id} id={id} detail={notes[id]} iconSize={38} {...selection}/>)}</div>
   </section>
 }
 

@@ -1,0 +1,100 @@
+{
+  "stock": {
+    "job": "2b375de448f243e7ba1fbadd1d58db64",
+    "builder": "1.0.0+0c251edf3e4ff1825e05666535254152a0d40ca0",
+    "lock": "sha256:2b4cd22cd2c031ec4d8be2c0783b7aa2cc024d1d4a502926f64da8f7c3f798b1",
+    "intent": {
+      "schema": "keelchart/pilot-1",
+      "catalog": {
+        "id": "example.scheduling",
+        "revision": "1.0.0",
+        "sha256": "a98c1631ec10a755f8df076dc7eb0d52fbc00753f43d039561bec0877faf89ca"
+      },
+      "preset": {
+        "id": "pilot.elsa/core",
+        "revision": "02d9d48e1302bd0b5e5e4b37250c4288d2428c31",
+        "sha256": "b9e601e22d61f91771cc43726aeca9e40e9072a075801cab4dcbaced6f64e942"
+      },
+      "mappings": {
+        "id": "pilot.elsa/core-scheduling",
+        "revision": "1",
+        "sha256": "aafbf39ab88ad5c2ae15acbd3bc289c463a2aae7bfb379110513a2b176406341"
+      },
+      "inventory": {
+        "id": "pilot.elsa/manifests",
+        "revision": "02d9d48e1302bd0b5e5e4b37250c4288d2428c31",
+        "sha256": "e45de4b79af8d6829c338771fd3ced47fbfb957f7867659f5264945a701a18a0"
+      },
+      "capabilities": [],
+      "enable": [],
+      "remove": [],
+      "settings": []
+    },
+    "targets": [
+      {
+        "id": "server",
+        "features": 45,
+        "packages": 157,
+        "manifest": "sha256:125d82d88b4bb05853900d9ed4871e8403d8d87a3ba2c6dd7dd67d86cd5be859",
+        "archiveSha256": "sha256:a39623dd5f8ae583f550418ace557ddce75736580c844c90ded7545eafd82d2f"
+      },
+      {
+        "id": "studio",
+        "features": 8,
+        "packages": 2,
+        "manifest": "sha256:60d7a87bfc96d1537d04002d4c528461bdeca5a3e8875919fd1e394b16d600dc",
+        "archiveSha256": "sha256:dc93f81dada5b99f92257567422f65a200cb60230a276405356cd0d3eb1fb086"
+      }
+    ]
+  },
+  "scheduled": {
+    "job": "bdbbc9df997446f7adb1fb261c96cdca",
+    "builder": "1.0.0+0c251edf3e4ff1825e05666535254152a0d40ca0",
+    "lock": "sha256:7bb491184ce7a062301606fb4d5cec22df8c8555038b361870943a78b8db8dd7",
+    "intent": {
+      "schema": "keelchart/pilot-1",
+      "catalog": {
+        "id": "example.scheduling",
+        "revision": "1.0.0",
+        "sha256": "a98c1631ec10a755f8df076dc7eb0d52fbc00753f43d039561bec0877faf89ca"
+      },
+      "preset": {
+        "id": "pilot.elsa/core",
+        "revision": "02d9d48e1302bd0b5e5e4b37250c4288d2428c31",
+        "sha256": "b9e601e22d61f91771cc43726aeca9e40e9072a075801cab4dcbaced6f64e942"
+      },
+      "mappings": {
+        "id": "pilot.elsa/core-scheduling",
+        "revision": "1",
+        "sha256": "aafbf39ab88ad5c2ae15acbd3bc289c463a2aae7bfb379110513a2b176406341"
+      },
+      "inventory": {
+        "id": "pilot.elsa/manifests",
+        "revision": "02d9d48e1302bd0b5e5e4b37250c4288d2428c31",
+        "sha256": "e45de4b79af8d6829c338771fd3ced47fbfb957f7867659f5264945a701a18a0"
+      },
+      "capabilities": [
+        "example.scheduling/run-on-schedule"
+      ],
+      "enable": [],
+      "remove": [],
+      "settings": []
+    },
+    "targets": [
+      {
+        "id": "server",
+        "features": 53,
+        "packages": 158,
+        "manifest": "sha256:1433a75cbb6b4b1dc69cf156f2e0f70eed39f168d9915bd93f412d72881e71d3",
+        "archiveSha256": "sha256:8bafcc8b8666d01a19325f152c8e9f145c421742e0a910014bb6f36b4bb489e9"
+      },
+      {
+        "id": "studio",
+        "features": 8,
+        "packages": 2,
+        "manifest": "sha256:60d7a87bfc96d1537d04002d4c528461bdeca5a3e8875919fd1e394b16d600dc",
+        "archiveSha256": "sha256:cb6ab5ccd227cdf89694eba9b087dc7a67c98aff81ffaef4bb7f0cf9a3be0bfb"
+      }
+    ]
+  }
+}

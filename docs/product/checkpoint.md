@@ -1,5 +1,35 @@
 # Implementation checkpoint
 
+## Bring your own server · dedicated Linux pilot
+
+Local revision `4d2c078` on `codex/packboat-consolidation` follows `1c01488`. **Environments → Web server** pairs an operator-owned Docker host using an outbound agent. **Applications → Web server** reviews a saved single-service version for an HTTPS subdomain. One workspace can use one server, one DNS zone and one operator-approved image repository or namespace. Docker and Caddy serve the sites independently of Packboat.
+
+The [operator guide and signed-in checks](../reviews/application-composer/bring-your-own-server.md) and [local receipt](../reviews/application-composer/server-result.json) cover two HTTPS apps, enrollment, review invalidation, secrets, failed updates, rollback, offline serving, restart, reconnect and selective removal. Public DNS and certificates, private registry pulls on the host and customer applications still require an explicitly approved live pilot. The next step is a read-only review of the proposed host, image requirements, network and rollback plan with the operator. No remote host access, publication, staging or release change.
+
+## Web application hosting · local Docker pilot
+
+On local branch `codex/packboat-consolidation`, product commit `fdbd438` follows `e056afe`. In **Applications → Operate**, deployment managers can give independent applications HTTPS subdomains on one loopback listener. They can review a switch to an already running replacement, roll back, release the previous deployment and disconnect. Other services stay off the gateway.
+
+The [walkthrough and signed-in checks](../reviews/application-composer/web-hosting.md) cover real TLS on macOS, two applications, a failed replacement, stale review, restart, rollback and independent removal. [Image digests and results](../reviews/application-composer/web-result.json) accompany the screenshots. The separate Docker Orders journey also passed. This is a local pilot with a private issuer. Public domains, remote server onboarding, Kubernetes ingress and staging remain outside this check. No issue, PR or release was created.
+
+## Service gallery and Orders · local pilot
+
+[Try the gallery and inspect the local evidence](../reviews/application-composer/service-gallery.md). Product revision `35e401e` adds a searchable gallery to Design and the existing composer. Operator profiles expand into ordinary saved services, settings and connections. Deployment credentials stay outside the version. The local sample includes an ASP.NET Core API and worker, a managed PostgreSQL resource, a RabbitMQ broker and a Redis cache.
+
+One saved Orders version processed real orders independently on Docker and local Kubernetes. The checks cover incompatible wiring, database reads after cache loss, and processing a new order after restart. The operator supplied the namespace database. Public routing, domain automation, a vendor marketplace and production operations remain separate. No publishing or staging changes.
+
+## Design, Deploy and Operate · local Applications pilot
+
+[Try the three tasks and review the local checks](../reviews/application-composer/tasks.md#try-it-locally). Product commit `a13c912` separates the Applications home into three bookmarkable views. Design opens the composer and saved versions. Deploy asks for a destination and outstanding inputs for an exact version, with direct image and ACS import paths. Operate lists deployments by target and health, links back to their source versions and keeps imported placements accessible. The workspace menu collapses on small Applications screens.
+
+The saved design, deployment review, target adapters and lifecycle actions keep their existing contracts. The combined editor remains available. The separate Deployments page still handles placement receipts and advanced standalone operations. This is local work with no publication or cloud rollout.
+
+## Application inputs and task navigation · local pilot
+
+[Walkthrough, screenshots and verification](../reviews/application-composer/metadata.md). Local product commit `368f8ef` combines the application pilot with the Rivetline runner and CShells profile work from `e660185`. Applications now groups the first actions under Design, Deploy and Operate. The ACS importer and independent image catalog use the same input summary. The selected requirements file and each image description keep their own identity. Owners can describe typed settings on an existing image, reset overrides and supply secrets at deployment.
+
+The signed-in SQLite checks exercised the shared PostgreSQL import in two isolated Docker environments, a manual and described relay, MongoDB and two MQTT providers. The split assignment was inspected in the browser and reconfigured with the headless pilot. Harbor Supply ran from one version on Docker and disposable Kubernetes. The ACS path still uses authorized placements and the existing pilot adapter. The canvas remains the entry point for authoring reusable image compositions. No cloud rollout or release is included.
+
 ## Rivetline runner · [#123](https://github.com/valence-works/packboat/issues/123)
 
 [Decision 0008](decisions/0008-rivetline-runner.md) replaces the image builder and starts with fresh pre-release application data. The runner now prepares and replays a Rivetline lock, checks the running image without network access and saves the verified archive for publication.
@@ -17,6 +47,186 @@ The portal, native witness and cross-host checks use CShells 0.0.36. On local Li
 When package metadata identifies a runtime input, the existing draft cleanup removes its value. If another setting in that shell still references the value, the developer supplies a non-sensitive replacement in the same notice before saving. Keep the references and unrelated inputs intact. Until repair, keep the draft in memory and clear any unsafe tab copy. The browser check must cover both the automatic save and explicit cleanup, including recovery after reload.
 
 The signed-in SQLite profile check covered missing values, typed overrides, required and optional dependencies, runtime-only draft cleanup and unchanged build inputs. The published Jint 4.0.24-preview plan also built and verified on the stock image. Separately, the [native witness](../../tests/profile-settings-native/shells.json) bound a named depth of 42 in the explicit-null and reset shells and evaluated JavaScript to 42 in all three shells. [Reproduction steps](../reviews/profile-settings/README.md#reproduce-the-checks)
+
+## Private Kubernetes readiness · local qualification
+
+[Open the operator guide, walkthrough, screenshots and receipt](../reviews/application-composer/managed-kubernetes.md). Product `761de81` adds opt-in managed mode to the existing runner. Deployment managers review namespace access, isolation, image delivery, database assignment and resource limits. They confirm continuous operation when it changes the saved restart behavior. Docker and the default standalone Pod path remain available.
+
+SQLite run `sqlite-FnBAoy` deployed the same Harbor Supply v1 on Docker and a disposable kind cluster, with three authenticated workload pulls and no workload preload. The replacement Order Desk Pod read the first order and published a second one over MQTT. Redeployment retained both orders. Removing either target preserved the other. The standalone relay regression passed in `sqlite-ctJSpF` and the original standalone Harbor Supply journey passed in `sqlite-3vNBpA`. The [remaining AKS checks](../reviews/application-composer/managed-kubernetes.md#first-aks-check-after-approval) include live identity, registry access, admission and network enforcement. No live deployment, publication outside the local fixture or provisioning was performed.
+
+## Compose once, deploy anywhere · local Docker and Kubernetes
+
+[Try Harbor Supply, compare the reviews and inspect the receipt](../reviews/application-composer/harbor-supply.md). Product `6be27e7` keeps one saved diagram and checks the same catalog requirements on both targets. A Kubernetes review names the namespace, internal addresses and operator-provided database access. Changing the catalog invalidates an earlier approval.
+
+The local SQLite run `sqlite-8MQxLc` used the same saved version and three workload digests on Docker and a disposable kind namespace. Both accepted real MongoDB writes and delivered the matching MQTT messages. The test removed the deployments independently and recovered the namespace order on redeployment. The Docker composer and guided-composer regressions passed. The preview uses local port forwards and test data. Cloud deployment, provisioning and release holds are unchanged.
+
+## Image catalog and visual connections · local Docker
+
+[Try Harbor Supply and see the evidence](../reviews/application-composer/catalog.md). At `ced024e`, owners can inspect authorized images, describe inputs and offers, and import or export local descriptions. Authors can add images and wire compatible endpoints by dragging, clicking or using the keyboard. In a saved, reopened and reviewed deployment, Order Desk persisted a new order in MongoDB and Dispatch Board received the same order over MQTT. The workspace catalog remains opt-in. The pilot changes no Kubernetes, cloud, publication, staging or Elsa GA decisions.
+
+## Guided application composition · local Docker
+
+[Guide, screenshots and focused checks](../reviews/application-composer/intelligent.md). On the local multi-target branch based on `fb21d75`, choosing or inspecting an image with an approved description reveals its required provider. The canvas explains compatibility and supplies ordinary connections for review. The Docker target checks those connections again against the resolved images. Harbor Notes used a scoped MongoDB database. Orders and Shipping shared Mosquitto or EMQX for live and retained delivery. Unknown images retain manual configuration. The optional workspace catalog is a local experiment. No external publication, staging, release or Elsa 4 GA changes.
+
+## Saved applications on Docker and Kubernetes · local pilot
+
+[Open the guide, screenshots and receipts](../reviews/application-composer/kubernetes-databases.md). A deployment manager can select a namespace-approved database on the application diagram. The saved version stays portable. Deployment review shows access and ownership. Only the runner accesses the configured namespace. The operator owns the database, actual permissions and immutable credential references.
+
+The local runs used macOS 27.0.1 arm64, Docker 29.8.2, Linux arm64, kind 0.30.0 and Kubernetes 1.33.4. The SQLite database pilot at `8889c76` and the SQL Server database pilot at `ef794eb` ran Harbor Notes, Reporting and Customer Portal on the same saved versions and image digests across targets. Each used a separate local MongoDB instance per target. The reader saw the writer’s notes and could not write. The third application kept its own data. A replacement missing its Secret failed, the original survived a runner restart, and a reviewed replacement using a second endpoint read the same data. The test refused stale approvals and kept the operator’s resources intact during application removal. The separate relay and quick composer checks passed at `cb4a11a`.
+
+Use side-by-side replacement only for applications that allow concurrent versions. The coordinated settings, secret and endpoint rollout workflow remains Docker-only. The namespace pilot does not provision storage, switch external traffic or rotate database accounts. Full-suite and independent review remain outside this local qualification. The existing preview is on its original revision. No live deployment, publication or release changes. Keep #64 open and staging on hold. Elsa 4 GA remains independent.
+
+## Reviewed rollout recovery · local Docker
+
+The [recovery walkthrough and evidence](../reviews/application-composer/rollout-recovery.md) cover product `4cef834` and the corrected combined test at `73b1505`. Any current workspace owner can review the actual services and approve recovery. A change of approver stops further work until a fresh review. The previous credential cannot be restarted after its owner reports revocation.
+
+SQLite and SQL Server each passed the saved-version, named environment, shared setting, protected rotation, interrupted recovery and combined three-application journeys. Harbor Notes and Reporting kept their roles after a failed second replacement, recovery, retry and endpoint change. Customer Portal retained its override and its container. The SQLite quick path also passed from one image to three services and back through removal. These results cover the local Docker target. Existing deployments and release holds are unchanged.
+
+## Shared database connections · local Docker
+
+Local product revision `f7a667a` adds **Resources → Shared connection** for a named Docker environment. One review changes the private endpoint for Harbor Notes and Reporting on the same MongoDB server. Each application retains its database allocation, scoped account, role and image digest. Customer Portal keeps its override and its running container. [Decision 0014](decisions/0014-shared-connection-endpoints.md) describes the limits on verified aliases and automatic replacement.
+
+The [operator guide and evidence](../reviews/application-composer/shared-connections.md) cover real MongoDB reads and writes with both portal stores. The SQLite follow-up at `b3831e7` revoked Reporting’s grant after review. Packboat rejected the stale switch before changing any service. The stateless Kubernetes check ran independently on a disposable cluster.
+
+A current workspace owner can now [review recovery](decisions/0015-rollout-recovery.md). Kubernetes shared configuration and managed database storage remain separate. The existing preview and deployments are unchanged. Staging and publication stay on hold, issue #64 stays open and Elsa GA remains independent.
+
+## Owner-reported credential revocation · local Docker
+
+Local product revision `1823fcc` adds **Shared secrets → Report revocation at issuer**. Packboat blocks new delivery and rollback, flags affected services, leaves running containers in place and disables automatic restart. Failed or interrupted replacements never restart a reported version. An approved replacement preserves the pin policy. The [recovery evidence](../reviews/application-composer/protected-secrets.md#recover-after-revocation-at-the-issuer) includes the signed-in SQLite and SQL Server tests, a narrow-screen review and the separate stateless Kubernetes regression.
+
+## Protected secret grants and routine rotation · local Docker
+
+On local product revision `1708ed4`, **Applications → Shared secrets** lets a workspace owner grant a named secret to one saved version, service, input and environment. A deployment manager can select Follow or Pin on the saved version without reading the value in Packboat. [Decision 0013](decisions/0013-protected-secret-grants.md) covers reviewed rotations for the same recipient. A new application version requires a fresh grant.
+
+The [signed-in evidence and operator guide](../reviews/application-composer/protected-secrets.md) cover authentication, role boundaries, stale approvals, pinning and recovery while the old credential remains valid. The local Docker, MongoDB and isolated Kubernetes regressions ran separately. The existing preview and its deployments remain unchanged.
+
+## Named Docker environments and reviewed settings
+
+On local product revision `ad7790a`, a workspace owner can deploy the same saved application to isolated named Docker environments, open **Applications → Shared settings**, and change an ordinary value across opted-in services. Follow, Pin, Override and Reset keep the saved application immutable. The [signed-in evidence](../reviews/application-composer/environments.md) covers SQLite and SQL Server, real Docker responses, separate networks and volumes, stale approval, failed readiness, recovery after interruption and a fresh isolated Kubernetes regression with SQLite. Kubernetes shared settings remain open.
+
+## Read-only access for a saved application · local Docker
+
+On local product revision `209be0d`, a workspace owner can open **Resources → Grant read-only access** and choose the exact saved version, service and database requirement. Open that version in **Applications** and choose **Use existing allocation** when assigning the server. [Decision 0011](decisions/0011-allocation-grants.md) allows redeploying that version with a new account. A newer version requires another grant. Private databases remain the default.
+
+The [signed-in MongoDB proof](../reviews/workspace-resources/README.md#results-on-local-docker) passed with both Packboat stores. Reporting read Harbor Notes data, MongoDB denied its write and Customer Portal used a private database. Revocation cut off the running reader's access. Removing either application first kept the other working. The final unbind retained two records and zero scoped users.
+
+## Stable database allocations · local Docker
+
+Product revision `90f79f0` preserves the [identity of a database](allocations.md) across credential rotation and can reopen existing receipts without rewriting them. **Applications → Connection → Database** and **Resources** show the allocation ID in the details. Ambiguous or missing ownership blocks changes and removal. The [local evidence](../reviews/workspace-resources/README.md#allocation-identity) covers SQLite and SQL Server, real MongoDB data, isolation, credential rotation and recovery. No change was applied to the existing preview.
+
+## Kubernetes in the local runner
+
+Local implementation and first cluster evidence are in `8818b50`. A [fresh cluster check with SQL Server](../reviews/application-composer/kubernetes-sqlserver.json) passed on `90f79f0` after the allocation changes. The [stateless regression with SQLite](../reviews/workspace-resources/grants-kubernetes-regression.json) passed again on `209be0d` after read-only grants were added on Docker.
+
+With the optional [namespace-scoped runner module](decisions/0010-kubernetes-runner.md), open a saved stateless version, select the target and review both deployments under **Applications**. The [signed-in local proof](../reviews/application-composer/kubernetes.md) ran the same version and digest on Docker and a disposable kind cluster, verified a peer read and scoped secret, rejected stale and replayed reviews, cleaned up a partial failure after a runner restart, and preserved the original Docker deployment. Database grants, storage and configuration rollouts on Kubernetes remain open.
+
+## Saved Harbor Notes with MongoDB · Docker
+
+The [signed-in test](../../tests/saved-resource.mjs) on local product revision `e9b48f5` closed the gap between the saved-version check and the original MongoDB pilot. Local commit `92bed1e` records the [review](../reviews/workspace-resources/saved-resource-review.png) and [redacted runtime evidence](../reviews/workspace-resources/saved-resource.json). These checks stay distinct from Kubernetes qualification and the independent PostgreSQL work.
+
+## Saved application versions · local Docker
+
+On the consolidated local baseline `0a40490`, **Applications → Save version** records an immutable application design. Open any version, supply secrets, select storage and assign a database server at deployment. Saving edits leaves existing deployments alone. [Decision 0009](decisions/0009-application-definitions.md) records the boundary between the editor, portable inputs and deployment. The [walkthrough and signed-in checks](../reviews/application-composer/versions.md) cover Docker deployments with both SQLite and SQL Server as Packboat stores, as well as the limits of the database authoring test.
+
+This work remains local and independent of Elsa GA. Local Docker is the default target. Importing Score workloads or ACS bundles into the editor remains future work.
+
+## Multi-target preparation · local Docker baseline
+
+The local merge `d21c77e` joins the Docker composer and workspace resources (`388976d`) with the project setup handoff (`5284f23`). The [target selector](../../src/Portal/ContainerApplicationEndpoints.cs) now rejects repeated targets before dispatch. Existing requests without a target still select Local Docker. The [signed-in check](../../tests/application-composer.mjs) verifies that an ambiguous or unknown target cannot start a service with a valid approval.
+
+The [local verification record](../reviews/application-composer/README.md#multi-target-baseline) distinguishes the tests repeated on this branch from the earlier MongoDB pilot. The subsequent saved application work builds on this baseline.
+
+## Workspace resources and scoped bindings · local Docker
+
+**Workbench → Resources** lists workspace and dedicated database servers, their consumers and removal impact. **Applications → Compose application → Add resource** creates a scoped connection for a new service. Existing standalone deployments keep their original ownership. [Local walkthrough and evidence](../reviews/workspace-resources/README.md) cover two independent applications on one server, database isolation, outage recovery, reviewed reconfiguration using the same image, failed readiness, runner interruption and independent removal. See the [interaction sketch](workspace-resources.md) and [browser test](../../tests/workspace-resources.mjs). This is a local pilot, independent of hosted delivery and Elsa GA.
+
+## Application composer · local Docker
+
+**Workbench → Applications** opens a single-image deployment or a multi-service canvas. Both save the same application model. Add new services without replacing existing launches, connect providers by workspace DNS, and inspect ownership, shared use, status and HTTP checks. [Review the local tests and limits](../reviews/application-composer/README.md). [The separate Score experiment](../../samples/score/README.md) connects two unchanged images using an independently supplied MongoDB provisioner. Packboat does not execute uploaded provisioners. This work runs on an existing local Docker target and is independent of Elsa GA.
+
+## Applications on local Docker
+
+On Packboat base `5791b32`, **Workbench → Applications** groups an existing connected pair or deploys Harbor Notes with a new or shared MongoDB service. Select either container or the connection to inspect it. Application ownership determines what removal can change. Ungroup preserves all services. See the [local review and browser evidence](../reviews/container-applications/README.md). This owner-requested pilot is separate from project releases and Elsa GA.
+
+## Concurrent local container services
+
+Packboat now runs multiple named registry images in a workspace with separate receipts, controls and histories. **Connect to** supplies the selected service name through an environment variable. The [signed-in MongoDB and Harbor Notes pilot](../reviews/container-services/README.md) verified a saved note, independent restarts, outage recovery, stale review rejection and selective removal. The original standalone slot remains available. This is a local Docker pilot independent of hosted delivery and Elsa GA.
+
+## Public Docker Hub and generic containers · local pilot
+
+On base `370eeb0`, owners and authorized builders can review a public Docker Hub image and deploy it locally with an optional loopback HTTP or TCP endpoint, named volume, variables, secrets, user and restart policy. The [signed-in proof](../reviews/docker-hub/README.md) covers the existing HTTP path, MongoDB authentication and recovery of stored data after container replacement on ARM64. The preview keeps the existing single organization slot. [Decision 0008](decisions/0008-image-build-providers.md) keeps this path independent of image assembly. No hosted deployment, publication or Elsa GA dependency.
+
+## Cel-shaded harbor · local review
+
+On Packboat base `65fb1c1`, the owner selected a cel-shaded update to the [original art direction](https://github.com/valence-works/packboat/issues/17). The shared library now draws scalable icons, scenery and incident signals. The [local review](../reviews/cel-shaded-harbor/README.md) includes actual-size artwork, desktop and narrow screenshots and the signed-in SQLite replay. Recorded severity still follows [decision 0006](decisions/0006-observed-severity-and-impact.md). No deployment, permission or routing changes.
+
+## Phase 6.9 · Change and recover a Packboat-authored release
+
+On Packboat base `5de1a25`, the change review identifies the deployed build, affected consumers and unchanged environments. The [signed-in proof](../reviews/authored-recovery/README.md) switched an earlier release's Staging database, interrupted a restore, verified automatic recovery and restored the original binding. Development stayed running. Both Staging histories were preserved without rebuilding. The local pilot retains one previous deployment per environment.
+
+## Phase 6.8 · Self-service PostgreSQL setup
+
+On Packboat base `70d66e6`, builders can review and provision isolated local PostgreSQL environments from a published application release. The runner uses a trusted deployment profile and generates credentials for each placement. Deployment remains separately reviewed. The [signed-in proof](../reviews/self-service-environments/README.md) covers Development and Staging, isolation after restarts, exhausted network pools and retry. Storage is disposable.
+
+## Phase 6.7 · Publish and deploy a Packboat-authored release
+
+On Packboat base `38f519c`, the [signed-in deployment proof](../reviews/authored-release/README.md) published the existing Essentials + Decisions preset build to the local registry. Development and Staging ran the same pinned release with independent PostgreSQL grants. Both completed the workflow and decision checks, retained isolated data across independent application restarts and left the imported release running. The pilot uses disposable local databases.
+
+## Phase 6.6 · Author from installed presets
+
+On Packboat base `5791b32`, project builders can select an installed preset in Build plan, add a capability, review the feature change and shared logical connections, and build through the Rivetline SDK. The [local authoring proof](../reviews/unified-presets/README.md) covers Core with Scheduling and Essentials with Decisions. Keelchart generated the same requirements bytes as the qualified Studio build. The new builds reached release review. Publication and environment grants remain separate.
+
+## Phase 6.5 · Change and restore a release binding
+
+On Packboat base `c649bff`, builders can review a shared PostgreSQL change in one environment, switch to an empty approved database and restore the retained container with its original database. The [signed-in Staging proof](../reviews/release-recovery/README.md) covers a failed replacement with verified automatic recovery, switching both consumers, independent data and explicit restore on the same port. Development remained online. The local pilot retains one previous container, does not migrate data and remains independent of Elsa 4 GA.
+
+## Phase 6.4 · One immutable release in Development and Staging
+
+On Packboat base `2b80c3d`, builders can deploy a published release to a second prepared environment from Build plan. The [local two-environment proof](../reviews/release-environments/README.md) records independent PostgreSQL bindings, purchase approvals, isolation and application restart readback for Essentials + Decisions. The original release, build evidence and Development container were retained. This is a local pilot with disposable stores and no Elsa 4 GA dependency.
+
+## Phase 6.3 · Deploy a release with shared PostgreSQL
+
+On Packboat base `e5e911e`, a builder can publish a verified Rivetline import, select a prepared PostgreSQL database and review the consumers sharing it before deploying by digest. The [local proof and setup](../reviews/release-bindings/README.md) cover Essentials + Decisions, persisted purchase approval after an application restart, stale review rejection and redeployment to a fresh database. Scope is one server, one logical connection and disposable local storage. This pilot is independent of Elsa 4 GA.
+
+## Phase 6.2 · Deploy a published release locally
+
+On Packboat base `fb5c54c`, builders can review a published application release, deploy every named image by digest to local Docker, inspect readiness and remove only that deployment. [Local deployment evidence](../reviews/application-deployment/README.md) covers a browser launch, scheduling executions, removal and a fresh deployment of the same two immutable images with the build untouched. This pilot uses operator-installed settings and temporary storage. Releases with additional requirements still need a binding workflow.
+
+## Phase 6.1 · Publish a preset build locally
+
+On Packboat base `370eeb0`, project publishers can review a verified preset build and publish all named images as one digest-pinned application release. The [local registry proof](../reviews/application-release/README.md) covers Core with Scheduling, registry readback, failure before the final manifest and retry. The pilot leaves deployment, stable promotion and Elsa 4 GA independent.
+
+## Preset and capability authoring · local pilot
+
+On Packboat base `65fb1c1`, a signed-in project builder can select Elsa Core, optionally add Run on a schedule, review Keelchart's plan and build both locked images through the Rivetline SDK. [Evidence, installation and limits](../reviews/preset-authoring/README.md) include stock and scheduled Server runs, the unchanged Studio manifest, a recurring start, manual and repeated Timer executions, scope checks and the observed restart requirement. The local pilot stops at verified downloads. It leaves hosted delivery, #117 and Elsa 4 GA unchanged.
+
+## Rivetline build provider
+
+On Packboat base `8fda7e7`, [decision 0008](decisions/0008-image-build-providers.md) now has its first implementation. Both runner entry points use the Rivetline 1.0.0 SDK for custom image assembly. The [local ARM64 proof](../reviews/rivetline-build/README.md) covers reviewed input checks, a private feed, offline startup, publication, HTTP, locked replay and refusal of changed inputs. Existing registry images and the Studio import pilot bypass the provider. No hosted rollout, change to #117 or Elsa 4 GA dependency.
+
+## Phase 5.9 · Interactive Studio build to Packboat deployment
+
+On Packboat base `357638f`, the opt-in local preview connects a trusted Rivetline Studio recipe to two independent placements. Owners select a verified build and a prepared PostgreSQL database, review the consumers, explicitly deploy and recheck readiness. The [signed-in proof](../reviews/interactive-import/README.md) shows one fresh Essentials + Decisions build deployed twice with different databases, workflow and decision execution, isolation and restart readback. The standalone Phase 5.8 import also passed. Local ARM64 only, with disposable data and development identity. No hosted deployment, issue, release or change to Elsa 4 GA. [Decision 0008](decisions/0008-image-build-providers.md) records the separate SDK integration.
+
+## Phase 5.8 · Rivetline requirements import
+
+On Packboat base `e6622f0`, an organization owner can import Rivetline’s original `application-requirements.json` in **Deployments**, review how each consumer will use the placement’s PostgreSQL database and confirm deployment. The local operator separately approves the image and prepares each placement and grant. The [signed-in run and reproduction steps](../reviews/requirements-import/README.md) cover the same ARM64 image and file in Development and Staging, different databases, workflow and purchase approval execution, isolation and readback after restart. A separate headless run used the split export to exercise recovery and a reviewed database change. The existing signed-in connection change test also passed. This opt-in local pilot leaves hosted delivery, #117 and Elsa 4 GA unchanged.
+
+## Application requirements pilot · signed-in connection changes
+
+On Packboat base `7acc66f`, the opt-in local deployment page shows an owner which consumers will change, which keep their database, and how startup recovery works. The [browser proof and receipt](../reviews/connection-change/README.md) cover the Deployments entry point, desktop and narrow review, access boundaries, stale approval, verified recovery, a fresh review and a successful switch on the same ARM64 image. The operator prepared the destination separately. No hosted deployment, issue, release or Elsa 4 GA change accompanies this pilot.
+
+## Application requirements pilot · local reconfiguration
+
+On Packboat base `3889f12`, the [Phase 5.5 pilot](../../tools/RequirementsPilot/README.md#phase-55--change-only-the-decisions-binding) changed the explicit Decisions binding on one disposable ARM64 placement. The [receipt](../../tools/RequirementsPilot/reconfiguration-receipt.json) records six refusals, restoration of the previous container after a missing database prevented activation, a newly reviewed switch to a separately prepared database, and readback after restart. All four workflow executions remained on the original primary. The platform image digest and split application manifest stayed fixed. This headless stop/start exercise leaves portal and hosted deployments, #117 and Elsa 4 GA scope unchanged.
+
+## Application requirements pilot · local ARM64
+
+On Packboat base `dc07cdafb2699b9f0569911ea8266d9c34c5840b`, a [headless qualification](../../tools/RequirementsPilot/README.md) consumes a single Keelchart application requirements manifest against two disposable Packboat placements. Both use the Phase 5.3 Essentials + Decisions image. Each gets its own PostgreSQL assignment. The [receipt](../../tools/RequirementsPilot/receipt.json) records SQL isolation, workflow results, restart readback and seven refusals. This separate experiment leaves the Workbench template, signed-in portal, hosted environments, #117 and Elsa 4 GA scope unchanged. No issue, PR or rollout accompanies the local proof.
+
+## Package selection to build review · implementation candidate
+
+With packages selected, **Review build plan** opens the existing Manifest section directly from discovery, Packages, Features or Configuration. Review shows the exact selected versions, known draft blockers and the server's diagnostic for a missing confirmed input. Optional settings remain available in Configuration, and resolving a manifest remains an explicit action before building. The signed-in SQLite proof used published Jint without tuning and verified the resulting image. It also checked a missing declared build value, draft recovery and separate publication review. [Architecture review and screenshots](../reviews/build-plan-review/README.md) · [Open #76](https://github.com/valence-works/packboat/issues/76) · [Required-input semantics in #77](https://github.com/valence-works/packboat/issues/77)
 
 ## Custom project setup · implementation candidate
 

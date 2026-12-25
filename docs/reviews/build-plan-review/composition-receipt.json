@@ -1,0 +1,18 @@
+{
+  "provider": "Sqlite",
+  "reviewed": "83db614c-ac94-4db7-97bb-2a4166e20df5",
+  "managedBuild": "44ce6fd6-edb5-4739-b2c4-905b26e2e8c0",
+  "status": "Succeeded",
+  "roots": {
+    "acme.hello": "0.1.0",
+    "acme.decisions": "1.0.0-preview"
+  },
+  "dependency": {
+    "id": "acme.feedonly",
+    "version": "1.0.0"
+  },
+  "greeting": "Hello from the composed profile.",
+  "imageDigest": "sha256:cd3a3aa3f23cd5185dc71ae715308938fe9acbf7f3763231965ad994bcb8e94f",
+  "route": "/demo/hello",
+  "publication": "f65d6536-b80a-4907-93fc-22a9162871e9"
+}

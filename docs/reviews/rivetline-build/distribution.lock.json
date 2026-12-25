@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "recipeSha256": "sha256:5f4bcbd64b7fc0168cfa8d99292a1d0535e83887192f70a2a9f68bd043b1afda",
+  "targets": [
+    {
+      "name": "application",
+      "platform": "linux/arm64",
+      "baseImage": "ghcr.io/valence-works/cshells-host@sha256:208c97600a261a9d3c099617fa739459c727ac5a305ef7af5184a79a1972f79e",
+      "contextSha256": "sha256:b42e72f85dd57fe4dc87a5116c13abb97c9f5685fcea5a2153ec4c7c00563c15",
+      "packages": [
+        {
+          "id": "Acme.Hello",
+          "version": "0.1.0",
+          "sha512": "SCR0nCejDgHgO6SlftSbJiqDO7AYKGlAucsNKNR\u002Brt0YGJ1kZpMC\u002B5OCIKpzwqOFCXi7wWYs0rXzpdrsSVgq/A=="
+        },
+        {
+          "id": "Microsoft.Extensions.Configuration",
+          "version": "10.0.0",
+          "sha512": "cUi/56QZA0Idt8SeyMEsjHkXX55smUqGnWDstFo2BoaKoEKbHY5/eOMqiVGTsc6OdsXq5Jy9fSLOORhhkS5LNQ=="
+        },
+        {
+          "id": "Microsoft.Extensions.Configuration.Abstractions",
+          "version": "10.0.0",
+          "sha512": "Y8QH4IjWknpk7NhN3qfodzXFFk6k86h3Q1um3h816DofDVZaIXnKfH6q3rz8zFBpKuzhDgISp8PVgDIpRGxuFg=="
+        },
+        {
+          "id": "Microsoft.Extensions.DependencyInjection.Abstractions",
+          "version": "10.0.0",
+          "sha512": "R1JUmDhx81zXARj7/3QwSexiO9lNE2PBPXyK47sblSGIOl4Jd60iLY8wtmJ/NzhpXtPBiSOTMn2KFYuf7QaRIw=="
+        },
+        {
+          "id": "Microsoft.Extensions.Options",
+          "version": "10.0.0",
+          "sha512": "olgvJlmRKzxNWACXtbRTNQBSj9IvAHQzJthPFZbHRULVVRg1wK98lWp20zUWGCePPtHEERkKg2O5G6RGZ1CzYw=="
+        },
+        {
+          "id": "Microsoft.Extensions.Primitives",
+          "version": "10.0.0",
+          "sha512": "q7BfP5mrTfRnuM0qBFh\u002BVWpXauE8LTzXtIL1SZg0h/MyOYGLKnsPPbXrRR0odHcYxA5On3IQdKLdqTOMNAk7bQ=="
+        }
+      ]
+    }
+  ]
+}

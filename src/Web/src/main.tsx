@@ -23,6 +23,8 @@ const EnvironmentOverview = lazy(() => import('./system/EnvironmentOverview'))
 const ProjectOperationsContext = lazy(() => import('./system/OperationsContext').then(module => ({ default: module.ProjectOperationsContext })))
 const PublicationBlueprint = lazy(() => import('./blueprint/PublicationBlueprint'))
 const HostedDeployment = lazy(() => import('./runtime/HostedDeployment'))
+const Applications = lazy(() => import('./runtime/Applications'))
+const WebServer = lazy(() => import('./runtime/WebServer'))
 const OrganizationBerth = lazy(() => import('./runtime/OrganizationBerth'))
 const ApplicationCatalog = lazy(() => import('./workspace/ApplicationCatalog'))
 const ProjectDelivery = lazy(() => import('./runtime/ProjectDelivery'))
@@ -140,6 +142,9 @@ function App() {
     mapLayer: view === 'business-map' || isConnectedView(view) ? locationState.mapLayer : undefined,
     environment: locationState.environment, business: locationState.business, deployment: view === 'blueprint' ? locationState.deployment : undefined, catalog: locationState.catalog, template: locationState.template,
     runtimePlacement: view === 'deployments' ? locationState.runtimePlacement : undefined,
+    resourceProvider: view === 'resources' ? locationState.resourceProvider : undefined,
+    runtimeApplication: view === 'applications' ? locationState.runtimeApplication : undefined,
+    runtimeService: view === 'deployments' ? locationState.runtimeService : undefined,
     registryImage: view === 'deployments' && locationState.registryImage,
     harbor: view === 'project-runtime' || view === 'project-images' || view === 'hosted-deployment' || view === 'deployments' ? locationState.harbor : undefined,
   }
@@ -168,7 +173,7 @@ function App() {
   return <WorkspaceShell session={session} organization={organization} organizations={organizations}
     project={project} route={route} navigate={navigate}>
     {projectContext && !project && (locationState.project || unavailableOrganization) && <p className="notice" role="status">This project is unavailable.</p>}
-    {unavailableOrganization && (isConnectedView(view) || isPreviewView(view) || view === 'registries' || view === 'deployments' || view === 'marketplace' || view === 'environments' || view === 'business-map' || view === 'system-configuration') ? <EmptyState title="Organization unavailable" icon="organization">Select an organization you can access.</EmptyState>
+    {unavailableOrganization && (isConnectedView(view) || isPreviewView(view) || view === 'registries' || view === 'applications' || view === 'resources' || view === 'deployments' || view === 'marketplace' || view === 'environments' || view === 'business-map' || view === 'system-configuration') ? <EmptyState title="Organization unavailable" icon="organization">Select an organization you can access.</EmptyState>
     : organization && isConnectedView(view) ? <Suspense fallback={<p role="status">Opening connected services…</p>}>
       <ConnectedServices key={organization.id + session.subject} route={route} navigate={navigate} organization={organization}
         recordAction={<RecordConnectedRun organizationId={organization.id} organizationName={organization.name} token={session.csrfToken}
@@ -179,12 +184,16 @@ function App() {
       <SystemManagement key={organization.id + session.subject} organization={organization} token={session.csrfToken} route={route} navigate={navigate}/>
     </Suspense> : <EmptyState title="Owner access required" icon="organization">Open the business map to inspect configured dependencies.</EmptyState>
     : organization && view === 'environments' ? <Suspense fallback={<p role="status">Opening environments…</p>}>
-      <EnvironmentOverview key={organization.id + session.subject} organization={organization} route={route} navigate={navigate}/>
+      <EnvironmentOverview key={organization.id + session.subject} organization={organization} route={route} navigate={navigate} webServers={session.webServers}/>
     </Suspense>
     : organization && view === 'business-map' ? <Suspense fallback={<p role="status">Opening business map…</p>}>
       <BusinessMap key={organization.id + session.subject} organization={organization} route={route} navigate={navigate}/>
+    </Suspense> : organization && session.webServers && view === 'applications' && route.runtimeApplication === 'server' ? <Suspense fallback={<p role="status">Opening web server…</p>}>
+      <WebServer key={organization.id + session.subject} organization={organization} token={session.csrfToken} navigate={navigate}/>
+    </Suspense> : organization && (view === 'applications' || view === 'resources') ? <Suspense fallback={<p role="status">Opening applications…</p>}>
+      <Applications webServers={session.webServers} key={organization.id + session.subject + view} organization={organization} token={session.csrfToken} route={route} navigate={navigate}/>
     </Suspense> : organization && view === 'deployments' ? <Suspense fallback={<p role="status">Opening organization deployments…</p>}>
-      <OrganizationBerth key={organization.id + session.subject + (route.runtimePlacement ?? '')} organization={organization} subject={session.subject} token={session.csrfToken} route={route} navigate={navigate}/>
+      <OrganizationBerth key={organization.id + session.subject + (route.runtimePlacement ?? '') + '/' + (route.runtimeService ?? '')} organization={organization} subject={session.subject} token={session.csrfToken} route={route} navigate={navigate}/>
     </Suspense> : organization && view === 'marketplace' ? <Suspense fallback={<p role="status">Opening catalog…</p>}><ApplicationCatalog route={route} navigate={navigate}/></Suspense>
     : project && view === 'blueprint' ? <Suspense fallback={<p role="status">Opening Blueprint…</p>}>
       <PublicationBlueprint key={[project.id,route.operation,route.deployment].join('/')} project={project} route={route} navigate={navigate}/>
@@ -207,6 +216,8 @@ function App() {
     : project && view === 'profile' && organization.canBuild ? <section className="plan-editor">
       <header className="plan-title"><h1>Build plan</h1><span>Draft in this tab</span></header><ProfileEditor key={[project.id, route.operation].join('/')} project={project} subject={session.subject}
         token={session.csrfToken} planId={route.operation} initialQuery={route.packageQuery} section={route.planSection ?? 'packages'}
+        baseImageAction={owner && <WorkspaceLink route={{view:'projects',organization:organization.id,project:project.id,configureProject:project.id}}
+          navigate={navigate} className="secondary">Choose a base image</WorkspaceLink>}
         navigate={planSection => navigate({ ...route, planSection, packageQuery: undefined })} reviewed={operation => navigate({ ...route, view: 'project', operation })}/>
     </section>
     : project && (isProjectView(view) || view === 'workshop' || view === 'packages') ? <BuildProject key={project.id} subject={session.subject} project={project} token={session.csrfToken}

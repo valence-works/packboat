@@ -19,6 +19,11 @@ if (args is ["--protected-reader"])
 // Exercise the real metadata resolver with scoped SQLite credentials and controlled
 // Distribution responses. All HTTP traffic, including the private token service, stays in memory.
 TemplateChecks.Run();
+ResourceChecks.Run();
+DefinitionChecks.Run();
+ServiceMetadataChecks.Run();
+EnvironmentSettingChecks.Run();
+await ApplicationReleaseChecks.RunAsync();
 var org = Guid.NewGuid();
 var other = Guid.NewGuid();
 var resource = Guid.NewGuid();
@@ -38,6 +43,27 @@ db.Organizations.Add(new Organization { Id = org, Name = "Fixture", Slug = "fixt
 db.Resources.Add(new WorkspaceResource { Id = resource, OrganizationId = org, Kind = ResourceKind.Registry, Address = "review.azurecr.io",
     Name = "Private registry", NameKey = "PRIVATE REGISTRY", Credential = credentials.Protect(org, resource, "reader", secret) });
 await db.SaveChangesAsync();
+var defaults = new ConfigurationBuilder().AddInMemoryCollection().Build();
+var hub = OciSources.For(org, "127.0.0.1:5000", defaults).Single(s => s.Id == "docker-hub");
+Check(hub.Registry == "docker.io" && hub.RegistryId is null && hub.Contains("library/mongo") && hub.Contains("team/app"));
+Check(!OciSources.For(org, null, defaults).Any());
+defaults["Oci:PublicDockerHub"] = "false";
+Check(OciSources.For(org, "127.0.0.1:5000", defaults).All(s => s.Id != "docker-hub"));
+Check(OciSources.For(org, "127.0.0.1:5000", config).All(s => s.Id != "docker-hub"));
+var settings = new ContainerSettings("unless-stopped", "mongodb", "USER", "PASSWORD", new("mongo-data", "/data/db", Guid.NewGuid(), "New"));
+Check(settings.IsValid() && settings.Matches([new("USER", "admin"), new("PASSWORD", "local-example", true)]));
+Check(!settings.Matches([new("USER", "admin"), new("PASSWORD", "line1\nline2", true)]));
+Check(!settings.Matches([new("USER", "admin"), new("PASSWORD", "", true)]));
+Check(!settings.Matches([new("USER", "admin"), new("USER", "other", true)]));
+Check(!(settings with { Restart = "invalid" }).IsValid() && !(settings with { User = "--privileged" }).IsValid());
+Check(!ContainerSettings.ValidVolumeName("../data") && !ContainerSettings.ValidMount("/other/../data") &&
+    !ContainerSettings.ValidMount("/proc/sys") && !ContainerSettings.ValidMount("/data,source=x") && !ContainerSettings.ValidMount("/"));
+Check(ContainerVolume.DockerName(org, "data") != ContainerVolume.DockerName(other, "data"));
+var service = settings with { ServiceName = "notes-2", Dependency = new("db", Guid.NewGuid()) };
+Check(service.IsValid() && !(service with { ServiceName = null }).IsValid() && !(service with { ServiceName = "db" }).IsValid());
+Check(!(service with { Dependency = new("db", Guid.Empty) }).IsValid());
+foreach (var alias in new[] { "", "../db", "other/db", "DB", "localhost", "-db", "db-", "a.b", new string('a', 49) })
+    Check(!ContainerSettings.ValidService(alias));
 var grant = OciSources.For(org, null, config).Single();
 Check(!OciSources.For(other, null, config).Any() && grant.Contains("team/api") && !grant.Contains("team2/api") && !grant.Contains("team/../other"));
 var publicSource = new OciSource("public", "Published registry", "public.example", "samples");

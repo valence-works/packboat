@@ -18,11 +18,19 @@ var storage = new ArtifactPaths(builder.Configuration["Portal:Artifacts"]
 var registry = builder.Configuration["Runner:Registry"]
     ?? throw new InvalidOperationException("Set Runner:Registry to a test registry host and port.");
 builder.Services.AddSingleton(storage);
+builder.Services.AddDataProtection();
+builder.Services.AddSingleton<IEnvironmentSecretStore, LocalEnvironmentSecretStore>();
+builder.Services.AddSingleton<IImageBuildProvider, RivetlineBuildProvider>();
 builder.Services.AddSingleton(new ImageOperations(storage, registry));
+builder.Services.AddSingleton<IResourceProvider, MongoDatabase>();
+builder.Services.AddSingleton<IResourceProvider, PostgresDatabase>();
 builder.Services.AddSingleton<LocalBerths>(services => new(storage, registry, builder.Configuration,
-    services.GetRequiredService<IHostApplicationLifetime>(), services.GetRequiredService<ILogger<LocalBerths>>()));
+    services.GetRequiredService<IHostApplicationLifetime>(), services.GetRequiredService<ILogger<LocalBerths>>(), services.GetServices<IResourceProvider>(), services.GetRequiredService<IEnvironmentSecretStore>()));
 builder.Services.AddSingleton<LocalMonitoring>();
 builder.Services.AddSingleton<JobJournal>();
+builder.Services.AddSingleton<RolloutPermissions>();
+KubernetesTarget.Register(builder.Services, builder.Configuration);
+builder.Services.AddSingleton<PresetJobs>();
 if (builder.Configuration["Testing:ReleaseVerificationFile"] is { Length: > 0 } verificationFile)
     builder.Services.AddSingleton(new VerificationGate(verificationFile));
 builder.Services.AddHostedService<JobExecutor>();
@@ -37,6 +45,10 @@ ValueTask<object?> AuthorizeRunner(EndpointFilterInvocationContext context, Endp
     return CryptographicOperations.FixedTimeEquals(SHA256.HashData(Encoding.UTF8.GetBytes(provided)), expectedCredential)
         ? next(context) : ValueTask.FromResult<object?>(Results.Unauthorized());
 }
+var permissions = app.MapGroup("/rollout-permissions").AddEndpointFilter(AuthorizeRunner);
+permissions.MapGet("/", (RolloutPermissions service, CancellationToken ct) => service.NextAsync(ct));
+permissions.MapPost("/", (RolloutPermissions service, RolloutAnswer answer) => service.Answer(answer));
+
 var jobs = app.MapGroup("/jobs/{org:guid}/{project:guid}/{operation:guid}").AddEndpointFilter(AuthorizeRunner);
 jobs.MapPut("/", async (Guid org, Guid project, Guid operation, OperationInput input, JobJournal journal, CancellationToken ct) =>
 {
@@ -60,20 +72,23 @@ var berths = app.MapGroup("/berths/{org:guid}/{project:guid}").AddEndpointFilter
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
     });
+PresetJobs.Map(berths);
+KubernetesTarget.Map(berths, app.Services);
+LocalApplications.Map(berths, builder.Configuration, registry);
 LocalMonitoring.Map(berths);
+LocalBerths.MapEnvironments(berths);
+LocalBerths.MapWebsites(app, berths);
+ConnectionChanges.Map(berths, builder.Configuration);
 berths.MapGet("/templates/{templateId}", async (Guid org, Guid project, string templateId, LocalBerths service, CancellationToken ct) =>
     DeploymentTemplates.ById(templateId) is { } template
         ? Results.Ok(await service.TargetAsync(org, project, template, ct)) : Results.NotFound());
 berths.MapPost("/workbench-projection/review", async (Guid org, Guid project, ProjectionReviewRequest request, LocalBerths service, CancellationToken ct) =>
     Results.Ok(await service.ReviewWorkbenchAsync(org, project, request, ct)));
+berths.MapGet("/container-volumes/{name}", async (Guid org, Guid project, string name, CancellationToken ct) =>
+    project == Guid.Empty && ContainerSettings.ValidVolumeName(name)
+        ? Results.Ok(await ClaimedVolume.ForContainer(storage, name).ObserveAsync(org, ct)) : Results.BadRequest());
 berths.MapGet("/platform", async (Guid org, IConfiguration config, CancellationToken ct) =>
     Results.Ok(new BerthPlatform(await LocalBerths.PlatformAsync(ct), OciSources.For(org, registry, config).ToArray())));
-berths.MapGet("/", async (Guid org, Guid project, LocalBerths service, CancellationToken ct) =>
-    Results.Ok(new BerthState(true, true, await service.ReadAsync(org, project, ct))));
-berths.MapGet("/launches", async (Guid org, Guid project, LocalBerths service, CancellationToken ct) =>
-    Results.Ok(await service.RecentLaunchesAsync(org, project, ct)));
-berths.MapGet("/launches/{launch:guid}", async (Guid org, Guid project, Guid launch, LocalBerths service, CancellationToken ct) =>
-    await service.FindLaunchAsync(org, project, launch, ct) is { } record ? Results.Ok(record) : Results.NotFound());
 berths.MapPost("/", async (Guid org, Guid project, BerthRequest request, LocalBerths service, CancellationToken ct) =>
 {
     if (request.Launch is not { } launch || !launch.IsValid() || !service.Accepts(org, project, request))
@@ -81,12 +96,50 @@ berths.MapPost("/", async (Guid org, Guid project, BerthRequest request, LocalBe
     return await service.LaunchAsync(org, project, request, ct) is { } run
         ? Results.Accepted(value: run) : Results.Conflict();
 });
-foreach (var command in new[] { "stop", "restart", "remove" })
+berths.MapGet("/services", async (Guid org, Guid project, LocalBerths service, CancellationToken ct) =>
+    project == Guid.Empty ? Results.Ok(await service.ServicesAsync(org, ct)) : Results.NotFound());
+berths.MapGet("/applications", async (Guid org, Guid project, LocalBerths service, CancellationToken ct) =>
+    project == Guid.Empty ? Results.Ok(await service.ObserveGroupsAsync(org, ct)) : Results.NotFound());
+berths.MapGet("/applications/grants", (Guid org, Guid project, LocalBerths service) =>
+    project == Guid.Empty ? Results.Ok(service.Grants(org)) : Results.NotFound());
+berths.MapPost("/applications/grants", async (Guid org, Guid project, IssueDatabaseGrant input, LocalBerths service, CancellationToken ct) =>
+    project == Guid.Empty && await service.IssueGrantAsync(org, input, ct) is { } grant ? Results.Ok(grant) : Results.Conflict());
+berths.MapPost("/applications/grants/revoke", async (Guid org, Guid project, RevokeDatabaseGrant input, LocalBerths service, CancellationToken ct) =>
+    project == Guid.Empty && await service.RevokeGrantAsync(org, input, ct) is { } grant ? Results.Ok(grant) : Results.Conflict());
+berths.MapPost("/applications", async (Guid org, Guid project, ApplicationRequest request, LocalBerths service, CancellationToken ct) =>
+    project == Guid.Empty && await service.StartGroupAsync(org, request, ct) is { } saved ? Results.Ok(saved) : Results.Conflict());
+berths.MapPost("/applications/{id:guid}/binding", async (Guid org, Guid project, Guid id, BindingChange change, LocalBerths service, CancellationToken ct) =>
+    project == Guid.Empty && id == change.AppId && await service.ChangeBindingAsync(org, change, ct) is { } saved ? Results.Ok(saved) : Results.Conflict());
+berths.MapPost("/applications/{id:guid}/recover", async (Guid org, Guid project, Guid id, LocalBerths service, CancellationToken ct) =>
+    project == Guid.Empty && await service.RecoverBindingAsync(org, id, ct) is { } saved ? Results.Ok(saved) : Results.Conflict());
+foreach (var action in new[] { "remove", "ungroup" })
+    berths.MapPost("/applications/{id:guid}/" + action, async (Guid org, Guid project, Guid id, LocalBerths service, CancellationToken ct) =>
+        project == Guid.Empty && await service.RemoveGroupAsync(org, id, action == "ungroup", ct) is { } saved ? Results.Ok(saved) : Results.Conflict());
+MapControls(berths);
+MapControls(berths.MapGroup("/services/{serviceName}").AddEndpointFilter(async (context, next) =>
 {
-    berths.MapPost("/{launch:guid}/" + command, async (Guid org, Guid project, Guid launch, LocalBerths service, CancellationToken ct) =>
-        await service.ChangeAsync(org, project, launch, command, ct) is { } run ? Results.Accepted(value: run) : Results.Conflict());
+    var values = context.HttpContext.Request.RouteValues;
+    return Guid.Parse((string)values["project"]!) == Guid.Empty && ContainerSettings.ValidService(values["serviceName"] as string)
+        ? await next(context) : Results.NotFound();
+}));
+
+static void MapControls(RouteGroupBuilder routes)
+{
+    static string? Name(HttpContext http) => http.Request.RouteValues["serviceName"] as string;
+
+    routes.MapGet("/", async (Guid org, Guid project, HttpContext http, LocalBerths service, CancellationToken ct) =>
+        Results.Ok(new BerthState(true, true, await service.ReadAsync(org, project, ct, serviceName: Name(http)))));
+    routes.MapGet("/launches", async (Guid org, Guid project, HttpContext http, LocalBerths service, CancellationToken ct) =>
+        Results.Ok(await service.RecentLaunchesAsync(org, project, ct, Name(http))));
+    routes.MapGet("/launches/{launch:guid}", async (Guid org, Guid project, Guid launch, HttpContext http, LocalBerths service, CancellationToken ct) =>
+        await service.FindLaunchAsync(org, project, launch, ct, Name(http)) is { } record ? Results.Ok(record) : Results.NotFound());
+    foreach (var command in new[] { "stop", "restart", "remove" })
+    {
+        routes.MapPost("/{launch:guid}/" + command, async (Guid org, Guid project, Guid launch, HttpContext http, LocalBerths service, CancellationToken ct) =>
+            await service.ChangeAsync(org, project, launch, command, ct, Name(http)) is { } run ? Results.Accepted(value: run) : Results.Conflict());
+    }
+    routes.MapGet("/{launch:guid}/logs", async (Guid org, Guid project, Guid launch, HttpContext http, LocalBerths service, CancellationToken ct) =>
+        await service.LogsAsync(org, project, launch, ct, Name(http)) is { } logs ? Results.Ok(logs) : Results.NotFound());
 }
-berths.MapGet("/{launch:guid}/logs", async (Guid org, Guid project, Guid launch, LocalBerths service, CancellationToken ct) =>
-    await service.LogsAsync(org, project, launch, ct) is { } logs ? Results.Ok(logs) : Results.NotFound());
 
 app.Run();

@@ -1,0 +1,71 @@
+import { blank, type Draft, type Edge } from './application'
+import type { RuntimeSources } from './registryImage'
+
+export type VersionRef = {id:string; version:number}
+export type ImagePin = {registry:string; repository:string; digest:string}
+type ServiceSpec = {
+  name:string; image:ImagePin; settings:{name:string;secret:boolean;value:string|null}[]
+  port:number|null; path:string|null; readiness:string|null; mount:string|null; user:string|null; restart:string
+}
+export type Definition = {name:string; services:ServiceSpec[]; resources:{name:string;kind:string}[]; connections:Edge[]}
+export type SavedDefinition = {reference:VersionRef; definition:Definition}
+export const versionRoute = (v:VersionRef) => 'version-'+v.id+'-'+v.version
+export const deployRoute = (v:VersionRef) => 'deploy-'+v.id+'-'+v.version
+export const versionPath = (v:VersionRef) => '/definitions/'+v.id+'/'+v.version
+
+// Build the request from an allowlist. Secrets, volume names and existing launches stay in this tab.
+export function describe(name:string, rows:Draft[], edges:Edge[]):Definition {
+  const names = new Map<string,string>()
+  const services = rows.filter(r => !r.resourceKind).map(d => {
+    if (d.launchId) throw Error('A running service belongs to this deployment. Add its image to save a reusable version.')
+    const source = d.info?.source
+    const image = source ? {registry:source.registry,repository:source.repository,digest:source.sourceDigest} : d.pin
+    if (!image) throw Error('Inspect '+(d.service || 'each image')+' before saving a version.')
+    if (d.volume && !d.mount.trim()) throw Error('Enter a mount path for '+d.service+'.')
+    if (d.endpoint !== 'none' && !Number(d.port)) throw Error('Enter the container port for '+d.service+'.')
+    names.set(d.key,d.service)
+    return {name:d.service,image,settings:d.variables.map(v => ({name:v.name,secret:v.secret,value:v.secret ? null : v.value})),
+      port:d.endpoint === 'none' ? null : Number(d.port),path:d.endpoint === 'http' ? d.path.trim() : null,
+      readiness:d.endpoint === 'http' && d.check.trim() || null,mount:d.mount.trim() || null,user:d.user.trim() || null,
+      restart:d.restart === 'no' ? 'never' : d.restart === 'unless-stopped' ? 'always' : d.restart}
+  })
+  const resources = rows.filter(r => r.resourceKind).map((d,i) => {
+    const name = d.requirement ?? 'store-'+(i+1)
+    names.set(d.key,name)
+    return {name,kind:d.resourceKind!}
+  })
+  const connections = edges.map(e => ({
+    consumer:names.get(e.consumer)!,provider:names.get(e.provider)!,variable:e.variable,format:e.format,
+    port:e.binding ? null : e.port,binding:e.binding ? {prefix:e.binding.prefix,scope:e.binding.scope} : null
+  }))
+  return {name:name.trim() || services[0]?.name || '',services,resources,connections}
+}
+
+export function restore(definition:Definition, sources:RuntimeSources) {
+  const rows:Draft[] = definition.services.map(s => {
+    const source = sources.sources.find(r => r.registry === s.image.registry &&
+      (!r.namespace || s.image.repository === r.namespace || s.image.repository.startsWith(r.namespace+'/')))
+    const display = source?.namespace && s.image.repository.startsWith(source.namespace+'/')
+      ? s.image.repository.slice(source.namespace.length+1) : s.image.repository
+    return {...blank(source?.id ?? ''), service:s.name, pin:s.image, image:display+'@'+s.image.digest,
+      endpoint:s.path ? 'http' : s.port ? 'tcp' : 'none',port:String(s.port ?? ''),path:s.path ?? '/',check:s.readiness ?? '',
+      mount:s.mount ?? '',user:s.user ?? '',restart:s.restart === 'never' ? 'no' : s.restart === 'always' ? 'unless-stopped' : s.restart,
+      variables:s.settings.map(v => ({name:v.name,secret:v.secret,value:v.value ?? ''}))}
+  })
+  for (const r of definition.resources)
+    rows.push({...blank(''), service:r.name,requirement:r.name,resourceKind:r.kind,
+      image:sources.databaseProviders.find(p => p.id === r.kind)?.name ?? r.kind})
+  const keys = new Map(rows.map(d => [d.service,d.key]))
+  return {rows, edges:definition.connections.map(e => ({...e,consumer:keys.get(e.consumer)!,provider:keys.get(e.provider)!}))}
+}
+
+export function assignments(rows:Draft[], definition:Definition) {
+  return {
+    secrets:rows.flatMap(d => d.variables.filter(v => v.secret).map(v => ({service:d.service,name:v.name,value:v.grant?null:v.value,grant:v.grant,pin:v.pin}))),
+    storage:rows.filter(d => d.mount.trim()).map(d => ({service:d.service,name:d.volume.trim()})),
+    resources:rows.filter(d => d.resourceKind).map((d,i) => {
+      if (!d.launchId && !d.resource) throw Error('Choose a server for '+definition.resources[i].name+'.')
+      return {requirement:definition.resources[i].name,service:d.service,existingId:d.launchId,password:d.resource?.password,readOnly:d.readOnly}
+    })
+  }
+}

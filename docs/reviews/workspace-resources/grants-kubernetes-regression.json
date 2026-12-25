@@ -1,0 +1,18 @@
+{
+  "version": {
+    "id": "916d5d44-07c2-481c-9721-7f3c9bb62c66",
+    "version": 1
+  },
+  "docker": "138d41b7-c2b1-4d35-a5b7-eba9ca2423cd",
+  "kubernetes": "e883ce0d-34aa-4450-bce9-cd3bf873b778",
+  "namespace": "pb-test-9432437e",
+  "digest": "sha256:4d96ac89af0f8c5e63f350ba4c22646518ac11e9a760b60d1a3d509e8ca8137b",
+  "peerRead": true,
+  "restartRead": true,
+  "isolatedSecret": true,
+  "removed": true,
+  "dockerPreserved": true,
+  "staleDestinationRefused": true,
+  "partialFailureCleaned": true,
+  "foreignServicePreserved": true
+}

@@ -1,0 +1,24 @@
+[
+  {
+    "name": "Order Desk", "service": "order-desk", "httpPort": 8080,
+    "settings": [
+      {"name":"TZ","title":"Time zone","type":"string","description":"Time zone used by the Node.js process.","required":false,"secret":false,"default":"UTC"},
+      {"name":"UV_THREADPOOL_SIZE","title":"Worker threads","type":"integer","description":"Size of the Node.js worker pool.","required":false,"secret":false,"default":"4"}
+    ],
+    "needs": [
+      {"name":"Order database","protocol":"MongoDB","role":"read-write","features":["admin authentication","port 27017"],"prefix":"MONGO_","host":"MONGO_HOST"},
+      {"name":"Order events","protocol":"MQTT 5","role":"publish","features":["QoS 1","retained messages"],"host":"BROKER_HOST","port":"BROKER_PORT","shared":"orders/placed/v1"}
+    ],
+    "offers": [
+      {"protocol":"HTTP","port":8080,"roles":["orders"],"features":[]},
+      {"protocol":"HTTP","port":9090,"roles":["metrics"],"features":[]}
+    ]
+  },
+  {
+    "name": "Dispatch Board", "service": "dispatch-board", "httpPort": 8080,
+    "needs": [
+      {"name":"Order events","protocol":"MQTT 5","role":"subscribe","features":["QoS 1","retained messages"],"host":"BROKER_HOST","port":"BROKER_PORT","shared":"orders/placed/v1"}
+    ],
+    "offers": [{"protocol":"HTTP","port":8080,"roles":["dispatch"],"features":[]}]
+  }
+]
