@@ -5,11 +5,10 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createRequire } from 'node:module'
 import { setTimeout as delay } from 'node:timers/promises'
 import { completeOrchardSetup } from './orchard-setup.mjs'
+import { launchBrowser } from './browser.mjs'
 
-const { chromium } = createRequire(new URL('../src/Web/package.json', import.meta.url))('playwright')
 const monitoring = new URL('../src/Persistence/Templates/monitoring/', import.meta.url)
 const template = JSON.parse(await readFile(new URL('http-history-v1.json', monitoring)))
 const probe = await readFile(new URL('endpoint-relay.py', monitoring), 'utf8')
@@ -144,7 +143,7 @@ try {
   await new Promise((ok,fail)=>{portForward.once('error',fail);portForward.listen(0,'127.0.0.1',ok)})
   const dashboard='http://127.0.0.1:' + portForward.address().port
   await until('upstream Kuma dashboard',()=>pageText(dashboard))
-  browser=await chromium.launch({executablePath:process.env.PORTAL_BROWSER_EXECUTABLE || undefined})
+  browser=await launchBrowser()
   const page=await browser.newPage({viewport:{width:1280,height:900}})
   await page.goto(dashboard); await page.getByPlaceholder('Username').fill('packboat')
   await page.locator('#floatingPassword').fill(credentials); await page.locator('#repeat').fill(credentials)
