@@ -12,5 +12,6 @@
     <PackageReference Include="YamlDotNet" />
     <PackageReference Include="ValenceWorks.MinimalEndpoints" />
     <PackageReference Include="Microsoft.Bcl.Cryptography" />
+    <PackageReference Include="Microsoft.Identity.Client.NativeInterop" ExcludeAssets="all" />
   </ItemGroup>
 </Project>

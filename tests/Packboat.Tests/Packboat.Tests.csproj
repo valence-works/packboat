@@ -8,8 +8,10 @@
     <ProjectReference Include="../../src/Portal/Portal.csproj" />
     <ProjectReference Include="../../src/Runner/Runner.csproj" />
     <ProjectReference Include="../../src/Worker/Worker.csproj" />
+    <ProjectReference Include="../../tools/ThirdPartyNotices/ThirdPartyNotices.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <None Include="../../src/Web/package-lock.json" Link="web-package-lock.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../docs/reviews/requirements-import/application-requirements.json;../../docs/reviews/requirements-import/split-requirements.json;../../docs/application-file.md" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Using Include="Xunit" />
     <Using Include="Packboat.Tests.Support.Expect" Static="true" />

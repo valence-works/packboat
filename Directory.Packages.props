@@ -28,6 +28,9 @@
     <PackageVersion Include="WolverineFx.SqlServer" Version="6.66.1" />
     <PackageVersion Include="xunit.v3" Version="4.0.4" />
   </ItemGroup>
+  <ItemGroup Label="Kept out of the published programs, because its license doesn't allow publishing it. Microsoft.Data.SqlClient brings it in to sign in with a Windows account.">
+    <PackageVersion Include="Microsoft.Identity.Client.NativeInterop" Version="0.20.6" />
+  </ItemGroup>
   <ItemGroup Label="Security pins for indirect packages. Remove a pin and its references once the parent package requires a fixed version.">
     <!-- GHSA-jhxf-6qff-p2jg, through Microsoft.IdentityModel.Tokens -->
     <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />

@@ -26,6 +26,10 @@ Packboat now runs in production mode outside Azure. The runner then only plans a
 
 There is nothing to install yet. The next step is the first release with the `packboat` command.
 
+## Third-party licenses in the published images
+
+Each image now carries the licenses of the software in it. `/app/THIRD-PARTY-NOTICES.txt` covers the .NET and web packages, and `/usr/share/doc` covers Pulumi, its plugins, Docker and Buildx with the open source code inside them. A Microsoft library that may not be redistributed is no longer part of the programs. The .NET tests refuse a package with a license that nobody checked. The `packboat` command still needs its own notices.
+
 ## The application file
 
 A saved application can be read and edited as YAML. **Canvas | Code** in the composer switches between the two views of one design, with download and upload. Mistakes are named with their line, tags become exact images, and a conflict shows the difference with the newest version. **Environment values → Edit as file** does the same for the values, copies and size of one environment. [Format](../application-file.md) · [Decision 0019](decisions/0019-environment-values.md#the-file)

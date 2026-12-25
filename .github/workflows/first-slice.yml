@@ -31,7 +31,7 @@ jobs:
         if: matrix.database == 'Sqlite'
         run: |
           version=$(sed -n 's/^ARG PULUMI_VERSION=//p' deploy/azure/Dockerfile)
-          native=$(grep -o 'azure-native [0-9.]*' deploy/azure/Dockerfile)
+          native=$(grep -o 'azure-native [0-9.]\+' deploy/azure/Dockerfile)
           archive="pulumi-v${version}-linux-x64.tar.gz"
           cd "$RUNNER_TEMP"
           curl -fsSLO "https://get.pulumi.com/releases/sdk/${archive}"
