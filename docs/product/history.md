@@ -332,7 +332,7 @@ The integrated browser scenario also verifies direct entry from Build plan, a de
 
 **What survived the release.** A signed-in owner reopened the same Hello service across Harbor staging and Release rehearsal. The saved service, environments, placements, registration receipt and hosted operation all retained their IDs from the earlier P0 release. The rehearsal placement still had no deployment. The hosted application's declared route returned HTTP 200 on the same Azure revision. [Business map and registration screenshots from the controlled browser journey](../reviews/handcrafted-portal/README.md#connected-harbor-business-map)
 
-**Next review.** [#50](https://github.com/valence-works/packboat/issues/50) is ready for the first reviewed multi-resource change set. [#51](https://github.com/valence-works/packboat/issues/51) carries the connected deployment and recovery acceptance criteria. The [cross-host evidence](../cross-host-capability.md) establishes the compatibility boundary for #54. [Start a repository-based architecture review](README.md#start-the-next-architecture-review)
+**Next review.** [#50](https://github.com/valence-works/packboat/issues/50) is ready for the first reviewed multi-resource change set. [#51](https://github.com/valence-works/packboat/issues/51) carries the connected deployment and recovery acceptance criteria. The [cross-host evidence](../cross-host-capability.md) establishes the compatibility boundary for #54. [Start a repository-based architecture review](README.md#two-portal-review)
 
 ## Stock Elsa Essentials readiness in Development · 4 December 2026
 

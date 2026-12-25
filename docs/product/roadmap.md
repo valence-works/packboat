@@ -10,8 +10,8 @@ The owner approved this order on 25 December 2026. It replaces the [Connected Ha
 | --- | --- | --- | --- |
 | 1 | **Deploy to Azure.** Run a composed application, with its PostgreSQL database, on Azure Container Apps. | Design approved, being built. File storage is being added to the design | Several connected services and their database can be deployed, updated, rolled back and removed in a real Azure subscription. A service can keep files, which Orchard Core needs. |
 | 2 | **Settings per environment.** Use the same setting and secret names everywhere, with values and secrets that belong to each environment. Describe the application in a file as well as on the canvas. | Being designed, needs owner approval | One saved version runs in two environments with different values, and no secret value is stored in the version. |
-| 3 | **Packboat's own backup and restore.** Packboat will hold access to a cloud account and the history of every application. | Not started, needs a design | A lost Packboat installation is restored from a backup, and it can still manage the applications it deployed. |
-| 4 | **First real application live on Azure.** An Orchard Core site that the owner hosts. | Needs steps 1 to 3 and the Azure access below | Packboat deployed the site and has updated it and rolled it back once. The blog posts and uploaded files are still there. Azure's own address is enough. A custom domain name can follow. **This ends the freeze.** There is no trial period to wait for. |
+| 3 | **Packboat's own backup and restore.** Packboat will hold access to a cloud account and the history of every application. | Not started, needs a design | A lost Packboat installation is restored from a backup, and it can still manage the applications it deployed. The limits of rolling back data are written down. |
+| 4 | **First real application live on Azure.** An Orchard Core site that the owner hosts. | Needs steps 1 to 3 and the Azure access below | Packboat deployed the site and has updated it and rolled it back once. The blog posts and uploaded files are still there. Azure's own address is enough. A custom domain name can follow. The freeze ends earlier, as soon as the site is live. |
 | 5 | **Smoke on the canvas.** Show which service is degraded or down, and which version it started after. | Not started, needs a design | A failing service in a running application shows up on the canvas without opening the Azure portal. |
 
 Each step ships as small pull requests. A later step can be designed while an earlier one is being built.
@@ -20,7 +20,7 @@ Each step ships as small pull requests. A later step can be designed while an ea
 
 **Between the steps**, when they fit:
 
-- Choose and add a license. The repository is public but has none.
+- Add a license once the owner has chosen one. The repository is public but has none.
 - Rename Nuplane to Packboat in the code. This gets harder with every feature. Whether and when to do it is still open. Identifiers of existing Azure installations [must keep working](../../deploy/azure/README.md).
 
 ## Frozen until the first real application runs on Azure
@@ -33,13 +33,14 @@ Each step ships as small pull requests. A later step can be designed while an ea
 
 Frozen means no new features and no new design work. The code stays, its tests keep running, and bugs and security problems still get fixed. The new menu may move these screens, and the canvas has its own approved list of services to drag in. Orchard Core has a [Marketplace template](../orchard-core-template.md) for local Docker. Running it on Azure is step 4, so the freeze does not block it.
 
-When the freeze ends, nothing restarts by itself. The owner picks what comes next.
+The freeze ends when the site is live, with no trial period. Step 5 is still next. Ask the owner before resuming a frozen area.
 
 ## Later
 
 - **Export an application to an Aspire project, then import one.** This follows step 4. Packboat stays the owner of the design, so both are one-off copies.
 - **Your own Linux server.** Extending the [current pilot](../reviews/application-composer/bring-your-own-server.md) is on hold. Azure Container Apps needs no agent, and a plain server does.
-- **Other clouds.** AWS, Google Cloud, Hetzner and on-premise wait until a real user asks for one.
+- **Other clouds.** AWS, Google Cloud, Hetzner and on-premise come after Azure. The owner decides when.
+- **Parked ideas.** Preview environments, SDK and events, more artifact types, AI summaries and the optional rendered client from the old roadmap are not scheduled.
 
 ## Needed from the owner
 
@@ -55,9 +56,11 @@ When the freeze ends, nothing restarts by itself. The owner picks what comes nex
 
 ## Older issues
 
-Open issues from the Connected Harbor milestone are not scheduled unless this page names them. Two overlap with it:
+Open issues from the Connected Harbor milestone are not scheduled unless this page names them. These overlap with it:
 
-- [#55](https://github.com/valence-works/packboat/issues/55) is split. Promotion and comparing settings belong to step 2, and backup and restore to step 3.
-- [#64](https://github.com/valence-works/packboat/issues/64) and [#67](https://github.com/valence-works/packboat/issues/67) extend the business map, so they are frozen.
+- [#55](https://github.com/valence-works/packboat/issues/55) is split. Promotion and comparing settings belong to step 2. Backup, restore and rollback limits belong to step 3.
+- [#75](https://github.com/valence-works/packboat/issues/75), [#77](https://github.com/valence-works/packboat/issues/77) and [#78](https://github.com/valence-works/packboat/issues/78) cover settings and shared connections. Use them as input for step 2. They are not scheduled separately.
+- [#64](https://github.com/valence-works/packboat/issues/64) designs the operations screens. The approved menu and canvas come first, and its map part is frozen.
+- [#67](https://github.com/valence-works/packboat/issues/67) adds architecture views to the business map, so it is frozen.
 
 Check with the owner before starting any other issue from that milestone.

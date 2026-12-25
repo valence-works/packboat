@@ -2,7 +2,7 @@
 
 Packboat makes DevOps simple. Developers, operators and application creators compose an application, deploy it to their own infrastructure and manage it from one place. The [roadmap](roadmap.md) gives the order in which this gets built.
 
-Artisan Harbor makes a real working system visible as an inhabited coastal town. A conventional business map and Workbench let an operator do technical work without the illustrated world. All views share resource identifiers, authorization, operations and evidence. [Field guide](https://packboat-field-guide.sfmskywalker.chatgpt.site/) · [Approved milestone and decision history](https://github.com/valence-works/packboat/issues/15)
+Artisan Harbor makes a real working system visible as an inhabited coastal town. A conventional business map and Workbench let an operator do technical work without the illustrated world. All views share resource identifiers, authorization, operations and evidence. [Field guide](https://packboat-field-guide.sfmskywalker.chatgpt.site/) · [Earlier milestone and decision history](https://github.com/valence-works/packboat/issues/15)
 
 ## Journeys
 
@@ -18,4 +18,4 @@ Artisan Harbor makes a real working system visible as an inhabited coastal town.
 
 A package supplies implementation. A configured bundle selects capabilities and settings. A logical Application Blueprint describes application structure or behavior. An OCI image packages runnable bytes. A Deployment Blueprint proposes changes to concrete resources and bindings. The delivered publication Blueprint traces immutable build provenance. These artifacts have different owners, identities and lifecycles. [Blueprint walkthrough](../discovery/logical-blueprint.md) · [Composition decision](decisions/0001-independent-hosts.md)
 
-The approved handcrafted design applies across navigation, inspectors, catalogs and empty states. Use keyboard-accessible controls and textual operational states. Changes to the visual direction return to the owner with screenshots of the implementation. Rendering, animations and optional clients remain outside the execution contract. Additional artifact formats and commercial packaging need their own evidence and decisions. [Approved implementation gallery](../reviews/handcrafted-portal/README.md)
+The approved handcrafted design applies across navigation, inspectors, catalogs and empty states. Use keyboard-accessible controls and textual operational states. A new menu and a canvas-first composer are [approved and being built](roadmap.md#order-of-work). Changes to the visual direction return to the owner with screenshots of the implementation. Rendering, animations and optional clients remain outside the execution contract. Additional artifact formats and commercial packaging need their own evidence and decisions. [Approved implementation gallery](../reviews/handcrafted-portal/README.md)
