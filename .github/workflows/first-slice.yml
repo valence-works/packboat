@@ -30,6 +30,8 @@ jobs:
         if: matrix.database == 'Sqlite'
       - run: dotnet run --project tests/OciRegistryChecks
         if: matrix.database == 'Sqlite'
+      - run: dotnet run --project tests/RunnerSecretChecks
+        if: matrix.database == 'Sqlite'
       - name: Verify protected publication and pull scopes
         if: matrix.database == 'Sqlite'
         run: |
