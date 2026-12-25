@@ -25,7 +25,7 @@ function ClusterDatabase({row,choices,requirement,change}:{row:Draft;choices?:Da
     <h3>{row.requirement} · {row.image}</h3>
     {requirement && <small>{requirement.row.service} needs {requirement.need.protocol} · {requirement.need.role}</small>}
     <label>Database access<select className="field" disabled={!available?.length} value={grant?.id ?? ''}
-      onChange={e=>change({launchId:e.target.value || undefined})}>
+      onChange={e=>change({launchId:e.target.value || undefined,resource:undefined})}>
       <option value="">{available ? 'Choose an existing database' : 'Checking access…'}</option>
       {available?.map(g=><option key={g.id} value={g.id}>{g.host} · {accessLabel(g)} · {g.allocation.slice(0,8)}</option>)}
     </select></label>
@@ -99,7 +99,7 @@ export function ReviewPlan({app, target, readiness}: {app: Application; target:s
   </div>
 }
 
-type Props = { onDraft?:(draft:boolean)=>void; gallery?:boolean; openResource?:(provider:string)=>void; onSetup?:(ref:SavedDefinition['reference'])=>void; deploymentOnly?:boolean; owner?:boolean; saved?:SavedDefinition; onSaved?:(saved:SavedDefinition)=>void; items:Observation[]; client:Client; sources:RuntimeSources; base?:Application; quick:boolean; select:(id?:string) => void }
+type Props = { onDraft?:(draft:boolean)=>void; gallery?:boolean; openResource?:(provider:string)=>void; onSetup?:(ref:SavedDefinition['reference'])=>void; deploymentOnly?:boolean; owner?:boolean; saved?:SavedDefinition; onSaved?:(saved:SavedDefinition,here:boolean)=>void; items:Observation[]; client:Client; sources:RuntimeSources; base?:Application; quick:boolean; select:(id?:string) => void }
 export function ApplicationComposer({onDraft, client, gallery, openResource, deploymentOnly, onSetup, items, owner, sources:access, base, quick, select, saved, onSaved, targets=[]}: Props & {targets?:Target[]}) {
   const [target,setTarget] = useState('local-docker')
   // Without a target there is nothing to review or assign. The design and its versions still work.
@@ -113,6 +113,8 @@ export function ApplicationComposer({onDraft, client, gallery, openResource, dep
   const [environmentId,setEnvironment] = useState('')
   const environments = targets.find(t=>t.id===target)?.environments ?? []
   const environment = environments.find(e=>e.id===environmentId)
+  // Its servers belong to the chosen place, so the design only names what it needs.
+  const later = designOnly || remote || !!environmentId
   const scopedItems = items.filter(o=>(o.receipt.application.environment?.id ?? '')===environmentId && (!o.target || o.target.id==='local-docker'))
   const destination = {...client,target:target === 'local-docker' ? undefined : target,environmentId}
   const [browsing,browse] = useState(!!gallery)
@@ -149,7 +151,6 @@ export function ApplicationComposer({onDraft, client, gallery, openResource, dep
     // An open form or picker belongs to the canvas and would block the review here.
     setEditing(undefined);setSelected('')
     if (remote && services.some(d=>d.mount)) changeDestination('local-docker','')
-    if (document.activeElement === document.body) setup.current?.focus()
   },[deploymentOnly])
   const alive = useRef(true)
   useEffect(()=>{alive.current=true;return ()=>{alive.current=false}},[])
@@ -162,10 +163,16 @@ export function ApplicationComposer({onDraft, client, gallery, openResource, dep
     try { changed = JSON.stringify(describe(name,services,edges)) !== pinned }
     catch { changed = true }
   }
+  const settled = useRef(false)
+  useEffect(()=>{
+    // The button that led here is gone, so continue from the first question.
+    if (settled.current && deploymentOnly && document.activeElement === document.body) setup.current?.focus()
+    settled.current = true
+  },[deploymentOnly,changed])
   const missing = services.flatMap(d => [
     ...d.variables.filter(v => v.secret && !v.value && !v.grant).map(v => ({key:d.key,label:d.service+' · '+v.name})),
     ...(d.mount && !d.volume ? [{key:d.key,label:d.service+' · volume'}] : []),
-    ...(d.resourceKind && !d.launchId && (!d.resource || !d.service.trim() || d.resource.password.length < 12) ?
+    ...(d.resourceKind && !d.launchId && (remote || !d.resource || !d.service.trim() || d.resource.password.length < 12) ?
       [{key:d.key,label:(d.requirement ?? d.service)+' · server'}] : [])
   ])
   const [error,setError] = useState('')
@@ -215,7 +222,7 @@ export function ApplicationComposer({onDraft, client, gallery, openResource, dep
     !d.user && !d.port && d.endpoint==='none' && d.path==='/' && !d.check && d.restart==='no' &&
     !edges.some(e=>e.provider===d.key || e.consumer===d.key)
   const chosen = services.filter(s=>!pristine(s))
-  const draft = (saved ? changed : services.some(d=>!pristine(d))) ||
+  const draft = (saved ? changed : base ? services.length>base.members.length || edges.length>0 : services.some(d=>!pristine(d))) ||
     services.some(d=>d.resource || d.volume || d.variables.some(v=>v.secret && v.value))
   useEffect(()=>{onDraft?.(draft);return ()=>onDraft?.(false)},[draft])
   const consumers = chosen.filter(s=>candidates.includes(s))
@@ -228,7 +235,7 @@ export function ApplicationComposer({onDraft, client, gallery, openResource, dep
     if (grant) node.image=grant.host
     const meta = cluster && s.resourceKind ? grant ? accessLabel(grant) : 'Choose access' :
       base?.members.some(m => m.launch.id === s.launchId) ? 'Running' :
-      s.launchId ? remote ? 'Required' : 'Shared' : s.requirement && !s.resource ? designOnly || remote ? 'Required' : 'Choose server' :
+      s.launchId ? s.requirement && later ? 'Required' : 'Shared' : s.requirement && !s.resource ? later ? 'Required' : 'Choose server' :
       s.endpoint === 'none' ? 'Private' : (cluster ? 'Internal ' : designOnly ? '' : 'Local ')+s.endpoint.toUpperCase()
     const inputs = needs.filter(r=>r.row===s)
     const missing = inputs.filter(pending).length
@@ -442,15 +449,14 @@ export function ApplicationComposer({onDraft, client, gallery, openResource, dep
     try {
       const definition = describe(name,services,edges)
       const next = await post<SavedDefinition>(client,'/definitions',{definition,parent:saved?.reference,layout:positions()})
-      // The version is saved, but don't pull someone back who has left.
-      if (!alive.current) return
+      if (!alive.current) {onSaved?.(next,false);return}
       setStored(placed);setUndo(undefined)
       setPinned(JSON.stringify(definition))
       // Reassign the server deliberately when a version changes. Never turn a grant into private access silently.
-      setServices(rows=>rows.map(d=>({...d,...(d.readOnly?.length || (remote && d.requirement) ? {readOnly:undefined,launchId:undefined,service:d.requirement!} : {}),
+      setServices(rows=>rows.map(d=>({...d,...(d.readOnly?.length || (remote && d.requirement) ? {resource:remote ? undefined : d.resource,readOnly:undefined,launchId:undefined,service:d.requirement!} : {}),
         variables:d.variables.map(v=>v.grant?{...v,grant:undefined,pin:undefined}:v)})))
       setName(definition.name)
-      onSaved?.(next)
+      onSaved?.(next,true)
       return next.reference
     } catch (reason) {setError(message(reason))}
     finally {setSaving(false)}
@@ -572,7 +578,7 @@ export function ApplicationComposer({onDraft, client, gallery, openResource, dep
         <small>Version {saved.reference.version} · {compositionSize(services)} · {pairs} connection{pairs===1?'':'s'}</small>
         <ul className="pd-plan">{nodes.map(n=>{
           const row=ids.get(n.id)
-          const state=row?.resourceKind && !row.launchId && !row.resource ? cluster ? 'Choose access' : 'Choose server' :
+          const state=row?.resourceKind && !row.launchId && (cluster || !row.resource) ? cluster ? 'Choose access' : 'Choose server' :
             row?.launchId ? cluster ? 'Existing' : 'Shared' : 'New'
           return <li key={n.id}><EntityIcon kind={n.kind} size={28}/><span>{n.name}</span><b>{state}</b></li>
         })}</ul>
@@ -641,12 +647,12 @@ export function ApplicationComposer({onDraft, client, gallery, openResource, dep
         <button type="button" className="pc-text pc-close" onClick={()=>{const key=activeNeed?.row.key ?? editing?.consumer ?? selected;choose('');focusBlock(key)}}>Close details</button>
         {activeNeed && error && <p role="alert" className="notice">{error}</p>}
         {activeNeed ? <ProviderPicker item={activeNeed} rows={services} catalog={catalog} connect={addChoice}
-          close={()=>choose(activeNeed.row.key)} disconnect={disconnectNeed}/> : selected === 'resource' ? <ResourcePicker designOnly={designOnly} allowDeferred={!base} consumers={unbound} initial={resourceConsumer} services={services} items={scopedItems}
+          close={()=>choose(activeNeed.row.key)} disconnect={disconnectNeed}/> : selected === 'resource' ? <ResourcePicker designOnly={later && !base} allowDeferred={!base} consumers={unbound} initial={resourceConsumer} services={services} items={scopedItems}
           providers={sources.databaseProviders} cancel={() => choose(resourceConsumer)} accept={(row,edge) => {
             if (!ids.has(row.key)) setServices([...services,row])
             setEdges([...edges,edge]);choose('link-'+graph.length)
           }}/> : current?.resourceKind ? <div className="pc-fields">
-            {current.requirement && (designOnly || remote) ? <>
+            {current.requirement && later ? <>
               <h3>{current.requirement} · {current.image}</h3>
               <small>Choose the server for this requirement when you deploy.</small></> :
              current.requirement ? <AssignResource row={current} environmentId={environmentId} root={client.root} saved={changed ? undefined : saved} items={scopedItems} change={change}/> : <>

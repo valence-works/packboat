@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { request, type Organization } from '../api'
 import { EmptyState, Panel } from '../design/Primitives'
 import { useSignalMotion } from '../design/HealthSignals'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
+import { leaving as shell } from '../workspace/leaving'
 import type { RuntimeSources } from './registryImage'
 import './applications.css'
 
@@ -57,7 +58,15 @@ export default function Applications({ organization, route, token, navigate, web
   const designing = id === 'gallery' || id === 'compose' || version || !!operating
   const location = (runtimeApplication?: string): WorkspaceLocation => ({ view:'applications', organization:organization.id, runtimeApplication })
   // Leaving the editor drops what was typed there, so ask first.
-  const leave = (next:WorkspaceLocation) => draft ? setLeaving(next) : navigate(next)
+  const leave = (next:WorkspaceLocation) => draft ? ask(next) : navigate(next)
+  const asked = useRef<HTMLElement>(undefined)
+  const ask = (next:WorkspaceLocation) => {asked.current = document.activeElement as HTMLElement; setLeaving(next)}
+  useEffect(() => {
+    if (!draft) return
+    shell.ask = ask
+    return () => {shell.ask = undefined}
+  },[draft])
+  const loaded = useRef(false)
   const select = (value?: string) => { setItems(undefined); navigate(location(value)); setRefresh(x => x + 1) }
 
   useEffect(() => {
@@ -85,13 +94,14 @@ export default function Applications({ organization, route, token, navigate, web
             available = known.filter(t=>t.enabled)
             if (available.length<known.length) {
               partial = true
-              if (!creating) warning = 'Some deployment targets could not be reached. Their applications are not listed.'
+              const lostNames = known.filter(t=>!t.enabled).map(t=>t.name).join(', ')
+              if (route.view==='applications' && (!creating || version)) warning = lostNames+' could not be reached. '+(version ? 'You can deploy there once it answers.' : 'Applications there are not listed.')
             }
             if (!creating || version) for (const env of available.find(t=>t.id==='local-docker')?.environments ?? []) {
               if (!env.assigned) continue
               if (!env.compatible) {
                 partial = true
-                if (!creating) warning = env.name+' is connected to a different Docker engine. Its applications are not listed.'
+                if (!creating && route.view==='applications') warning = env.name+' is connected to a different Docker engine. Its applications are not listed.'
                 continue
               }
               try {
@@ -118,10 +128,14 @@ export default function Applications({ organization, route, token, navigate, web
         setCoverage(creating ? 'editor' : lost || partial ? 'partial' : 'complete')
         setItems(groups)
         setError('')
+        loaded.current = true
         if (observe && !creating)
           timer = setTimeout(read, groups.some(g => ['Deploying', 'Removing', 'Changing'].includes(g.status)) ? 1200 : 5000)
       } catch (reason) {
-        if (!signal.aborted) setError(message(reason))
+        if (signal.aborted) return
+        // Someone may be typing in the editor. Keep it open and say what failed.
+        if (creating && loaded.current) setTargetError(message(reason))
+        else setError(message(reason))
       }
     }
     void read()
@@ -177,9 +191,9 @@ export default function Applications({ organization, route, token, navigate, web
     </header>}
     {leaving && <div role="alertdialog" aria-labelledby="leave-design" className="notice pa-row">
       <span id="leave-design">Leave without saving? What you entered here will be lost.</span>
-      <span className="pa-actions"><button autoFocus className="secondary" onClick={()=>setLeaving(undefined)}>Keep editing</button>
-        <button className="secondary" onClick={()=>navigate(leaving)}>Leave</button></span></div>}
-    {targetError && <p className="notice" role="status">{targetError}</p>}
+      <span className="pa-actions"><button autoFocus className="secondary" onClick={()=>{setLeaving(undefined);asked.current?.focus()}}>Keep editing</button>
+        <button className="secondary" onClick={()=>{document.getElementById('workspace-main')?.focus({preventScroll:true});navigate(leaving)}}>Leave</button></span></div>}
+    {targetError && <p className="notice" role="status">{targetError}{creating && <> <button className="pc-text" onClick={() => setRefresh(x => x+1)}>Retry</button></>}</p>}
     {error ? <div role="alert" className="notice">{error} <button className="secondary" onClick={() => setRefresh(x => x+1)}>Retry</button></div>
       : !sources || !items || !creating && coverage==='editor' ? <p role="status">Loading applications…</p>
       : !sources.enabled && !(sources.canManage && (!id || designing))

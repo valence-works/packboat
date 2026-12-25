@@ -17,6 +17,25 @@ async function proveDrafts({page,portalUrl,org,id,saved,field,link,button}) {
   await page.unroute(targets,fail)
   await page.reload()
   await page.getByRole('heading',{name:'Not running yet',exact:true}).waitFor()
+  // The Kubernetes answers are stand-ins. They only decide what the page offers.
+  let enabled=false
+  const cluster=async route=>{
+    const rows=await (await route.fetch()).json()
+    await route.fulfill({json:[...rows.filter(t=>t.id!=='kubernetes'),{id:'kubernetes',name:'Kubernetes',enabled}]})
+  }
+  await page.route(targets,cluster)
+  await open()
+  await page.getByText('Kubernetes could not be reached. Applications there are not listed.',{exact:true}).waitFor()
+  await page.getByText('Status unknown',{exact:true}).waitFor()
+  await open('deploy-'+id+'-2')
+  await page.getByText('Kubernetes could not be reached.',{exact:false}).waitFor()
+  enabled=true
+  await button('Retry').click()
+  await page.getByRole('radio',{name:'Kubernetes',exact:true}).check()
+  await link('Design').click()
+  await button('Add resource').click()
+  assert.ok((await page.getByRole('combobox',{name:'Resource',exact:true}).locator('option').allInnerTexts()).every(o=>o.endsWith('choose later')))
+  await page.unroute(targets,cluster)
   await open('operate-00000000-0000-4000-8000-000000000000')
   await page.getByText('Application unavailable',{exact:true}).waitFor()
 
@@ -30,6 +49,9 @@ async function proveDrafts({page,portalUrl,org,id,saved,field,link,button}) {
   await page.getByRole('alertdialog').waitFor()
   assert.equal(await page.evaluate(()=>document.activeElement.textContent),'Keep editing')
   await button('Keep editing').press('Enter')
+  assert.equal(await page.evaluate(()=>document.activeElement.textContent),'Operate')
+  await page.getByRole('navigation',{name:'Packboat'}).getByRole('link',{name:'Build',exact:true}).click()
+  await button('Keep editing').click()
   await link('Design').click()
   assert.equal(await field('Application name').inputValue(),'Unsaved relay')
   await page.unroute(versions,fail)
@@ -56,6 +78,9 @@ async function proveDrafts({page,portalUrl,org,id,saved,field,link,button}) {
   await page.route(versions,fail)
   await page.reload()
   await page.getByRole('alert').getByRole('button',{name:'Retry'}).waitFor()
+  // A later status check must not take the way out with it.
+  await page.waitForResponse(r=>r.url().endsWith('/applications/websites'))
+  await page.waitForResponse(r=>r.url().endsWith('/applications/websites'))
   await page.unroute(versions,fail)
   await page.getByRole('alert').getByRole('button',{name:'Retry'}).click()
   await link('Portable relay').waitFor()
