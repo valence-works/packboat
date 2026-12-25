@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { request } from '../api'
 import { EntityIcon, Panel } from '../design/Primitives'
 import type { ContainerService, RuntimeSources } from './registryImage'
@@ -130,8 +130,11 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
     return at ? [[s.key,at]] : []
   })))
   const [builds,setBuilds] = useState<Build[]>([])
-  const [undo,setUndo] = useState<{text:string;services:Draft[];edges:Edge[]}>()
-  const [edges,setEdges] = useState<Edge[]>(initial?.edges ?? [])
+  const [edges,setLinks] = useState<Edge[]>(initial?.edges ?? [])
+  const [undo,setUndo] = useState<{row:Draft;at:number;edges:Edge[]}>()
+  // Undo puts one service and its links back where they were, so any later change to the links ends it.
+  function setEdges(next:Edge[]) {setLinks(next);setUndo(undefined)}
+  const board = useRef<HTMLDivElement>(null)
   const [resourceConsumer,setResourceConsumer] = useState('')
   const [editing,setEditing] = useState<Edge>()
   const [review,setReview] = useState<Review>()
@@ -191,7 +194,6 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
   const ordinary = services.filter(s => !s.resourceKind)
   const candidates = ordinary.filter(s => !s.launchId)
   const reusable = !base && ordinary.length === candidates.length
-  const unbound = candidates.filter(s => !edges.some(e => e.binding && e.consumer === s.key))
   const available = existing?.filter(s => s.status === 'Running' && !s.managedResource && !services.some(d => d.service === s.serviceName))
   const catalog = base ? [] : sources.composer ?? []
   const needs = requirements(services,edges,catalog)
@@ -199,10 +201,12 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
   const pristine = (d:Draft) => !d.image && !d.service && !d.variables.length && !d.mount && !d.volume &&
     !d.user && !d.port && d.endpoint==='none' && d.path==='/' && !d.check && d.restart==='no' &&
     !edges.some(e=>e.provider===d.key || e.consumer===d.key)
+  const consumers = candidates.filter(s=>!pristine(s))
+  const unbound = consumers.filter(s => !edges.some(e => e.binding && e.consumer === s.key))
   // An untouched first row only exists so the form has something to edit.
   const nodes = services.filter(s=>!pristine(s) || s.key===selected).map(s => {
     const entry = match(s,catalog)
-    const node = {id:s.key,name:s.requirement || s.service,image:s.sourceId==='built' ? 'Built here' : s.image,kind:draftKind(s,entry?.image),connectable:candidates.includes(s) && services.length>1}
+    const node = {id:s.key,name:s.requirement || s.service,image:s.sourceId==='built' ? 'Built here' : s.image,kind:draftKind(s,entry?.image),connectable:consumers.includes(s) && services.length>1}
     const grant = cluster && s.resourceKind ? databases?.find(g=>g.id === s.launchId && g.requirement === s.requirement) : undefined
     if (grant) node.image=grant.host
     const meta = cluster && s.resourceKind ? grant ? accessLabel(grant) : 'Choose access' :
@@ -242,18 +246,42 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
   const positions = (at=layout) => Object.fromEntries(services.flatMap(s=>at[s.key] ? [[s.requirement ?? s.service,at[s.key]]] : []))
   const placed = JSON.stringify(positions())
   const [stored,setStored] = useState(placed)
+  const [unplaced,setUnplaced] = useState(false)
+  const [attempt,retry] = useState(0)
+  const unsent = useRef<()=>void>(undefined)
   useEffect(() => {
     // Positions belong to the canvas. Moving a block doesn't make a new version.
+    unsent.current = undefined
     if (!saved || changed || placed===stored) return
-    const timer = setTimeout(()=>{
-      request<void>(client.root+'/applications'+versionPath(saved.reference)+'/layout',{method:'PUT',
+    const send = () => {
+      unsent.current = undefined
+      setUnplaced(false)
+      request<void>(client.root+'/applications'+versionPath(saved.reference)+'/layout',{method:'PUT',keepalive:true,
         headers:{'X-CSRF':client.token,'Content-Type':'application/json'},body:placed})
-        .then(()=>setStored(placed)).catch(reason=>setError('The new positions were not saved. '+message(reason)))
-    },400)
+        .then(()=>setStored(placed)).catch(()=>setUnplaced(true))
+    }
+    unsent.current = send
+    const timer = setTimeout(send,400)
     return () => clearTimeout(timer)
-  },[client.root,client.token,saved,changed,placed,stored])
+  },[client.root,client.token,saved,changed,placed,stored,attempt])
+  useEffect(() => {
+    // Leaving right after a move still saves it.
+    const flush = () => unsent.current?.()
+    window.addEventListener('pagehide',flush)
+    return () => {window.removeEventListener('pagehide',flush);flush()}
+  },[])
   function choose(key:string) {
     setSelected(key); setError(''); setEditing(undefined)
+    // A blank image row that nobody filled in would block saving once it is out of sight.
+    setServices(rows=>{
+      const kept = rows.filter(d=>d.key===key || !pristine(d))
+      return kept.length===rows.length ? rows : kept.length ? kept : rows.slice(0,1)
+    })
+  }
+  // The pressed button disappears, so hand the focus to the block it was about.
+  function focusBlock(key?:string) {
+    requestAnimationFrame(()=>(board.current?.querySelector<HTMLElement>('[data-block="'+key+'"]') ??
+      board.current?.querySelector<HTMLElement>('.pc-graph'))?.focus())
   }
   function change(patch:Partial<Draft>, key=selected) {
     setServices(all => all.map(d => d.key === key ? {...d,...patch} : d))
@@ -261,7 +289,7 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
   }
   function add(row:Draft,at?:Point) {
     setServices([...services.filter(d=>!pristine(d)),row]); choose(row.key); setCanvas(true);setUndo(undefined)
-    if (at) setLayout({...layout,[row.key]:at})
+    if (at) setLayout(all=>({...all,[row.key]:at}))
   }
   function addImage() {
     const empty = services.find(pristine)
@@ -270,11 +298,16 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
   }
   function remove(row:Draft) {
     const links = edges.filter(e => e.consumer !== row.key && e.provider !== row.key)
-    const remaining = services.filter(s => s !== row && (!s.resourceKind || s.launchId && base ||
-      !edges.some(e=>e.provider===s.key) || links.some(e => e.provider === s.key)))
-    setUndo({text:'Removed '+(row.requirement || row.service || 'the new service')+'.',
-      services:services.filter(s=>!remaining.includes(s)),edges:edges.filter(e=>!links.includes(e))})
+    const remaining = services.filter(s => s !== row)
     setServices(remaining.length ? remaining : [fresh()]); setEdges(links); choose('')
+    if (!pristine(row)) setUndo({row,at:services.indexOf(row),edges})
+    focusBlock()
+  }
+  function restoreRemoved() {
+    if (!undo) return
+    const rows = services.filter(d=>!pristine(d))
+    setServices([...rows.slice(0,undo.at),undo.row,...rows.slice(undo.at)]);setEdges(undo.edges)
+    focusBlock(undo.row.key)
   }
   async function addItem(item:PaletteItem,at?:Point) {
     if ('entry' in item) return addChoice(item.entry,undefined,undefined,undefined,at)
@@ -328,7 +361,7 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
         setServices(empty ? services.map(d=>d===empty ? row : d) : [...services,row])
       }
       setEdges([...edges,...extra]);setUndo(undefined)
-      if (at) setLayout({...layout,[row.key]:at})
+      if (at) setLayout(all=>({...all,[row.key]:at}))
       const next = needs.find(r=>r!==req && pending(r))
       if (entry.image.needs.length && !existing) choose(needKey({row,need:entry.image.needs[0]}))
       else if (req && !row.resourceKind) choose(needKey(next ?? req))
@@ -350,14 +383,14 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
   }
   function disconnectNeed() {
     if (!activeNeed) return
-    const {row,need,provider} = activeNeed
+    const {row,need} = activeNeed
     const next = edges.filter(e=>e.consumer!==row.key || e.variable!==need.host && e.variable!==need.port)
-    if (provider?.resourceKind && !next.some(e=>e.provider===provider.key)) setServices(services.filter(d=>d!==provider))
     setEdges(next);choose(row.key)
   }
   function connect(from=selected) {
-    const consumer = candidates.find(s=>s.key===from) ?? candidates[0]
-    const provider = ordinary.find(s => s !== consumer)
+    const consumer = consumers.find(s=>s.key===from) ?? consumers[0]
+    const others = services.filter(s=>s!==consumer && !pristine(s))
+    const provider = others.find(s=>!edges.some(e=>e.consumer===consumer?.key && e.provider===s.key)) ?? others[0]
     if (!consumer || !provider) return
     choose('new-link')
     setEditing({consumer:consumer.key,provider:provider.key,variable:'',port:Number(provider.port) || null,format:'host'})
@@ -376,7 +409,7 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
     setEdges(next); choose(e.consumer)
   }
   function changeDestination(nextTarget:string,nextEnvironment:string) {
-    setTarget(nextTarget);setEnvironment(nextEnvironment);setKeepRunning(false);setError('')
+    setTarget(nextTarget);setEnvironment(nextEnvironment);setUndo(undefined);setKeepRunning(false);setError('')
     const resource=services.find(d=>d.requirement)
     if (resource) choose(resource.key)
     else if (selected==='resource') choose('')
@@ -523,7 +556,7 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
   }
   const editor = current && <ServiceEditor designOnly={designOnly} metadata={match(current,sources.composer??[])?.metadata} key={current.key} grants={grants} cluster={cluster} sources={sources.sources} draft={current} client={client} change={change}
     locked={!!fixed} remove={!fixed && canvas && !(services.length===1 && pristine(current)) ? () => remove(current) : undefined}
-    connect={ordinary.length>1 && !current.launchId ? ()=>connect() : undefined}/>
+    connect={services.length>1 && consumers.includes(current) ? ()=>connect() : undefined}/>
   return <fieldset className="pc-compose" disabled={busy || saving || inspecting}>
     <div className="pa-row pc-top">
       <label>Application name<input className="field" placeholder={services[0]?.service || 'Defaults to service name'} disabled={!!base} value={name} onChange={e => setName(e.target.value)}/></label>
@@ -550,13 +583,13 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
           ...!cluster && sources.databaseProviders?.length && unbound.length ? [{label:'Add resource',run:()=>{
             setResourceConsumer(current && unbound.includes(current) ? current.key : unbound[0].key);choose('resource')}}] : [],
           ...!saved && !designOnly ? [{label:'Use existing',run:()=>choose('existing')}] : [],
-          ...ordinary.length>1 && candidates.length ? [{label:'Connect',run:()=>connect()}] : [],
+          ...services.length>1 && consumers.length ? [{label:'Connect',run:()=>connect()}] : [],
           ...!base && !editing ? [{label:'Service gallery',run:()=>{browse(true);setError('')}}] : [],
           ...!base && !editing && sources.composerRevision ? [{label:'Image catalog',run:()=>showLibrary(true)}] : [],
         ]}/>
       {library && <ImageCatalog client={client} sources={sources} owner={!!owner} close={()=>showLibrary(false)}
         changed={next=>{setCatalog(next);choose('')}} add={d=>addChoice(d)}/>}
-      <div className="pc-board">
+      <div className="pc-board" ref={board}>
       <Needs items={needs} catalog={catalog} rows={services} choose={choose} connect={addChoice}/>
       <ServiceGraph nodes={nodes} edges={graph} select={choose} selection={activeNeed?.row.key ?? selected} chooseEdge={i=>{
           const input=needs.find(r=>label(r.row.key)===graph[i].consumer && r.need.host===graph[i].variable)
@@ -564,20 +597,22 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
           else link(i)
         }}
         active={activeNeed && !activeNeed.provider ? needKey(activeNeed) : undefined}
-        layout={layout} move={base ? undefined : setLayout} link={linkNodes} connectFrom={connect}
-        add={(key,at)=>{
+        layout={layout} move={base ? undefined : next=>setLayout(all=>({...all,...next}))} link={linkNodes} connectFrom={connect}
+        add={busy || saving || inspecting ? undefined : (key,at)=>{
           const item=paletteItems(catalog,sources.databaseProviders ?? [],builds).find(i=>i.key===key)
           if (item) void addItem(item,at)
         }}
         empty={<div className="pc-empty"><EntityIcon kind="blueprint" size={56}/><h2>Drag a service here to start</h2>
           <p>Pick a service you built, a database or any container image. Packboat fills in what it knows.</p></div>}/>
-      {undo && <div className="pc-undo" role="status"><span>{undo.text}</span>
-        <button type="button" className="pc-text" onClick={()=>{setServices([...services.filter(d=>!pristine(d)),...undo.services]);setEdges([...edges,...undo.edges]);setUndo(undefined)}}>Undo</button></div>}
+      {undo && <div className="pc-undo" role="status"><span>Removed {undo.row.requirement || undo.row.service || 'the new service'}.</span>
+        <button type="button" className="pc-text" onClick={restoreRemoved}>Undo</button></div>}
+      {unplaced && <div className="pc-undo" role="status"><span>The new positions were not saved.</span>
+        <button type="button" className="pc-text" onClick={()=>retry(n=>n+1)}>Try again</button></div>}
       {!designOnly && <PasswordSetup rows={services} edges={edges} catalog={catalog} update={setServices}/>}
       <small className="pc-help">{compositionSize(services.filter(s=>!pristine(s)))} · {pairs} connection{pairs !== 1 && 's'}<span className="pc-drag-help"> · {base ? '' : 'Drag a block to move it. '}Drag a round handle to connect.</span></small>
       </div>
       {selected && <div className="pc-inspector">
-        <button type="button" className="pc-text pc-close" onClick={()=>choose('')}>Close details</button>
+        <button type="button" className="pc-text pc-close" onClick={()=>{const key=activeNeed?.row.key ?? editing?.consumer ?? selected;choose('');focusBlock(key)}}>Close details</button>
         {activeNeed && error && <p role="alert" className="notice">{error}</p>}
         {activeNeed ? <ProviderPicker item={activeNeed} rows={services} catalog={catalog} connect={addChoice}
           close={()=>choose(activeNeed.row.key)} disconnect={disconnectNeed}/> : selected === 'resource' ? <ResourcePicker designOnly={designOnly} allowDeferred={!base} consumers={unbound} initial={resourceConsumer} services={services} items={scopedItems}
@@ -602,9 +637,14 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
         </div> : editing ? <div className="pc-fields">
           <h3>Connection</h3>
           <label>Consumer<select className="field" value={editing.consumer} onChange={e => setEditing({...editing,consumer:e.target.value})}>
-            {candidates.map(d => <option value={d.key} key={d.key}>{label(d.key)}</option>)}</select></label>
+            {consumers.map(d => <option value={d.key} key={d.key}>{label(d.key)}</option>)}</select></label>
           <label>Connect to<select className="field" value={editing.provider} onChange={e => setEditing({...editing,provider:e.target.value,port:Number(ids.get(e.target.value)?.port) || null})}>
-            {ordinary.map(d => <option disabled={d.key === editing.consumer} key={d.key} value={d.key}>{label(d.key)}</option>)}</select></label>
+            {(index<0 ? services.filter(d=>!pristine(d)) : ordinary).map(d => <option disabled={d.key === editing.consumer} key={d.key} value={d.key}>{label(d.key)}</option>)}</select></label>
+          {ids.get(editing.provider)?.resourceKind ? <>
+            <small>Packboat creates a separate database and account, and fills in the variables for {label(editing.consumer)}.</small>
+            <div className="pa-actions"><button type="button" className="primary" onClick={() => linkNodes(editing.consumer,editing.provider)}>Apply connection</button>
+              <button type="button" className="pc-text" onClick={() => choose(editing.consumer)}>Discard</button></div>
+          </> : <>
           <label>Consumer variable<input className="field" placeholder="SERVICE_HOST" value={editing.variable} onChange={e => setEditing({...editing,variable:e.target.value})}/></label>
           <div className="pc-two"><label>Value<select className="field" value={editing.format} onChange={e => setEditing({...editing,format:e.target.value as Edge['format']})}>
             <option value="host">Host</option><option value="port">Port</option><option value="host-port">Host and port</option>
@@ -615,16 +655,14 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
           <small>The provider starts first. This connection stays on the workspace network.</small>
           <div className="pa-actions"><button type="button" className="primary" onClick={() => saveEdge(editing)}>Apply connection</button>
             {index>=0 && <button type="button" className="pc-text" onClick={() => {setEdges(edges.filter((_,i) => i !== index-old.length));choose(editing.consumer)}}>Disconnect</button>}
-            <button type="button" className="pc-text" onClick={() => choose(editing.consumer)}>Discard</button></div>
+            <button type="button" className="pc-text" onClick={() => choose(editing.consumer)}>Discard</button></div></>}
         </div> : index>=0 && graph[index]?.binding ? <div className="pc-fields">
           <h3>{graph[index].consumer} → {graph[index].provider}</h3>
           <span>Database · {graph[index].binding?.scope}</span><small>Scoped account · Credentials generated on deployment</small>
           <code>Variable prefix · {graph[index].binding?.prefix}</code>
           {index>=old.length && <button className="secondary" type="button" onClick={() => {
-            const edge = edges[index-old.length], remaining = edges.filter(e => e !== edge)
-            if (!remaining.some(e => e.provider === edge.provider) && !base?.members.some(m => m.launch.id === edge.provider))
-              setServices(services.filter(s => s.key !== edge.provider))
-            setEdges(remaining);choose(edge.consumer)
+            const edge = edges[index-old.length]
+            setEdges(edges.filter(e => e !== edge));choose(edge.consumer)
           }}>Disconnect resource</button>}
         </div> : index>=0 ? <p>Existing connection · {graph[index]?.consumer} → {graph[index]?.provider}</p> : editor}
       </div>}

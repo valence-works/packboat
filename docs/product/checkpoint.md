@@ -12,7 +12,7 @@ Positions are saved beside the version in `ApplicationVersions.Layout`, keyed by
 
 ## Shorter menu
 
-The header now has four areas: Build, Applications, Environments and Settings. They replace nine side-menu links and three header links. This is the first of three steps towards a [canvas-first composer](../reviews/shorter-menu/README.md). Service icons with the new canvas, and new Deploy and Operate screens, come next.
+The header now has four areas: Build, Applications, Environments and Settings. They replace nine side-menu links and three header links. This was the first of three steps towards a canvas-first composer. New Deploy and Operate screens follow the canvas. [Design and evidence](../reviews/shorter-menu/README.md)
 
 ## Composing without a local runner
 

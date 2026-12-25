@@ -34,6 +34,8 @@ export function ServiceGraph({nodes, edges, selection, select, chooseEdge,active
   const grab=useRef<{id:string;start:Point;origin:Point;moved:boolean}>(undefined)
   const layer=useRef<HTMLDivElement>(null)
   const [over,setOver]=useState(false)
+  const [placeable,setPlaceable]=useState(false)
+  const [moved,setMoved]=useState('')
   const byName = new Map(nodes.map(n => [n.name, n]))
   // Host and port mappings share a wire. Keep every input accessible below.
   const wires = edges.map((edge,i)=>({edge,i})).filter(({edge,i})=>{
@@ -79,9 +81,12 @@ export function ServiceGraph({nodes, edges, selection, select, chooseEdge,active
   const positions = placed.map(p=>moving?.id===p.node.id ? {...p,x:moving.x,y:moving.y} : p)
   const width = Math.max(0,...positions.map(p=>p.x+nodeWidth+36))
   const height = Math.max(220,...positions.map(p=>p.y+size(p.node)))
-  function place(id:string,at:Point) {
-    // Pin every block, so moving one never makes the others jump.
-    move?.({...Object.fromEntries(placed.map(p=>[p.node.id,{x:snap(p.x),y:snap(p.y)}])),[id]:{x:snap(at.x),y:snap(at.y)}})
+  // Pin every block, so moving or dropping one never makes the others jump.
+  const pinned = () => Object.fromEntries(placed.map(p=>[p.node.id,{x:snap(p.x),y:snap(p.y)}]))
+  function place(node:Node,at:Point) {
+    const spot={x:snap(at.x),y:snap(at.y)}
+    move?.({...pinned(),[node.id]:spot})
+    setMoved(node.name+' moved to '+spot.x+', '+spot.y)
   }
   const pointAt=(e:{clientX:number;clientY:number})=>{
     const rect=layer.current!.getBoundingClientRect()
@@ -109,7 +114,7 @@ export function ServiceGraph({nodes, edges, selection, select, chooseEdge,active
   })
   const links=<div className="pc-links">{edges.map((edge,i) => <button type="button" key={i}
       aria-pressed={selection === 'link-'+i} onClick={() => chooseEdge(i)}>{edge.consumer} → {edge.provider}{edge.variable && ' · '+edge.variable}</button>)}</div>
-  return <div className={'pc-graph'+(over?' pc-over':'')} role="group" aria-label="Application diagram"
+  return <div className={'pc-graph'+(over?' pc-over':'')} role="group" aria-label="Application diagram" tabIndex={-1}
     onDragOver={e=>{
       if (add && e.dataTransfer.types.includes(paletteDrag)) {e.preventDefault();setOver(true)}
     }} onDragLeave={e=>{if (!e.currentTarget.contains(e.relatedTarget as Element)) setOver(false)}}
@@ -117,6 +122,7 @@ export function ServiceGraph({nodes, edges, selection, select, chooseEdge,active
       setOver(false);setDrag(undefined)
       const key=e.dataTransfer.getData(paletteDrag), at=pointAt(e)
       if (key && add) {e.preventDefault();
+        move?.(pinned())
         // The size is only known once the block exists. Leave room for a few needs.
         add(key,freeSpot({x:snap(at.x-nodeWidth/2),y:snap(at.y-49)},230,positions.map(p=>({x:p.x,y:p.y,height:size(p.node)}))))
       }
@@ -142,7 +148,8 @@ export function ServiceGraph({nodes, edges, selection, select, chooseEdge,active
           if (drag.node) {if (drag.node!==n.id) link?.(drag.node,n.id)}
           else n.outlets?.find(o=>!o.reason)?.connect(drag.key!)
         }}>
-        <button type="button" className="pc-node" data-movable={!!move} aria-pressed={selection === n.id} aria-describedby={move ? marker+'-help' : undefined}
+        <button type="button" className="pc-node" data-block={n.id} data-movable={!!move} aria-pressed={selection === n.id} aria-describedby={move && placeable ? marker+'-help' : undefined}
+          onFocus={e=>setPlaceable(!stacked(e.currentTarget))}
           onClick={() => {if (grab.current?.moved) grab.current=undefined; else select(n.id)}}
           onPointerDown={e=>{
             if (!move || e.button || stacked(e.currentTarget)) return
@@ -157,12 +164,12 @@ export function ServiceGraph({nodes, edges, selection, select, chooseEdge,active
             g.moved=true
             setMoving({id:n.id,x:Math.max(0,g.origin.x+dx),y:Math.max(0,g.origin.y+dy)})
           }}
-          onPointerUp={()=>{if (moving) place(moving.id,moving);setMoving(undefined)}}
+          onPointerUp={()=>{if (moving) place(n,moving);setMoving(undefined)}}
           onPointerCancel={()=>{grab.current=undefined;setMoving(undefined)}}
           onKeyDown={e=>{
             const step={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key]
             if (!move || !step || stacked(e.currentTarget)) return
-            e.preventDefault();place(n.id,{x:x+step[0]*grid,y:y+step[1]*grid})
+            e.preventDefault();place(n,{x:x+step[0]*grid,y:y+step[1]*grid})
           }}>
           <span className="pa-art"><EntityIcon kind={n.kind} size={46}/>
             {n.warning && <HealthSignal kind="smoke"/>}
@@ -171,13 +178,14 @@ export function ServiceGraph({nodes, edges, selection, select, chooseEdge,active
           <code title={n.image}>{n.image.split('/').pop()?.split('@')[0] || 'Choose an image'}</code>
         </button>
         {n.sockets?.map((s,i)=><button type="button" key={s.key} className="pc-socket" aria-pressed={active===s.key}
-          aria-label={n.name+' needs '+s.label} aria-description={s.connected && 'Connected to '+s.connected} onClick={()=>select(s.key)} draggable={!s.connected}
+          aria-label={n.name+' needs '+s.label} aria-describedby={s.connected && marker+s.key} onClick={()=>select(s.key)} draggable={!s.connected}
           onDragStart={e=>{
             e.dataTransfer.setData(linkDrag,s.key);e.dataTransfer.effectAllowed='link'
             const from={x:x+nodeWidth,y:y+114+i*32}
             setDrag({key:s.key,from,...from});select(s.key)
           }} onDragEnd={()=>setDrag(undefined)}>
           <span>{s.label}</span><b aria-hidden="true">{s.connected?'✓':'○'}</b>
+          {s.connected && <i className="sr-only" id={marker+s.key}>Connected to {s.connected}</i>}
         </button>)}
         {n.outlets?.map(o=><button type="button" key={o.port} className="pc-socket pc-offer"
           data-fit={active ? o.reason?'no':'yes' : undefined} title={o.reason || o.protocol+' · '+o.port}
@@ -202,6 +210,7 @@ export function ServiceGraph({nodes, edges, selection, select, chooseEdge,active
         {text}</button>)}
     </div></div>
     {move && <span hidden id={marker+'-help'}>Use the arrow keys to move this block.</span>}
+    {move && <span className="sr-only" aria-live="polite">{moved}</span>}
     {!!edges.length && (guided ?
       <details className="pc-mappings"><summary>Connection variables ({edges.length})</summary>{links}</details>
       : links)}

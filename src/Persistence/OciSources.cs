@@ -30,7 +30,7 @@ public static partial class OciSources
             var registry = section["Registry"];
             var prefix = section["Namespace"];
             if (!Guid.TryParse(section["OrganizationId"], out var owner) || owner != organization ||
-                section.Key is "local" or "built" || DeploymentTemplates.IsReserved(section.Key) || !KeyPattern().IsMatch(section.Key) || registry is null ||
+                section.Key == "local" || section.Key == "built" && Local(localRegistry) || DeploymentTemplates.IsReserved(section.Key) || !KeyPattern().IsMatch(section.Key) || registry is null ||
                 !(registry == localRegistry && Local(registry) || IsRegistryHost(registry)) ||
                 prefix is null || prefix.Length != 0 && !WorkspaceAddresses.IsRepository(prefix)) continue;
             Guid? resource = null;

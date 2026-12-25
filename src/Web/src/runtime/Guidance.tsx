@@ -160,8 +160,7 @@ export function ProviderPicker({item,rows,catalog,connect,close,disconnect}:{
     {reason && <p role="alert">{reason}</p>}
     {provider ? <>
       <strong>{provider.requirement ?? provider.service} · {item.port ?? 'check port'}</strong>
-      <small>{provider.resourceKind ? 'Disconnecting removes the unused resource from this draft.' :
-        'Disconnect to change providers. The provider stays on the canvas.'}</small>
+      <small>Disconnect to change providers. The provider stays on the canvas.</small>
       <button type="button" className="secondary" onClick={disconnect}>Disconnect</button>
     </> : <>
       {shared && <small>Use the same provider as the other services on this connection.</small>}
