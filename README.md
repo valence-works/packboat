@@ -220,6 +220,10 @@ npm --prefix src/Web run test:e2e -- SqlServer
 
 The harness creates its own Keycloak, registry, and (for the SQL Server case) database containers on loopback. It exercises operator provisioning, owner and developer invitation acceptance, expired and reused invitations, wrong and unverified accounts, and cross-organization access. It then kills the worker after the runner accepts the build and checks that the browser shows the recovered build executing alongside a queued plan. It follows the live verification log and pulls and runs the resulting registry digest. Use a supported x64 Linux host for SQL Server validation. To use an existing Chrome installation locally, set `PORTAL_BROWSER_EXECUTABLE`. Test logs are saved under `.artifacts/tests`.
 
+### Applications journeys
+
+The [Applications workflow](.github/workflows/applications.yml) runs the composer, image catalog, service gallery, saved versions, named environments, shared connections, database grants and web hosting journeys on SQLite for every pull request. Run one locally with its flags from that file, for example `npm --prefix src/Web run test:e2e -- Sqlite --service-gallery`. Web hosting also needs Caddy 2.11.9 on `PATH` or in `PACKBOAT_CADDY`. The Kubernetes and Linux server journeys are not part of CI.
+
 ### Environment selection after reload
 
 After building the solution and the web app, run the focused check with

@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Applications journeys in CI
+
+The [Applications workflow](../../.github/workflows/applications.yml) runs the signed-in journeys that need only local Docker on every pull request and on `main`, using SQLite. Enabling them exposed two outdated tests. The combined rollout now opens the missing secret after choosing an environment, and the image catalog keeps the diagram in view while dragging. Product behavior is unchanged. SQL Server, Kubernetes and the Linux server journeys still run manually.
+
 ## Bring your own server · dedicated Linux pilot
 
 Local revision `4d2c078` on `codex/packboat-consolidation` follows `1c01488`. **Environments → Web server** pairs an operator-owned Docker host using an outbound agent. **Applications → Web server** reviews a saved single-service version for an HTTPS subdomain. One workspace can use one server, one DNS zone and one operator-approved image repository or namespace. Docker and Caddy serve the sites independently of Packboat.
