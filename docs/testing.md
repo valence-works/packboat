@@ -4,7 +4,11 @@
 
 `dotnet test --project tests/Packboat.Tests` runs the xUnit tests in a few seconds. They need no Docker, browser or network. Put new .NET tests here, in the folder for the area they cover.
 
-One test is skipped by default because it reads the published Orchard Core image from Docker Hub. Run it with `dotnet test --project tests/Packboat.Tests --explicit only`.
+The Azure environment tests run the real Pulumi provider against a simulated Azure, which takes about four minutes. They are skipped unless the `pulumi` command is on `PATH`. Use the versions in [the worker image](../deploy/azure/Dockerfile). CI sets `PACKBOAT_REQUIRE_PULUMI=1`, so a missing command fails there.
+
+One test creates an environment in a real subscription, stops the worker halfway and lets it continue. It runs only on request, costs money and leaves the environment in place. Set `PACKBOAT_AZURE_PROOF` to a JSON file outside the repository with the worker's `Cloud` settings (one connection, `PulumiBackend` and `PulumiPassphrase`) and `Environment:Name` and `Environment:Id`. Keep the file and the Pulumi state, so a second run continues with the same environment. Then run `dotnet test --project tests/Packboat.Tests --explicit only --filter-class Packboat.Tests.Hosting.AzureEnvironmentProof`.
+
+Another test runs only on request because it reads the published Orchard Core image from Docker Hub: `dotnet test --project tests/Packboat.Tests --explicit only --filter-class Packboat.Tests.Registry.OciRegistryTests`.
 
 ## End-to-end check
 
@@ -34,7 +38,7 @@ A protected runner can instead inject the matching Owner variables for `seed` an
 
 ## Applications journeys
 
-The [Applications workflow](../.github/workflows/applications.yml) runs the composer, image catalog, service gallery, saved versions, named environments, design without a runner, shared connections, database grants and web hosting journeys on SQLite for every pull request. Run one locally with its flags from that file, for example `npm --prefix src/Web run test:e2e -- Sqlite --service-gallery`. Web hosting also needs Caddy 2.11.9 on `PATH` or in `PACKBOAT_CADDY`.
+The [Applications workflow](../.github/workflows/applications.yml) runs the composer, image catalog, service gallery, saved versions, named environments, design without a runner, Azure environments, shared connections, database grants and web hosting journeys on SQLite for every pull request. Run one locally with its flags from that file, for example `npm --prefix src/Web run test:e2e -- Sqlite --service-gallery`. Web hosting also needs Caddy 2.11.9 on `PATH` or in `PACKBOAT_CADDY`.
 
 ## Opt-in journeys
 

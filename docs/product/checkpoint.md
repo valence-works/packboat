@@ -18,6 +18,12 @@ Deploying another version still creates a second copy. Replacing a running copy 
 
 Positions are saved beside the version in `ApplicationVersions.Layout`, keyed by service name. They are not part of the version's document, so moving a block changes neither the version nor a deployment. On a local development registry, images published from **Build** are now an authorized source (`built`), so they can be composed and deployed without a grant. [Design, evidence and limits](../reviews/application-canvas/README.md)
 
+## Azure environments · step 1 of 4 for composed applications on Azure
+
+An organization owner can create an environment in Azure from **Environments → Create in Azure**. Pulumi shows what it will create, the owner approves that plan, and Packboat records the environment under its name. A failed attempt can be repeated and continues with what exists. Nothing can be deployed to an Azure environment yet. That is the next step, followed by PostgreSQL and a first real application. [Decision 0020](decisions/0020-azure-environments.md) records who owns what.
+
+The .NET tests run the real Pulumi program against a simulated Azure. `npm --prefix src/Web run test:e2e -- Sqlite --azure-environment` runs the owner's journey. On 25 December 2026 an environment was created in a real subscription, stopped halfway and finished, and a second run changed nothing. Azure bills a load balancer and a public IP address for it.
+
 ## Values per environment
 
 Merged in [PR 133](https://github.com/valence-works/packboat/pull/133).

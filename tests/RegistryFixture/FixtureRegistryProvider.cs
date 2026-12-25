@@ -25,10 +25,33 @@ internal sealed class FixtureRegistryProvider(IConfiguration configuration, Fixt
         return new(host ?? throw new InvalidOperationException("Set the fixture development registry."), target.Id);
     }
 
+    public async Task<(string Plan, CloudPreview Summary)> PreviewEnvironmentAsync(CloudConnection connection, EnvironmentProvisionInput input, CancellationToken ct)
+    {
+        await RecordAsync("preview environment", input.Name, ct);
+        if (input.Name == "Refused") throw new CloudOperationException("Fixture rejected the environment preview.");
+        var names = AzureEnvironmentNames.For(input.Name, input.EnvironmentId);
+        return (Plan(connection, input), new(new Dictionary<string, int> { ["Create"] = 3 },
+            [new("Private network", names.Network), new("Container Apps environment", names.Environment), new("Key Vault for secrets", names.Vault)]));
+    }
+
+    public async Task<AzureEnvironment> ProvisionEnvironmentAsync(CloudConnection connection, EnvironmentProvisionInput input,
+        Guid operation, string plan, CancellationToken ct)
+    {
+        await RecordAsync("apply environment", input.Name, ct);
+        if (plan != Plan(connection, input)) throw new CloudOperationException("The saved fixture plan does not match the reviewed environment.");
+        if (input.Name == "Interrupted" && !File.Exists(calls + ".repaired"))
+        {
+            await File.WriteAllTextAsync(calls + ".repaired", "", ct);
+            throw new CloudOperationException("Fixture stopped halfway through creating the environment.");
+        }
+        var id = connection.Scope.EnvironmentTarget(input.Name, input.EnvironmentId).Id;
+        return new(id, "fixture.westus.azurecontainerapps.io", id + "/network", id + "/logs", "https://fixture.vault.azure.net/", id + "/apps", Guid.NewGuid());
+    }
+
     public Task<DeploymentResult> DeployAsync(CloudConnection connection, DeploymentInput input, Guid operation, CancellationToken ct) =>
         hosted.DeployAsync(connection, input, operation, ct);
 
-    private static string Plan(CloudConnection connection, RegistryProvisionInput input) => PortalJson.Encode(new { connection.Id, connection.ScopeHash, input });
+    private static string Plan<T>(CloudConnection connection, T input) => PortalJson.Encode(new { connection.Id, connection.ScopeHash, input });
     private Task RecordAsync(string action, string registry, CancellationToken ct) =>
         File.AppendAllTextAsync(calls, $"{action} {registry}\n", ct);
 }

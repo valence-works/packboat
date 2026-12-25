@@ -36,7 +36,7 @@ RUN mkdir -p "$PULUMI_HOME" && chown "$APP_UID" "$PULUMI_HOME"
 WORKDIR /app
 COPY --from=build /publish/worker/ ./
 USER $APP_UID
-RUN pulumi plugin install resource azure 6.40.2
+RUN pulumi plugin install resource azure 6.40.2 && pulumi plugin install resource azure-native 3.32.2
 ENTRYPOINT ["dotnet", "Nuplane.Portal.Worker.dll"]
 
 FROM docker:28-cli AS docker-tools
