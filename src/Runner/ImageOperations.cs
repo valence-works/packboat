@@ -297,6 +297,10 @@ public sealed partial class ImageOperations(ArtifactPaths paths, string? registr
         await reportStage(ExecutionStage.SavingImage, ct);
         File.Move(verified, Path.Combine(directory, "verified-image.tar"));
         progress.Report("Verified image saved.");
+        // Only a runner that also publishes needs the image in Docker. Otherwise every build would stay there.
+        if (registry is null)
+            try { await DockerAsync(directory, ["image", "rm", "--force", tag], ct); }
+            catch (InvalidOperationException) { }
         return new OperationResult(Image: imageId);
     }
 

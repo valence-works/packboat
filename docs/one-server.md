@@ -118,4 +118,6 @@ If a restore stops halfway, run it again. It starts over.
 
 Everything is in `/opt/packboat`: a readable `compose.yaml`, the settings and passwords in `.env`, the logins for Azure in `azure.env`, and the data in `data`. `.env` holds the key that protects your registry and feed credentials. Without a backup, that is the only copy. Put changes of your own in `compose.override.yaml`, because an update replaces the other files.
 
+Once a day Packboat removes the archives of images that are in a registry. An image that nobody published yet stays, and takes a few hundred megabytes.
+
 To see what a service reports, run `sudo docker compose --project-directory /opt/packboat logs worker`.
