@@ -151,6 +151,7 @@ public sealed class ApplicationFileTests
     [InlineData("[Payments__ApiKey]", "[Payments__ApiKey", "Line 23: This isn’t valid YAML.")]
     [InlineData("prefix: ORDERS_}", "prefix: ORDERS_", "Line 24: This isn’t valid YAML.")]
     [InlineData("prefix: ORDERS_", "prefix: ", "Line 24: Fill in a value here.")]
+    [InlineData("prefix: ORDERS_", "prefix: ORDERS_, connection: a b", "Line 24: “a b” can’t be the name of a setting.")]
     [InlineData("health: /health", "health: ~", "Line 7: Fill in a value here.")]
     public void A_mistake_is_refused_with_its_line(string before, string after, string message)
     {
@@ -181,7 +182,7 @@ public sealed class ApplicationFileTests
         var definition = Read(Shop);
         var (web, api) = (definition.Services[0], definition.Services[1]);
         definition = definition with { Services = [web with { User = "null" }, api with { Settings = [new("null", true)] }],
-            Connections = [definition.Connections[0], new("api", "orders-db", "HOST", "host", null, new("", "orders"))] };
+            Connections = [definition.Connections[0], new("api", "orders-db", "HOST", "host", null, new("", "orders", "ConnectionStrings__Orders"))] };
         Assert.Null(definition.Validate());
         var again = Read(ApplicationFile.Write(definition));
         Assert.Equal(definition.Connections, again.Connections);

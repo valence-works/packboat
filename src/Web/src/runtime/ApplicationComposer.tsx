@@ -463,7 +463,7 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
     if (i>=old.length && !graph[i].binding) setEditing(edges[i-old.length])
   }
   function saveEdge(e:Edge) {
-    if (!ids.has(e.consumer) || !ids.has(e.provider) || e.consumer === e.provider || (e.format !== 'host' && !e.port) || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(e.variable))
+    if (!ids.has(e.consumer) || !ids.has(e.provider) || e.consumer === e.provider || (e.format !== 'host' && !e.port) || !/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(e.variable))
       return setError('Choose two different services, a valid variable name and a port for this format.')
     if (edges.some((edge,i) => i !== index-old.length && edge.consumer === e.consumer && edge.variable === e.variable) ||
       ids.get(e.consumer)?.variables.some(v => v.name === e.variable)) return setError('This variable already has a value. Choose a different name.')
@@ -796,6 +796,13 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
           <h3>{graph[index].consumer} → {graph[index].provider}</h3>
           <span>Database · {graph[index].binding?.scope}</span><small>Scoped account · Credentials generated on deployment</small>
           <code>Variable prefix · {graph[index].binding?.prefix}</code>
+          {index<old.length ? graph[index].binding?.connectionString && <code>Connection string · {graph[index].binding?.connectionString}</code> :
+            ids.get(edges[index-old.length].provider)?.resourceKind === 'postgresql' && <><label>Connection string setting
+              <input className="field" placeholder="Optional" value={edges[index-old.length].binding?.connectionString ?? ''} onChange={e => {
+                const edge = edges[index-old.length], connectionString = e.target.value || undefined
+                setEdges(edges.map(other => other === edge ? {...edge,binding:{...edge.binding!,connectionString}} : other))
+              }}/></label>
+            <small>For a program that reads one complete connection string, such as Orchard Core.</small></>}
           {index>=old.length && <button className="secondary" type="button" onClick={() => {
             const edge = edges[index-old.length]
             setEdges(edges.filter(e => e !== edge));discard(edge)

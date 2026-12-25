@@ -162,7 +162,7 @@ function Editor({snapshot,current,environment,client,close,refresh,apply}:{
           <small>{before && source ? (connection?.name ?? source.name)+' · '+label(before.mode,before.mode==='Follow'?source.values.length:before.pin) : connection?'Original endpoint':'Saved value'}</small>
           {connection && allocation(slot)}
         </div>
-        {!f.supported ? <small>Requires a running, stateless HTTP service with readiness and no dependents.</small> :
+        {!f.supported ? <small>Requires a running, stateless HTTP service with readiness{connection?', no connection string setting':''} and no dependents.</small> :
           source && source!==current ? <small>Managed by {source.name}. Select that setting to change this input.</small> :
           <div className="pc-fields">
             <label>Source for {slot.service} · {slot.variable}<select className="field" value={mode} onChange={e=>{

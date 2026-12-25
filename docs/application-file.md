@@ -22,7 +22,7 @@ services:
     settings:
       Payments__MerchantId:      # no default: every environment must fill it in
     secrets: [Payments__ApiKey]
-    database: {server: orders-db, name: orders, prefix: ORDERS_}
+    database: {server: orders-db, name: orders, prefix: ORDERS_, connection: ConnectionStrings__Orders}
 needs:
   orders-db: postgresql
 ```
@@ -39,7 +39,7 @@ needs:
 | `settings` | Names with their default. Nothing after the colon means no default. Write `""` for empty text. |
 | `secrets` | Names only. You supply the values when you deploy. |
 | `connections` | The setting that receives the address, the service it points `to`, and the form it is written `as`: `http`, `https`, `tcp`, `host`, `port` or `host-port`. `port` is only needed when it isn’t the port of that service. |
-| `database` | The `server` under `needs`, the `name` of the database, and the `prefix` of the four settings that receive it: `HOST`, `DATABASE`, `USER` and `PASSWORD`. |
+| `database` | The `server` under `needs`, the `name` of the database, and the `prefix` of the four settings that receive it: `HOST`, `DATABASE`, `USER` and `PASSWORD`. With PostgreSQL, `connection` names a setting that receives the complete .NET connection string. |
 | `needs` | The databases that the application needs: `postgresql` or `mongodb`. |
 
 Packboat refuses a name it doesn’t know and says on which line it is. Values stay as you type them, so `1.10` doesn’t become `1.1`. Comments are not kept.

@@ -143,7 +143,7 @@ export function RegistryImageReview({ base, token, sources, services, standalone
               </select></div>}
             </div>
             <small>Named containers can reach each other by service name on this workspace’s Docker network. Clear the name to use the standalone slot.</small>
-            {connection && <label>Host variable<input className="field" required maxLength={64} pattern="[A-Za-z_][A-Za-z0-9_]*"
+            {connection && <label>Host variable<input className="field" required maxLength={128} pattern="[A-Za-z_][A-Za-z0-9_]*"
               value={hostVariable} onChange={event => setHostVariable(event.target.value)}/></label>}
             {dependency && <small>Packboat sets <code>{hostVariable}={dependency.serviceName}</code> in this container. Use the service’s internal port.</small>}
           </div>
@@ -169,7 +169,7 @@ export function RegistryImageReview({ base, token, sources, services, standalone
           <div className="registry-group">
             <h3>Environment variables</h3>
             {variables.map((item, i) => <div className="registry-variable" key={i}>
-              <label>Variable name<input className="field" value={item.name} required maxLength={64} pattern="[A-Za-z_][A-Za-z0-9_]*" placeholder="NAME" onChange={e => changeVariable(i, {name:e.target.value})}/></label>
+              <label>Variable name<input className="field" value={item.name} required maxLength={128} pattern="[A-Za-z_][A-Za-z0-9_]*" placeholder="NAME" onChange={e => changeVariable(i, {name:e.target.value})}/></label>
               <label>{item.secret ? 'Secret value' : 'Value'}<input className="field" autoComplete={item.secret ? 'new-password' : 'off'} type={item.secret ? 'password' : 'text'} value={item.value} required={item.secret} maxLength={2048} onChange={e => changeVariable(i, {value:e.target.value})}/></label>
               <label className="registry-endpoint-toggle"><input type="checkbox" checked={item.secret} onChange={e => changeVariable(i, {secret:e.target.checked})}/>Secret</label>
               <button className="secondary" type="button" aria-label={'Remove variable ' + (item.name || (i+1))} onClick={() => setVariables(variables.filter((_, n) => n !== i))}>Remove</button>

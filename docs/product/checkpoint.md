@@ -10,13 +10,19 @@ Keep only the current work here. When a delivery is no longer current, move its 
 
 A saved application can be read and edited as YAML. **Canvas | Code** in the composer switches between the two views of one design, with download and upload. Mistakes are named with their line, tags become exact images, and a conflict shows the difference with the newest version. **Environment values → Edit as file** does the same for the values, copies and size of one environment. [Format](../application-file.md) · [Decision 0019](decisions/0019-environment-values.md#the-file)
 
-The .NET tests cover the format in both directions and the mistakes. `--design-only` writes, saves, downloads, uploads and merges a file in the browser, also on a phone width. Not in the file yet: the public service and a database connection string.
+The .NET tests cover the format in both directions and the mistakes. `--design-only` writes, saves, downloads, uploads and merges a file in the browser, also on a phone width. Not in the file yet: the public service.
 
 ## Copies and size per environment
 
 **Applications → Environment values** now also sets how many copies of each service run in Azure and how large they are. Production can run three copies of a service while Staging runs one, from the same saved version. The review shows the total that Azure charges for, visitors move only when every copy is ready, and a rollback restores the earlier numbers. A service that keeps files stays at one copy. [Decision 0019](decisions/0019-environment-values.md#copies-and-size)
 
 The .NET tests cover the limits, older saved settings and releases, and a rollout where only some copies start. `--design-only` covers the screen and `--azure-environment` covers the review and the release that the worker gets. Not yet run in a real subscription: several copies. `AzureApplicationProof` now asks for two, so its next run covers it.
+
+## Orchard Core on Azure · step 4 of 4
+
+A database connection can also fill one setting with the complete connection string, for programs such as Orchard Core that read nothing else. Packboat writes it to the Key Vault next to the password, and it works the same on local Docker and Kubernetes. Setting names may have 128 characters. The [guide](../orchard-core-azure.md) has every setting for a blog. `--design-only`, `--service-gallery` and `--azure-environment` cover it in the browser.
+
+On 25 December 2026 Packboat created an environment in a real subscription in under 9 minutes and put Orchard Core 3.0.0 online in about 2, with its own database and a kept folder. Still to prove there: posts and uploaded files survive an update, a rollback and a restart.
 
 ## Databases and files in Azure · step 3 of 4
 

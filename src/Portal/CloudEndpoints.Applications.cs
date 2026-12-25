@@ -198,20 +198,29 @@ internal static partial class CloudEndpoints
             return Results.BadRequest(new { error = $"Enter a value for {empty.Service} · {empty.Name}." });
 
         var release = input.Release!;
-        // Nobody needs to know a database password, so nobody types one.
-        var passwords = release.Services.Where(service => service.Database is { } database && service.Secrets.All(secret => secret.Name != database.Password))
-            .Select(service => new ApplicationSecret(service.Name, service.Database!.Password, RandomNumberGenerator.GetHexString(48, lowercase: true)));
-        foreach (var secret in supplied.Concat(passwords))
+        Task<string> WriteAsync(string service, string name, string value) =>
+            azure.WriteSecretAsync(place.Connection, place.Azure, AzureApplication.SecretName(input.DefinitionId, service, name), value, ct);
+        try
         {
-            string id;
-            try { id = await azure.WriteSecretAsync(place.Connection, place.Azure, AzureApplication.SecretName(input.DefinitionId, secret.Service, secret.Name), secret.Value, ct); }
-            catch (HostedTargetException error) { return Conflict(error.Message); }
-            release = release with { Services = [.. release.Services.Select(service => service.Name != secret.Service ? service : service with
+            foreach (var secret in supplied)
             {
-                Secrets = [.. service.Secrets.Where(known => known.Name != secret.Name), new(secret.Name, id)]
-            })] };
+                var id = await WriteAsync(secret.Service, secret.Name, secret.Value);
+                Change(secret.Service, service => service with { Secrets = [.. service.Secrets.Where(known => known.Name != secret.Name), new(secret.Name, id)] });
+            }
+            // Nobody needs to know a database password, so nobody types one.
+            foreach (var service in release.Services.Where(service => service.Database is { Password: null }))
+            {
+                var (name, password) = (service.Database!.Name, RandomNumberGenerator.GetHexString(48, lowercase: true));
+                var saved = await WriteAsync(service.Name, "database-password", password);
+                var connection = await WriteAsync(service.Name, "database-connection", ResourceBinding.PostgresConnection(place.Azure.Databases!.Host, name, name, password));
+                Change(service.Name, planned => planned.SignsInWith(saved, connection));
+            }
         }
+        catch (HostedTargetException error) { return Conflict(error.Message); }
         return await QueueApplicationAsync(db, place.Connection, org, input with { Release = release }, http, clock, ct);
+
+        void Change(string name, Func<AzureService, AzureService> change) =>
+            release = release with { Services = [.. release.Services.Select(service => service.Name == name ? change(service) : service)] };
     }
 
     private static async Task<IResult> ChangeApplicationAsync(Guid org, Guid environment, Guid definition, AzureApplicationAction action, ExpectedRelease expected,

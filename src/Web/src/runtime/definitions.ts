@@ -51,7 +51,7 @@ export function describe(name:string, rows:Draft[], edges:Edge[]):Definition {
   })
   const connections = edges.map(e => ({
     consumer:names.get(e.consumer)!,provider:names.get(e.provider)!,variable:e.variable,format:e.format,
-    port:e.binding ? null : e.port,binding:e.binding ? {prefix:e.binding.prefix,scope:e.binding.scope} : null
+    port:e.binding ? null : e.port,binding:e.binding ? {prefix:e.binding.prefix,scope:e.binding.scope,connectionString:e.binding.connectionString?.trim() || null} : null
   }))
   return {name:name.trim() || services[0]?.name || '',services,resources,connections}
 }

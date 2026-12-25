@@ -58,7 +58,11 @@ internal static class ApplicationFile
                 }
             }
             if (links.FirstOrDefault(link => link.Binding is not null) is { Binding: { } binding } database)
-                node.Add("database", Flow(("server", database.Provider), ("name", binding.Scope), ("prefix", binding.Prefix)));
+            {
+                var stored = Flow(("server", database.Provider), ("name", binding.Scope), ("prefix", binding.Prefix));
+                if (binding.ConnectionString is { } whole) stored.Add("connection", whole);
+                node.Add("database", stored);
+            }
         }
         if (definition.Resources.Length > 0)
         {
@@ -180,14 +184,14 @@ internal static class ApplicationFile
         }
         if (service.Optional("database") is { } database)
         {
-            var node = database.Map("server", "name", "prefix");
+            var node = database.Map("server", "name", "prefix", "connection");
             var server = node.Required("server");
             if (!needs.Contains(server.Value())) throw new ApplicationFileException($"Add {server.Value()} under “needs” with its kind, such as {DatabaseProviders.Postgres.Id}.", server.Line);
             var (name, prefix) = (node.Required("name"), node.Required("prefix"));
             if (!ResourceBinding.ValidScope(name.Value())) throw new ApplicationFileException("Use up to 24 lowercase letters, digits and underscores for the database name.", name.Line);
             // Without a prefix the settings are called HOST, DATABASE, USER and PASSWORD. The file has to say so with "".
             var before = prefix.Scalar(out var plain) is { Length: 0 } && !plain ? "" : prefix.Value();
-            links.Add(new(consumer, server.Value(), before + "HOST", "host", null, new(before, name.Value())));
+            links.Add(new(consumer, server.Value(), before + "HOST", "host", null, new(before, name.Value(), node.Optional("connection") is { } whole ? Key(whole.Value(), whole.Line) : null)));
         }
         return links;
     }

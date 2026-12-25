@@ -70,7 +70,15 @@ export async function proveGallery({page,org,url,read,post,submit,screen,current
     for (const [i,a] of ports.entries()) for (const b of ports.slice(i+1))
       assert.ok(a.right<=b.left || a.left>=b.right || a.bottom<=b.top || a.top>=b.bottom,'Overlapping port labels')
     await screen('gallery-design')
+    // The gallery has no field for a complete connection string, so ask for one on the way to the server.
+    await page.route('**/definitions',async route=>{
+      const data=route.request().postDataJSON()
+      data.definition.connections.find(e=>e.binding).binding.connectionString='Site__Connection'
+      await route.continue({postData:JSON.stringify(data)})
+    },{times:1})
     const saved=await submit('Save version','/definitions')
+    const {consumer,binding}=saved.definition.connections.find(e=>e.binding)
+    assert.equal(binding.connectionString,'Site__Connection')
     assert.equal(saved.definition.services.length,4)
     assert.equal(saved.definition.connections.length,9)
     assert.equal(saved.definition.resources[0].kind,'postgresql')
@@ -136,6 +144,11 @@ export async function proveGallery({page,org,url,read,post,submit,screen,current
     await until(async()=> (await page.request.get(origin+'/ready',{timeout:3000})).ok(),'Waiting for Orders API')
     const first=await place(origin,'Brass compass','docker')
     assert.ok(docker('logs',container('orders-worker')).includes(first))
+    const env=Object.fromEntries(JSON.parse(docker('inspect','--format','{{json .Config.Env}}',container(consumer))).map(v=>[v.slice(0,v.indexOf('=')),v.slice(v.indexOf('=')+1)]))
+    const part=name=>env[binding.prefix+name]
+    assert.equal(env.Site__Connection,`Host=${part('HOST')};Database=${part('DATABASE')};Username=${part('USER')};Password=${part('PASSWORD')}`)
+    values.push(part('PASSWORD'))
+    redacted(await read('/applications'))
     const store=container('orders-store')
     const db=app.connections.find(e=>e.binding).binding.database
     assert.equal(docker('exec',store,'psql','-U','administrator','-d',db,'-Atc','SELECT count(*) FROM orders'),'1')

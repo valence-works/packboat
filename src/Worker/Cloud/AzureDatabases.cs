@@ -63,10 +63,10 @@ internal sealed class AzureDatabases(AzureManagement azure, AzureCloudScope scop
         finally { await TryDeleteAsync(job); }
     }
 
-    private static (AzureDatabase Database, AzureSecret Password)[] Databases(AzureRelease? release) =>
-        [.. (release?.Services ?? []).SelectMany(service => service.Database is { } database ? new[] { (database, service.Secrets.Single(secret => secret.Name == database.Password)) } : [])];
+    private static (string Name, string Password)[] Databases(AzureRelease? release) =>
+        [.. (release?.Services ?? []).Select(service => service.Database).OfType<AzureDatabase>().Select(database => (database.Name, database.Password!))];
 
-    private JsonObject Job(AzureDatabaseServer server, AzureApplicationInput input, (AzureDatabase Database, AzureSecret Password)[] databases) => new()
+    private JsonObject Job(AzureDatabaseServer server, AzureApplicationInput input, (string Name, string Password)[] databases) => new()
     {
         ["location"] = scope.Location,
         ["tags"] = new JsonObject { ["managed-by"] = "packboat", ["packboat-environment"] = input.EnvironmentId.ToString("D") },
@@ -84,7 +84,7 @@ internal sealed class AzureDatabases(AzureManagement azure, AzureCloudScope scop
                 ["replicaTimeout"] = 180, ["replicaRetryLimit"] = 2,
                 ["secrets"] = new JsonArray([.. databases.Select(row => new JsonObject
                 {
-                    ["name"] = Secret(row.Database), ["keyVaultUrl"] = row.Password.Id, ["identity"] = environment.AppsIdentityId
+                    ["name"] = Secret(row.Name), ["keyVaultUrl"] = row.Password, ["identity"] = environment.AppsIdentityId
                 })])
             },
             ["template"] = new JsonObject
@@ -96,15 +96,15 @@ internal sealed class AzureDatabases(AzureManagement azure, AzureCloudScope scop
                     ["env"] = new JsonArray([
                         Variable("PGHOST", server.Host), Variable("PGUSER", server.SetupUser), Variable("PGSSLMODE", "require"), Variable("PGCONNECT_TIMEOUT", "15"),
                         Variable("CLIENT_ID", server.SetupClientId.ToString("D")),
-                        Variable("DATABASES", string.Join(' ', databases.Select(row => row.Database.Name))),
-                        .. databases.Select(row => new JsonObject { ["name"] = "PASSWORD_" + row.Database.Name, ["secretRef"] = Secret(row.Database) })])
+                        Variable("DATABASES", string.Join(' ', databases.Select(row => row.Name))),
+                        .. databases.Select(row => new JsonObject { ["name"] = "PASSWORD_" + row.Name, ["secretRef"] = Secret(row.Name) })])
                 })
             }
         }
     };
 
     private static JsonObject Variable(string name, string value) => new() { ["name"] = name, ["value"] = value };
-    private static string Secret(AzureDatabase database) => database.Name.Replace('_', '-');
+    private static string Secret(string database) => database.Replace('_', '-');
 
     private async Task RunAsync(string job, string name, JsonObject body, CancellationToken ct)
     {

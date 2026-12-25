@@ -52,28 +52,27 @@ internal static class AzureReleasePlan
             var scale = scales?.FirstOrDefault(scale => scale.Service == spec.Name);
             var size = scale?.Size ?? ServiceSize.Default;
             var app = before?.App ?? AzureApplication.AppName(environment, id, definition.Name, spec.Name);
+            // A person's own secret must not get the value that Packboat made for a database under the same name.
+            var typed = before?.Secrets.Where(secret => secret.Id != before.Database?.Password && secret.Id != before.Database?.Connection);
             var secrets = spec.Settings.Where(setting => setting.Secret).Select(setting => setting.Name);
             AzureDatabase? database = null;
-            if (definition.Connections.FirstOrDefault(link => link.Consumer == spec.Name && link.Binding is not null)?.Binding is { Prefix: var prefix })
+            if (definition.Connections.FirstOrDefault(link => link.Consumer == spec.Name && link.Binding is not null)?.Binding is { Prefix: var prefix } binding)
             {
                 // PostgreSQL reads a name with a hyphen only in quotes.
-                database = new(stored?.Database?.Name ?? app.Replace('-', '_'), prefix + "PASSWORD");
+                database = new(stored?.Database?.Name ?? app.Replace('-', '_'), prefix + "PASSWORD", binding.ConnectionString);
                 links = links.Concat([new(prefix + "HOST", databaseHost!), new(prefix + "DATABASE", database.Name), new(prefix + "USER", database.Name)]);
-                secrets = secrets.Append(database.Password);
             }
-            services.Add(spec.Name, new(spec.Name, app, images[spec.Name],
+            var service = new AzureService(spec.Name, app, images[spec.Name],
                 spec.Port, spec.Path is not null, spec.Readiness, spec.Name == site,
                 [.. spec.Settings.Where(setting => !setting.Secret).Select(setting => new AzureVariable(setting.Name, setting.Value!)), .. links],
-                [.. secrets.Select(name => name == database?.Password ? Password(stored, name) : before?.Secrets.FirstOrDefault(secret => secret.Name == name)).OfType<AzureSecret>()],
+                [.. secrets.Select(name => typed?.FirstOrDefault(secret => secret.Name == name)).OfType<AzureSecret>()],
                 spec.Mount is { } path ? new(path, before?.Folder?.Share ?? app) : null, database,
-                scale?.Copies ?? 1, size.Cpu, size.Memory));
+                scale?.Copies ?? 1, size.Cpu, size.Memory);
+            services.Add(spec.Name, database is not null && stored?.Database is { Password: { } password, Connection: { } connection }
+                ? service.SignsInWith(password, connection) : service);
         }
         return new(Guid.NewGuid(), saved.Reference, definition.Name, settings, [.. services.Values]);
     }
-
-    // The setting may have another name now.
-    private static AzureSecret? Password(AzureService? stored, string name) =>
-        stored?.Database is { } database && stored.Secrets.FirstOrDefault(secret => secret.Name == database.Password) is { } password ? password with { Name = name } : null;
 
     public static AzureSecretSlot[] Secrets(ApplicationDefinition definition, AzureRelease release) =>
         [.. from service in definition.Services from setting in service.Settings where setting.Secret

@@ -20,7 +20,9 @@ The approved design said one database per application. It became one per service
 
 ## Consequences
 
-- A service finds its database through settings with the prefix that was chosen in the composer: `HOST`, `DATABASE` and `USER`, and the secret `PASSWORD`. A program that wants one complete connection string needs more. That comes with Orchard Core.
+- A service finds its database through settings with the prefix that was chosen in the composer: `HOST`, `DATABASE` and `USER`, and the secret `PASSWORD`.
+- A program that reads one complete connection string, such as Orchard Core, names the setting for it in the connection. The value is a secret in the format of Npgsql. MongoDB doesn't offer it.
+- Packboat keeps a password when the settings get other names, and when an application is removed and deployed again. Only a service that skips its database for a version gets a new password afterwards. The serving version still signs in with it, and a program may have saved it: Orchard Core writes its connection string to its own files during setup and never reads the setting again.
 - The connection must be encrypted. Clients that use TLS when the server offers it, such as Npgsql and libpq, need no setting.
 - Renaming an application keeps its databases. Removing it keeps them too, and Packboat never deletes one.
 - A rollback doesn't undo changes to tables. Azure keeps backups for 7 days and restores them to a new server, which is work for an administrator.

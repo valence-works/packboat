@@ -48,7 +48,7 @@ Differences from the approved example:
 
 - An environment doesn’t name a database server. The server belongs to the environment itself, and all its applications share it.
 - `public` is not in the file yet, because a saved version doesn’t hold it. Somebody chooses the public service in the Azure review.
-- `prefix` is required for a database, because Packboat only fills in separate settings today. Leaving it out will mean one connection string, once that exists.
+- `prefix` is always required for a database, because Packboat always fills in the separate settings. `connection` adds one setting with the complete connection string.
 
 The editor is a plain text field. A code editor would add a large dependency for colors and suggestions, while the errors come from the server either way. Syncing with Git, or letting Git lead, is a separate, later decision.
 
