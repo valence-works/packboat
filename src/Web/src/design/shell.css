@@ -90,7 +90,7 @@ code,pre,kbd { font-family: var(--pb-mono); }
 
 .pb-menu-toggle { display:none }
 @media(max-width:720px) {
-  .pb-rail:has(.pb-menu-toggle) {padding:0 10px}
+  .pb-rail {padding:0 10px}
   .pb-menu-toggle {display:flex;align-items:center;gap:8px;grid-column:1/-1;min-height:44px;color:#f5f2e7;font-weight:600;font-size:.86rem}
   .pb-menu-toggle span {font-size:1.15rem;min-width:1.3rem}
   .pb-menu-toggle[aria-expanded=false] ~ .pb-rail-link {display:none}

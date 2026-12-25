@@ -4,7 +4,7 @@ These are browser captures of Packboat. Each review identifies its staging or co
 
 ## Monitoring change preview
 
-These staging captures show the same proposed change for Hello service. Harbor places the proposed monitor and connection next to the existing application. Workbench lists their dependency order, outstanding requirements and data policy. The [staging review checkpoint](../../product/checkpoint.md#http-monitoring-change-preview--2-december-2026) gives the qualified revision and read-only verification. [Harbor construction](monitoring-preview-harbor.jpg) · [Workbench review](monitoring-preview-workbench.jpg) · [Compact Harbor](monitoring-preview-compact-harbor.jpg)
+These staging captures show the same proposed change for Hello service. Harbor places the proposed monitor and connection next to the existing application. Workbench lists their dependency order, outstanding requirements and data policy. The [staging review checkpoint](../../product/history.md#http-monitoring-change-preview--2-december-2026) gives the qualified revision and read-only verification. [Harbor construction](monitoring-preview-harbor.jpg) · [Workbench review](monitoring-preview-workbench.jpg) · [Compact Harbor](monitoring-preview-compact-harbor.jpg)
 
 ## World
 
@@ -20,7 +20,7 @@ These captures use the signed-in application and persisted SQLite records from a
 
 ## Register an existing Container App
 
-In **Workbench → Releases → Deployments**, the owner can inspect a configured app before any deployment is recorded. The [registration review](registration-review.jpg) shows which organization and provider resource will be linked. The [saved receipt](registration-receipt.jpg) records the owner and time. Both are actual signed-in SQL Server browser captures of a stopped Container App supplied by the controlled provider fixture. The test compares deployment history and provider writes before and after confirmation. [Operator instructions](../../../README.md#register-an-existing-container-app) · [Browser journey](../../../tests/hosted-registration.mjs)
+In **Workbench → Releases → Deployments**, the owner can inspect a configured app before any deployment is recorded. The [registration review](registration-review.jpg) shows which organization and provider resource will be linked. The [saved receipt](registration-receipt.jpg) records the owner and time. Both are actual signed-in SQL Server browser captures of a stopped Container App supplied by the controlled provider fixture. The test compares deployment history and provider writes before and after confirmation. [Operator instructions](../../../docs/guide.md#register-an-existing-container-app) · [Browser journey](../../../tests/hosted-registration.mjs)
 
 ## Harbor
 

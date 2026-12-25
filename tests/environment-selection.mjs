@@ -9,6 +9,7 @@ export async function verifyEnvironmentSelection(page, { organizationId, environ
   await page.goto('/?' + new URLSearchParams({ view: 'projects', organization: organizationId }))
   const activate = link => viewport.hasTouch ? link.tap() : link.click()
   const workspace = page.getByRole('navigation', { name: 'Workspace', exact: true })
+  if (viewport.isMobile) await activate(workspace.getByRole('button', { name: 'Workspace menu' }))
   await activate(workspace.getByRole('link', { name: 'Environments', exact: true }))
   const directory = page.getByRole('region', { name: 'Environments', exact: true })
   const environmentLink = directory.getByRole('link', { name: 'Open environment ' + environment.name, exact: true })
