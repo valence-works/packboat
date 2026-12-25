@@ -51,11 +51,12 @@ internal sealed class Update(Installation installation)
             return;
         }
         var version = installation.Settings["PACKBOAT_VERSION"];
-        var copied = $"{Directory.GetLastWriteTimeUtc(installation.BeforeUpdate):yyyy-MM-dd HH:mm} UTC";
+        // This folder doesn't change any more after the copy.
+        var copied = $"{Directory.GetLastWriteTimeUtc(Before.Data("")):yyyy-MM-dd HH:mm} UTC";
         if (goBack)
         {
-            if (!yes) Questions.Ask<bool>(null, "--yes", $"Packboat {VersionBefore} comes back as it was at {copied}. What changed in Packboat after that moment is lost. Go back? (yes)",
-                answer => answer.Trim().Equals("yes", StringComparison.OrdinalIgnoreCase) ? true : throw new CommandException("Enter yes, or press Ctrl+C to change nothing."));
+            if (!yes && !Questions.Ask(null, "--yes", $"Packboat {VersionBefore} comes back as it was at {copied}. What changed in Packboat after that moment is lost. Go back? (yes)", answer => answer.Trim())
+                .Equals("yes", StringComparison.OrdinalIgnoreCase)) throw new CommandException("Nothing was changed.");
             await GoBackAsync();
             return;
         }

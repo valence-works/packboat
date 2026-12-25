@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace Packboat.Cli;
 
 /// <summary>Asks for what wasn't given as an option.</summary>
@@ -7,6 +9,7 @@ internal static class Questions
     {
         if (given is not null) return read(given);
         if (Console.IsInputRedirected) throw new CommandException($"Add {option}, because nobody can answer questions here.");
+        using var _ = StopAtOnce();
         while (true)
         {
             Console.Write(question + " ");
@@ -21,6 +24,7 @@ internal static class Questions
     {
         if (Environment.GetEnvironmentVariable(variable) is { Length: > 0 } given) return given.Trim();
         if (Console.IsInputRedirected) throw new CommandException($"Set the environment variable {variable}, because nobody can answer questions here.");
+        using var _ = StopAtOnce();
         while (true)
         {
             Console.Write(question + " (not shown) ");
@@ -32,6 +36,9 @@ internal static class Questions
             if (answer.ToString().Trim() is { Length: > 0 } secret) return secret;
         }
     }
+
+    /// <summary>Ctrl+C normally gives a command the time to clean up. While it waits for an answer there is nothing to clean up, and reading can't be interrupted.</summary>
+    private static PosixSignalRegistration StopAtOnce() => PosixSignalRegistration.Create(PosixSignal.SIGINT, _ => Environment.Exit(130));
 
     public static string Text(string value) => value.Trim() is { Length: > 0 and <= 160 } text && !text.Any(char.IsControl) ? text
         : throw new CommandException("Enter a name of at most 160 characters.");
