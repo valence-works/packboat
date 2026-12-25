@@ -61,6 +61,6 @@ public sealed class ApplicationRequirementsTests
         Reject(Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(SharedFile).Replace("\"schema\":", "\"schema\":\"other\",\"schema\":")));
 
     [Fact]
-    public void Rejects_a_file_over_16_KiB() => 
+    public void Rejects_a_file_over_16_KiB() =>
         Reject([.. SharedFile, .. Enumerable.Repeat((byte)' ', 16385 - SharedFile.Length)]);
 }
