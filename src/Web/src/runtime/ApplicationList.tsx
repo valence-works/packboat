@@ -93,7 +93,8 @@ export function NotRunning({version,enabled,known,webServers,location,navigate}:
     Choose this version there and give it an HTTPS address.</EmptyState>
   if (!enabled) return <EmptyState title="No deployment target connected" icon="target">
     Saved versions stay in Design until this workspace has somewhere to run them.</EmptyState>
-  if (!known) return <EmptyState title="Status unknown" icon="target">
+  if (!known) return <EmptyState title="Status unknown" icon="target"
+    action={webServers && <WorkspaceLink className="secondary" route={location('server')} navigate={navigate}>Open web server</WorkspaceLink>}>
     Not every place could be checked. This application may still be running there.</EmptyState>
   return <EmptyState title="Not running yet" icon="target"
     action={version && <WorkspaceLink className="primary" route={location(deployRoute(version))} navigate={navigate}>Deploy</WorkspaceLink>}>

@@ -119,7 +119,9 @@ export default function AzureApplications({ organization, token, route, navigate
   useEffect(() => {
     if (started.current || !choice || !place || !versions || !data) return
     started.current = true
-    if (data.environments.some(row => row.id === place)) check(choice)
+    if (data.environments.some(row => row.id === place)) return check(choice)
+    setChoice({ ...choice, environment: '' })
+    setError('That environment is no longer available. Choose another one.')
   }, [data, versions])
   function deploy(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()

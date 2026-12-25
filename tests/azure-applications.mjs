@@ -42,7 +42,11 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
     { name: 'cache', image, port: 6379, path: null, settings: [], restart: 'always' }],
     connections: [{ consumer: 'web', provider: 'cache', variable: 'CACHE_ADDRESS', format: 'host-port', port: 6379 }] })
   let parent
-  const save = async definition => parent = (await body(await post(owner, root + '/applications/definitions', { definition, parent }))).reference
+  const save = async (definition, from = parent) => {
+    const { reference } = await body(await post(owner, root + '/applications/definitions', { definition, parent: from ?? undefined }))
+    if (from !== null) parent = reference
+    return reference
+  }
   const v1 = await save(shop())
   const v2 = await save(shop([{ name: 'THEME', secret: false, value: 'dark' }]))
   const broken = await save(shop([{ name: 'FIXTURE', secret: false, value: 'fail' }]))
@@ -108,8 +112,42 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   assert.equal(await page.getByText('different Docker engine').count(), 0, 'Azure is no Docker environment')
   await screen('list')
   await open(`operate-${v1.id}`)
+  await page.getByRole('heading', { name: 'Runs in Azure', exact: true }).waitFor()
   await page.getByRole('link', { name: 'Open in Azure', exact: true }).click()
   await card('Production').waitFor()
+  await open(`azure-${v1.id}-1-in-${crypto.randomUUID()}`)
+  await page.getByText('That environment is no longer available. Choose another one.', { exact: true }).waitFor()
+  assert.equal(await choice('Environment').inputValue(), environments[0].id)
+  const spare = await save({ ...shop(), name: 'Spare' }, null)
+
+  // Without a local runner Azure is the only place, and an unreadable place is never reported as empty.
+  const intercept = async (actor, path, next) => actor.page.route('**/runtime' + path, async route => {
+    const response = await route.fetch()
+    return next ? route.fulfill({ response, json: { ...await response.json(), ...next } }) : route.fulfill({ status: 503, json: { error: 'Unavailable' } })
+  })
+  await intercept(owner, '/sources', { enabled: false })
+  await open(`deploy-${v1.id}-1`)
+  await page.getByRole('radio', { name: 'Acceptance' }).waitFor()
+  assert.equal(await page.getByRole('radio').count(), 2)
+  await open(`operate-${spare.id}`)
+  await page.getByText('Not running yet', { exact: true }).waitFor()
+  await intercept(owner, '/azure-applications')
+  await page.reload()
+  await page.getByText('Status unknown', { exact: true }).waitFor()
+  await open(`deploy-${v1.id}-1`)
+  await page.getByText('Azure is unavailable', { exact: true }).waitFor()
+  await page.unroute('**/runtime/azure-applications')
+  await button('Retry').click()
+  await page.getByRole('radio', { name: 'Production' }).waitFor()
+  await page.unroute('**/runtime/sources')
+  // Somebody who may not deploy still sees Azure while the local runner is down.
+  await intercept(reader, '/applications')
+  await reader.page.goto(`${portalUrl}/?view=applications&organization=${org}`)
+  await reader.page.getByRole('link', { name: /Production · Azure · v1\s*Deployed/ }).waitFor()
+  await reader.page.goto(`${portalUrl}/?view=applications&organization=${org}&application=operate-${v1.id}`)
+  await reader.page.getByRole('heading', { name: 'Shop', exact: true }).waitFor()
+  await reader.page.unroute('**/runtime/applications')
+  await open('azure')
 
   // Somebody who may not deploy sees the application and can't change it.
   const { release: running } = await deployed()
