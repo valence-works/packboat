@@ -4,7 +4,6 @@ import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { closeSync, openSync } from 'node:fs'
 import { access, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
-import { createRequire } from 'node:module'
 import net from 'node:net'
 import { createServer } from 'node:http'
 import { resolve } from 'node:path'
@@ -30,10 +29,9 @@ import { provePortalWorld } from './portal-world.mjs'
 import { proveHarborLaunchHistory } from './harbor-launch-history.mjs'
 import { checkRivetlineBuild } from './rivetline-build.mjs'
 import { proveWorkshopBuild } from './workshop-build.mjs'
+import { launchBrowser, screenText } from './browser.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
-const require = createRequire(new URL('../src/Web/package.json', import.meta.url))
-const { chromium } = require('playwright')
 const provider = process.argv[2] ?? 'Sqlite'
 assert.ok(['Sqlite', 'SqlServer'].includes(provider))
 const managedPilot = process.argv.includes('--managed-kubernetes')
@@ -376,8 +374,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
 
   // Let the interactive preview return through the fixture cleanup on shutdown.
   const interactivePreview = (galleryPilot || hostingPilot || serverPilot) && process.argv.includes('--keep-preview')
-  browser = await chromium.launch({ executablePath: process.env.PORTAL_BROWSER_EXECUTABLE || undefined,
-    handleSIGINT: !interactivePreview, handleSIGTERM: !interactivePreview })
+  browser = await launchBrowser({ handleSIGINT: !interactivePreview, handleSIGTERM: !interactivePreview })
   const invitationContext = await browser.newContext()
   try {
     const page = await invitationContext.newPage()
@@ -439,7 +436,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
       await page.getByRole('list', { name: 'Services you build' }).getByRole('link', { name: 'hello-host', exact: true }).click()
       await page.getByRole('heading', { name: 'hello-host' }).waitFor({ timeout: 10_000 })
     } catch (error) {
-      throw new Error('After sign-in: ' + (await page.locator('body').innerText()).slice(0, 1000), { cause: error })
+      throw new Error('After sign-in: ' + (await screenText(page, 'body')).slice(0, 1000), { cause: error })
     }
     const projects = await (await context.request.get(portalUrl + '/api/projects')).json()
     assert.deepEqual(projects.map(project => project.organization), [expectedOrganization])
@@ -523,14 +520,14 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
         outsider:contoso, login, signIn, portalUrl, repositoryHost, feedOrigin, workspaceToken, archive, directory, until, docker, localImages,
       })
     } catch (error) {
-      throw new Error('Project onboarding screen: ' + (await ownerPage.locator('main').innerText()).slice(0,1200), {cause:error})
+      throw new Error('Project onboarding screen: ' + (await screenText(ownerPage)).slice(0,1200), {cause:error})
     }
     break qualification
   }
   const owner = await workspace({ context: acme.context, page: ownerPage, csrfToken: ownerSession.csrfToken }, orgBody.name)
   if (serverPilot) {
     const {proveServer}=await import('./web-server.mjs')
-    await proveServer({owner,other:contoso,org:owner.project.organizationId,portalUrl,directory,docker,repositoryHost,localImages,until,chromium,signIn,
+    await proveServer({owner,other:contoso,org:owner.project.organizationId,portalUrl,directory,docker,repositoryHost,localImages,until,signIn,
       offline:async()=>{await stop(runner,'SIGKILL');await stop(portal,'SIGKILL')},
       recover:async()=>{portal=start('Portal',portalPort,portalEnvironment);await checkHttp(portalUrl+'/health')}})
     break qualification
@@ -553,7 +550,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
         '--subnet',process.env.PACKBOAT_PILOT_SUBNET_SERVICES,'packboat-services-'+org.replaceAll('-',''))
     serviceNetworks.push(org)
     const {proveHosting}=await import('./local-web-hosting.mjs')
-    await proveHosting({owner,other:contoso,signIn,org,portalUrl,directory,gateway,docker,containers,localImages,until,chromium,
+    await proveHosting({owner,other:contoso,signIn,org,portalUrl,directory,gateway,docker,containers,localImages,until,
       restart:async()=>{
         await stop(runner,'SIGKILL')
         runner=start('Runner',runnerPort,runnerEnv)

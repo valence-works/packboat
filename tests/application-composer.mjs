@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { screenText } from './browser.mjs'
 
 export async function proveComposer({ owner, other, org, portalUrl, directory, docker, containers, localImages, kubernetes, restartRunner, newBuilder }) {
   const page = await owner.context.newPage()
@@ -367,8 +368,8 @@ CMD ["node","/relay.mjs"]
     console.log('Same relay digest · declared inputs, protected token, explicit false, saved version and runtime readback passed.')
 
   } catch (reason) {
-    await page.screenshot({path:resolve(directory,'composer-error.png'),fullPage:true})
-    console.log((await page.locator('main').innerText()).replaceAll(key,'[redacted]').slice(0,600))
+    await page.screenshot({path:resolve(directory,'composer-error.png'),fullPage:true}).catch(()=>{})
+    console.log((await screenText(page)).replaceAll(key,'[redacted]').slice(0,600))
     throw reason
   } finally {
     for (const {serviceName:name} of await read('/services').catch(()=>[])) {

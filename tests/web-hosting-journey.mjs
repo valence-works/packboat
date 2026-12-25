@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import {writeFile} from 'node:fs/promises'
 import {resolve} from 'node:path'
+import { launchBrowser } from './browser.mjs'
 
 export async function exercise({page,signIn,url,directory,read,post,send,visit,website,port,rootCA,pin,
-  cafe,cycles,candidate,button,site,picture,confirm,about,until,chromium,restart,docker}) {
+  cafe,cycles,candidate,button,site,picture,confirm,about,until,restart,docker}) {
   await page.reload()
   await site('cycles').waitFor()
   const keep=process.argv.includes('--keep-preview')
-  const browser=await chromium.launch({executablePath:process.env.PORTAL_BROWSER_EXECUTABLE || undefined,
-    headless:!keep || !process.argv.includes('--show-preview'),
+  const browser=await launchBrowser({headless:!keep || !process.argv.includes('--show-preview'),
     handleSIGINT:!keep,handleSIGTERM:!keep,args:['--ignore-certificate-errors-spki-list='+pin,'--host-resolver-rules=MAP *.packboat.localhost 127.0.0.1']})
   try {
     const context=await browser.newContext()

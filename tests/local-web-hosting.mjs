@@ -6,6 +6,7 @@ import {readFile,mkdir} from 'node:fs/promises'
 import {get} from 'node:https'
 import {resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import { screenText } from './browser.mjs'
 
 export async function startGateway({directory,runnerEnv,runnerPort,services,until,port}) {
   const storage=resolve(directory,'tls')
@@ -38,7 +39,7 @@ export async function startGateway({directory,runnerEnv,runnerPort,services,unti
   return {website,visit,port,root}
 }
 
-export async function proveHosting({owner,other,signIn,org,portalUrl,directory,gateway,docker,containers,localImages,until,chromium,restart}) {
+export async function proveHosting({owner,other,signIn,org,portalUrl,directory,gateway,docker,containers,localImages,until,restart}) {
   const page=await owner.context.newPage()
   const root=portalUrl+'/api/orgs/'+org+'/runtime'
   const read=async path=>(await page.request.get(root+path)).json()
@@ -117,10 +118,10 @@ export async function proveHosting({owner,other,signIn,org,portalUrl,directory,g
     assert.notEqual(candidate.digest,cafe.digest)
     const {exercise}=await import('./web-hosting-journey.mjs')
     await exercise({page,signIn,url,directory,read,post,send,visit,website,port,rootCA:gateway.root,pin:empty.pin,
-      cafe,cycles,candidate,button,site,picture,confirm,about,until,chromium,restart,docker})
+      cafe,cycles,candidate,button,site,picture,confirm,about,until,restart,docker})
   } catch(e) {
     await page.screenshot({path:resolve(directory,'web-failure.png'),fullPage:true}).catch(()=>{})
-    console.log('Website view', (await page.locator('body').innerText()).slice(-520))
+    console.log('Website view', (await screenText(page,'body')).slice(-520))
     throw e
   }
 }

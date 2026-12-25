@@ -36,6 +36,8 @@ A protected runner can instead inject the matching Owner variables for `seed` an
 
 The [Applications workflow](../.github/workflows/applications.yml) runs the composer, image catalog, service gallery, saved versions, named environments, design without a runner, shared connections, database grants and web hosting journeys on SQLite for every pull request. Run one locally with its flags from that file, for example `npm --prefix src/Web run test:e2e -- Sqlite --service-gallery`. Web hosting also needs Caddy 2.11.9 on `PATH` or in `PACKBOAT_CADDY`.
 
+On Linux the harness starts Chromium through [browser-without-netlink.py](../tests/browser-without-netlink.py), which needs Python 3. Chromium fails waiting requests with `ERR_NETWORK_CHANGED` whenever Docker adds a container or network, so the script hides those changes from it. Launch browsers in new journeys with `launchBrowser` from [browser.mjs](../tests/browser.mjs).
+
 ## Opt-in journeys
 
 CI does not run the Kubernetes and Linux server journeys, such as `--local-kubernetes`. The review for each feature under [reviews](reviews) gives its exact command.

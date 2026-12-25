@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {randomBytes,randomUUID} from 'node:crypto'
 import {readFile,writeFile} from 'node:fs/promises'
 import {resolve} from 'node:path'
+import { screenText } from './browser.mjs'
 
 // The namespace operator supplies a disposable Postgres service and a scoped grant.
 // The runner gets no database administrator credentials or cluster-wide access.
@@ -189,7 +190,7 @@ export async function proveGallery({page,org,url,read,post,submit,screen,current
     await writeFile(resolve(directory,'gallery-result.json'),JSON.stringify(receipt,null,2))
   } catch(error) {
     await page.screenshot({path:resolve(directory,'gallery-failure.png'),fullPage:true}).catch(()=>{})
-    console.log('Gallery state', (await page.locator('main').innerText()).slice(-800))
+    console.log('Gallery state', (await screenText(page)).slice(-800))
     throw error
   }
 }
