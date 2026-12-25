@@ -14,7 +14,7 @@ internal sealed class NoticeException(string message) : Exception(message);
 internal static class Notices
 {
     /// <summary>Licenses that allow Packboat to publish the component, with the standard text in this project.</summary>
-    internal static readonly IReadOnlySet<string> Accepted = new HashSet<string> { "MIT", "Apache-2.0", "BSD-3-Clause", "MPL-2.0" };
+    internal static readonly IReadOnlySet<string> Accepted = new HashSet<string> { "MIT", "Apache-2.0", "BSD-3-Clause" };
 
     internal static string Write(IEnumerable<Component> components)
     {
@@ -42,6 +42,7 @@ internal static class Notices
 
             Packboat is available under the MIT license. It contains the components below, which have their own licenses.
             The numbers refer to the texts after the list.
+            The licenses of .NET are in /usr/share/dotnet, and those of the other programs in the image in /usr/share/doc.
 
 
             """.ReplaceLineEndings("\n")).Append(list);

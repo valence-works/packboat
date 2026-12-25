@@ -7,13 +7,13 @@ namespace Packboat.ThirdPartyNotices;
 /// <summary>Finds the NuGet packages that a published .NET program contains, and their licenses.</summary>
 internal static partial class NuGetPackages
 {
-    /// <summary>Packages with a license of their own instead of an SPDX identifier. Someone read each of them and found that Packboat may publish the package.</summary>
+    /// <summary>Packages with a license of their own instead of an SPDX identifier. Someone read each of them and found that Packboat may publish the package. A new version needs a new look.</summary>
     private static readonly Dictionary<string, string> Reviewed = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["Apache.Arrow"] = "Apache-2.0",
-        ["SourceGear.sqlite3"] = "Public domain",
+        ["Apache.Arrow/22.1.0"] = "Apache-2.0",
+        ["SourceGear.sqlite3/3.50.4.5"] = "Public domain",
         // "Distributable Code": it may be published as part of an application. Only Windows uses it, so the Linux images don't contain it.
-        ["Microsoft.Data.SqlClient.SNI.runtime"] = "Microsoft Software License Terms"
+        ["Microsoft.Data.SqlClient.SNI.runtime/6.0.3"] = "Microsoft Software License Terms"
     };
 
     private static readonly Dictionary<string, string> LicenseAddresses = new()
@@ -59,9 +59,9 @@ internal static partial class NuGetPackages
         var files = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
             .Where(file => LicenseFile().IsMatch(Path.GetFileName(file))).Order(StringComparer.Ordinal).ToList();
         var license = metadata.Elements().FirstOrDefault(element => element.Name.LocalName == "license");
-        var identifier = Reviewed.GetValueOrDefault(name) ??
+        var identifier = Reviewed.GetValueOrDefault($"{name}/{version}") ??
             (license?.Attribute("type")?.Value == "expression" ? license.Value.Trim() : LicenseAddresses.GetValueOrDefault(Value("licenseUrl") ?? ""));
-        if (identifier is null || !Reviewed.ContainsKey(name) && !Notices.Accepted.Contains(identifier))
+        if (identifier is null || !Reviewed.ContainsKey($"{name}/{version}") && !Notices.Accepted.Contains(identifier))
             throw new NoticeException($"{name} {version} has a license that nobody checked: {identifier ?? license?.Value ?? Value("licenseUrl") ?? "none given"}. " +
                 $"Read it first. If Packboat may publish the package, add it to {nameof(NuGetPackages)}.cs. Otherwise keep the package out of the published build.");
         return new(name, version, identifier, Value("copyright") is { Length: > 0 } copyright ? copyright : $"Copyright (c) {Value("authors")}",
@@ -69,6 +69,6 @@ internal static partial class NuGetPackages
             files.Select(File.ReadAllText).ToList(), files.Any(file => !Path.GetFileName(file).Contains("notice", StringComparison.OrdinalIgnoreCase)));
     }
 
-    [GeneratedRegex(@"^(licen[cs]e|copying|notice|third-?party-?notices?)(\.(txt|md|rtf))?$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(licen[cs]e|copying|copyright|notice|third-?party-?notices?)([.-].*)?$", RegexOptions.IgnoreCase)]
     private static partial Regex LicenseFile();
 }

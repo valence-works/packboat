@@ -8,16 +8,22 @@ public sealed class ThirdPartyNoticesTests : IDisposable
 
     public void Dispose() => Directory.Delete(folder, true);
 
-    // This is what fails when a pull request adds a package whose license nobody checked.
-    [Fact]
-    public void Packboat_may_publish_every_package_it_uses()
+    // These two fail when a pull request adds a package whose license nobody checked.
+    [Theory]
+    [InlineData("Nuplane.Portal", "CShells.AspNetCore")]
+    [InlineData("Nuplane.Portal.Worker", "Pulumi.Automation")]
+    [InlineData("Nuplane.Portal.Runner", "ValenceWorks.Rivetline")]
+    public void Packboat_may_publish_every_package_in_its_programs(string program, string package)
     {
-        var packages = NuGetPackages.Read(Path.Combine(AppContext.BaseDirectory, "Packboat.Tests.deps.json"), NuGetPackages.DefaultFolder);
+        var packages = NuGetPackages.Read(Path.Combine(AppContext.BaseDirectory, $"{program}.deps.json"), NuGetPackages.DefaultFolder);
 
-        Assert.Contains(packages, package => package.Name == "Pulumi.Automation");
-        Assert.Contains(packages, package => package.Name == "CShells.AspNetCore");
-        Assert.Contains(packages, package => package.Name == "ValenceWorks.Rivetline");
+        Assert.Contains(packages, found => found.Name == package);
+        Assert.Contains(packages, found => found.Name == "SourceGear.sqlite3");
     }
+
+    [Fact]
+    public void Packboat_may_publish_every_package_in_the_web_app() =>
+        Assert.Contains(WebPackages.Find(Path.Combine(AppContext.BaseDirectory, "web-package-lock.json")), package => package.Name == "react");
 
     [Fact]
     public void A_package_without_a_license_file_gets_the_standard_text_and_its_copyright_line()
@@ -79,6 +85,26 @@ public sealed class ThirdPartyNoticesTests : IDisposable
     }
 
     [Fact]
+    public void A_new_version_of_a_reviewed_package_is_not_approved_yet()
+    {
+        Package("Apache.Arrow", "<license type=\"file\">LICENSE.txt</license>", ("LICENSE.txt", "new terms"));
+
+        Assert.Throws<NoticeException>(() => Read("Apache.Arrow"));
+    }
+
+    [Theory]
+    [InlineData("runtime")]
+    [InlineData("runtimeTargets")]
+    [InlineData("native")]
+    [InlineData("resources")]
+    public void Every_kind_of_file_counts(string kind)
+    {
+        Package("Plain", "<license type=\"expression\">MIT</license>");
+
+        Assert.Single(Read("Plain", kind: kind));
+    }
+
+    [Fact]
     public void A_package_that_adds_no_files_is_left_out()
     {
         Package("Empty", "<license type=\"expression\">GPL-3.0-only</license>");
@@ -101,11 +127,23 @@ public sealed class ThirdPartyNoticesTests : IDisposable
         Assert.Equal(("shipped", "1.2.3", "text of shipped"), (package.Name, package.Version, Assert.Single(package.Texts)));
     }
 
-    private IReadOnlyList<Component> Read(string name, string files = """{ "lib/a.dll": {} }""")
+    [Theory]
+    [InlineData("GPL-3.0-only", true)]
+    [InlineData("MIT", false)]
+    public void A_web_package_needs_an_accepted_license_and_its_text(string license, bool hasText)
+    {
+        File.WriteAllText(Path.Combine(folder, "package-lock.json"), $$"""{ "packages": { "node_modules/shipped": { "version": "1.2.3", "license": "{{license}}" } } }""");
+        Directory.CreateDirectory(Path.Combine(folder, "node_modules", "shipped"));
+        if (hasText) Write(Path.Combine(folder, "node_modules", "shipped", "LICENSE"), "text");
+
+        Assert.Throws<NoticeException>(() => WebPackages.Read(folder));
+    }
+
+    private IReadOnlyList<Component> Read(string name, string files = """{ "lib/a.dll": {} }""", string kind = "runtime")
     {
         var deps = Path.Combine(folder, "app.deps.json");
         File.WriteAllText(deps, $$"""
-            { "targets": { "net10.0": { "{{name}}/1.0.0": { "runtime": {{files}} } } }, "libraries": { "{{name}}/1.0.0": { "type": "package" } } }
+            { "targets": { "net10.0": { "{{name}}/1.0.0": { "{{kind}}": {{files}} } } }, "libraries": { "{{name}}/1.0.0": { "type": "package" } } }
             """);
         return NuGetPackages.Read(deps, folder);
     }

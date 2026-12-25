@@ -1,7 +1,7 @@
 using System.Text;
 using Packboat.ThirdPartyNotices;
 
-const string Usage = "Usage: ThirdPartyNotices <output file> [--packages <deps.json>] [--web <folder with package-lock.json and node_modules>] [--program <name>]...";
+const string Usage = "Usage: ThirdPartyNotices <output file> [--packages <deps.json>] [--web <folder with package-lock.json and node_modules>]";
 if (args.Length < 3 || args.Length % 2 == 0)
 {
     Console.Error.WriteLine(Usage);
@@ -15,7 +15,6 @@ try
         {
             "--packages" => NuGetPackages.Read(args[i + 1], NuGetPackages.DefaultFolder),
             "--web" => WebPackages.Read(args[i + 1]),
-            "--program" => [Programs.Find(args[i + 1])],
             _ => throw new NoticeException(Usage)
         });
     // The portal serves this file. Without the byte order mark, a browser shows the names wrongly.
