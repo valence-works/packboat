@@ -15,9 +15,19 @@ public sealed class ShellTests
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(1));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Shell.ReadAsync("sleep", [seconds], input: new('x', 1_000_000), ct: stop.Token));
 
-        Assert.DoesNotContain(Process.GetProcessesByName("sleep"), process => File.ReadAllText($"/proc/{process.Id}/cmdline").Contains(seconds));
+        Assert.DoesNotContain(Process.GetProcessesByName("sleep"), process => Arguments(process.Id).Contains(seconds));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Shell.ReadAsync("sleep", ["30"], ct: stop.Token));
     }
+
+    private static string Arguments(int process)
+    {
+        try { return File.ReadAllText($"/proc/{process}/cmdline"); }
+        catch (IOException) { return ""; } // It ended meanwhile.
+    }
+
+    [Fact]
+    public async Task Docker_is_always_the_one_on_this_server() =>
+        Assert.Equal("unix:///var/run/docker.sock,", (await Shell.ReadAsync("sh", ["-c", "echo $DOCKER_HOST,$DOCKER_CONTEXT"], ct: TestContext.Current.CancellationToken)).Trim());
 
     [Fact]
     public async Task A_port_is_free_when_another_address_of_the_server_uses_it()

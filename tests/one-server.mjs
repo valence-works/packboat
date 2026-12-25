@@ -175,6 +175,19 @@ try {
   })
   console.log('The owner signed in with an authenticator app' + (building ? ' and built an image.' : '.'))
 
+  await visit(address, async page => {
+    await returnVisit(page, owner.email, owner.password, owner.secret)
+    const { csrfToken } = await get(page, '/session')
+    const invited = await call(page, `/orgs/${organization}/invitations`, { method: 'POST', headers: { 'X-CSRF': csrfToken }, json: { email: 'bo@example.com', role: 'Developer' } })
+    assert.ok(invited.status < 300, invited.text)
+  })
+  root('sed', '-i', '/^PACKBOAT_INSTALLED=/d', base + '/.env')
+  assert.match(refused('install', ...answers), /already in use/)
+  root('sh', '-c', `echo PACKBOAT_INSTALLED=yes >> ${base}/.env`)
+  const running = root('docker', 'compose', '--project-directory', base, 'ps', '--services', '--status', 'running').split('\n')
+  assert.ok(running.includes('portal') && running.includes('worker'), running.join())
+  console.log('Installing again was refused, because Packboat is in use.')
+
   const second = oneTime(packboat('user', 'add', 'bo@example.com', '--name', 'Bo'))
   assert.match(refused('user', 'add', 'bo@example.com', '--name', 'Bo'), /can already sign in/)
   let again
