@@ -148,6 +148,27 @@ export async function proveCanvas({page,other,csrf,org,project,portalUrl,directo
   assert.equal((await put(layout)).status(),204)
   await page.reload()
   await block('store').waitFor()
+  // Closing the page sends the last move, even while an earlier save is still on its way.
+  const sent=[]
+  let held
+  await page.route('**'+path+'/layout',route=>{sent.push(route.request().postDataJSON().store.y);if (sent.length>1) return route.continue();held=route})
+  await block('store').press('ArrowDown')
+  await page.waitForTimeout(500)
+  await block('store').press('ArrowDown')
+  await page.waitForTimeout(500)
+  assert.equal(sent.length,1)
+  write=saved()
+  await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')))
+  assert.equal((await write).status(),204)
+  assert.deepEqual(sent.map(y=>y-layout.store.y),[16,32])
+  await held.abort()
+  await page.unroute('**'+path+'/layout')
+  await page.reload()
+  await block('store').waitFor()
+  assert.equal((await read(path)).layout.store.y,layout.store.y+32)
+  assert.equal((await put(layout)).status(),204)
+  await page.reload()
+  await block('store').waitFor()
 
   await page.setViewportSize({width:320,height:740})
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'The canvas overflows at 320 px')

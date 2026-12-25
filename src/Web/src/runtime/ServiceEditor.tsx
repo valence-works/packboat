@@ -175,7 +175,7 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
           <label className="pa-check"><input type="checkbox" checked={v.secret} onChange={e => edit(i,{secret:e.target.checked,perEnvironment:undefined})}/>Secret</label>
           {!v.secret && (savable || v.perEnvironment) && <label className="pa-check"><input type="checkbox" checked={!!v.perEnvironment}
             onChange={e => edit(i,{value:'',perEnvironment:e.target.checked || undefined})}/>Set per environment</label>}
-          <button type="button" className="pc-text" onClick={() => change({variables:draft.variables.filter((_,idx) => i !== idx)})}>Remove variable</button>
+          <button type="button" className="pc-text" onClick={() => {setNameError('');change({variables:draft.variables.filter((_,idx) => i !== idx)})}}>Remove variable</button>
         </div>)}
         {nameError && <div role="alert" className="notice">{nameError}</div>}
         {connect && <button type="button" className="secondary" onClick={connect}>Connect to a service</button>}

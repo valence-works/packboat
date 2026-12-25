@@ -66,10 +66,10 @@ public sealed partial class ContainerRegistryReleases(HttpClient http, PortalDb 
     public async Task<Connection> ConnectAsync(Guid organization, ReleaseDestination destination, bool write, CancellationToken ct)
     {
         if (!WorkspaceAddresses.IsRepository(destination.Repository)) throw new InvalidDataException("Invalid repository.");
-        if (write && OciSources.BelongsToAnother(organization, destination.Repository))
-            throw new InvalidDataException("The repository belongs to another workspace.");
         if (destination.Host == DevelopmentHost())
-            return new(http, new Uri($"http://{destination.Host}/v2/{destination.Repository}/manifests/"), null);
+            return write && OciSources.BelongsToAnother(organization, destination.Repository)
+                ? throw new InvalidDataException("The repository belongs to another workspace.")
+                : new(http, new Uri($"http://{destination.Host}/v2/{destination.Repository}/manifests/"), null);
         if (!WorkspaceAddresses.IsRegistry(destination.Host)) throw new InvalidDataException("Invalid registry.");
 
         var host = destination.Host;
