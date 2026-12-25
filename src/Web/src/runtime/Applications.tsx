@@ -78,6 +78,12 @@ export default function Applications({ organization, route, token, navigate, web
     async function read() {
       try {
         const access = await request<RuntimeSources>(root + '/sources', { signal })
+        if (values && access.canManage) {
+          // Values belong to the saved application. Don't wait for the runner.
+          if (signal.aborted) return
+          setSources(access);setTargetError('');setError('')
+          return
+        }
         const observe = access.enabled
         let available:Target[] = []
         let warning = ''
@@ -142,7 +148,7 @@ export default function Applications({ organization, route, token, navigate, web
     }
     void read()
     return () => { controller.abort(); clearTimeout(timer) }
-  }, [root, refresh, creating, designing, version, route.view, library])
+  }, [root, refresh, creating, designing, version, !!values, route.view, library])
 
   useEffect(() => {
     if (!sources?.canManage || route.view !== 'applications') return
@@ -160,7 +166,7 @@ export default function Applications({ organization, route, token, navigate, web
     }
   }, [removing, items, id, navigate, organization.id])
 
-  useEffect(() => setLeaving(undefined),[id,route.view])
+  useEffect(() => setLeaving(undefined),[id,route.view,draft])
 
   const running = operating ? items?.filter(item => item.receipt.application.definition?.id === operating) : undefined
   const selected = running ? running[0] : id ? items?.find(item => item.receipt.application.id === (editing ?? id)) : undefined
@@ -168,7 +174,7 @@ export default function Applications({ organization, route, token, navigate, web
   const history = versions?.filter(v=>v.id===definition).sort((a,b)=>b.version-a.version) ?? []
   const siblings = items?.filter(item => definition && item.receipt.application.definition?.id === definition) ?? []
   const named = version || !!operating || !!values || !creating && !!id
-  const missing = version && !reference || (!!operating && !selected || !!values) && !!versions && !history.length
+  const missing = version && !reference || (!!operating && !!items && !selected || !!values) && !!versions && !history.length
   const environments = targets.find(t=>t.id==='local-docker')?.environments?.filter(e=>e.assigned && e.compatible) ?? []
   const destination = selected?.receipt.application.environment?.id ?? environments[0]?.id
   if (route.view === 'resources') return <Resources initialProvider={route.resourceProvider} organization={organization.id} navigate={navigate} client={{root,token}}
@@ -197,6 +203,8 @@ export default function Applications({ organization, route, token, navigate, web
         <button className="secondary" onClick={()=>{document.getElementById('workspace-main')?.focus({preventScroll:true});navigate(leaving)}}>Leave</button></span></div>}
     {targetError && <p className="notice" role="status">{targetError}{creating && <> <button className="pc-text" onClick={() => setRefresh(x => x+1)}>Retry</button></>}</p>}
     {error ? <div role="alert" className="notice">{error} <button className="secondary" onClick={() => setRefresh(x => x+1)}>Retry</button></div>
+      : values && sources?.canManage && !missing ? <EnvironmentValues key={id} onDraft={setDraft} client={{root,token}} id={values} organization={organization.id} navigate={navigate}/>
+      : missing ? <EmptyState title="Application unavailable">Check the link or return to the list.</EmptyState>
       : !sources || !items || !creating && coverage==='editor' ? <p role="status">Loading applications…</p>
       : !sources.enabled && !(sources.canManage && (!id || designing))
         ? <EmptyState icon="target" title="Local Docker is unavailable">
@@ -210,11 +218,9 @@ export default function Applications({ organization, route, token, navigate, web
           websites={web && <LocalWebsites key={root} directory={web} client={{root,token}} items={items} manage={sources.canManage}
             refresh={updated=>{if(updated) setWeb(updated); setRefresh(x=>x+1)}}/>}
           destination={organization.role==='Owner' && sources.canManage ? destination : undefined} location={location} navigate={navigate}/>
-      : missing ? <EmptyState title="Application unavailable">Check the link or return to the list.</EmptyState>
       : (operating && !selected) || (deploying && !sources.enabled) ? <NotRunning version={history[0]} enabled={sources.enabled} known={coverage==='complete' || !sources.enabled} webServers={webServers} location={location} navigate={navigate}/>
       : id === 'requirements' ? <ApplicationImport owner={organization.role==='Owner'} client={{root,token}} sources={sources}
           status={placement=>navigate({view:'deployments',organization:organization.id,runtimePlacement:placement})}/>
-      : values ? <EnvironmentValues key={id} onDraft={setDraft} client={{root,token}} id={values} organization={organization.id} navigate={navigate}/>
       : secrets ? organization.role === 'Owner' && environments.some(e=>e.id===id!.slice(8))
         ? <EnvironmentSecrets key={id} client={{root,token,environmentId:id!.slice(8)}} environments={environments}
             change={next=>select('secrets-'+next)} close={()=>select()}/>

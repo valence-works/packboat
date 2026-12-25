@@ -47,6 +47,8 @@ export async function proveValues({page,owner,other,org,portalUrl,root,post,imag
   await page.getByText('Staging values v1 saved. Deploy to apply them.',{exact:true}).waitFor()
   // Saving one environment keeps unsaved work in another.
   assert.equal(await field('Production · api · CURRENCY').inputValue(),'USD')
+  await page.getByRole('link',{name:'Environment values',exact:true}).click()
+  assert.equal(await page.getByRole('alertdialog').count(),0)
   await page.getByRole('link',{name:'Design',exact:true}).click()
   await page.getByRole('alertdialog').getByRole('button',{name:'Keep editing'}).click()
   assert.equal(await field('Production · api · CURRENCY').inputValue(),'USD')
@@ -84,7 +86,10 @@ export async function proveValues({page,owner,other,org,portalUrl,root,post,imag
   assert.equal((await post('/applications/definitions',{definition:saved.definition,parent:saved.reference})).status(),200)
   await page.reload()
   await button('Remove MERCHANT from Staging').click()
+  await page.getByRole('link',{name:'Operate',exact:true}).click()
+  await page.getByRole('alertdialog').waitFor()
   await button('Discard changes to Staging').click()
+  await page.getByRole('alertdialog').waitFor({state:'detached'})
   await button('Remove MERCHANT from Staging').click()
   await button('Save Staging').click()
   await page.getByText('Staging values v2 saved. Deploy to apply them.',{exact:true}).waitFor()
@@ -133,6 +138,7 @@ export async function proveValues({page,owner,other,org,portalUrl,root,post,imag
   await page.route('**/runtime/applications',route=>route.fulfill({status:503,json:{error:'Runner unavailable'}}))
   await page.reload()
   await button('Remove MERCHANT from Production').waitFor()
+  assert.equal(await page.getByText('Their status is unknown').count(),0)
   await page.unroute('**/runtime/sources')
   await page.unroute('**/runtime/applications')
   // A save shows what the newest version needs, also when that version is newer than the screen.

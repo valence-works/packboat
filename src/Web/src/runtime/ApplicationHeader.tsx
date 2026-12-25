@@ -13,13 +13,13 @@ export function ApplicationHeader({name,version,view,canManage,children,location
       <WorkspaceLink route={location()} navigate={leave} className="pc-text">← Applications</WorkspaceLink>
       <h1>{name}</h1>
     </div>
-    {version && canManage && <div className="pa-actions"><nav className="pa-views" aria-label="Application views">
+    {version && canManage && <nav className="pa-actions" aria-label="Application views"><div className="pa-views">
       <WorkspaceLink route={location(versionRoute(version))} navigate={view==='values' ? leave : navigate} current={view==='design'}>Design</WorkspaceLink>
       <WorkspaceLink route={location(deployRoute(version))} navigate={editable && view!=='values' ? navigate : leave} current={view==='deploy'}>Deploy</WorkspaceLink>
       <WorkspaceLink route={location(operateRoute(version.id))} navigate={leave} current={view==='operate'}>Operate</WorkspaceLink>
-    </nav>
-      <WorkspaceLink route={location(valuesRoute(version.id))} navigate={leave} current={view==='values'} className="pc-text">Environment values</WorkspaceLink>
-    </div>}
+    </div>
+      <WorkspaceLink route={location(valuesRoute(version.id))} navigate={view==='values' ? navigate : leave} current={view==='values'} className="pc-text">Environment values</WorkspaceLink>
+    </nav>}
     {children}
   </header>
 }

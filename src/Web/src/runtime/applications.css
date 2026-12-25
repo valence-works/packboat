@@ -167,6 +167,7 @@
 .pa-views a {padding:.6rem 1.15rem;border-radius:calc(var(--pb-radius) - 3px);font-weight:600;color:var(--pb-ink)}
 .pa-views a:hover {background:var(--pb-panel)}
 .pa-views a[aria-current] {background:var(--pb-selected);color:var(--pb-teal)}
+.pa-actions>.pc-text[aria-current] {color:var(--pb-ink);text-decoration-thickness:3px}
 .pd-places {display:grid;gap:.6rem;border:0;margin:0;padding:0;min-inline-size:0}
 .pd-places legend {font-size:1.2rem;font-weight:650;margin-bottom:.7rem;padding:0}
 .pd-place {display:grid;grid-template-columns:auto auto minmax(0,1fr);align-items:center;gap:.8rem;padding:.8rem 1rem;background:var(--pb-panel);border:1px solid var(--pb-line);border-radius:var(--pb-radius);cursor:pointer}
