@@ -12,7 +12,12 @@ export type SavedDefinition = {reference:VersionRef; definition:Definition; layo
 export const versionRoute = (v:VersionRef) => 'version-'+v.id+'-'+v.version
 export const valuesRoute = (id:string) => 'values-'+id
 export const deployRoute = (v:VersionRef) => 'deploy-'+v.id+'-'+v.version
-export const azureRoute = (v?:VersionRef) => v ? 'azure-'+v.id+'-'+v.version : 'azure'
+export const operateRoute = (id:string) => 'operate-'+id
+// What the last read covered. Editor pages skip most places, and a place may not answer.
+export type Coverage = 'editor'|'partial'|'complete'
+export type VersionSummary = VersionRef & {name:string;createdUtc:string}
+// With an environment, the page opens on the review for that place.
+export const azureRoute = (v?:VersionRef, environment?:string) => 'azure'+(v ? '-'+v.id+'-'+v.version+(environment ? '-in-'+environment : '') : '')
 export const isAzure = (route?:string) => route === 'azure' || !!route?.startsWith('azure-')
 // How much of one service runs in an environment. What is left out uses the default.
 export type Size = {cpu:number; memory:number}

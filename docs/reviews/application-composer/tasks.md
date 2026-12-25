@@ -1,5 +1,7 @@
 # Applications by task
 
+The three task pages described here were replaced by [one list and three views per application](../deploy-and-operate/README.md). The checks below are the record of the earlier screens.
+
 A designer needs to save a reusable application. A deployment manager needs to run a specific version with local inputs. An operator needs to find the right running copy and its health. These tasks share an application identity even when a design and its running versions have diverged.
 
 ## Journey and layout

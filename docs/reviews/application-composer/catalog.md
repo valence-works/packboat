@@ -20,7 +20,7 @@ npm --prefix src/Web run build
 PACKBOAT_PILOT_SUBNET_SERVICES=10.239.84.0/28 npm --prefix src/Web run test:e2e -- Sqlite --catalog-composer --keep-preview
 ```
 
-Open the printed loopback address in a private window. Use the local `pilot-owner` account from the [development login guide](../../../README.md). If needed, choose **Applications → Compose application**.
+Open the printed loopback address in a private window. Use the local `pilot-owner` account from the [development login guide](../../../README.md). If needed, choose **Applications → New application**.
 
 1. Name the application **Harbor Supply**. Click or drag **Order Desk**, **Dispatch Board**, **MongoDB** and **Mosquitto** onto the diagram.
 2. Connect **Order database** to **MongoDB · 27017**. Connect **Order events** on both services to the same **MQTT 5 · 1883** offer. Drag from an input to an offer or select each in sequence. Keyboard users can activate each with Enter. **Choose provider** also works without dragging.

@@ -18,7 +18,7 @@ type Application = {
   definitionId: string; environmentId: string; name: string; environment?: string; address?: string; busy: boolean
   release: string; current?: Release; previous?: Release; operation: Operation
 }
-type Directory = { canManage: boolean; environments: { id: string; name: string; domain: string }[]; applications: Application[] }
+export type Directory = { canManage: boolean; environments: { id: string; name: string; domain: string }[]; applications: Application[] }
 type Review = {
   ticket: string; environment: string; name: string; version: number; from?: number; site?: string; sites: string[]; address?: string
   secrets: { service: string; name: string; saved: boolean }[]; values: { service: string; name: string; value: string; fromEnvironment: boolean }[]
@@ -48,12 +48,12 @@ export default function AzureApplications({ organization, token, route, navigate
   const [refresh, setRefresh] = useState(0)
   const [pending, setPending] = useState(false)
   // A link from a saved version opens the form with that version.
-  const linked = route?.startsWith('azure-') ? route.slice(6) : undefined
-  const [choice, setChoice] = useState<Choice | undefined>(linked ? { version: linked, environment: '' } : undefined)
+  const [, linked, place = ''] = /^azure-(.+?)(?:-in-([a-f0-9-]{36}))?$/.exec(route ?? '') ?? []
+  const [choice, setChoice] = useState<Choice | undefined>(linked ? { version: linked, environment: place } : undefined)
   const [review, setReview] = useState<Review>()
   const [confirm, setConfirm] = useState<{ row: string; action: 'rollback' | 'remove' }>()
   const focus = useRef<HTMLHeadingElement>(null)
-  const location = (runtimeApplication: string): WorkspaceLocation => ({ view: 'applications', organization: organization.id, runtimeApplication })
+  const location = (runtimeApplication?: string): WorkspaceLocation => ({ view: 'applications', organization: organization.id, runtimeApplication })
 
   useEffect(() => {
     const abort = new AbortController()
@@ -115,6 +115,15 @@ export default function AzureApplications({ organization, token, route, navigate
     void send<Review>('/review', { version: { id: version.id, version: version.version }, environmentId: next.environment || data!.environments[0].id,
       site: next.site || undefined, private: next.site === '', replace: next.replace }, setReview)
   }
+  // Somebody who already chose the place continues with the review.
+  const started = useRef(false)
+  useEffect(() => {
+    if (started.current || !choice || !place || !versions || !data) return
+    started.current = true
+    if (data.environments.some(row => row.id === place)) return check(choice)
+    setChoice({ ...choice, environment: '' })
+    setError('That environment is no longer available. Choose another one.')
+  }, [data, versions])
   function deploy(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -125,7 +134,7 @@ export default function AzureApplications({ organization, token, route, navigate
     void send(`/${row.environmentId}/${row.definitionId}/${action}`, { release: row.release, replace }, close)
 
   return <section className="pb-applications ws-page">
-    <div><WorkspaceLink route={location('deploy')} navigate={navigate} className="pc-text">← Applications</WorkspaceLink></div>
+    <div><WorkspaceLink route={location()} navigate={navigate} className="pc-text">← Applications</WorkspaceLink></div>
     <header className="pa-row">
       <h1>Applications in Azure</h1>
       {data?.canManage && !!data.environments.length && !choice && <button className="primary" onClick={() => { setError(''); setConfirm(undefined); setChoice({ version: '', environment: '' }) }}>Deploy a version</button>}

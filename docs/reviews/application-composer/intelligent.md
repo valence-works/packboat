@@ -18,7 +18,7 @@ npm --prefix src/Web run build
 PACKBOAT_PILOT_SUBNET_SERVICES=10.239.77.0/28 npm --prefix src/Web run test:e2e -- Sqlite --guided-composer --keep-preview
 ```
 
-Open the printed loopback link. Sign in with the development owner from the [local account guide](../../../README.md). Select **Applications → Compose application** if needed. This is a disposable workspace. Use test data and a new throwaway database password. Remove any applications you create before stopping the preview with Ctrl+C.
+Open the printed loopback link. Sign in with the development owner from the [local account guide](../../../README.md). Select **Applications → New application** if needed. This is a disposable workspace. Use test data and a new throwaway database password. Remove any applications you create before stopping the preview with Ctrl+C.
 
 - **Harbor Notes** opens the database requirement. Select **Add MongoDB**. Choose **New dedicated server**, give it a unique network name and a disposable administrator password of at least 12 characters. Review and deploy. Open the app and add a note. The app receives its own scoped credentials. You can also save a version and choose a database server after reopening it.
 - **Orders publisher** and **Shipping subscriber** both use the same MQTT topic. Add both and pick **Add Mosquitto** or **Add EMQX** for either one. Use the existing broker for the other. The diagram shows two connections. Each carries a host and a port. Review and deploy. The samples send and subscribe to `order-17` on `orders/placed/v1`. There is no browser endpoint for these clients.
