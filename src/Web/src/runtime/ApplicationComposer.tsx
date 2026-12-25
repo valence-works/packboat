@@ -682,6 +682,13 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
           <h3>{graph[index].consumer} → {graph[index].provider}</h3>
           <span>Database · {graph[index].binding?.scope}</span><small>Scoped account · Credentials generated on deployment</small>
           <code>Variable prefix · {graph[index].binding?.prefix}</code>
+          {index<old.length ? graph[index].binding?.connectionString && <code>Connection string · {graph[index].binding?.connectionString}</code> :
+            ids.get(edges[index-old.length].provider)?.resourceKind === 'postgresql' && <><label>Connection string setting
+              <input className="field" placeholder="Optional" value={edges[index-old.length].binding?.connectionString ?? ''} onChange={e => {
+                const edge = edges[index-old.length], connectionString = e.target.value || undefined
+                setEdges(edges.map(other => other === edge ? {...edge,binding:{...edge.binding!,connectionString}} : other))
+              }}/></label>
+            <small>For a program that reads one complete connection string, such as Orchard Core.</small></>}
           {index>=old.length && <button className="secondary" type="button" onClick={() => {
             const edge = edges[index-old.length]
             setEdges(edges.filter(e => e !== edge));discard(edge)
