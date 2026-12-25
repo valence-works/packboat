@@ -151,7 +151,7 @@ export function EnvironmentValues({client,id,organization,navigate,onDraft}:{
       {failure!.conflict && <button type="button" className="pc-text" disabled={!!busy} onClick={()=>reload(failed,true)}>Reload and keep my changes</button>}{' '}
       <button type="button" className="pc-text" disabled={!!busy} onClick={()=>reload(failed)}>Discard and reload {failed.name}</button></div>}
     {saved && <p role="status">{saved}</p>}
-    {overlapping.length>0 && <div role="status" className="notice">Saving replaces these values of version {overlap!.version}:
+    {overlapping.length>0 && <div role="status" className="notice">Saving {environments.find(e=>e.id===overlap!.environment)?.name} replaces these values of its version {overlap!.version}:
       <ul>{overlapping.map(v=><li key={v.k}>{label(v.k)}: {v.value===undefined ? 'no value' : v.k.endsWith(SIZE) ? sizeText(size(v.value)) : v.value || 'empty text'}</li>)}</ul></div>}
     {environments.filter(e=>lost(e).length>0).map(e=><p role="status" className="notice" key={e.id}>
       The newest version no longer has {lost(e).map(label).join(', ')}, so what you entered for {e.name} can’t be saved.</p>)}

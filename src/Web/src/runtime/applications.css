@@ -228,4 +228,4 @@
 .pa-scale {display:flex;flex-wrap:wrap;gap:.5rem}
 .pa-scale .field {flex:1 1 9rem}
 .pa-values [aria-invalid=true] {border-color:var(--pb-warning)}
-.pa-values tfoot .primary + .pc-text {margin-left:.75rem}
+.pa-values tfoot button + .pc-text {margin-left:.75rem}

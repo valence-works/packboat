@@ -78,7 +78,7 @@ export async function proveValues({page,owner,other,org,portalUrl,root,post,imag
   assert.equal(await field('Production · api · CURRENCY').inputValue(),'USD')
   await screen('values-overlap')
   await button('Discard changes to Production').click()
-  await page.getByText('Saving replaces these values',{exact:false}).waitFor({state:'detached'})
+  await page.getByText('Saving Production replaces these values',{exact:false}).waitFor({state:'detached'})
   assert.match(await field('Production · api · MERCHANT').inputValue(),/^[ab]$/)
   assert.equal(await field('Staging · api · MERCHANT').inputValue(),'test-4471')
   // Clearing a field returns to the default, or to "needed" without one.
