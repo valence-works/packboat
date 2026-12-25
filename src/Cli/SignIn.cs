@@ -44,7 +44,11 @@ internal sealed class SignIn(Compose compose)
     /// <summary>For someone who lost their password or phone.</summary>
     public async Task ResetAsync(string id, string password, CancellationToken ct)
     {
-        await RunAsync("admin update \"users/$1/reset-password\" -r packboat -f -", ct, new { type = "password", value = password, temporary = true }, id);
+        // The account is off until the end. Otherwise a thief who is still signed in could choose the new password first.
+        await RunAsync("""
+            admin update "users/$1" -r packboat -s enabled=false
+            admin update "users/$1/reset-password" -r packboat -f -
+            """, ct, new { type = "password", value = password, temporary = true }, id);
         // Someone who knows the old password can be waiting at the question for the code. Without the authenticator app Keycloak would let them
         // through, to choose a password and add their own. Keycloak only forgets that half of a sign-in when it restarts.
         await compose.RunAsync(ct, null, "restart", "keycloak");
@@ -56,6 +60,7 @@ internal sealed class SignIn(Compose compose)
             admin update "users/$user" -r packboat -s 'requiredActions=["UPDATE_PASSWORD","CONFIGURE_TOTP"]'
             admin delete "attack-detection/brute-force/users/$user" -r packboat
             admin create "users/$user/logout" -r packboat
+            admin update "users/$user" -r packboat -s enabled=true
             """, ct, null, [id, .. codes]);
     }
 
