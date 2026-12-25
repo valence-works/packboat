@@ -358,18 +358,22 @@ public sealed partial class ImageOperations(ArtifactPaths paths, string? registr
         };
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start Docker.");
-        using var cancellation = ct.Register(() =>
+        try
         {
+            var stdout = process.StandardOutput.ReadToEndAsync(ct);
+            var stderr = process.StandardError.ReadToEndAsync(ct);
+            await process.WaitForExitAsync(ct);
+            var output = await stdout + Environment.NewLine + await stderr;
+            await File.AppendAllTextAsync(Path.Combine(directory, "build.log"), output, ct);
+            if (process.ExitCode != 0) throw new InvalidOperationException($"Docker {arguments[0]} failed with exit code {process.ExitCode}.");
+            return output;
+        }
+        finally
+        {
+            // A callback on the token can be disposed before it runs, which leaves docker running.
             try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
-            catch (InvalidOperationException) { }
-        });
-        var stdout = process.StandardOutput.ReadToEndAsync(ct);
-        var stderr = process.StandardError.ReadToEndAsync(ct);
-        await process.WaitForExitAsync(ct);
-        var output = await stdout + Environment.NewLine + await stderr;
-        await File.AppendAllTextAsync(Path.Combine(directory, "build.log"), output, ct);
-        if (process.ExitCode != 0) throw new InvalidOperationException($"Docker {arguments[0]} failed with exit code {process.ExitCode}.");
-        return output;
+            catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { }
+        }
     }
 
     private sealed class BuildLog(string file) : IProgress<DistributionBuildProgress>

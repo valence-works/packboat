@@ -47,6 +47,24 @@ public sealed class DockerCliTests : IDisposable
     }
 
     [Fact]
+    public async Task Cancellation_stops_the_process()
+    {
+        Docker("echo $$ > \"$HERE/pid\"; exec sleep 30");
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        // Callbacks run newest first. This one holds up any callback that RunAsync registered before it read the input,
+        // so the caller resumes first. RunAsync must still stop the process.
+        await using var input = new SlowCancellation(stop.Token);
+        var run = DockerCli.RunAsync(["container", "start"], stop.Token, input);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(10));
+        var pid = Path.Combine(_directory.FullName, "pid");
+        while (!File.Exists(pid) || File.ReadAllText(pid).Length == 0) await Task.Delay(20, deadline.Token);
+        stop.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+        while (Running(int.Parse(File.ReadAllText(pid)))) await Task.Delay(20, deadline.Token);
+    }
+
+    [Fact]
     public async Task Passes_container_variables_in_a_private_file_and_deletes_it()
     {
         Docker("""
@@ -93,6 +111,16 @@ public sealed class DockerCliTests : IDisposable
         Check(await DockerCli.PlatformAsync(Token) == "linux/amd64");
     }
 
+    /// <summary>An empty stream that delays older cancellation callbacks once it has been read.</summary>
+    private sealed class SlowCancellation(CancellationToken stop) : MemoryStream
+    {
+        public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken ct)
+        {
+            stop.Register(() => Thread.Sleep(500));
+            return Task.CompletedTask;
+        }
+    }
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     private string Recorded(string name) => File.ReadAllText(Path.Combine(_directory.FullName, name));
@@ -108,5 +136,15 @@ public sealed class DockerCliTests : IDisposable
     {
         _environment.TryAdd(name, Environment.GetEnvironmentVariable(name));
         Environment.SetEnvironmentVariable(name, value);
+    }
+
+    private static bool Running(int pid)
+    {
+        try
+        {
+            using var process = System.Diagnostics.Process.GetProcessById(pid);
+            return !process.HasExited;
+        }
+        catch (ArgumentException) { return false; }
     }
 }
