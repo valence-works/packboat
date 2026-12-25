@@ -15,12 +15,12 @@ SET client_min_messages = warning;
 \getenv password :variable
 SELECT format('CREATE ROLE %I LOGIN', :'name') WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'name') \gexec
 ALTER ROLE :"name" PASSWORD :'password';
--- Azure's administrator is no superuser, so it can only hand a database to a role that it belongs to.
+-- Azure's administrator is no superuser, so it can only hand things to a role that it belongs to.
 GRANT :"name" TO CURRENT_USER;
 SELECT format('CREATE DATABASE %I OWNER %I', :'name', :'name') WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'name') \gexec
 REVOKE ALL ON DATABASE :"name" FROM PUBLIC;
 -- Normally the owner of a database may create tables in it. On Azure the schema belongs to the administrators instead.
 \connect :"name"
-GRANT ALL ON SCHEMA public TO :"name";
+ALTER SCHEMA public OWNER TO :"name";
 SQL
 done
