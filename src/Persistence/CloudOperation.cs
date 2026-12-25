@@ -1,6 +1,6 @@
 namespace Nuplane.Portal.Persistence;
 
-public enum CloudOperationKind { Registry, Deployment, Environment }
+public enum CloudOperationKind { Registry, Deployment, Environment, Application }
 public enum CloudOperationStatus { PreviewQueued, ReadyToApply, ApplyQueued, DeployQueued, Succeeded, Failed, Discarded }
 
 public sealed class CloudOperation
