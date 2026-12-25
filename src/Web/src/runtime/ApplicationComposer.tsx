@@ -495,7 +495,7 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
   async function applyCode() {
     if (!code || !unapplied) return {name,rows:chosen,edges}
     const {definition,text} = await post<{definition:Definition;text:string}>(client,'/definitions/file/read',{text:code.text,parent:saved?.reference})
-    const next = replaceDesign(definition,sources,chosen)
+    const next = replaceDesign(definition,sources,chosen,[...cleared?.changed ?? [],...cleared?.gone ?? []])
     setName(definition.name);setServices(next.rows);setLinks(next.edges);setUndo(undefined);setCleared(designOnly ? undefined : next.cleared)
     setCode({text,applied:text})
     return {name:definition.name,...next}
@@ -630,6 +630,10 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
   if (review) return <Panel className="pc-review"><ReviewPlan app={review.application} target={review.target ?? sources.target} readiness={review.readiness} settings={review.settings}/>
     {error && <p role="alert" className="notice">{error}</p>}{actions}</Panel>
   if (!sources.sources.length) return <Panel title="No authorized image sources"><p>Connect an image registry for this workspace.</p><button className="secondary" onClick={cancel}>Back</button></Panel>
+  const clearedNotice = !!cleared && cleared.changed.length+cleared.gone.length>0 && <p role="status" className="notice">
+    {cleared.changed.length>0 && <>Check the deployment inputs of {cleared.changed.join(', ')}. The file changed what they belong to, so some were cleared. </>}
+    {cleared.gone.length>0 && <>The file no longer has {cleared.gone.join(', ')}, so the deployment inputs entered there were cleared. </>}
+    <button type="button" className="pc-text" onClick={()=>setCleared(undefined)}>Dismiss</button></p>
   const targetNotes = <>
       {saved && (targets.length>1 || environments.length>0 || azure.length>0) && <small>Changing the destination clears deployment secrets, storage and server choices.</small>}
       {environment && <small>Services share a private network in {environment.name}. {environment.assigned ? '' : 'Review the first Docker association before deploying.'}</small>}
@@ -653,6 +657,7 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
         <DestinationPicker targets={targets} azure={azure} local={!designOnly} fallback={sources.target} target={azurePlace ? 'azure' : target} environment={azurePlace?.id ?? environmentId} owner={owner}
           storage={services.some(d=>d.mount)} choose={changeDestination}/>
         <div className="pc-fields pd-notes">{azurePlace ? <small>Next you see what changes in {azurePlace.name}, choose the public address and supply the secrets. Nothing runs before you confirm.</small> : targetNotes}</div>
+        {!azurePlace && clearedNotice}
         {inputs.length>0 && !azurePlace && <Panel className="pc-fields" title="Deployment inputs">
           <small>These choices stay with this deployment. The saved version stays unchanged.</small>
           <PasswordSetup rows={services} edges={edges} catalog={catalog} update={setServices}/>
@@ -707,19 +712,19 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
         'Versions include ordinary settings. Secret values, servers and volume names stay with each deployment.'}</small>
     </div>}
     {error && !code && !(canvas && activeNeed) && <p role="alert" className="notice">{error}</p>}
-    {!!cleared?.changed.length && <p role="status" className="notice">Check the deployment inputs of {cleared.changed.join(', ')}. The file changed what they belong to, so some were cleared.</p>}
-    {!!cleared?.gone.length && <p role="status" className="notice">The file no longer has {cleared.gone.join(', ')}, so the deployment inputs entered there were cleared.</p>}
+    {clearedNotice}
+    {onTop && <p role="status" className="notice">Your next save follows version {onTop.version}.{' '}
+      <button type="button" className="pc-text" disabled={saving} onClick={()=>setOnTop(undefined)}>Follow version {saved!.reference.version} again</button></p>}
     {conflict && <p><button type="button" className="pc-text" onClick={()=>void (code ? compareNewest() : openCode().then(compareNewest))}>Compare with the newest version</button></p>}
     {newer && <section className="pc-fields pa-newer" aria-label="Newer version">
       <h2>What your file changes in version {newer.latest.version}</h2>
       <p>Lines with − are in version {newer.latest.version} and not in yours. Change your file below until this is what you want.</p>
       <Difference before={newer.text} after={code?.text ?? ''} label={'Changes to version '+newer.latest.version}/>
-      {onTop?.version===newer.latest.version ? <p role="status">Your next save follows version {newer.latest.version}.</p>
-        : <div className="pa-actions"><button type="button" className="secondary" onClick={()=>{setOnTop(newer.latest);setError('')}}>Save mine after version {newer.latest.version}</button></div>}
+      {onTop?.version!==newer.latest.version && <div className="pa-actions"><button type="button" className="secondary" onClick={()=>{setOnTop(newer.latest);setError('')}}>Save mine after version {newer.latest.version}</button></div>}
     </section>}
     {code ? <div className="pc-code"><CodeFile label="Application file" name={fileName(name || 'application')} text={code.text}
       setText={text=>{setCode({...code,text});setError('')}} error={error} busy={saving}/>
-      {unapplied && <button type="button" className="pc-text" disabled={saving} onClick={discardCode}>Discard file changes</button>}
+      {code.text!==(code.applied || STARTER) && <button type="button" className="pc-text" disabled={saving} onClick={discardCode}>Discard file changes</button>}
       <small>Settings and secret names are in the file. Secret values, volumes and servers are not. A setting without a value has to be filled in per environment.</small></div>
     : canvas ? <div className="pc-flex" data-inspecting={!!selected || undefined}>
       <Palette items={base || editing ? [] : paletteItems(catalog,cluster ? [] : sources.databaseProviders ?? [],builds)} checking={inspecting}

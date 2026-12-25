@@ -22,7 +22,10 @@ async function proveReplacement() {
     const mirror=replaceDesign(design('web','registry.acme.com'),sources,before)
     assert.equal(describe('Shop',mirror.rows,[]).services[0].image.registry,'registry.acme.com')
     assert.deepEqual([mirror.rows[0].variables[0].value,mirror.cleared],['',{changed:['web'],gone:[]}])
-    assert.deepEqual(replaceDesign(design('front','ghcr.io'),sources,before).cleared,{changed:[],gone:['web']})
+    const renamed=replaceDesign(design('front','ghcr.io'),sources,before)
+    assert.deepEqual(renamed.cleared,{changed:[],gone:['web']})
+    // Applying it again after a failed save still names what is gone.
+    assert.deepEqual(replaceDesign(design('front','ghcr.io'),sources,renamed.rows,['web']).cleared,{changed:[],gone:['web']})
   } finally {await vite.close()}
 }
 
@@ -121,9 +124,17 @@ needs:
   await button('Canvas').click()
   await block('cache').waitFor()
   assert.ok(await button('Save new version').isEnabled())
+  // The choice stays visible on the canvas and can be taken back. Then the next save is refused again.
+  await page.getByText('Your next save follows version 2.',{exact:false}).waitFor()
+  await button('Follow version 1 again').click()
+  assert.ok(await button('Save new version').isDisabled())
   await button('Code').click()
   await code.waitFor()
   await code.fill(merged)
+  await button('Save new version').click()
+  await alert('A newer version was saved.').waitFor()
+  await button('Compare with the newest version').click()
+  await button('Save mine after version 2').click()
   await button('Save new version').click()
   await page.getByText('Saved version 3',{exact:true}).waitFor()
   await difference.waitFor({state:'detached'})

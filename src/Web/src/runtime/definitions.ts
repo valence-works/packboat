@@ -85,7 +85,7 @@ export function signature(definition:Definition) {
 const supplied = (d:Draft) => Number(!!d.volume)+Number(!!d.resource || !!d.resourceKind && !!d.launchId)+d.variables.filter(v=>v.secret && (v.value || v.grant)).length
 
 // The file knows no secret values, volumes or servers. Keep what someone already chose for the same service.
-export function replaceDesign(definition:Definition, sources:RuntimeSources, before:Draft[]) {
+export function replaceDesign(definition:Definition, sources:RuntimeSources, before:Draft[], earlier:string[]=[]) {
   const next = restore(definition,sources)
   const keys = new Map<string,string>()
   // Services whose secrets, volume or server could not be kept.
@@ -107,7 +107,9 @@ export function replaceDesign(definition:Definition, sources:RuntimeSources, bef
   })
   const key = (id:string) => keys.get(id) ?? id
   const present = (name:string) => next.rows.some(r=>(r.requirement ?? r.service)===name)
-  return {rows,cleared:{changed:[...cleared].filter(present),gone:[...cleared].filter(name=>!present(name))},
+  // A failed save applies the file more than once, so what it cleared before still counts.
+  const names = [...new Set([...earlier,...cleared])]
+  return {rows,cleared:{changed:names.filter(present),gone:names.filter(name=>!present(name))},
     edges:next.edges.map(e => ({...e,consumer:key(e.consumer),provider:key(e.provider)}))}
 }
 
