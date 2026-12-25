@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Globalization;
 using System.Text.Json;
 using Nuplane.Portal.Persistence;
 
@@ -398,50 +397,10 @@ internal sealed partial class LocalBerths(ArtifactPaths paths, string registry, 
         }
         using var json = JsonDocument.Parse(result.Out);
         var container = json.RootElement[0];
-        var config = container.GetProperty("Config");
-        if (config.GetProperty("Image").GetString() != run.Image) return null;
-        // A crash between create and journal persistence needs name lookup. New launches also
-        // require their ownership label, so a Docker name collision cannot adopt another container.
-        if (run.ContainerId is null && run.ContainerName is not null &&
-            (!config.TryGetProperty("Labels", out var labels) || labels.ValueKind != JsonValueKind.Object ||
-             !labels.TryGetProperty("io.packboat.launch", out var owner) || owner.GetString() != run.Launch.Id.ToString("D")))
-            return null;
-        reuseSettings?.Invoke(config);
-        run = run with { ContainerId = container.GetProperty("Id").GetString(), ContainerName = container.GetProperty("Name").GetString()?.TrimStart('/') };
-        var state = container.GetProperty("State");
-        var status = state.GetProperty("Status").GetString();
-        if (status == "running")
-        {
-            int? hostPort = null;
-            if (container.GetProperty("NetworkSettings").GetProperty("Ports").TryGetProperty($"{run.Launch.ContainerPort}/tcp", out var ports) &&
-                ports.ValueKind == JsonValueKind.Array)
-                foreach (var binding in ports.EnumerateArray())
-                    if (binding.GetProperty("HostIp").GetString() == "127.0.0.1" &&
-                        int.TryParse(binding.GetProperty("HostPort").GetString(), CultureInfo.InvariantCulture, out var port))
-                        hostPort = port;
-            var health = state.TryGetProperty("Health", out var check) && check.ValueKind == JsonValueKind.Object
-                ? check.GetProperty("Status").GetString() : null;
-            string? readiness = null;
-            if (probeReadiness && run.Launch.Source?.Template is not null)
-            {
-                var probe = DeploymentTemplates.ForLaunch(berth.Organization, run.Launch)?.Definition.Readiness;
-                readiness = await TemplateReadiness.ObserveAsync(probe, hostPort, ct);
-            }
-            return run with { Status = "Running", HostPort = hostPort, ExitCode = null, Health = health, Readiness = readiness, FinishedAt = null };
-        }
-        if (status == "exited")
-        {
-            var finished = state.GetProperty("FinishedAt").GetString();
-            var intentional = run.Status == "Stopping" || run.Status == "Stopped" && (run.FinishedAt is null || run.FinishedAt == finished);
-            return run with { Status = intentional ? "Stopped" : "Exited", HostPort = null, Health = null, Readiness = null,
-                ExitCode = state.GetProperty("ExitCode").GetInt32(), FinishedAt = finished };
-        }
-
-        var observed = status switch
-        {
-            "created" => "Created", "dead" => "Dead", "paused" => "Paused",
-            "restarting" => "Restarting", "removing" => "Removing", _ => "Unknown"
-        };
-        return run with { Status = observed, HostPort = null, ExitCode = null, Health = null, Readiness = null, FinishedAt = null };
+        if (ContainerState.Read(container, run) is not { } observed) return null;
+        reuseSettings?.Invoke(container.GetProperty("Config"));
+        if (observed.Status != "Running" || !probeReadiness || run.Launch.Source?.Template is null) return observed;
+        var probe = DeploymentTemplates.ForLaunch(berth.Organization, run.Launch)?.Definition.Readiness;
+        return observed with { Readiness = await TemplateReadiness.ObserveAsync(probe, observed.HostPort, ct) };
     }
 }
