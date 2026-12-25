@@ -30,11 +30,15 @@ jobs:
         if: matrix.database == 'Sqlite'
       - run: dotnet run --project tests/OciRegistryChecks
         if: matrix.database == 'Sqlite'
+      - run: dotnet run --project tests/RunnerSecretChecks
+        if: matrix.database == 'Sqlite'
       - name: Verify protected publication and pull scopes
         if: matrix.database == 'Sqlite'
         run: |
           node tests/protected-distribution.mjs
       - run: node tests/berth-lifecycle.mjs
+        if: matrix.database == 'Sqlite'
+      - run: node tests/kubernetes-disconnect.mjs
         if: matrix.database == 'Sqlite'
       - run: node tests/orchard-template.mjs
         if: matrix.database == 'Sqlite'

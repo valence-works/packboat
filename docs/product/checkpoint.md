@@ -1,8 +1,14 @@
 # Implementation checkpoint
 
-Everything on this page is on `main`. It merged in [PR 125](https://github.com/valence-works/packboat/pull/125) on 25 December 2026. "Local revision" and "local branch" name the commit that was tested before the merge.
+Everything on this page is on `main`. Unless a section says otherwise, it merged in [PR 125](https://github.com/valence-works/packboat/pull/125) on 25 December 2026. "Local revision" and "local branch" name the commit that was tested before the merge.
 
 Keep only the current work here. When a delivery is no longer current, move its section to the top of the [delivery history](history.md).
+
+## Applications journeys in CI
+
+Merged in [PR 128](https://github.com/valence-works/packboat/pull/128) on 25 December 2026.
+
+The [Applications workflow](../../.github/workflows/applications.yml) runs the signed-in journeys that need only local Docker on every pull request and on `main`, using SQLite. Enabling them exposed two outdated tests. The combined rollout now opens the missing secret after choosing an environment, and the image catalog keeps the diagram in view while dragging. Product behavior is unchanged. SQL Server, Kubernetes and the Linux server journeys still run manually.
 
 ## Bring your own server · dedicated Linux pilot
 

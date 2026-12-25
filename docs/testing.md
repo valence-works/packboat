@@ -26,6 +26,10 @@ Setup uses the dedicated Owner's `PACKBOAT_QA_FIXTURE_OWNER_USERNAME` and `PACKB
 
 A protected runner can instead inject the matching Owner variables for `seed` and `PACKBOAT_QA_READER_USERNAME` and `PACKBOAT_QA_READER_PASSWORD` for `verify` without using the local mount. Both commands print sanitized JSON with the served asset paths and exit unsuccessfully if a required checkpoint fails.
 
+## Applications journeys
+
+The [Applications workflow](../.github/workflows/applications.yml) runs the composer, image catalog, service gallery, saved versions, named environments, shared connections, database grants and web hosting journeys on SQLite for every pull request. Run one locally with its flags from that file, for example `npm --prefix src/Web run test:e2e -- Sqlite --service-gallery`. Web hosting also needs Caddy 2.11.9 on `PATH` or in `PACKBOAT_CADDY`.
+
 ## Opt-in journeys
 
-`tests/slice.mjs` accepts extra flags for journeys that need more time or special infrastructure, such as `--application-composer`, `--local-kubernetes` and `--web-hosting`. CI does not run them. The review for each feature under [reviews](reviews) gives its exact command.
+CI does not run the Kubernetes and Linux server journeys, such as `--local-kubernetes`. The review for each feature under [reviews](reviews) gives its exact command.

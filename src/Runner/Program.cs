@@ -18,8 +18,7 @@ var storage = new ArtifactPaths(builder.Configuration["Portal:Artifacts"]
 var registry = builder.Configuration["Runner:Registry"]
     ?? throw new InvalidOperationException("Set Runner:Registry to a test registry host and port.");
 builder.Services.AddSingleton(storage);
-builder.Services.AddDataProtection();
-builder.Services.AddSingleton<IEnvironmentSecretStore, LocalEnvironmentSecretStore>();
+builder.Services.AddEnvironmentSecrets();
 builder.Services.AddSingleton<IImageBuildProvider, RivetlineBuildProvider>();
 builder.Services.AddSingleton(new ImageOperations(storage, registry));
 builder.Services.AddSingleton<IResourceProvider, MongoDatabase>();
