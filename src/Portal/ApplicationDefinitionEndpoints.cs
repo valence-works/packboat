@@ -4,7 +4,8 @@ using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal;
 
-internal sealed record SaveDefinition(ApplicationDefinition Definition, DefinitionReference? Parent = null);
+internal sealed record SaveDefinition(ApplicationDefinition Definition, DefinitionReference? Parent = null,
+    Dictionary<string, CanvasPosition>? Layout = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record SecretInput(string Service, string Name, string? Value, Guid? Grant = null, int? Pin = null);
 internal sealed record StorageInput(string Service, string Name);
@@ -32,6 +33,10 @@ internal static partial class OciRuntimeEndpoints
         library.MapGet("/{id:guid}/{version:int}", async (Guid org, Guid id, int version, PortalDb db, CancellationToken ct) =>
             await LoadDefinition(org, id, version, db, ct) is { } saved ? Results.Ok(saved) : Results.NotFound());
         library.MapPost("/", SaveVersionAsync);
+        library.MapPut("/{id:guid}/{version:int}/layout", SaveLayoutAsync);
+        applications.MapGet("/builds", PublishedBuildsAsync).AddEndpointFilter((context, next) =>
+            BerthEndpoints.CanManage(context.HttpContext) ? next(context) :
+                ValueTask.FromResult<object?>(Results.StatusCode(403)));
         // Reading a declaration does not authorize an image, a placement or a connection.
         applications.MapPost("/requirements", async (Guid org, HttpContext http, InspectRequirements input,
             LocalBerthClient runner, IConfiguration config, PortalDb db, CancellationToken ct) =>
@@ -72,10 +77,59 @@ internal static partial class OciRuntimeEndpoints
 
     internal static async Task<SavedDefinition?> LoadDefinition(Guid org, Guid id, int version, PortalDb db, CancellationToken ct)
     {
-        var document = await db.ApplicationVersions.AsNoTracking()
+        var row = await db.ApplicationVersions.AsNoTracking()
             .Where(x => x.OrganizationId == org && x.DefinitionId == id && x.Version == version)
-            .Select(x => x.Document).SingleOrDefaultAsync(ct);
-        return document is null ? null : new(new(id, version), PortalJson.Decode<ApplicationDefinition>(document));
+            .Select(x => new { x.Document, x.Layout }).SingleOrDefaultAsync(ct);
+        return row is null ? null : new(new(id, version), PortalJson.Decode<ApplicationDefinition>(row.Document),
+            row.Layout is null ? null : PortalJson.Decode<Dictionary<string, CanvasPosition>>(row.Layout));
+    }
+
+    // The newest published image of each service built here, when this organization may run it.
+    private static async Task<IResult> PublishedBuildsAsync(Guid org, PortalDb db, IConfiguration config, CancellationToken ct)
+    {
+        var sources = await GrantedSourcesAsync(org, db, config, ct);
+        var projects = await db.Projects.AsNoTracking().Where(p => p.OrganizationId == org)
+            .OrderBy(p => p.Name).Select(p => new
+            {
+                p.Id, p.Name,
+                Result = db.Operations.Where(o => o.OrganizationId == org && o.ProjectId == p.Id &&
+                        o.Kind == OperationKind.Publish && o.Status == OperationStatus.Succeeded && o.ResultJson != null)
+                    .OrderByDescending(o => o.CompletedUtc).ThenByDescending(o => o.Id).Select(o => o.ResultJson).FirstOrDefault()
+            }).ToListAsync(ct);
+        var builds = new List<object>();
+        foreach (var project in projects)
+        {
+            if (project.Result is null || PortalJson.Decode<OperationResult>(project.Result) is not { Image: { } image, Digest: { } digest } ||
+                !image.EndsWith("@" + digest, StringComparison.Ordinal)) continue;
+            var name = image[..^(digest.Length + 1)];
+            if (sources.FirstOrDefault(s => name.StartsWith(s.Registry + "/", StringComparison.Ordinal) &&
+                s.Contains(name[(s.Registry.Length + 1)..])) is { } source)
+                builds.Add(new { project.Id, project.Name, SourceId = source.Id, Repository = name[(source.Registry.Length + 1)..], Digest = digest });
+        }
+        return Results.Ok(builds);
+    }
+
+    // Positions follow names. Entries for services that no longer exist are dropped.
+    private static string? EncodeLayout(ApplicationDefinition definition, Dictionary<string, CanvasPosition>? layout)
+    {
+        if (layout is null) return null;
+        var names = definition.Services.Select(s => s.Name).Concat(definition.Resources.Select(r => r.Name)).ToHashSet();
+        return PortalJson.Encode(layout.Where(p => names.Contains(p.Key)).ToDictionary());
+    }
+
+    private static bool ValidLayout(Dictionary<string, CanvasPosition>? layout) =>
+        layout is null || layout.Count <= ContainerApplication.MaxMembers && layout.Values.All(p => p is not null && p.IsValid());
+
+    private static async Task<IResult> SaveLayoutAsync(Guid org, Guid id, int version,
+        Dictionary<string, CanvasPosition> layout, PortalDb db, CancellationToken ct)
+    {
+        if (!ValidLayout(layout)) return Results.BadRequest(new { error = "Place each service inside the canvas." });
+        var row = await db.ApplicationVersions.SingleOrDefaultAsync(
+            x => x.OrganizationId == org && x.DefinitionId == id && x.Version == version, ct);
+        if (row is null) return Results.NotFound();
+        row.Layout = EncodeLayout(PortalJson.Decode<ApplicationDefinition>(row.Document), layout);
+        await db.SaveChangesAsync(ct);
+        return Results.NoContent();
     }
 
     private static async Task<IResult> SaveVersionAsync(Guid org, SaveDefinition input, PortalDb db,
@@ -83,6 +137,7 @@ internal static partial class OciRuntimeEndpoints
     {
         if (input.Definition is not { } definition) return Results.BadRequest();
         if (definition.Validate() is { } error) return Results.BadRequest(new { error });
+        if (!ValidLayout(input.Layout)) return Results.BadRequest(new { error = "Place each service inside the canvas." });
         var catalog = ComposerCatalog.Read(config, org);
         foreach (var service in definition.Services)
             if (catalog.CheckSettings(service.Image, service.Settings) is { } problem)
@@ -103,14 +158,18 @@ internal static partial class OciRuntimeEndpoints
             if (parent.Version != latest) return Changed();
         }
         var version = (input.Parent?.Version ?? 0) + 1;
+        // A caller that knows nothing about the canvas keeps the positions of the version it edited.
+        var layout = input.Layout ?? (input.Parent is null ? null : (await LoadDefinition(org, id, version - 1, db, ct))?.Layout);
+        var positions = EncodeLayout(definition, layout);
         db.ApplicationVersions.Add(new() { OrganizationId = org, DefinitionId = id, Version = version,
-            Name = definition.Name, Document = document, CreatedUtc = DateTime.UtcNow });
+            Name = definition.Name, Document = document, Layout = positions, CreatedUtc = DateTime.UtcNow });
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException)
         {
             if (await versions.AnyAsync(v => v.Version == version, ct)) return Changed();
             throw;
         }
-        return Results.Ok(new SavedDefinition(new(id, version), definition));
+        return Results.Ok(new SavedDefinition(new(id, version), definition,
+            positions is null ? null : PortalJson.Decode<Dictionary<string, CanvasPosition>>(positions)));
     }
 }

@@ -20,13 +20,17 @@ public static partial class OciSources
             !grants.Any(section => section.Key == "docker-hub"))
             yield return new("docker-hub", "Docker Hub", "docker.io", "");
         if (Local(localRegistry))
+        {
             yield return new("local", "Local development registry", localRegistry!, $"packboat/external/{organization:N}");
+            // Services published here run without a separate grant. The namespace belongs to this organization.
+            yield return new("built", "Built in Packboat", localRegistry!, $"nuplane/{organization:N}");
+        }
         foreach (var section in grants)
         {
             var registry = section["Registry"];
             var prefix = section["Namespace"];
             if (!Guid.TryParse(section["OrganizationId"], out var owner) || owner != organization ||
-                section.Key == "local" || DeploymentTemplates.IsReserved(section.Key) || !KeyPattern().IsMatch(section.Key) || registry is null ||
+                section.Key is "local" or "built" || DeploymentTemplates.IsReserved(section.Key) || !KeyPattern().IsMatch(section.Key) || registry is null ||
                 !(registry == localRegistry && Local(registry) || IsRegistryHost(registry)) ||
                 prefix is null || prefix.Length != 0 && !WorkspaceAddresses.IsRepository(prefix)) continue;
             Guid? resource = null;

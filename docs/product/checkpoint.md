@@ -4,6 +4,12 @@ Everything on this page is on `main`. Unless a section says otherwise, it merged
 
 Keep only the current work here. When a delivery is no longer current, move its section to the top of the [delivery history](history.md).
 
+## Application canvas
+
+**Compose application** now opens on the canvas. A list on the left holds services built here, apps, databases and message brokers. Select or drag one to add it, drag a block's handle to connect it, and move blocks freely. The inspector opens only for the selected service and keeps image details under **Advanced**. Each kind of service has its own icon. Removing a service can be undone.
+
+Positions are saved beside the version in `ApplicationVersions.Layout`, keyed by service name. They are not part of the version's document, so moving a block changes neither the version nor a deployment. On a local development registry, images published from **Build** are now an authorized source (`built`), so they can be composed and deployed without a grant. [Design, evidence and limits](../reviews/application-canvas/README.md)
+
 ## Shorter menu
 
 The header now has four areas: Build, Applications, Environments and Settings. They replace nine side-menu links and three header links. This is the first of three steps towards a [canvas-first composer](../reviews/shorter-menu/README.md). Service icons with the new canvas, and new Deploy and Operate screens, come next.

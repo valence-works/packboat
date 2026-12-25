@@ -59,7 +59,7 @@ export async function proveGallery({page,org,url,read,post,submit,screen,current
     await screen('gallery-narrow')
     await page.setViewportSize({width:1440,height:950})
     await button('Add to design').click()
-    await page.getByText('Connected to postgres',{exact:true}).waitFor()
+    await page.locator('[aria-description="Connected to postgres"]').waitFor()
     await field('Application name').fill('Orders')
     await button('Service gallery').click()
     await button('Back to design').click()
