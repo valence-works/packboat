@@ -138,7 +138,7 @@ export function FeedSearch({ base, feeds, token, initialQuery, discovery, change
   return <section className="plan-discovery grid min-w-0 gap-4" aria-label="Find packages">
     <div className="plan-heading"><h2>Find packages</h2>{(action || done) && <div className="plan-actions">{action}
       {done && <button className="secondary" disabled={adding} onClick={done}>Done · {selected.length} in plan</button>}</div>}</div>
-    {!feeds.length ? <p>No package feeds are available to this project.</p> : <fieldset disabled={disabled || adding} className="grid min-w-0 gap-4">
+    {!feeds.length ? <p>No package feeds are available to this service.</p> : <fieldset disabled={disabled || adding} className="grid min-w-0 gap-4">
       <div className="plan-filters">
         <label>Search packages<input type="search" className="field" placeholder="Package name or ID" maxLength={100}
           value={q} onChange={e => update({ ...filters, q: e.target.value, picked: undefined })}/></label>
@@ -148,7 +148,7 @@ export function FeedSearch({ base, feeds, token, initialQuery, discovery, change
         <label className="plan-check"><input ref={prereleaseToggle} type="checkbox" checked={prerelease} onChange={e => update({ ...filters, prerelease: e.target.checked, picked: undefined })}/>Include prerelease versions</label>
       </div>
       {!q.trim() && <p className="text-sm text-muted">Search by package name or exact ID.</p>}
-      {importPackage && <p className="text-sm text-muted">Adding a version imports its archive into the project library.</p>}
+      {importPackage && <p className="text-sm text-muted">Adding a version imports its archive into the package library.</p>}
       {!available && <p role="alert">This source is unavailable. Choose another source to search.</p>}
       <div className="min-w-0">
         {available && q.trim() && !matches && !searchError && <p role="status">Searching feeds…</p>}

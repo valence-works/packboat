@@ -155,7 +155,7 @@ export function ProjectReleases({ project, token, owner, selectedId, onSelect, p
                 {item.completedUtc && <time dateTime={item.completedUtc} className="text-sm text-muted">{formatDate(item.completedUtc)}</time>}
                 {item.error && <p className="notice" role="alert">{item.error}</p>}
               </li>)}
-            </ol> : <EmptyState title="No promotions recorded for this project." icon="release" />}
+            </ol> : <EmptyState title="No promotions recorded for this service." icon="release" />}
           </section>
         </div>
 
@@ -212,7 +212,7 @@ function ComparisonDetails({ value, root }: { value: Comparison; root: string })
       {baseline && <a className="font-semibold text-brand" href={`${root}/operations/${baseline.candidate.buildId}/logs`} target="_blank" rel="noreferrer">View stable build logs</a>}
     </p>
     {!baseline && <p className="text-muted">{value.registryUnavailable ? 'The registry is unavailable.' : value.stableDigest
-      ? 'Stable points to a digest with no published build record in this project. Showing candidate inputs.' : 'This is the first release. Showing candidate inputs.'}</p>}
+      ? 'Stable points to a digest with no published build record for this service. Showing candidate inputs.' : 'This is the first release. Showing candidate inputs.'}</p>}
     <div><h3 className="mb-2 font-semibold">Package versions</h3>
       {changes.length ? <div className="overflow-x-auto"><table className="w-full min-w-70 text-left text-sm">
         <thead className="border-b border-line"><tr><th className="p-2">Package</th><th className="p-2">Stable</th><th className="p-2">Candidate</th></tr></thead>
@@ -273,9 +273,9 @@ function Maintainers({ base, token }: { base: string; token: string }) {
   }
 
   return <details className="panel" onToggle={event => { if (event.currentTarget.open) void load() }}>
-    <summary className="cursor-pointer font-semibold">Project maintainers</summary>
+    <summary className="cursor-pointer font-semibold">Maintainers</summary>
     {error && <p className="notice mt-3" role="alert">{error}</p>}
-    <p className="mt-3 text-sm text-muted">Project maintainers can promote verified candidates to stable. Organization owners maintain every project.</p>
+    <p className="mt-3 text-sm text-muted">Maintainers can promote verified candidates to stable. Organization owners maintain every service.</p>
     {members && <ul className="mt-2 divide-y divide-line">
       {members.map(item => <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
         <span className="min-w-0 wrap-anywhere">{item.name ?? 'Organization member'}</span>

@@ -240,7 +240,7 @@ export async function proveHostedBerth(args) {
     const missingId = randomUUID()
     absent.searchParams.set('operation', missingId)
     await page.goto(absent.href)
-    const unavailable = scope.getByText('This deployment operation is unavailable in this project.', { exact: true })
+    const unavailable = scope.getByText('This deployment operation is unavailable in this service.', { exact: true })
     await unavailable.waitFor()
     await page.route(api + '?operation=' + missingId, route => route.fulfill({ status: 503 }), { times: 1 })
     const refresh = scope.getByRole('button', { name: 'Refresh hosted target' })

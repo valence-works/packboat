@@ -128,7 +128,7 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
   async function imported(receipt: { id: string }, requestedFeed?: string) {
     const rows = await request<StoredPackage[]>(base + '/packages')
     const pkg = rows.find(p => p.id === receipt.id)
-    if (!pkg) throw Error('This package is unavailable in the project library.')
+    if (!pkg) throw Error('This package is unavailable in the package library.')
     setLibrary(rows)
     if (requestedFeed && requestedFeed !== pkg.feedId) setOriginChoice(pkg)
     else select(pkg)
@@ -205,7 +205,7 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
     navigate('discover')
   }
   if (recovery) return <div className="panel grid gap-3"><h2>This draft has a different starting plan</h2>
-    <p>Review your saved choices before applying them to the current project settings.</p>
+    <p>Review your saved choices before applying them to the current service settings.</p>
     <ul>{recovery.draft.packageIds.map(id => { const p = library.find(row => row.id === id); return <li key={id}>{p ? p.packageId + ' ' + p.version : 'Unavailable package · ' + id}</li> })}</ul>
     {groups?.every(group => !group.error) && recovery.draft.packageIds.every(id => draft.packageIds.includes(id)) &&
       <details><summary>Saved shell settings</summary><pre className="whitespace-pre-wrap">{runtimeInputs(recovery.draft.shellSettings, groups)?.cleaned ?? recovery.draft.shellSettings}</pre></details>}
@@ -241,11 +241,11 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
         {removing && <div className="notice" role="alert"><p>Remove {removing.title} and its package-specific feature settings from the draft?</p><ul>{removedSettings(removing).affected.map(name => <li key={name}>{name}</li>)}</ul><div className="plan-actions">
           <button className="secondary" onClick={() => remove(removing)}>Remove package and settings</button><button className="secondary" onClick={() => setRemoving(undefined)}>Keep package</button></div></div>}
         <p className="plan-policy">{context.discovery.prerelease ? 'Includes prerelease versions.' : 'Showing stable releases.'}</p>
-        <details className="plan-extra" ref={libraryOptions}><summary>Project library and archives</summary><div className="grid gap-3">
-          <label>Add from project library<select ref={libraryPicker} value="" aria-label="Add from project library" disabled={busy} onChange={e => select(library.find(p => p.id === e.target.value)!)}>
+        <details className="plan-extra" ref={libraryOptions}><summary>Package library and archives</summary><div className="grid gap-3">
+          <label>Add from package library<select ref={libraryPicker} value="" aria-label="Add from package library" disabled={busy} onChange={e => select(library.find(p => p.id === e.target.value)!)}>
             <option value="" disabled>Select a stored package</option>{library.filter(p => !draft.packageIds.includes(p.id)).map(p => <option key={p.id} value={p.id}>{p.title} · {p.packageId} {p.version} · {sourceName(p)}</option>)}</select></label>
           <label>Package archive<input ref={archiveInput} type="file" accept=".nupkg" onChange={e => setFile(e.target.files?.[0])}/></label>
-          <button className="secondary justify-self-start" disabled={busy || !file} onClick={() => void upload()}>Import archive into project library{file && ' · ' + file.name}</button></div></details>
+          <button className="secondary justify-self-start" disabled={busy || !file} onClick={() => void upload()}>Import archive into package library{file && ' · ' + file.name}</button></div></details>
       </section>}
       {(section === 'features' || section === 'configuration') && (runtime ? <form className="notice grid gap-2" onSubmit={event => {
         event.preventDefault()
@@ -271,7 +271,7 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
         {!selected.length && <div className="notice plan-actions"><span>Choose at least one package before resolving the manifest.</span>
           <button className="secondary" type="button" onClick={() => navigate('packages')}>Open selected packages</button></div>}
         {project.needsBaseImage && <div className="notice plan-actions"><span>Choose a base image before reviewing a build plan.</span>
-          {baseImageAction ?? <span>Ask an organization owner to configure this project.</span>}</div>}
+          {baseImageAction ?? <span>Ask an organization owner to configure this service.</span>}</div>}
         {settingsProblem && <div className="notice" role="alert">{settingsProblem}</div>}
         {errorNotice}
         {selected.length > 0 && !groups && <p role="status">Reading package features…</p>}

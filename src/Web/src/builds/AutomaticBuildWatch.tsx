@@ -63,7 +63,7 @@ export function AutomaticBuildWatch({ base, token }: { base: string; token: stri
         ? `Explicit baseline · ${settings.baseline.packageId} ${settings.baseline.version}`
         : 'A verified explicit build is required before this watch can run.'}</p>
       {settings.baseline && !settings.baseline.matchesProject &&
-        <p className="text-sm text-muted">Verify a new explicit build to use the current project settings.</p>}
+        <p className="text-sm text-muted">Verify a new explicit build to use the current service settings.</p>}
       {!settings.hasAssignedFeed && <p className="text-sm text-muted">Assign a package feed to enable the watch.</p>}
       {settings.canConfigure && draft ? <form className="max-w-xl" onSubmit={event => void save(event)}>
       <fieldset className="grid gap-3" disabled={busy || loading}>

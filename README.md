@@ -2,7 +2,7 @@
 
 Packboat helps teams compose, build, deploy and operate software across environments. Bring a compatible OCI image from an authorized registry, or build one from reviewed NuGet packages and CShells settings. Packboat verifies the image, publishes it, deploys it by digest and shows what is running.
 
-![Packboat Projects after sign-in, with labeled workspace navigation and a project list](docs/reviews/task-first-workspace/projects-desktop.png)
+![Packboat's Environments page, with Build, Applications, Environments and Settings in the header](docs/reviews/shorter-menu/environments-desktop.png)
 
 ## Run locally
 
@@ -18,7 +18,7 @@ Open `http://localhost:5315` and sign in as `acme-dev` with password `nuplane-lo
 
 ## Build and run your first image
 
-1. Open **Projects → hello-host → Build and publish**.
+1. Open **Build → hello-host → Build and publish**.
 2. Choose `.artifacts/packages/Acme.Hello.0.1.0.nupkg` and review the build plan.
 3. Choose **Build image**, then **Publish candidate**.
 4. Copy the Docker run command from the published candidate, run it, and open `http://127.0.0.1:8080/demo/hello`.
@@ -69,3 +69,7 @@ dotnet ef migrations add <Name> --project src/Persistence --startup-project src/
 - [Product vision, roadmap and decisions](docs/product/README.md)
 - [Azure deployment guide](deploy/azure/README.md)
 - [Rules for contributors and coding agents](AGENTS.md)
+
+## License
+
+Packboat is available under the [MIT license](LICENSE). Copyright 2026 Valence Works. Some screenshots under `docs/` show other products or earlier artwork that is no longer in the app. The license does not cover those products or that artwork.

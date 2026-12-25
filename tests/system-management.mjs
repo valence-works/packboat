@@ -9,7 +9,7 @@ export async function checkSystemManagement({ owner, developer, outsider, portal
   const configuration = page.getByRole('region', { name: 'System configuration' })
   const inventory = async () => (await owner.context.request.get(api)).json()
   try {
-    await page.goto(href('projects'))
+    await page.goto(href('environments'))
     await page.getByRole('link', { name: 'Configure environments and services' }).click()
     const env = configuration.getByRole('form', { name: 'Environment identity' })
     const service = configuration.getByRole('form', { name: 'Service identity' })

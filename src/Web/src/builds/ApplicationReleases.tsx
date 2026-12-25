@@ -53,7 +53,7 @@ export function ImportedBuilds({ base, token, canPublish }: { base: string; toke
       .catch(e => { if (active && e.status !== 404) setFailed(true) })
     return () => { active = false }
   }, [url])
-  if (failed) return <p role="alert">Could not load imported builds. Reload this project to retry.</p>
+  if (failed) return <p role="alert">Could not load imported builds. Reload this page to retry.</p>
   return builds.map(item => <section key={item.buildId} aria-label={item.title}
     className="panel grid min-w-0 gap-3 wrap-anywhere">
     <div><p className="pb-kicker">Imported build</p><h2>{item.title}</h2></div>
@@ -113,7 +113,7 @@ export function ApplicationReleases({ url, token, build, titles, canPublish, imp
         </button>
         {review && <button disabled={pending} onClick={() => setReview(undefined)}>Cancel</button>}
       </div>
-    </> : <p>A project publisher can publish this build.</p>)}
+    </> : <p>A publisher can publish this build.</p>)}
     {error && <p role="alert">{error} {!history && <button onClick={() => { setError(''); setReload(reload + 1) }}>Retry</button>}</p>}
     {current && <section aria-label="Published application release" className="grid min-w-0 gap-2 border-t border-line pt-3">
       <h3 className="font-semibold">Application release published</h3>

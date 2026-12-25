@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 
-const modes = { Workbench:'connected-services', 'Business map':'business-connected-services' }
+const modes = { Services:'connected-services', 'Business map':'business-connected-services' }
 
 export async function publishDrill({page,portalUrl,organization,project,drill,expectedStatus}) {
-  await page.goto(portalUrl + '/?' + new URLSearchParams({ view:modes.Workbench,organization,project }))
+  await page.goto(portalUrl + '/?' + new URLSearchParams({ view:modes.Services,organization,project }))
   await page.getByRole('button',{name:'Record a run',exact:true}).click()
   const review = page.getByRole('region',{name:'Record a qualification run'})
   await review.getByLabel('Observation file').setInputFiles({
@@ -77,7 +77,7 @@ export async function proveOrchardSeverity({page,portalUrl,organization,project,
   page.on('request',watch)
   try {
     await page.setViewportSize({width:1440,height:960})
-    await page.goto(url(modes.Workbench,legacy))
+    await page.goto(url(modes.Services,legacy))
     await select(expectedStop); await check(expectedStop); await capture('expected-stop')
     await page.getByRole('combobox',{name:'Recorded run',exact:true}).selectOption(drill.runId)
     await page.waitForURL(u=>u.searchParams.get('observation')===drill.runId && !u.searchParams.has('heartbeat'))
@@ -90,7 +90,7 @@ export async function proveOrchardSeverity({page,portalUrl,organization,project,
       await page.waitForURL(u=>u.searchParams.get('view')===mode && u.searchParams.get('heartbeat')===String(critical.heartbeatId))
       assert.equal(await check(critical),evidence)
       const visual = page.getByRole('region',{name:{
-        Workbench:'Recorded service inventory', 'Business map':'Recorded dependencies',
+        Services:'Recorded service inventory', 'Business map':'Recorded dependencies',
       }[name]})
       for (const [service,title] of Object.entries({orchard:'Orchard Core',postgres:'PostgreSQL',kuma:'Uptime Kuma'})) {
         const severity = critical.services[service].severity
@@ -123,7 +123,7 @@ export async function proveOrchardSeverity({page,portalUrl,organization,project,
     await check(critical)
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1))
     await capture('compact')
-    await page.goto(url(modes.Workbench,drill,{heartbeat:'999999999'}))
+    await page.goto(url(modes.Services,drill,{heartbeat:'999999999'}))
     await page.getByRole('button',{name:'Show latest heartbeat',exact:true}).click()
     await check(recovered)
     assert.deepEqual(await get(runs+'/'+legacy.runId),legacy)
