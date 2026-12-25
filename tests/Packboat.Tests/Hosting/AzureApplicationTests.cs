@@ -164,8 +164,9 @@ public sealed class AzureApplicationRolloutTests
         await RunAsync(AzureApplicationAction.Rollback, first, second);
         Assert.Equal(first.Revision(first.Services[1]), azure.Serving("orders-web"));
 
-        // Somebody removed the secret from the app, so it has to come back before the old revision starts.
-        azure.Apps["orders-web"]["properties"]!["configuration"]!["secrets"] = new JsonArray();
+        // Azure lets somebody remove a secret that only a stopped revision uses, so it has to come back before that one starts.
+        var secrets = azure.Apps["orders-web"]["properties"]!["configuration"]!["secrets"]!.AsArray();
+        secrets.Remove(secrets.Single(secret => (string?)secret!["name"] == second.Services[1].Secrets[0].Key));
         await RunAsync(AzureApplicationAction.Rollback, second, first);
         Assert.Equal(second.Revision(second.Services[1]), azure.Serving("orders-web"));
     }
