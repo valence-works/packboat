@@ -23,6 +23,7 @@ internal sealed class Update(Installation installation)
         var worked = await address.ProblemAsync(ct) is null;
         try
         {
+            await new Worker(compose).StopAsync(ct);
             await compose.StopAsync(ct);
             await KeepAsync(ct);
             await installation.WriteAsync(address, group, ct);
