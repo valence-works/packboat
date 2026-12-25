@@ -27,13 +27,7 @@ internal static class InstallCommand
         // After an attempt that didn't finish, Packboat itself can use the ports.
         await RequireMachineAsync([.. address.Ports.Except(installation.Started ? PublicAddress.From(installation.Settings).Ports : [])], installation, ct);
 
-        if (installation.Started && File.Exists(Path.Combine(installation.Data("database"), "portal.db")))
-            try { await new Compose(installation).ChangeDatabaseAsync("require-unused", null, ct); }
-            catch (CommandException error)
-            {
-                throw new CommandException($"{error.Message}\nNothing was changed. If this Packboat worked before, add the line PACKBOAT_INSTALLED=yes to {installation.Folder}/.env.");
-            }
-
+        if (installation.Started && File.Exists(Path.Combine(installation.Data("database"), "portal.db"))) await RequireUnusedAsync(installation, ct);
         if (installation.Started) await StartOverAsync(installation, ct);
 
         Console.WriteLine($"\nInstalling Packboat {Installation.Version} in {installation.Folder}");
@@ -53,8 +47,29 @@ internal static class InstallCommand
         installation.Settings["PACKBOAT_INSTALLED"] = "yes";
         installation.Save();
         await BackupCommand.PrepareAsync(installation, ct);
-        await Front.ReportAsync(address, ct);
+        try { await Front.ReportAsync(address, ct); }
+        catch (OperationCanceledException) { throw new CommandException("Packboat is installed. To check its address again, run: sudo packboat status"); }
         await BackupCommand.FirstAsync(installation, ct);
+    }
+
+    /// <summary>
+    /// A Packboat that is in use keeps running while it is asked. Only then does everything that can save something stop, and the question is repeated,
+    /// because whatever someone saved in between would be lost.
+    /// </summary>
+    private static async Task RequireUnusedAsync(Installation installation, CancellationToken ct)
+    {
+        var compose = new Compose(installation);
+        try
+        {
+            await compose.ChangeDatabaseAsync("require-unused", null, ct);
+            await compose.StopAsync(ct, "portal", "worker");
+            await compose.ChangeDatabaseAsync("require-unused", null, ct);
+        }
+        catch (CommandException error)
+        {
+            throw new CommandException($"{error.Message}\nNothing was deleted. If this Packboat worked before, add the line PACKBOAT_INSTALLED=yes to {installation.Folder}/.env, " +
+                $"and run: sudo docker compose --project-directory {installation.Folder} up --detach");
+        }
     }
 
     public static string OrphanedMessage(Installation installation) => $"There is data of a Packboat in {installation.Data("")}, but its passwords and keys in {installation.Folder}/.env are gone. " +

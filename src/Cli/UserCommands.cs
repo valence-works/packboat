@@ -22,8 +22,15 @@ internal static class UserCommands
         var account = await signIn.FindAsync(email, ct) ?? throw new CommandException($"{email} has no account. To create one, run: sudo packboat user add {email}");
         var password = Secrets.OneTimePassword();
         Console.WriteLine("This takes about a minute. Nobody can sign in meanwhile, but whoever is signed in can go on.");
-        await signIn.ResetAsync(account, password, ct);
-        await new Compose(Installation.Require()).ChangeDatabaseAsync("end-sessions", account, ct);
+        try
+        {
+            await signIn.ResetAsync(account, password, ct);
+            await new Compose(Installation.Require()).ChangeDatabaseAsync("end-sessions", account, ct);
+        }
+        catch (CommandException error)
+        {
+            throw new CommandException($"{error.Message}\nThe reset is not complete. {email} may be unable to sign in, and stays signed in where they already were. Run this command again.");
+        }
         ShowPassword(address, email, password);
     }
 
