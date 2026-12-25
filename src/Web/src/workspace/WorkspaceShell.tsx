@@ -1,3 +1,4 @@
+import { leaving } from './leaving'
 import { useEffect, type MouseEvent, type ReactNode } from 'react'
 import { Brand, EntityIcon } from '../design/Primitives'
 import type { EntityArtKey } from '../design/art/art'
@@ -72,6 +73,7 @@ export function WorkspaceShell({ session, organization, organizations, project, 
   }
 
   function followSection(next: WorkspaceLocation) {
+    if (leaving.ask) return leaving.ask(next)
     if (next.view !== route.view || areaOf(next) !== area || next.organization !== route.organization) {
       document.getElementById('workspace-main')?.focus({ preventScroll: true })
     }

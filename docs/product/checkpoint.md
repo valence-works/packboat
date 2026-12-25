@@ -8,7 +8,7 @@ Keep only the current work here. When a delivery is no longer current, move its 
 
 ## Applications in Azure · step 2 of 4
 
-[PR 140](https://github.com/valence-works/packboat/pull/140). **Applications → Azure** deploys a saved version to an environment in Azure. The review shows what changes per service, the public address and the secrets that are missing. All new services must be healthy before visitors move to them. When one isn't, the page names it with the reason and the old version keeps serving. The owner can update, roll back and remove. It uses the values of that environment. Databases and file storage follow in step 3. [Decision 0021](decisions/0021-azure-rollout.md)
+[PR 140](https://github.com/valence-works/packboat/pull/140). In **Deploy**, an Azure environment is one of the places a saved version can run. The review shows what changes per service, the public address and the secrets that are missing. All new services must be healthy before visitors move to them. When one isn't, the page names it with the reason and the old version keeps serving. The owner can update, roll back and remove. It uses the values of that environment. Databases and file storage follow in step 3. [Decision 0021](decisions/0021-azure-rollout.md)
 
 The .NET tests run the rollout against a simulated Container Apps service, and `--azure-environment` runs the journey in the browser. On 25 December 2026 a real subscription deployed three connected services, updated them, refused a broken version, rolled back and removed them. None of 1217 requests during the updates and the rollback failed.
 
@@ -22,17 +22,23 @@ The .NET tests run the real Pulumi program against a simulated Azure. `npm --pre
 
 Merged in [PR 133](https://github.com/valence-works/packboat/pull/133).
 
-A saved application can have settings without a default. **Applications → Environment values** fills them in per environment, compares environments and shows what is missing. Values have their own versions. A local deployment to a named environment uses them, shows each value with its origin in the review, and records the version it used. A deployment without a needed value is refused. [Decision 0019](decisions/0019-environment-values.md)
+A saved application can have settings without a default. **Environment values** in an application fills them in per environment, compares environments and shows what is missing. Values have their own versions. A local deployment to a named environment uses them, shows each value with its origin in the review, and records the version it used. A deployment without a needed value is refused. [Decision 0019](decisions/0019-environment-values.md)
 
 `npm --prefix src/Web run test:e2e -- Sqlite --design-only` covers composing, editing, conflicts and the phone layout. The `--docker-environments` journey deploys the values of Staging and refuses Production. Not covered: SQL Server for these journeys. The application file follows.
 
 ## Shorter menu
 
-The header now has four areas: Build, Applications, Environments and Settings. They replace nine side-menu links and three header links. This was the first of three steps towards a canvas-first composer. New Deploy and Operate screens follow the canvas. [Design and evidence](../reviews/shorter-menu/README.md)
+The header now has four areas: Build, Applications, Environments and Settings. They replace nine side-menu links and three header links. This was the first of three steps towards a canvas-first composer. [Design and evidence](../reviews/shorter-menu/README.md)
+
+## Deploy and Operate
+
+**Applications** is now one list of designs with the places they run. Inside an application, Design, Deploy and Operate are views of the same thing. **Deploy…** saves a changed design first, then asks where it should run. Running applications open on the same canvas, with status, address and versions beside it. This replaces the three separate task pages. No stored data changed. A Kubernetes target that can't be reached is now listed as disabled instead of left out, so its applications aren't reported as not running.
+
+Deploying another version still creates a second copy. Only Azure replaces a running version in place. The Kubernetes journeys were updated but not run. [Design, evidence and limits](../reviews/deploy-and-operate/README.md)
 
 ## Application canvas
 
-**Compose application** now opens on the canvas. A list on the left holds services built here, apps, databases and message brokers. Select or drag one to add it, drag a block's handle to connect it, and move blocks freely. The inspector opens only for the selected service and keeps image details under **Advanced**. Each kind of service has its own icon. Removing a service can be undone.
+**New application** opens on the canvas. A list on the left holds services built here, apps, databases and message brokers. Select or drag one to add it, drag a block's handle to connect it, and move blocks freely. The inspector opens only for the selected service and keeps image details under **Advanced**. Each kind of service has its own icon. Removing a service can be undone.
 
 Positions are saved beside the version in `ApplicationVersions.Layout`, keyed by service name. They are not part of the version's document, so moving a block changes neither the version nor a deployment. On a local development registry, images published from **Build** are now an authorized source (`built`), so they can be composed and deployed without a grant. [Design, evidence and limits](../reviews/application-canvas/README.md)
 
@@ -69,12 +75,6 @@ The [walkthrough and signed-in checks](../reviews/application-composer/web-hosti
 [Try the gallery and inspect the local evidence](../reviews/application-composer/service-gallery.md). Product revision `35e401e` adds a searchable gallery to Design and the existing composer. Operator profiles expand into ordinary saved services, settings and connections. Deployment credentials stay outside the version. The local sample includes an ASP.NET Core API and worker, a managed PostgreSQL resource, a RabbitMQ broker and a Redis cache.
 
 One saved Orders version processed real orders independently on Docker and local Kubernetes. The checks cover incompatible wiring, database reads after cache loss, and processing a new order after restart. The operator supplied the namespace database. Public routing, domain automation, a vendor marketplace and production operations remain separate. No publishing or staging changes.
-
-## Design, Deploy and Operate · local Applications pilot
-
-[Try the three tasks and review the local checks](../reviews/application-composer/tasks.md#try-it-locally). Product commit `a13c912` separates the Applications home into three bookmarkable views. Design opens the composer and saved versions. Deploy asks for a destination and outstanding inputs for an exact version, with direct image and ACS import paths. Operate lists deployments by target and health, links back to their source versions and keeps imported placements accessible. The workspace menu collapses on small Applications screens.
-
-The saved design, deployment review, target adapters and lifecycle actions keep their existing contracts. The combined editor remains available. The separate Deployments page still handles placement receipts and advanced standalone operations. This is local work with no publication or cloud rollout.
 
 ## Application inputs and task navigation · local pilot
 

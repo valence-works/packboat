@@ -147,8 +147,8 @@ export async function guidedComposer({owner,kubernetes,org,portalUrl,directory,d
     await page.goto(compose)
     await field('Application name').fill('Guided notes')
     await submit('Harbor Notes','/inspect')
-    await button('Review deployment').click()
-    await page.getByText('Connect harbor-notes to Document database before review.').waitFor()
+    await button('Deploy…').click()
+    await page.getByText('Connect harbor-notes to Document database before deploying.').waitFor()
     await page.getByText('Why other providers don’t fit').click()
     await page.getByText(/Offers MQTT 5/).first().waitFor()
     await screen('notes-needs')
@@ -159,7 +159,7 @@ export async function guidedComposer({owner,kubernetes,org,portalUrl,directory,d
     await page.getByText('Saved version 1',{exact:true}).waitFor()
     await page.reload()
     await page.getByText('Connected to documents',{exact:true}).waitFor()
-    await button('Review deployment').click()
+    await button('Deploy…').click()
     await page.getByRole('combobox',{name:'Database server'}).selectOption('dedicated')
     await field('Resource name').fill('notes-data')
     await field('Administrator password').fill(password)
@@ -222,14 +222,15 @@ export async function guidedComposer({owner,kubernetes,org,portalUrl,directory,d
       await button('Choose provider').click()
       await button('Use '+slug).click()
       assert.equal(await page.locator('.pc-node').count(),3)
-      let path = '/review'
+      let version
       if (broker==='Mosquitto') {
-        const version = await submit('Save version','/definitions')
+        version = await submit('Save version','/definitions')
         await page.getByText('Saved version 1',{exact:true}).waitFor()
         await page.reload()
         await page.getByText('Connected to '+slug).nth(1).waitFor()
-        path = '/definitions/'+version.reference.id+'/1/review'
-      }
+        await button('Deploy…').click()
+      } else version = await submit('Deploy…','/definitions')
+      const path = '/definitions/'+version.reference.id+'/1/review'
       let review = await submit('Review deployment',path)
       assert.equal(review.application.members.length,3)
       assert.equal(review.application.members[0].service,slug)
@@ -247,7 +248,7 @@ export async function guidedComposer({owner,kubernetes,org,portalUrl,directory,d
         assert.equal((await post('',{ticket:review.ticket})).status(),409)
         await reject(['orders',slug],wire('orders',slug),/retained messages/)
         await writeFile(file,JSON.stringify(descriptions))
-        await button('Back to editing').click()
+        await button('Back to inputs').click()
         review=await submit('Review deployment',path)
       }
       await deploy(review)
