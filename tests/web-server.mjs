@@ -4,6 +4,7 @@ import {createHash,randomBytes} from 'node:crypto'
 import {readFile,writeFile} from 'node:fs/promises'
 import {connect} from 'node:tls'
 import {resolve} from 'node:path'
+import { launchBrowser } from './browser.mjs'
 
 function guest(args,input,fail=true) {
   const result=spawnSync('limactl',['shell','--workdir=/tmp','pbweb','sudo',...args],{encoding:'utf8',input,timeout:120_000})
@@ -11,7 +12,7 @@ function guest(args,input,fail=true) {
   return result.stdout.trim()
 }
 
-export async function proveServer({owner,other,org,portalUrl,directory,docker,repositoryHost,localImages,until,offline,recover,chromium,signIn}) {
+export async function proveServer({owner,other,org,portalUrl,directory,docker,repositoryHost,localImages,until,offline,recover,signIn}) {
   assert.equal(process.env.PACKBOAT_LAB_MACHINE,'pbweb')
   guest(['test','-f','/root/pbweb-disposable'])
   guest(['test','!','-e','/var/lib/packboat-server'])
@@ -159,7 +160,7 @@ export async function proveServer({owner,other,org,portalUrl,directory,docker,re
   await page.getByRole('link',{name:/← Applications/}).click()
   await page.getByRole('link',{name:'Web server',exact:true}).click()
   await page.getByText('HTTP ready',{exact:true}).nth(1).waitFor()
-  if(await browse({chromium,signIn,zone,url,until,directory})) return
+  if(await browse({signIn,zone,url,until,directory})) return
   await deploy('cafe',v2,/secret file/)
   await verify('cafe',1)
   const secret=installDemoSecret()
@@ -223,7 +224,7 @@ export async function proveServer({owner,other,org,portalUrl,directory,docker,re
 }
 
 // Trust each local leaf only in this isolated browser, after validating its chain and DNS identity.
-async function browse({chromium,signIn,zone,url,until,directory}) {
+async function browse({signIn,zone,url,until,directory}) {
   const keep=process.argv.includes('--keep-preview')
   const ca=guest(['cat','/var/lib/packboat-server/tls/caddy/pki/authorities/local/root.crt'])
   const names=['cafe.'+zone,'cycles.'+zone]
@@ -235,8 +236,7 @@ async function browse({chromium,signIn,zone,url,until,directory}) {
     })
     socket.setTimeout(3000,()=>socket.destroy(Error('TLS timeout'))).once('error',fail)
   }),'Loopback TLS forwarding failed',15000)))
-  const browser=await chromium.launch({executablePath:process.env.PORTAL_BROWSER_EXECUTABLE || undefined,
-    headless:!keep || !process.argv.includes('--show-preview'),handleSIGINT:!keep,handleSIGTERM:!keep,
+  const browser=await launchBrowser({headless:!keep || !process.argv.includes('--show-preview'),handleSIGINT:!keep,handleSIGTERM:!keep,
     args:['--ignore-certificate-errors-spki-list='+pins.join(','),'--host-resolver-rules=MAP *.'+zone+' 127.0.0.1']})
   try {
     const context=await browser.newContext()

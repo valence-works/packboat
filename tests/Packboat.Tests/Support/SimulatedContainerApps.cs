@@ -154,9 +154,11 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
             return Json([]);
         }
         var snapshots = request.RequestUri!.Query.Contains("$expand=snapshots");
+        // Like Azure, the list only has metadata when the request asks for it.
+        var metadata = request.RequestUri.Query.Contains("$expand=snapshots,metadata");
         if (name == "shares")
             return Json(new JsonObject { ["value"] = new JsonArray([.. Shares.SelectMany(share => share.Value.Select(time => new JsonObject
-                { ["name"] = share.Key, ["properties"] = new JsonObject { ["snapshotTime"] = time, ["metadata"] = new JsonObject { ["packboat"] = "update" } } })
+                { ["name"] = share.Key, ["properties"] = new JsonObject { ["snapshotTime"] = time, ["metadata"] = metadata ? new JsonObject { ["packboat"] = "update" } : null } })
                 .Append(new JsonObject { ["name"] = share.Key, ["properties"] = new JsonObject() }))]) });
         if (request.Method == HttpMethod.Delete)
         {
