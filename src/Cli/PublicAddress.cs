@@ -10,13 +10,11 @@ internal enum HttpsFrom { Caddy, Proxy }
 /// <summary>The name under which people open Packboat, such as packboat.example.com.</summary>
 internal sealed partial record PublicAddress(string Name, HttpsFrom Https)
 {
-    public const string ProxyPort = "8080";
+    public const int ProxyPort = 8080;
 
     public string Url => "https://" + Name;
     /// <summary>Such a name always means the computer itself. Caddy then makes a certificate that no browser trusts, which is enough to try Packboat.</summary>
     public bool OnlyThisComputer => Name.EndsWith(".localhost", StringComparison.Ordinal);
-
-    public int[] Ports => Https == HttpsFrom.Caddy ? [80, 443] : [8080, 8443];
 
     public static PublicAddress Parse(string value, HttpsFrom https)
     {
@@ -28,6 +26,9 @@ internal sealed partial record PublicAddress(string Name, HttpsFrom Https)
 
     public static PublicAddress From(Settings settings) => new(settings["PACKBOAT_ADDRESS"],
         settings["PACKBOAT_SITE"].StartsWith("https://", StringComparison.Ordinal) ? HttpsFrom.Caddy : HttpsFrom.Proxy);
+
+    /// <summary>Where the server has to be free. Behind a proxy, only this server itself can reach the ports.</summary>
+    public IPEndPoint[] Ports => Https == HttpsFrom.Caddy ? [new(IPAddress.Any, 80), new(IPAddress.Any, 443)] : [new(IPAddress.Loopback, ProxyPort), new(IPAddress.Loopback, 8443)];
 
     public void Save(Settings settings)
     {
@@ -54,7 +55,7 @@ internal sealed partial record PublicAddress(string Name, HttpsFrom Https)
             ConnectCallback = async (_, token) =>
             {
                 var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
-                try { await socket.ConnectAsync(IPAddress.Loopback, Https == HttpsFrom.Caddy ? 443 : int.Parse(ProxyPort, null), token); }
+                try { await socket.ConnectAsync(IPAddress.Loopback, Https == HttpsFrom.Caddy ? 443 : ProxyPort, token); }
                 catch { socket.Dispose(); throw; }
                 return new NetworkStream(socket, ownsSocket: true);
             }

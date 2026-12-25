@@ -35,6 +35,9 @@ internal static class InstallationCommands
             case "create-organization":
                 await InstallationData.CreateOrganizationAsync(db, issuer, PortalJson.Decode<FirstOwner>(await input.ReadToEndAsync()), CancellationToken.None);
                 return 0;
+            case "end-sessions":
+                await InstallationData.EndSessionsAsync(db, PortalJson.Decode<string>(await input.ReadToEndAsync()), DateTime.UtcNow, CancellationToken.None);
+                return 0;
             case "move-members":
                 await InstallationData.MoveMembersAsync(db, issuer, CancellationToken.None);
                 return 0;

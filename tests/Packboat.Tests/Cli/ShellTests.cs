@@ -1,0 +1,32 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using Packboat.Cli;
+
+namespace Packboat.Tests.Cli;
+
+public sealed class ShellTests
+{
+    [Fact]
+    public async Task Stopping_a_command_also_stops_the_program_it_started()
+    {
+        // This program doesn't read its input, so the command is still writing when it is stopped.
+        var seconds = $"30.{Random.Shared.Next(100_000, 999_999)}";
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Shell.ReadAsync("sleep", [seconds], input: new('x', 1_000_000), ct: stop.Token));
+
+        Assert.DoesNotContain(Process.GetProcessesByName("sleep"), process => File.ReadAllText($"/proc/{process.Id}/cmdline").Contains(seconds));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Shell.ReadAsync("sleep", ["30"], ct: stop.Token));
+    }
+
+    [Fact]
+    public async Task A_port_is_free_when_another_address_of_the_server_uses_it()
+    {
+        using var other = new TcpListener(IPAddress.Parse("127.0.0.2"), 0);
+        other.Start();
+        var port = ((IPEndPoint)other.LocalEndpoint).Port;
+
+        Assert.Empty((await Machine.InspectAsync("/", [new(IPAddress.Loopback, port)], TestContext.Current.CancellationToken)).TakenPorts);
+        Assert.Equal([port], (await Machine.InspectAsync("/", [new(IPAddress.Any, port)], TestContext.Current.CancellationToken)).TakenPorts);
+    }
+}

@@ -183,6 +183,20 @@ namespace Persistence.Migrations.Sqlite
                     b.ToTable("ConnectedServiceRuns");
                 });
 
+            modelBuilder.Entity("Nuplane.Portal.Persistence.EndedSession", b =>
+                {
+                    b.Property<string>("Subject")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("EndedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Subject");
+
+                    b.ToTable("EndedSessions");
+                });
+
             modelBuilder.Entity("Nuplane.Portal.Persistence.HostedResourceRegistration", b =>
                 {
                     b.Property<Guid>("OrganizationId")
