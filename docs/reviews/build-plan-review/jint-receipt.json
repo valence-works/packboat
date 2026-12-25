@@ -1,0 +1,31 @@
+{
+  "plan": "9384b901-3719-41e8-9c12-bbb2c8fad482",
+  "build": "e578f5fa-7534-4660-8b30-5b70b935e9cd",
+  "nullPlan": "449b7c31-1767-40d8-b110-4cd8c78205da",
+  "resetPlan": "154b3c50-b999-4518-a921-6104c49c4584",
+  "digest": "f8a754d4cd533872cbc8b6b282fbe4908dceb4a0e47488005c03d47225877d5c17c2063b5897a5925b0d4976e714528297e0209cfa3ea3a9e8e182e35f26827d",
+  "settings": {
+    "CShells": {
+      "Shells": {
+        "demo": {
+          "Configuration": {
+            "WebRouting": {
+              "Path": "demo"
+            }
+          },
+          "Features": {
+            "Hello": true,
+            "JavaScriptJintEngine": true
+          }
+        }
+      }
+    }
+  },
+  "executionTimeout": {
+    "authored": {
+      "ExecutionTimeout": null
+    },
+    "afterReset": {},
+    "previousPlanPreserved": true
+  }
+}
