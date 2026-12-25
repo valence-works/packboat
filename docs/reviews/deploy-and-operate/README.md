@@ -11,7 +11,8 @@ This replaces the three task pages described in [Applications by task](../applic
 ## Decisions
 
 - **One button deploys.** **Deploy…** saves the design first when it changed, so a deployment always comes from a known version.
-- **Where comes before what.** Docker, a named environment and Kubernetes are one list of places. Changing the place clears secrets, storage and server choices.
+- **Where comes before what.** Docker, a named environment, Kubernetes and an Azure environment are one list of places. Changing the place clears secrets, storage and server choices.
+- **Azure keeps its own review.** Continue opens it with the version and environment filled in. Progress, updates and rollback stay on that page. The list and Operate show what runs in Azure and link to it.
 - **Reviewing stays a separate step.** Nothing starts until **Deploy application**.
 - **Environment values** is a link beside the three views, because it belongs to the application and not to one version or one deployment.
 - **Less common ways to start** stay as links below the list: templates, a single image, imported requirements, examples.
@@ -19,8 +20,8 @@ This replaces the three task pages described in [Applications by task](../applic
 ## States
 
 - A saved application that runs nowhere shows **Not running**. It shows **Status unknown** when a place it could run in didn't answer. The list and designs stay usable, but deploying waits for the runner.
-- Without a local runner, Deploy explains what is missing and links to the web server when there is one.
-- Viewers can open running applications but don't see designs or deployment controls.
+- Without a local runner, Deploy offers the Azure environments and links to the web server when there is one. With neither, it explains what is missing.
+- Viewers can open running applications but don't see designs or deployment controls. They also see what runs in Azure.
 - Design and Deploy share one draft. Deploy asks to save changes first. Following a link or the menu asks before dropping them.
 - Several running copies of one application get links to each other.
 - Old Design, Deploy and Operate bookmarks open the list.
@@ -34,7 +35,7 @@ This replaces the three task pages described in [Applications by task](../applic
 
 ## Limits
 
-- Deploying another version creates a second copy beside the running one. Replacing a running copy in place isn't supported yet.
+- Deploying another version creates a second copy beside the running one. Only Azure replaces a running version in place.
 - A single image, templates and extending a running application skip the version and go straight to the review.
 - The browser's Back button and closing the tab drop an unsaved design without asking.
 - Linux web servers keep their own page.
