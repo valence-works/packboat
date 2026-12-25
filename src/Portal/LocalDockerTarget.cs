@@ -48,7 +48,7 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
             return Invalid("Use 1–32 different service names with lowercase letters, digits and hyphens.");
         var services = draft.Services.ToDictionary(s => s.Service);
         if (draft.ResourceOnly && (draft.Services.Length != 1 || draft.Services[0].Resource is null || draft.ApplicationId is not null))
-            return Invalid("Create a workspace resource on its own.");
+            return Invalid("Create a shared database server on its own.");
         if (draft.Services.Any(s => s.Resource is { } r && (DatabaseProviders.Find(r.Kind) is null || s.Service.Length > 43 ||
             r.Password is not { Length: >= 12 and <= 128 } || r.Password.Any(char.IsControl) || r.Password != r.Password.Trim())))
             return Invalid("Choose a supported resource, a service name up to 43 characters and a password of 12–128 characters.");
@@ -91,7 +91,7 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
             if (current.RequiredKind is not null && resource?.Application.Members[0].ResourceKind != current.RequiredKind)
                 return Invalid("The selected resource does not meet the saved requirement.");
             if (resource is not null && (!resource.Application.ResourceOnly || resource.Phase != "Active"))
-                return Invalid("Use an active workspace resource. A dedicated resource belongs to its application.");
+                return Invalid("Use a running shared database server. A dedicated server belongs to its application.");
             members.Add(new(run.Launch, current.Owned, false, current.ReadinessPath, resource?.Application.Members[0].ResourceKind));
             services.Remove(current.Service);
         }
@@ -147,6 +147,9 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
                 if (next.InspectedDigest is not null && next.InspectedDigest != artifact.Digest) return Changed();
                 if (next.Resource is not null && artifact.Container?.Volume?.State != "New")
                     return Invalid("This volume is retained. Choose a new name to avoid reusing existing data.");
+                foreach (var edge in edges.Where(e => e.Binding is not null))
+                    if (KnownImages.Problem(next.Service, artifact.Registry, artifact.Repository,
+                        members.Single(m => m.Service == edge.Provider).ResourceKind) is { } problem) return Invalid(problem);
                 members.Add(new(launch, true, true, next.ReadinessPath, next.Resource?.Kind));
                 starts.Add(new(launch, artifact.Image + "@" + artifact.Digest, Variables: values));
                 return Results.Ok();

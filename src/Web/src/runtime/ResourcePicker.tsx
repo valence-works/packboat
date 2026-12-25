@@ -5,14 +5,20 @@ import type { SavedDefinition } from './definitions'
 import { blank, type Observation, type Draft, type Edge } from './application'
 import type { DatabaseProvider } from './registryImage'
 
-export function ResourcePicker({consumers, initial, providers, items, services, accept, cancel, allowDeferred, designOnly}:{
+export function ResourcePicker({consumers, initial, providers, items, services, accept, cancel, allowDeferred, designOnly, refuse}:{
+  /** Why this service can't use that kind of database. */
+  refuse:(consumer:string,kind:string)=>string | undefined
   designOnly?:boolean; allowDeferred:boolean; consumers:Draft[]; initial:string; providers:DatabaseProvider[]; items:Observation[]; services:Draft[]
   accept:(row:Draft,edge:Edge)=>void; cancel:()=>void
 }) {
   const available = items.filter(o => o.receipt.application.resourceOnly && o.status === 'Running')
     .map(o => o.receipt.application.members[0]).filter(m => providers.some(p => p.id === m.resourceKind))
   const [consumer,select] = useState(initial)
-  const [choice,pick] = useState(designOnly ? 'later-'+providers[0].id : available[0]?.launch.id ?? providers[0].id)
+  const usable = (kind?:string | null) => !refuse(initial,kind ?? '')
+  const [choice,pick] = useState(() => {
+    const first = (providers.find(p => usable(p.id)) ?? providers[0]).id
+    return designOnly ? 'later-'+first : available.find(m => usable(m.resourceKind))?.launch.id ?? first
+  })
   const deferred = choice.startsWith('later-')
   const [requirement,setRequirement] = useState(() => {
     let candidate = 'store'
@@ -25,6 +31,7 @@ export function ResourcePicker({consumers, initial, providers, items, services, 
   const [custom,setPrefix] = useState<string>()
   const existing = available.find(m => m.launch.id === choice)
   const definition = providers.find(p => p.id === (existing?.resourceKind ?? (deferred ? choice.slice(6) : choice))) ?? providers[0]
+  const refused = refuse(consumer,definition.id)
   const prefix = custom ?? definition.prefix
   const service = deferred ? requirement : existing?.service ?? name
   const previous = services.find(d => d.service === service)
@@ -41,10 +48,11 @@ export function ResourcePicker({consumers, initial, providers, items, services, 
     <label>Resource<select className="field" value={choice} onChange={e => {pick(e.target.value); setPrefix(undefined)}}>
       {allowDeferred && <optgroup label="Choose the server at deployment">{providers.map(p=>
         <option key={p.id} value={'later-'+p.id}>{p.name} · choose later</option>)}</optgroup>}
-      {!designOnly && <><optgroup label="Workspace resources">{available.map(m => <option key={m.launch.id} value={m.launch.id}>{m.service}</option>)}</optgroup>
+      {!designOnly && <><optgroup label="Shared servers">{available.map(m => <option key={m.launch.id} value={m.launch.id}>{m.service}</option>)}</optgroup>
       <optgroup label="Dedicated to this application">{providers.map(p => <option key={p.id} value={p.id}>New {p.name}</option>)}</optgroup></>}
     </select></label>
-    {!designOnly && !available.length && <small>To share a server across applications, create it in Resources first.</small>}
+    {refused && <p role="alert" className="notice">{refused}</p>}
+    {!designOnly && !available.length && <small>To share a server across applications, create it under Databases first.</small>}
     {deferred ? <>
       <label>Requirement name<input className="field" value={requirement} maxLength={48} onChange={e=>setRequirement(e.target.value)}/></label>
       <small>Save this requirement now. Choose a shared or dedicated server when you deploy.</small>
@@ -58,7 +66,7 @@ export function ResourcePicker({consumers, initial, providers, items, services, 
     <small>Use lowercase letters, digits and underscores for the database. Packboat adds a unique suffix and creates a user with access only to that database.</small>
     <div className="pc-info">Consumer settings<code>{prefix}HOST · {prefix}DATABASE · {prefix}USER · {prefix}PASSWORD (secret)</code></div>
     <div className="pa-actions"><button type="button" className="primary" onClick={apply}
-      disabled={!scope || collision || !service || (!existing && !deferred && password.length<12)}>Connect resource</button>
+      disabled={!!refused || !scope || collision || !service || (!existing && !deferred && password.length<12)}>Connect resource</button>
       <button type="button" className="secondary" onClick={cancel}>Cancel connection</button></div>
   </div>
 }

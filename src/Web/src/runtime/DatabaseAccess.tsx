@@ -110,7 +110,7 @@ export function AllocationPicker({root,saved,row,change,environmentId}:{
   return <>{saved.definition.connections.filter(e=>e.provider===row.requirement).map(e=>{
     const available = matches.filter(g=>g.recipient.consumer===e.consumer)
     const value = row.readOnly?.find(r=>r.consumer===e.consumer)?.grantId ?? ''
-    if (!available.length && !value) return <small key={e.consumer}>{e.consumer} will get a private database. To share data, ask the workspace owner to grant this version read-only access in Resources.</small>
+    if (!available.length && !value) return <small key={e.consumer}>{e.consumer} will get a private database. To share data, ask the workspace owner to grant this version read-only access in Databases.</small>
     return <label key={e.consumer}>Database access for {e.consumer}
       <select className="field" value={value} onChange={event=>{
         const remaining = row.readOnly?.filter(r=>r.consumer!==e.consumer) ?? []

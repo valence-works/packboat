@@ -233,6 +233,7 @@ function App() {
       editBuildPlan={plan => <WorkspaceLink route={{ ...route, view: 'profile', operation: plan, planSection: 'packages' }} navigate={navigate} className="secondary">Edit build plan</WorkspaceLink>}
       packageAction={primary => <WorkspaceLink route={{ ...route, view: 'profile', operation: undefined, planSection: 'discover' }} navigate={navigate}
         className={primary ? 'primary' : 'secondary'}>Add packages</WorkspaceLink>}
+      packageFeeds={<WorkspaceLink route={{ view: 'feeds', organization: organization.id }} navigate={navigate} className="secondary">Package feeds</WorkspaceLink>}
       publicationLinks={publicationLinks}
       releaseAction={operation => <WorkspaceLink route={{ ...route, view: 'releases', operation }} navigate={navigate}
         className="secondary inline-block">Compare with stable</WorkspaceLink>}

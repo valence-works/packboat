@@ -18,7 +18,7 @@
 .pc-empty {justify-self:center;align-self:center;grid-area:1/1;display:grid;justify-items:center;gap:.5rem;text-align:center;padding:2rem;max-width:26rem;pointer-events:none}
 .pc-empty h2 {margin:0;font-size:1.2rem}
 .pc-undo {position:sticky;bottom:.75rem;align-self:center;display:flex;gap:1rem;align-items:center;margin:.75rem;padding:.6rem 1rem;background:var(--pb-panel);border:1px solid var(--pb-line);border-radius:var(--pb-radius);box-shadow:0 6px 20px #162c2e26}
-.pc-close {display:block;margin:0 0 .6rem auto}
+.pc-close {position:absolute;top:.95rem;right:.7rem;z-index:1}
 .pc-over {outline:3px dashed var(--pb-teal);outline-offset:-5px}
 .pc-vertex {position:absolute;width:190px}
 .pc-vertex button.pc-node {position:relative;padding-inline:9px;column-gap:7px}

@@ -78,10 +78,10 @@
 .dp-compact-sequence button[aria-pressed="true"] { border-color: var(--pb-control-line); background: var(--pb-selected); }
 .dp-compact-sequence .dp-index { width: 1.3rem; height: 1.3rem; font-size: .7rem; }
 .dp-harbor > .dp-impact { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-@media (max-width: 1050px) {
+@media (max-width: 1280px) {
   .dp-inputs { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
 }
-@media (max-width: 950px) {
+@media (max-width: 1180px) {
   .dp-harbor-workspace { grid-template-columns: minmax(0, 1fr); }
   .dp-compact-sequence { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 13rem),1fr)); gap: .25rem; }
 }

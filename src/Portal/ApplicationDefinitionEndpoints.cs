@@ -73,6 +73,8 @@ internal static partial class OciRuntimeEndpoints
             DeploymentInputs input, PortalDb db, HttpContext http, CancellationToken ct) =>
         {
             if (await LoadDefinition(org, id, version, db, ct) is not { } saved) return Results.NotFound();
+            // A version from before this check can still hold a database that its service can't use.
+            if (KnownImages.Problem(saved.Definition) is { } problem) return Results.BadRequest(new { error = problem });
             // The target has already checked this environment. Without one, only the defaults apply.
             Guid? environment = Guid.TryParse(http.Request.Query["environmentId"], out var value) ? value : null;
             var settings = environment is { } place ? await LoadSettings(org, id, place, null, db, ct) : null;
@@ -148,7 +150,7 @@ internal static partial class OciRuntimeEndpoints
         IConfiguration config, CancellationToken ct)
     {
         if (input.Definition is not { } definition) return Results.BadRequest();
-        if (definition.Validate() is { } error) return Results.BadRequest(new { error });
+        if ((definition.Validate() ?? KnownImages.Problem(definition)) is { } error) return Results.BadRequest(new { error });
         if (!ValidLayout(input.Layout)) return Results.BadRequest(new { error = "Place each service inside the canvas." });
         var catalog = ComposerCatalog.Read(config, org);
         foreach (var service in definition.Services)

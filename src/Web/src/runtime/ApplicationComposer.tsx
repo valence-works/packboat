@@ -1,8 +1,9 @@
 import { DestinationPicker } from './Destination'
 import { useEffect, useRef, useState } from 'react'
 import { HttpError, request } from '../api'
+import { Icon } from '../design/Icon'
 import { EntityIcon, Panel } from '../design/Primitives'
-import type { ContainerService, RuntimeSources } from './registryImage'
+import { unusable, type ContainerService, type RuntimeSources } from './registryImage'
 import { address, blank, compositionSize, connections, imageInput, message, post, suggestedName, type Application, type ImageInfo, type Client, type Draft,
   type DatabaseGrant, type Edge, type Observation, type Member, type SecretOption, type Receipt, type Review, type Target } from './application'
 import { CodeFile, Difference, fileName } from './CodeFile'
@@ -251,6 +252,7 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
   const consumers = chosen.filter(s=>candidates.includes(s))
   const unbound = consumers.filter(s => !edges.some(e => e.binding && e.consumer === s.key))
   // An untouched first row only exists so the form has something to edit.
+  const refused = edges.flatMap(e=>e.binding ? unusable(ids.get(e.consumer),ids.get(e.provider)?.resourceKind,sources) ?? [] : [])[0]
   const nodes = services.filter(s=>!pristine(s) || s.key===selected).map(s => {
     const entry = match(s,catalog)
     const node = {id:s.key,name:s.requirement || s.service,image:s.sourceId==='built' ? 'Built here' : s.image,kind:draftKind(s,entry?.image),connectable:consumers.includes(s) && chosen.length>1}
@@ -405,6 +407,8 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
     if (provider.resourceKind) {
       const kind = sources.databaseProviders.find(p=>p.id===provider.resourceKind)
       if (!kind) return setError('Choose a service that needs '+label(to)+'.')
+      const refused = unusable(consumer,provider.resourceKind,sources)
+      if (refused) return setError(refused)
       if (edges.some(e=>e.consumer===from && e.binding)) return setError(label(from)+' already has a database. Disconnect it first.')
       const link:Edge = {consumer:from,provider:to,variable:kind.prefix+'HOST',format:'host',port:kind.port,binding:{scope:'app',prefix:kind.prefix}}
       if (consumer.variables.some(v=>['HOST','DATABASE','USER','PASSWORD'].some(s=>v.name===kind.prefix+s)))
@@ -547,6 +551,7 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
   }
   // Deploying always starts from a saved version, so what runs can be found and repeated.
   async function deploy() {
+    if (!code && refused) return setError(refused)
     // An open file is read first. The deployment screen names what is missing after that.
     const unresolved = code ? undefined : needs.find(pending)
     if (unresolved) {
@@ -570,6 +575,7 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
         throw Error(reusable ? 'Save a version first. '+open.service+' has a setting that each environment supplies.' :
           'Enter the settings for '+open.service+' here. Only a saved version can take them from an environment.')
       }
+      if (refused) throw Error(refused)
       const unresolved = needs.find(pending)
       if (unresolved) {
         setCanvas(true);choose(needKey(unresolved))
@@ -699,18 +705,17 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
   return <fieldset className="pc-compose" disabled={busy || saving || inspecting}>
     <div className="pa-row pc-top">
       <label>Application name<input className="field" placeholder={services[0]?.service || 'Defaults to service name'} disabled={!!base || !!code} value={name} onChange={e => setName(e.target.value)}/></label>
+      {reusable && <div className="pc-version">
+        {saved && <strong role="status">{changed ? 'Editing version ' : 'Saved version '}{saved.reference.version}</strong>}
+        {changed && versioned && <small>Deploying saves a new version first.</small>}
+      </div>}
       {!versioned && !designOnly && <span className="pc-target"><EntityIcon kind="target" size={24}/>{sources.target}</span>}
       {reusable && canvas && !deploymentOnly && <div className="pa-tabs" role="group" aria-label="View">
         <button type="button" aria-pressed={!code} disabled={!!editing || selected==='resource'} onClick={()=>{if (code) void openCanvas()}}>Canvas</button>
         <button type="button" aria-pressed={!!code} disabled={!!editing || selected==='resource'} onClick={()=>{if (!code) void openCode()}}>Code</button></div>}
       {canvas && actions}
     </div>
-    {reusable && <div className="pc-version">
-      {saved && <strong role="status">{changed ? 'Editing version ' : 'Saved version '}{saved.reference.version}</strong>}
-      <small>{designOnly ? 'Versions include ordinary settings. Supply secret values and storage when you deploy.' :
-        changed ? 'Deploying saves a new version first. Running deployments stay unchanged.' :
-        'Versions include ordinary settings. Secret values, servers and volume names stay with each deployment.'}</small>
-    </div>}
+    {!code && refused && refused!==error && <p role="alert" className="notice">{refused}</p>}
     {error && !code && !(canvas && activeNeed) && <p role="alert" className="notice">{error}</p>}
     {clearedNotice}
     {onTop && <p role="status" className="notice">Your next save follows version {onTop.version}.{' '}
@@ -762,10 +767,10 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
       <small className="pc-help">{compositionSize(chosen)} · {pairs} connection{pairs !== 1 && 's'}<span className="pc-drag-help"> · {base ? '' : 'Drag a block to move it. '}Drag a round handle to connect.</span></small>
       </div>
       {selected && <div className="pc-inspector">
-        <button type="button" className="pc-text pc-close" onClick={()=>{const key=activeNeed?.row.key ?? editing?.consumer ?? selected;choose('');focusBlock(key)}}>Close details</button>
+        <button type="button" className="pb-tool pc-close" aria-label="Close details" title="Close details" onClick={()=>{const key=activeNeed?.row.key ?? editing?.consumer ?? selected;choose('');focusBlock(key)}}><Icon name="close"/></button>
         {activeNeed && error && <p role="alert" className="notice">{error}</p>}
         {activeNeed ? <ProviderPicker item={activeNeed} rows={services} catalog={catalog} connect={addChoice}
-          close={()=>choose(activeNeed.row.key)} disconnect={disconnectNeed}/> : selected === 'resource' ? <ResourcePicker designOnly={later && !base} allowDeferred={!base} consumers={unbound} initial={resourceConsumer} services={services} items={scopedItems}
+          close={()=>choose(activeNeed.row.key)} disconnect={disconnectNeed}/> : selected === 'resource' ? <ResourcePicker refuse={(consumer,kind)=>unusable(ids.get(consumer),kind,sources)} designOnly={later && !base} allowDeferred={!base} consumers={unbound} initial={resourceConsumer} services={services} items={scopedItems}
           providers={sources.databaseProviders} cancel={() => choose(resourceConsumer)} accept={(row,edge) => {
             if (!ids.has(row.key)) setServices([...services,row])
             setEdges([...edges,edge]);choose('link-'+graph.length)
@@ -774,7 +779,7 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
               <h3>{current.requirement} · {current.image}</h3>
               <small>Choose the server for this requirement when you deploy.</small></> :
              current.requirement ? <AssignResource row={current} environmentId={environmentId} root={client.root} saved={changed ? undefined : saved} items={scopedItems} change={change}/> : <>
-            <h3>{current.service}</h3><span>{current.image} · {current.launchId && !fixed?.owned ? 'Workspace resource' : 'Dedicated resource'}</span>
+            <h3>{current.service}</h3><span>{current.image} · {current.launchId && !fixed?.owned ? 'Shared database server' : 'Dedicated database server'}</span>
             <small>Private network · Persistent storage</small></>}
             {!fixed && <button type="button" className="secondary" onClick={() => remove(current)}>Remove service</button>}
           </div> : selected === 'existing' ? <div className="pc-fields">

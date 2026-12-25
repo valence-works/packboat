@@ -115,16 +115,15 @@ export default function BusinessMap({ organization, route, navigate }: { organiz
   }
 
   return <section className="bm-page" data-layered={layer ? true : undefined} data-signal-motion={motion.animate ? 'on' : 'off'} aria-label="Business map">
-    <header className="bm-heading"><div><h1>Business map</h1><p>Configured services, deployments and project resources in {organization.name}.</p></div>
+    <header className="bm-heading"><div><h1>Business map</h1><p>Configured services, deployments and project resources in {organization.name}.</p>
+      <div className="bm-refresh">{readAt && <small>Read {asTime(readAt)}</small>}
+        <button type="button" className="project-text-link" aria-disabled={loading} onClick={() => { if (!loading) refresh() }}>
+          {loading ? 'Reading map…' : 'Refresh map'}</button></div></div>
       <div className="bm-read">
         <WorkspaceLink route={{ view:'business-connected-services', organization:organization.id, project:route.project, business:mapRoute.business, mapLayer:layer }}
           navigate={next => { document.getElementById('workspace-main')?.focus({ preventScroll: true }); navigate(next) }}
-          className="project-text-link">{layer ? 'Recorded observations' : 'Connected services'}</WorkspaceLink>
-        {!layer && organization.role === 'Owner' && <WorkspaceLink route={{ ...route, view: 'system-configuration' }} navigate={navigate} className="project-text-link">Configure environments and services</WorkspaceLink>}
-        {readAt && <small>Map read {asTime(readAt)}</small>}
-        <button type="button" className="secondary" aria-disabled={loading} onClick={() => { if (!loading) refresh() }}>
-          {loading ? 'Reading map…' : 'Refresh map'}
-        </button>
+          className="secondary">{layer ? 'Recorded observations' : 'Connected services'}</WorkspaceLink>
+        {!layer && organization.role === 'Owner' && <WorkspaceLink route={{ ...route, view: 'system-configuration' }} navigate={navigate} className="secondary">Configure environments and services</WorkspaceLink>}
       </div>
     </header>
     <nav className="ops-links" aria-label="Map views">

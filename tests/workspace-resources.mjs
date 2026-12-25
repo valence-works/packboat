@@ -79,7 +79,7 @@ export async function proveResources({owner,kubernetes,other,org,portalUrl,direc
     const resource = page.getByRole('combobox',{name:'Resource',exact:true})
     if (dedicated) {
       await resource.selectOption('mongodb')
-      await field('Resource name').fill('dedicated')
+      await field('Server name').fill('dedicated')
       await field('Administrator password').fill(password)
     } else await resource.selectOption({label:'shared'})
     await field('Database name').fill('notes')
@@ -98,14 +98,14 @@ export async function proveResources({owner,kubernetes,other,org,portalUrl,direc
   }
   try {
     await open('resources')
-    await button('Create resource').click()
-    await field('Resource name').fill('shared')
+    await button('Create database server').click()
+    await field('Server name').fill('shared')
     await field('Administrator password').fill(password)
-    const {application:resource} = await submit('Review resource','/review')
+    const {application:resource} = await submit('Review server','/review')
     remember(resource)
     assert.ok(resource.resourceOnly)
     assert.equal(resource.members[0].launch.containerPort,null)
-    await submit('Deploy resource','')
+    await submit('Create server','')
     await observe(resource.id,'Running')
     const invalid = await post('/applications/review', {name:'borrow',services:[
       {service:'shared',launchId:resource.members[0].launch.id}],connections:[]})
@@ -138,7 +138,7 @@ export async function proveResources({owner,kubernetes,other,org,portalUrl,direc
     await screen('resources-mobile')
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth))
     await page.setViewportSize({width:1280,height:800})
-    assert.ok(await button('Remove resource').isDisabled())
+    assert.ok(await button('Remove server').isDisabled())
     assert.equal((await post('/applications/'+resource.id+'/remove')).status(),409)
     assert.equal((await post('/applications/'+resource.id+'/ungroup')).status(),409)
     assert.equal((await post('/applications/'+alpha.id+'/ungroup')).status(),409)

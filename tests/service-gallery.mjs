@@ -90,7 +90,7 @@ export async function proveGallery({page,org,url,read,post,submit,screen,current
     await page.reload()
     await button('Deploy…').press('Enter')
     await combo('Database server').selectOption('dedicated')
-    await field('Resource name').fill('orders-store')
+    await field('Server name').fill('orders-store')
     await field('Administrator password').fill(password)
     assert(await button('Review deployment').isDisabled())
     await button('Generate connection passwords').press('Enter')
