@@ -12,7 +12,7 @@ internal static partial class OciRuntimeEndpoints
     {
         if (http.Items[typeof(Membership)] is not Membership { Role: MembershipRole.Owner })
             return Results.StatusCode(403);
-        if (config["Composer:Directory"] is not {Length: > 0} || TargetForCatalog(http) is not LocalDockerTarget)
+        if (config["Composer:Directory"] is not {Length: > 0} || TargetForCatalog(http) is not (null or LocalDockerTarget))
             return Results.NotFound();
         ComposerCatalog.Image? image;
         try { image = draft.Image.ValueKind == JsonValueKind.Object
@@ -22,16 +22,20 @@ internal static partial class OciRuntimeEndpoints
             return Results.BadRequest(new { error = "Choose an ordinary image descriptor without credentials or runtime instructions." });
         if (image.Error() is { } problem) return Results.BadRequest(new { error = problem });
 
-        var sources = await SourcesAsync(org, runner, db, config, ct);
+        var sources = await GrantedSourcesAsync(org, db, config, ct);
         var selected = new SelectImage(draft.SourceId, image.Repository, image.Digest, Guid.NewGuid(), "Descriptor", null, null);
-        return await ResolveImageAsync(org, selected, http, runner, registries, db, config, ct, null, launch =>
+        return TargetForCatalog(http) is null
+            ? await ResolveForDesignAsync(org, selected, http, registries, db, config, ct, (source, _) => Save(source))
+            : await ResolveImageAsync(org, selected, http, runner, registries, db, config, ct, null, launch => Save(launch.Source!));
+
+        IResult Save(OciArtifact source)
         {
-            if (launch.Source is not { } source || source.Registry != image.Registry ||
+            if (source.Registry != image.Registry ||
                 source.Repository != image.Repository || source.SourceDigest != image.Digest)
                 return Results.Conflict(new {error = "The inspected image does not match the descriptor."});
             var next = ComposerCatalog.Save(config, org, draft.Revision, image, draft.Replace);
             return Results.Ok(new { composerRevision = next.Revision, composer = next.Discover(sources) });
-        });
+        }
     }
 
     private static IApplicationTarget? TargetForCatalog(HttpContext http) => http.Items[typeof(IApplicationTarget)] as IApplicationTarget;

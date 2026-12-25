@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using Nuplane.Portal.Persistence;
 using static Nuplane.Portal.OciRuntimeEndpoints;
@@ -23,25 +22,11 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
 
     public Task<IResult> InspectAsync(Guid org, SelectImage image, HttpContext http, CancellationToken ct)
     {
-        string[] variables = [], volumes = [];
-        int[] ports = [];
+        var facts = ImageFacts.None;
         return ResolveImageAsync(org, image with { Id = Guid.NewGuid(), Name = "Inspect", Container = null,
             ContainerPort = null, AppPath = null }, http, runner, registries, db, config, ct, null,
-            launch => Results.Ok(new { launch.Source, variables, ports, volumes }), metadata =>
-            {
-                static IEnumerable<string> Keys(JsonElement value, string key) =>
-                    value.TryGetProperty(key, out var item) && item.ValueKind == JsonValueKind.Object
-                        ? item.EnumerateObject().Select(p => p.Name) : [];
-                // Never send image environment values or arbitrary labels back to the browser.
-                if (metadata.TryGetProperty("Env", out var env) && env.ValueKind == JsonValueKind.Array)
-                    variables = env.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String)
-                        .Select(v => v.GetString()!.Split('=', 2)[0]).Where(ContainerSettings.ValidKey)
-                        .Distinct().Order().Take(256).ToArray();
-                volumes = Keys(metadata, "Volumes").Where(ContainerSettings.ValidMount).Take(32).ToArray();
-                ports = Keys(metadata, "ExposedPorts").Where(p => p.EndsWith("/tcp", StringComparison.Ordinal))
-                    .Select(p => int.TryParse(p[..^4], out var port) ? port : 0)
-                    .Where(p => p is >= 1 and <= 65535).Distinct().Order().Take(64).ToArray();
-            });
+            launch => Results.Ok(new { launch.Source, facts.Variables, facts.Ports, facts.Volumes }),
+            metadata => facts = ImageFacts.Read(metadata));
     }
 
     private static IResult Changed() => Results.Conflict(new { error = "An image, service or review changed. Refresh and review the application again." });
