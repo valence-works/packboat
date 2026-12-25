@@ -301,7 +301,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureCloudScop
                 if (!failed && !late) continue;
                 var ready = service.Copies == 1 ? 0 : await ReadyAsync(service.App, name, ct);
                 var reason = problem.Reason ?? (string?)revision?["provisioningError"] ??
-                    (ready > 0 ? $"Only {ready} of {service.Copies} copies started in time." : null) ?? (string?)revision?["runningStateDetails"] ?? refusal ??
+                    (ready > 0 && ready < service.Copies ? $"Only {ready} of {service.Copies} copies started in time." : null) ?? (string?)revision?["runningStateDetails"] ?? refusal ??
                     (service.Readiness is { } path ? $"It did not answer on {path} in time." : "It did not start in time.");
                 await SayAsync(service, AzureServiceState.Failed, reason);
                 throw new CloudOperationException($"{service.Name} did not become healthy. {reason}");

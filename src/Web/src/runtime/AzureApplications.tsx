@@ -226,7 +226,7 @@ function Deployed({ row, canManage, pending, update, confirm, ask, change }: {
         {(current?.services ?? []).map(service => <p key={service.name}>{service.name} · Container App <code>{service.app}</code></p>)}</details>
       {canManage && !row.busy && row.environment && (confirm ? <div className="pa-detail">
         <p>{confirm === 'remove' ? 'Deletes the Container Apps of this application. The secrets stay in the Key Vault, so you can deploy it again.'
-          : `Starts v${previous?.version.version} again with the settings and secrets it had. Visitors switch over when it is healthy.`}</p>
+          : `Starts v${previous?.version.version} again with the settings, secrets, copies and size it had. Visitors switch over when it is healthy.`}</p>
         {!!operation.changed?.length && <label className="pa-check"><input type="checkbox" checked={replace} onChange={event => setReplace(event.target.checked)}/>
           Replace what somebody changed in Azure ({operation.changed.join(', ')})</label>}
         <div className="pa-actions">

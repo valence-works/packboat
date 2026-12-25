@@ -7,7 +7,7 @@ namespace Packboat.Tests.Support;
 /// <summary>
 /// The part of Azure Container Apps that a rollout depends on: a change of the template starts a revision beside the others, and
 /// traffic moves only when asked. An image whose name contains "broken" keeps crashing, and "silent" never answers its check.
-/// Of "crowded" only one copy starts.
+/// Of "crowded" only one copy starts, and "restarted" runs after several crashes that Azure hasn't forgotten.
 /// A revision never becomes healthy without its secrets in the app, or without sign-in to the Azure registry of its image.
 /// </summary>
 internal sealed class SimulatedContainerApps : HttpMessageHandler
@@ -107,7 +107,7 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
             case "replicas" when active:
                 var container = images[parts[2]].Contains("broken")
                     ? new JsonObject { ["restartCount"] = 3, ["runningState"] = "Waiting", ["runningStateDetails"] = "Exit code 134." }
-                    : new JsonObject { ["restartCount"] = 0, ["runningState"] = "Running", ["runningStateDetails"] = "Container started at: 12/25/2026 2:39:02 PM.", ["ready"] = true };
+                    : new JsonObject { ["restartCount"] = images[parts[2]].Contains("restarted") ? 3 : 0, ["runningState"] = "Running", ["runningStateDetails"] = "Container started at: 12/25/2026 2:39:02 PM.", ["ready"] = true };
                 // Azure calls a revision healthy as soon as one of its copies is.
                 var started = images[parts[2]].Contains("crowded") ? 1 : copies[parts[2]];
                 return Json(new JsonObject { ["value"] = new JsonArray([.. Enumerable.Range(0, copies[parts[2]]).Select(index =>
@@ -153,7 +153,7 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
         var host = images[revision].Split('/')[0];
         var known = !host.EndsWith(".azurecr.io", StringComparison.Ordinal) ||
             apps[app]["properties"]!["configuration"]!["registries"]!.AsArray().Any(registry => (string?)registry!["server"] == host);
-        var healthy = active && known && !needs[revision].Except(Secrets(app)).Any() && !images[revision].Contains("broken") && !images[revision].Contains("silent");
+        var healthy = active && known && !needs[revision].Except(Secrets(app)).Any() && !images[revision].Contains("broken") && !images[revision].Contains("silent") && !images[revision].Contains("restarted");
         return new()
         {
             ["name"] = revision,

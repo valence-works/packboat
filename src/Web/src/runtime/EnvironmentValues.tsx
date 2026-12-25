@@ -58,6 +58,7 @@ export function EnvironmentValues({client,id,organization,navigate}:{
     return changes && k in changes ? changes[k] : stored(e,k)
   }
   const missing = (e:Environment) => ordinary.filter(r=>r.value===null && value(e,key(r))===undefined)
+  const crowded = (e:Environment) => definition.services.some(s=>s.mount && Number(value(e,s.name+'/'+COPIES))>1)
   // A reload or a save can bring a version that no longer has a setting someone was filling in. That work can't be saved.
   const lost = (e:Environment) => Object.entries(edits[e.id] ?? {}).filter(([k,v])=>v!==undefined && v!==stored(e,k) && !editable.some(r=>key(r)===k)).map(([k])=>k)
   const dirty = (e:Environment) => Object.entries(edits[e.id] ?? {}).some(([k,v])=>v!==stored(e,k) && !lost(e).includes(k))
@@ -111,7 +112,7 @@ export function EnvironmentValues({client,id,organization,navigate}:{
         <thead><tr><th scope="col">Setting</th><th scope="col">Default</th>{environments.map(e=>{
           const count = missing(e).length
           return <th scope="col" key={e.id}>{e.name}{e.version>0 && <small> · v{e.version}</small>}<br/>
-            <StatusBadge tone={count ? 'warning' : 'success'}>{count ? count+(count===1?' value':' values')+' needed' : 'Complete'}</StatusBadge></th>
+            <StatusBadge tone={count || crowded(e) ? 'warning' : 'success'}>{count ? count+(count===1?' value':' values')+' needed' : crowded(e) ? 'Too many copies' : 'Complete'}</StatusBadge></th>
         })}</tr></thead>
         <tbody>{rows.map(r=>{
           const k = key(r)
@@ -138,10 +139,10 @@ export function EnvironmentValues({client,id,organization,navigate}:{
             <th scope="row">{s.name}{s.mount && <small>Keeps files, so it runs one copy</small>}</th>
             <td>1 copy<br/>{sizeText(sizes[1])}</td>
             {environments.map(e=>{
-              const copies = value(e,s.name+'/'+COPIES), size = value(e,s.name+'/'+SIZE), crowded = !!s.mount && Number(copies)>1
+              const copies = value(e,s.name+'/'+COPIES), size = value(e,s.name+'/'+SIZE)
               const pick = (name:string,x:ChangeEvent<HTMLSelectElement>) => edit(e.id,s.name+'/'+name,x.target.value || undefined)
               return <td key={e.id}><div className="pa-scale">
-                {(!s.mount || crowded) && <select className="field" aria-label={e.name+' · '+s.name+' · copies'} disabled={busy===e.id} aria-invalid={crowded}
+                {(!s.mount || Number(stored(e,s.name+'/'+COPIES))>1) && <select className="field" aria-label={e.name+' · '+s.name+' · copies'} disabled={busy===e.id} aria-invalid={!!s.mount && Number(copies)>1}
                   value={copies ?? ''} onChange={x=>pick(COPIES,x)}>
                   <option value="">Default copies</option>{counts.map(n=><option key={n} value={n}>{copiesText(n)}</option>)}</select>}
                 <select className="field" aria-label={e.name+' · '+s.name+' · size'} disabled={busy===e.id} value={size ?? ''} onChange={x=>pick(SIZE,x)}>

@@ -122,6 +122,9 @@ public sealed class AzureApplicationRolloutTests
         var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, Scaled("crowded", 3), first));
         Assert.Equal("web did not become healthy. Only 1 of 3 copies started in time. The previous version keeps serving.", error.Message);
         Assert.Equal(first.Revision(first.Services[1]), azure.Serving("orders-web"));
+        // All copies are there, so their number is not what went wrong.
+        error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, Scaled("restarted", 3), first));
+        Assert.DoesNotContain("copies", error.Message);
 
         var second = Scaled("ok", 1);
         await RunAsync(AzureApplicationAction.Deploy, second, first);
