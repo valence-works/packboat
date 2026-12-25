@@ -8,13 +8,15 @@ The owner approved this order on 25 December 2026. It replaces the [Connected Ha
 
 | | Work | Status | Done when |
 | --- | --- | --- | --- |
-| 1 | **Deploy to Azure.** Run a composed application, with its PostgreSQL database, on Azure Container Apps. | Design approved, being built. File storage is being added to the design | Several connected services and their database can be deployed, updated, rolled back and removed in a real Azure subscription. A service can keep files, which Orchard Core needs. |
+| 1 | **Deploy to Azure.** Run a composed application, with its PostgreSQL database, on Azure Container Apps. | Creating an environment works, also in a real subscription. Deploying connected services is next, then databases and files | Several connected services and their database can be deployed, updated, rolled back and removed in a real Azure subscription. A service can keep files, which Orchard Core needs. |
 | 2 | **Settings per environment.** Use the same setting and secret names everywhere, with values and secrets that belong to each environment. Describe the application in a file as well as on the canvas. | Design approved in [decision 0019](decisions/0019-environment-values.md), being built in this order: values per environment, their use on Azure, then the application file | One saved version runs in two environments with different values, and no secret value is stored in the version. |
 | 3 | **Packboat's own backup and restore.** Packboat will hold access to a cloud account and the history of every application. | Not started, needs a design | A lost Packboat installation is restored from a backup, and it can still manage the applications it deployed. The limits of rolling back data are written down. |
 | 4 | **First real application live on Azure.** An Orchard Core site that the owner hosts. | Needs steps 1 to 3 and the Azure access below | Packboat deployed the site and has updated it and rolled it back once. The blog posts and uploaded files are still there. Azure's own address is enough. A custom domain name can follow. The freeze ends earlier, as soon as the site is live. |
 | 5 | **Smoke on the canvas.** Show which service is degraded or down, and which version it started after. | Not started, needs a design | A failing service in a running application shows up on the canvas without opening the Azure portal. |
 
 Each step ships as small pull requests. A later step can be designed while an earlier one is being built.
+
+**After step 4: a public API and a .NET SDK,** so that another application can do everything the portal can. Whether this comes before or after step 5 is still open.
 
 **The new menu and canvas** are approved and are being built alongside step 1, in three pull requests: the menu, the service icons and canvas, then the Deploy and Operate screens. Both build on [PR 129](https://github.com/valence-works/packboat/pull/129), merged on 25 December, which saves versions without the local runner.
 
@@ -38,12 +40,13 @@ The freeze ends when the site is live, with no trial period. Step 5 is still nex
 
 - **Export an application to an Aspire project, then import one.** This follows step 4. Packboat stays the owner of the design, so both are one-off copies.
 - **Your own Linux server.** Extending the [current pilot](../reviews/application-composer/bring-your-own-server.md) is on hold. Azure Container Apps needs no agent, and a plain server does.
+- **Shipyard as a separate package.** The code that creates infrastructure stays in Packboat. The owner chose the API above instead, on 25 December 2026.
 - **Other clouds.** AWS, Google Cloud, Hetzner and on-premise come after Azure. The owner decides when.
-- **Parked ideas.** Preview environments, SDK and events, more artifact types, AI summaries and the optional rendered client from the old roadmap are not scheduled.
+- **Parked ideas.** Preview environments, events, more artifact types, AI summaries and the optional rendered client from the old roadmap are not scheduled.
 
 ## Needed from the owner
 
-An empty Azure resource group, and an identity limited to it that can create resources and assign roles. Without them, step 1 can be built but not proven.
+Nothing at the moment. The Azure resource group for testing, and the identity limited to it, are in place since 25 December 2026.
 
 ## Choices behind this order
 

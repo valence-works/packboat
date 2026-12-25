@@ -32,7 +32,8 @@ internal sealed partial class LocalDockerTarget
             return Results.Conflict(new { error = "A workspace owner must confirm this environment’s first Docker deployment." });
         var engine = await runner.ReadAsync<ExecutionTarget>(org, Slot, "docker-target", ct);
         if (engine is null || row.ExecutionTargetId is not null && row.ExecutionTargetId != engine.Id)
-            return Results.Conflict(new { error = "This environment requires a different Docker engine." });
+            return Results.Conflict(new { error = AzureEnvironment.IsTarget(row.ExecutionTargetId)
+                ? "This environment runs in Azure. Choose another one for local Docker." : "This environment requires a different Docker engine." });
         placement = new(row.Id, row.Name, row.Revision, engine.Id, row.ExecutionTargetId is null);
         return null;
     }

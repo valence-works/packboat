@@ -516,7 +516,7 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
         onChange={e=>changeDestination(target,e.target.value)}>
         <option value="">Local · workspace default</option>
         {environments.map(e=><option key={e.id} value={e.id} disabled={!e.compatible || !owner && !e.assigned}>
-          {e.name}{!e.compatible ? ' · different engine' : !owner && !e.assigned ? ' · owner setup required' : ''}
+          {e.name}{!e.compatible ? ' · runs elsewhere' : !owner && !e.assigned ? ' · owner setup required' : ''}
         </option>)}
       </select></label>}
   </>

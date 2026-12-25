@@ -34,7 +34,7 @@ export function Resources({environments,owner,...props}:Props & {environments:Do
     environment={env} selector={environments.length>0 && <label>Environment<select className="field" value={id} onChange={e=>select(e.target.value)}>
       <option value="">Local · workspace default</option>
       {environments.map(e=><option key={e.id} value={e.id} disabled={!e.compatible || !owner && !e.assigned}>
-        {e.name}{!e.compatible?' · different engine':!e.assigned?' · owner setup required':''}
+        {e.name}{!e.compatible?' · runs elsewhere':!e.assigned?' · owner setup required':''}
       </option>)}
     </select></label>}/>
 }

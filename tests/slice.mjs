@@ -47,6 +47,8 @@ if (hostingPilot) assert.ok(!process.env.NUPLANE_AZURE_PROOF && !process.argv.in
 // Compose and save versions with no runner connected, as a hosted workspace does.
 const designPilot = process.argv.includes('--design-only')
 if (designPilot) assert.ok(!process.env.NUPLANE_AZURE_PROOF && !serverPilot && !hostingPilot && !process.argv.includes('--local-kubernetes'))
+const azurePilot = process.argv.includes('--azure-environment')
+if (azurePilot) assert.ok(!process.env.NUPLANE_AZURE_PROOF && !designPilot && !process.argv.includes('--local-kubernetes'))
 const galleryPilot = process.argv.includes('--service-gallery')
 const guidedPilot = galleryPilot || process.argv.includes('--guided-composer') || process.argv.includes('--catalog-composer')
 const profileSettings = process.argv.includes('--profile-settings')
@@ -369,6 +371,15 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     workerEnv.Cloud__PulumiBackend = `file://${state}`
     workerEnv.Cloud__PulumiPassphrase = randomBytes(32).toString('base64')
   }
+  // The real cloud job queue with a provider that never leaves this machine.
+  async function startRegistryFixture() {
+    const fixturePort = await reservePort()
+    const registryWorker = start('RegistryFixture', fixturePort, { ...common, ASPNETCORE_CONTENTROOT: fixture.contentRoot,
+      Workspace__DevelopmentRegistry: repositoryHost, Workspace__CredentialKey: workspaceKey,
+      Fixture__Calls: fixture.callsFile }, 'RegistryFixture', 'tests')
+    await checkHttp(`http://127.0.0.1:${fixturePort}/health`)
+    return registryWorker
+  }
   dispatchGate = await monitoringDispatchGate(runnerUrl)
   const monitoringEnv = { ...workerEnv, Runner__Endpoint:dispatchGate.url }
   const worker = start('Worker', workerPort, process.argv.includes('--monitoring-authority')
@@ -534,6 +545,12 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     await proveServer({owner,other:contoso,org:owner.project.organizationId,portalUrl,directory,docker,repositoryHost,localImages,until,chromium,signIn,
       offline:async()=>{await stop(runner,'SIGKILL');await stop(portal,'SIGKILL')},
       recover:async()=>{portal=start('Portal',portalPort,portalEnvironment);await checkHttp(portalUrl+'/health')}})
+    break qualification
+  }
+  if (azurePilot) {
+    await startRegistryFixture()
+    const { proveAzureEnvironment } = await import('./azure-environment.mjs')
+    await proveAzureEnvironment({ owner, outsider: contoso, org: owner.project.organizationId, portalUrl, directory, fixture, until })
     break qualification
   }
   if (designPilot) {
@@ -1702,11 +1719,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await managed.page.reload()
   await managed.page.getByRole('heading', { name: 'Published candidate' }).waitFor()
   assert.equal(await managed.page.getByRole('link', { name: 'Add packages' }).count(), 0)
-  const fixturePort = await reservePort()
-  const registryWorker = start('RegistryFixture', fixturePort, { ...common, ASPNETCORE_CONTENTROOT: fixture.contentRoot,
-    Workspace__DevelopmentRegistry: repositoryHost, Workspace__CredentialKey: workspaceKey,
-    Fixture__Calls: fixture.callsFile }, 'RegistryFixture', 'tests')
-  await checkHttp(`http://127.0.0.1:${fixturePort}/health`)
+  const registryWorker = await startRegistryFixture()
   await proveRegistryFacilities({ owner, developer, outsider: contoso, portalUrl, baseImage, fixture, until, directory })
   await stop(portal, 'SIGTERM')
   start('RegistryFixture', portalPort, { ...portalEnvironment, Fixture__Host: 'Portal' }, 'HostedPortal', 'tests')
