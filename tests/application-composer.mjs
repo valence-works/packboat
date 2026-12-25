@@ -5,6 +5,89 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
+// What an application page says when a place can't be reached, and what happens to unsaved work.
+async function proveDrafts({page,portalUrl,org,id,saved,field,link,button}) {
+  const open=view=>page.goto(portalUrl+'/?view=applications&organization='+org+(view ? '&application='+view : ''))
+  const fail=route=>route.abort()
+  const targets='**/runtime/applications/targets', versions='**/runtime/applications/definitions'
+  await page.route(targets,fail)
+  await open()
+  await page.getByText('Status unknown',{exact:true}).waitFor()
+  await open('operate-'+id)
+  await page.getByRole('heading',{name:'Status unknown',exact:true}).waitFor()
+  await page.unroute(targets,fail)
+  await page.reload()
+  await page.getByRole('heading',{name:'Not running yet',exact:true}).waitFor()
+  // The Kubernetes answers are stand-ins. They only decide what the page offers.
+  let enabled=false
+  const cluster=async route=>{
+    const rows=await (await route.fetch()).json()
+    await route.fulfill({json:[...rows.filter(t=>t.id!=='kubernetes'),{id:'kubernetes',name:'Kubernetes',enabled}]})
+  }
+  await page.route(targets,cluster)
+  await open()
+  await page.getByText('Kubernetes could not be reached. Applications there are not listed.',{exact:true}).waitFor()
+  await page.getByText('Status unknown',{exact:true}).waitFor()
+  await open('deploy-'+id+'-2')
+  await page.getByText('Kubernetes could not be reached.',{exact:false}).waitFor()
+  enabled=true
+  await button('Retry').click()
+  await page.getByRole('radio',{name:'Kubernetes',exact:true}).check()
+  await link('Design').click()
+  await button('Add resource').click()
+  assert.ok((await page.getByRole('combobox',{name:'Resource',exact:true}).locator('option').allInnerTexts()).every(o=>o.endsWith('choose later')))
+  await page.unroute(targets,cluster)
+  await open('operate-00000000-0000-4000-8000-000000000000')
+  await page.getByText('Application unavailable',{exact:true}).waitFor()
+
+  await open('version-'+id+'-2')
+  await field('Application name').fill('Unsaved relay')
+  await page.route(versions,fail)
+  await link('Deploy').click()
+  await button('Save and continue').waitFor()
+  assert.equal(await button('Review deployment').count(),0)
+  await link('Operate').click()
+  await page.getByRole('alertdialog').waitFor()
+  assert.equal(await page.evaluate(()=>document.activeElement.textContent),'Keep editing')
+  await button('Keep editing').press('Enter')
+  assert.equal(await page.evaluate(()=>document.activeElement.textContent),'Operate')
+  await page.getByRole('navigation',{name:'Packboat'}).getByRole('link',{name:'Build',exact:true}).click()
+  await button('Keep editing').click()
+  await link('Design').click()
+  assert.equal(await field('Application name').inputValue(),'Unsaved relay')
+  await page.unroute(versions,fail)
+
+  // Someone who leaves while a version is being saved stays where they went.
+  let finish
+  const held=new Promise(done=>{finish=done})
+  const hold=async route=>{
+    if(route.request().method()!=='POST') return route.continue()
+    await held
+    await route.fulfill({json:{...saved,reference:{id,version:3}}})
+  }
+  await page.route(versions,hold)
+  const answered=page.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/definitions'))
+  await button('Deploy…').click()
+  await link('← Applications').click()
+  await button('Leave').click()
+  await link('New application').waitFor()
+  finish()
+  await answered
+  await page.waitForTimeout(200)
+  assert.ok(!page.url().includes('application='))
+  await page.unroute(versions,hold)
+  await page.route(versions,fail)
+  await page.reload()
+  await page.getByRole('alert').getByRole('button',{name:'Retry'}).waitFor()
+  // A later status check must not take the way out with it.
+  await page.waitForResponse(r=>r.url().endsWith('/applications/websites'))
+  await page.waitForResponse(r=>r.url().endsWith('/applications/websites'))
+  await page.unroute(versions,fail)
+  await page.getByRole('alert').getByRole('button',{name:'Retry'}).click()
+  await link('Portable relay').waitFor()
+  console.log('Applications: unreachable places say so, and unsaved work survives switching, failed reads and a late save.')
+}
+
 export async function proveComposer({ owner, other, org, portalUrl, directory, docker, containers, localImages, kubernetes, restartRunner, newBuilder }) {
   const page = await owner.context.newPage()
   const root = portalUrl+'/api/orgs/'+org+'/runtime'
@@ -94,7 +177,7 @@ CMD ["node","/relay.mjs"]
     await button('Apply connection').press('Enter')
   }
   // A saved version opens with nothing selected.
-  const openBlock = name => page.getByRole('group',{name:'Application diagram'}).getByRole('button',{name:new RegExp('^'+name+' ')}).click()
+  const openBlock = name => page.getByRole('group',{name:'Application diagram'}).getByRole('button',{name:new RegExp('^'+name+' (?!→)')}).click()
   const screen = async name => {
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth))
     await page.screenshot({path:resolve(directory,name+'.png'),fullPage:true})
@@ -106,7 +189,7 @@ CMD ["node","/relay.mjs"]
     if (process.argv.includes('--application-definitions')) {
       const library = '/applications/definitions'
       await page.goto(portalUrl+'/?organization='+org)
-      await link('Compose application').press('Enter')
+      await link('New application').press('Enter')
       await field('Application name').fill('Portable relay')
       await button('+ Add image').click()
       await configure('origin')
@@ -139,8 +222,11 @@ CMD ["node","/relay.mjs"]
       await page.setViewportSize({width:375,height:860})
       await screen('version-mobile')
       await page.setViewportSize({width:1440,height:960})
-      await button('Review deployment').click()
-      await page.getByRole('alert').filter({hasText:'Complete the deployment inputs'}).waitFor()
+      await button('Deploy…').click()
+      assert.ok(await button('Review deployment').isDisabled())
+      await page.getByText('origin · API_SECRET',{exact:true}).waitFor()
+      await link('Design').click()
+      await openBlock('origin')
       await field('Variable value 1').fill('updated')
       const second = await submit('Save new version','/definitions')
       assert.deepEqual(second.reference,{id,version:2})
@@ -151,18 +237,17 @@ CMD ["node","/relay.mjs"]
       assert.equal((await post(library,{definition:bad})).status(),400)
       assert.equal((await read(library)).length,2)
       await button('Cancel').press('Enter')
-      await link('Open version').waitFor()
+      await link('New application').waitFor()
       await screen('version-list')
-      await page.getByText('Earlier versions',{exact:true}).click()
-      await link('Deploy v1').press('Enter')
-      await page.getByText('Saved version 1',{exact:true}).waitFor()
-      await page.goBack()
-      await link('Open version').waitFor()
       await page.getByText('Earlier versions',{exact:true}).click()
       await link('Portable relay · v1').press('Enter')
       await page.getByText('Saved version 1',{exact:true}).waitFor()
-      await openBlock('origin')
-      await field('Variable value 2').fill(key)
+      await page.goBack()
+      await proveDrafts({page,portalUrl,org,id,saved:second,field,link,button})
+      await page.goto(portalUrl+'/?view=applications&organization='+org)
+      await page.getByText('Earlier versions',{exact:true}).click()
+      await link('Deploy v1 of Portable relay').press('Enter')
+      await field('API_SECRET').fill(key)
       const plan = await submit('Review deployment',path+'/review')
       assert.deepEqual(plan.application.definition,first.reference)
       assert.equal(plan.application.members[0].launch.source.sourceDigest,first.definition.services[0].image.digest)
@@ -173,7 +258,7 @@ CMD ["node","/relay.mjs"]
       const consumer = await current('client'),provider = await current('origin')
       containers.push(consumer.containerId,provider.containerId)
       assert.deepEqual((await (await fetch('http://127.0.0.1:'+consumer.hostPort)).json()).peers,['origin'])
-      await link('From version 1').waitFor()
+      await page.getByText('Running here',{exact:true}).waitFor()
       if (kubernetes) {
         const { proveKubernetes } = await import('./local-kubernetes.mjs')
         await proveKubernetes({kubernetes,page,plan,first,path,post,read,screen,submit,field,link,button,key,
@@ -181,7 +266,7 @@ CMD ["node","/relay.mjs"]
       }
       if (process.argv.includes('--docker-environments')) {
         const { proveEnvironments } = await import('./docker-environments.mjs')
-        await proveEnvironments({owner,other,org,portalUrl,directory,docker,page,root,read,post,screen,submit,field,link,button,openBlock,
+        await proveEnvironments({owner,other,org,portalUrl,directory,docker,page,root,read,post,screen,submit,field,link,button,
           first,path,key,provider,consumer,deployed,restartRunner,newBuilder})
       }
       const newVersion = await post(library,{parent:second.reference,definition:{...second.definition,name:'Another version'}})
@@ -208,12 +293,12 @@ CMD ["node","/relay.mjs"]
       assert.equal(requirements.definition.services[0].mount,'/uploads')
       assert.ok(!JSON.stringify(requirements).includes('local-storage-only'))
       await page.reload()
-      await button('documents · server').press('Enter')
+      await openBlock('documents')
       await screen('version-resource')
       await page.getByRole('combobox',{name:'Database server',exact:true}).selectOption('dedicated')
       await field('Resource name').fill('private-server')
       await field('Administrator password').fill(key)
-      await button('web · volume').click()
+      await openBlock('web')
       await page.getByText('Persistent storage',{exact:true}).click()
       assert.equal(await field('Volume name').inputValue(),'')
       assert.equal(await field('Mount path').inputValue(),'/uploads')
@@ -225,7 +310,7 @@ CMD ["node","/relay.mjs"]
       const payload = (await pendingSave).postData()
       for (const value of [key,'private-server','second-storage']) assert.ok(!payload.includes(value))
       await page.reload()
-      await button('documents · server').press('Enter')
+      await openBlock('documents')
       assert.equal(await page.getByRole('combobox',{name:'Database server',exact:true}).inputValue(),'')
       console.log('Versions: database choice, bootstrap secret and local volume name excluded. Resource and storage requirements survived reload.')
       console.log('Versions: save, redaction, reload, keyboard, mobile, stale edit, immutable history, isolated access, reviewed v1 peer read and independent v3 passed.')
@@ -354,8 +439,8 @@ CMD ["node","/relay.mjs"]
     assert.equal(await field('Access token').inputValue(),'')
     assert.equal(await field('Greeting').inputValue(),'From descriptor')
     await field('Access token').fill(value)
-    await button('Set up deployment').press('Enter')
-    await page.getByRole('heading',{name:'Deploy a version'}).waitFor()
+    await button('Deploy…').press('Enter')
+    await page.getByRole('heading',{name:'What will happen'}).waitFor()
     assert.ok(await field('Access token').inputValue()===value, 'The deployment handoff lost the temporary token')
     assert.equal(await field('Greeting').count(),0)
     const typed=await submit('Review deployment','/definitions/'+saved.reference.id+'/1/review')

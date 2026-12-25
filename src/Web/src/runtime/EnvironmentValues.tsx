@@ -13,7 +13,8 @@ type Edits = Record<string,Record<string,string|undefined>>
 const key = (v:{service:string;name:string}) => v.service+'/'+v.name
 
 // The application decides which settings exist. Each column fills them in for one environment.
-export function EnvironmentValues({client,id,organization,navigate}:{
+export function EnvironmentValues({client,id,organization,navigate,onDraft}:{
+  onDraft:(draft:boolean)=>void
   client:Client; id:string; organization:string; navigate:(next:WorkspaceLocation)=>void
 }) {
   const path = '/definitions/'+id+'/settings'
@@ -30,6 +31,8 @@ export function EnvironmentValues({client,id,organization,navigate}:{
       .catch(reason=>{if (!controller.signal.aborted) setError(message(reason))})
     return ()=>controller.abort()
   },[client.root,path,retry])
+  const draft = !!snapshot?.environments.some(e=>Object.entries(edits[e.id] ?? {}).some(([k,v])=>v!==e.values.find(x=>key(x)===k)?.value))
+  useEffect(()=>{onDraft(draft);return ()=>onDraft(false)},[draft])
   if (error) return <p role="alert">Could not load the values. {error} <button className="pc-text" onClick={()=>{setError('');refresh(retry+1)}}>Retry</button></p>
   if (!snapshot) return <p role="status">Loading values…</p>
   const {definition,environments} = snapshot
@@ -82,7 +85,7 @@ export function EnvironmentValues({client,id,organization,navigate}:{
   const failed = environments.find(e=>e.id===failure?.environment)
   return <Panel className="pc-fields pa-values-panel">
     <div>
-      <h2>{definition.name}</h2>
+      <h2>Environment values</h2>
       <p>Settings from version {snapshot.reference.version}. An empty field uses the default. Saving never changes a running deployment.</p>
     </div>
     {failed && <div role="alert" className="notice">{failed.name}: {failure!.text}{' '}

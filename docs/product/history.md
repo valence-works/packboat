@@ -2,6 +2,12 @@
 
 Earlier deliveries, newest first. Each section describes the product as it was at the revision it names, so use the [checkpoint](checkpoint.md) for the current state.
 
+## Design, Deploy and Operate · local Applications pilot
+
+[Try the three tasks and review the local checks](../reviews/application-composer/tasks.md#try-it-locally). Product commit `a13c912` separates the Applications home into three bookmarkable views. Design opens the composer and saved versions. Deploy asks for a destination and outstanding inputs for an exact version, with direct image and ACS import paths. Operate lists deployments by target and health, links back to their source versions and keeps imported placements accessible. The workspace menu collapses on small Applications screens.
+
+The saved design, deployment review, target adapters and lifecycle actions keep their existing contracts. The combined editor remains available. The separate Deployments page still handles placement receipts and advanced standalone operations. This is local work with no publication or cloud rollout.
+
 ## Rivetline runner · [#123](https://github.com/valence-works/packboat/issues/123)
 
 [Decision 0018](decisions/0018-rivetline-runner.md) replaces the image builder and starts with fresh pre-release application data. The runner now prepares and replays a Rivetline lock, checks the running image without network access and saves the verified archive for publication.

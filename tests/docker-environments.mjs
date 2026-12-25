@@ -5,7 +5,7 @@ import {resolve} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 
 export async function proveEnvironments(ctx) {
-  const {owner,other,org,portalUrl,directory,docker,page,root,read,post,screen,submit,field,link,button,openBlock,
+  const {owner,other,org,portalUrl,directory,docker,page,root,read,post,screen,submit,field,link,button,
     first,path,key,provider,consumer,deployed,restartRunner}=ctx
   const environment = async (name,id=randomUUID(),expectedRevision=0) => {
     const response=await owner.context.request.put(portalUrl+'/api/orgs/'+org+'/system/environments/'+id,
@@ -53,17 +53,16 @@ export async function proveEnvironments(ctx) {
     assert.deepEqual((await get(observation.ports[1])).peers,['origin'])
     return {deployment:id,environment:e.id,network:bridge(e),resolved:peer,origin,client}
   }
-  const versionUrl=portalUrl+'/?view=applications&application=version-'+first.reference.id+'-1&organization='+org
+  const versionUrl=portalUrl+'/?view=applications&application=deploy-'+first.reference.id+'-1&organization='+org
   const open=id=>page.goto(portalUrl+'/?view=applications&application='+id+'&organization='+org)
   const inputs={secrets:[{service:'origin',name:'API_SECRET',value:key}],storage:[],resources:[]}
   const create=async e=>{
     await page.goto(versionUrl)
-    const picker=page.getByRole('combobox',{name:'Environment',exact:true})
-    await openBlock('origin')
-    await field('Variable value 2').fill(key)
-    await picker.selectOption(e.id)
-    assert.equal(await field('Variable value 2').inputValue(),'')
-    await field('Variable value 2').fill(randomBytes(18).toString('hex'))
+    const picker=page.getByRole('radio',{name:e.name,exact:true})
+    await field('API_SECRET').fill(key)
+    await picker.check()
+    assert.equal(await field('API_SECRET').inputValue(),'')
+    await field('API_SECRET').fill(randomBytes(18).toString('hex'))
     await picker.focus()
     const plan=await submit('Review deployment',path+'/review'+suffix(e))
     assert.equal(plan.application.environment.name,e.name)
@@ -78,7 +77,7 @@ export async function proveEnvironments(ctx) {
         assert.equal((await post('/applications'+query,{ticket:plan.ticket})).status(),409)
     }
     const result=await submit('Deploy application',suffix(e))
-    await link('From version 1').waitFor()
+    await page.getByText('Running here',{exact:true}).waitFor()
     const ready=await check(e,result.application.id)
     assert.equal((await post('/applications'+suffix(e),{ticket:plan.ticket})).status(),409)
     return ready
@@ -96,7 +95,7 @@ export async function proveEnvironments(ctx) {
     assert.notEqual(stage.resolved,prod.resolved)
     assert.notEqual(stage.client,prod.client)
     assert.equal((await post('/applications/'+stage.deployment+'/remove'+suffix(production),{})).status(),409)
-    await page.getByRole('navigation',{name:'Your applications'}).getByText(/Staging/).waitFor()
+    await page.getByRole('navigation',{name:'Deployments of this application'}).getByText(/Staging/).waitFor()
     await page.locator('.pa-detail h2').getByText('Ready',{exact:true}).waitFor()
     await screen('environment-deployments')
     await restartRunner()

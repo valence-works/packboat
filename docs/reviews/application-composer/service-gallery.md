@@ -23,8 +23,8 @@ npm --prefix src/Web run test:e2e -- Sqlite --service-gallery --keep-preview
 
 Open the printed **Packboat preview** link in a private browser window. Use the local development account `pilot-owner@example.invalid` with password `nuplane-local-only`.
 
-1. In **Applications → Design → Service gallery**, select **Orders API** and leave **Orders with worker and infrastructure** selected. Choose **Add to design**. The second profile adds just the API so you can choose providers yourself.
-2. Name the application **Orders**. Inspect the database, event and cache connections. Select **Save version**, then **Set up deployment**.
+1. In **Applications → New application → Service gallery**, select **Orders API** and leave **Orders with worker and infrastructure** selected. Choose **Add to design**. The second profile adds just the API so you can choose providers yourself.
+2. Name the application **Orders**. Inspect the database, event and cache connections. Select **Deploy…**.
 3. For **Local Docker**, select **New dedicated server**, enter a unique name such as `orders-store` and supply a new disposable administrator password of at least 12 characters. Keep that password for the data volume. Choose **Generate connection passwords** for the listed recipients.
 4. Choose **Review deployment**. Verify the destination and connections, then **Deploy application**. In **Operate**, open **orders-api** and choose **Open app**. Place an order. The worker consumes the RabbitMQ message and updates Redis. The order list comes from PostgreSQL.
 5. For a separate service, pick **Redis**, **RabbitMQ** or **PostgreSQL** from an empty design and choose **Deploy service**. PostgreSQL opens workspace resources. Redis offers two memory limits. Use **Add to design** to compose instead.
