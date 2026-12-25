@@ -2,10 +2,10 @@
 .bm-heading,.bm-controls,.bm-read { display:flex;align-items:center;gap:14px; }
 .bm-heading { justify-content:space-between;align-items:flex-start; }
 .bm-heading h1 { font-size:clamp(1.7rem,2.4vw,2.45rem);font-weight:680;letter-spacing:-.045em;line-height:1.15; }
-.bm-heading p,.bm-read small,.bm-muted { color:var(--pb-muted); }
+.bm-heading p,.bm-refresh,.bm-muted { color:var(--pb-muted); }
 .bm-heading p { margin-top:5px;font-size:.94rem; }
 .bm-read { align-self:center;flex-wrap:wrap;justify-content:flex-end;gap:6px 12px; }
-.bm-read small { font-size:.72rem; }
+.bm-refresh { display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin-top:6px;font-size:.82rem; }
 .bm-controls { border-block:1px solid var(--pb-line);padding:12px 0;flex-wrap:wrap; }
 .bm-controls label { display:grid;gap:4px;min-width:0;max-width:100%;font-size:.77rem;font-weight:650; }
 .bm-controls select { min-width:min(100%,165px);width:100%;max-width:300px;color:var(--pb-ink);background:var(--pb-raised);font-size:.88rem; }
@@ -61,6 +61,8 @@
 .ops-workspace > .ops-context { grid-area:context; }
 .ops-context .bm-controls { padding:8px 0; }
 .ops-context label,.ops-context select { width:100%; }
+.ops-also { display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.84rem;color:var(--pb-muted); }
+.ops-also:not(:has(a)) { display:none; }
 .ops-links { display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--pb-line);padding:3px 0 7px; }
 .ops-links a { color:var(--pb-teal);border-radius:4px;padding:4px 6px;font-size:.81rem; }
 .ops-links a[aria-current="page"] { color:var(--pb-ink);background:var(--pb-selected);font-weight:650; }
@@ -84,7 +86,7 @@
 .bm-relationship-list dl > div { border-top:1px solid var(--pb-line);padding-top:7px; }
 .bm-relationship-list dt { font-weight:650; }
 .bm-relationship-list dd a { color:var(--pb-teal);text-decoration:underline; }
-.bm-read [aria-disabled=true] { opacity:.6;cursor:not-allowed; }
+.bm-refresh [aria-disabled=true] { opacity:.6;cursor:not-allowed; }
 @media (721px <= width <= 860px) {
   .pb-shell:has(.bm-page[data-layered],.cs-page[data-layered]) .pb-masthead { flex-wrap:wrap;gap:6px 14px;padding-block:8px; }
   .pb-shell:has(.bm-page[data-layered],.cs-page[data-layered]) .pb-primary-nav { order:3;width:100%;flex-wrap:wrap; }

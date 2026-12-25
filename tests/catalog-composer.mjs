@@ -173,7 +173,7 @@ export async function proveCatalog({reference,page,source,read,post,submit,scree
   await page.setViewportSize({width:1480,height:1040})
   await screen('task-inputs')
   await page.getByRole('combobox',{name:'Database server'}).selectOption('dedicated')
-  await field('Resource name').fill('supply-data')
+  await field('Server name').fill('supply-data')
   await field('Administrator password').fill('too short')
   assert.ok(await button('Review deployment').isDisabled())
   await field('Administrator password').fill(password)

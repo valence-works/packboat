@@ -125,6 +125,30 @@ COPY Dockerfile /
       if(width===390) await screen('narrow-'+view.split('-')[0])
     }
   }
+  // On a wide screen the canvas ends with the window. Details scroll on their own.
+  const saves=root+'/applications/definitions/'+saved.id+'/2'
+  const second=(await (await page.request.get(saves)).json()).definition
+  await page.locator('.pc-node').first().click()
+  await button('Close details').waitFor()
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollHeight<=innerHeight &&
+    document.querySelector('.pc-inspector').getBoundingClientRect().bottom<=innerHeight),'The composer is taller than the window')
+
+  // Packboat refuses a database that a known public image can't use, also in a version that was saved before.
+  const [first]=second.services
+  const orchard={registry:'docker.io',repository:'orchardproject/orchardcore-cms-linux',digest:first.image.digest}
+  const refused=await post('/applications/definitions',{definition:{...second,services:[{...first,image:orchard}],
+    resources:second.resources.map(r=>({...r,kind:'mongodb'}))}})
+  assert.equal(refused.status(),400)
+  assert.match((await refused.json()).error,/runs Orchard Core, which can't use MongoDB. Connect it to PostgreSQL/)
+  await page.route('**/runtime/sources*',async route=>{
+    const response=await route.fetch(), body=await response.json()
+    await route.fulfill({response,json:{...body,knownImages:[{name:'Notes',registry:first.image.registry,repositories:[first.image.repository],
+      databases:body.databaseProviders.map(p=>p.id).filter(id=>id!==second.resources[0].kind)}]}})
+  })
+  await page.reload()
+  await page.getByRole('alert').filter({hasText:"runs Notes, which can't use"}).waitFor()
+  await page.unroute('**/runtime/sources*')
+
   // Pages that need a runner explain it instead of failing.
   await page.goto(portalUrl+'/?view=applications&organization='+org+'&application=image')
   await page.getByText('This page needs a local runner.',{exact:false}).waitFor()

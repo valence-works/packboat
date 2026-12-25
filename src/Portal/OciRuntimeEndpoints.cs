@@ -60,6 +60,7 @@ internal static partial class OciRuntimeEndpoints
                 Composer = catalog.Discover(sources), ComposerRevision = catalog.Revision,
                 DatabaseProviders = DatabaseProviders.All.Where(p => sources.Any(s => s.Id == "docker-hub" &&
                     s.Registry == "docker.io" && s.Contains(p.Repository))).Select(p => new { p.Id, p.Name, p.Port, p.Prefix, p.Repository }),
+                KnownImages = KnownImages.All,
                 Azure = await db.CloudOperations.AnyAsync(row => row.OrganizationId == org && row.Kind == CloudOperationKind.Environment && row.Status == CloudOperationStatus.Succeeded, ct),
                 LocalExample = config["Oci:LocalExample"], Sources = sources.Select(s => new { s.Id, s.Name, s.Registry, s.Namespace }) });
         });

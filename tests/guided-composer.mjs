@@ -161,7 +161,7 @@ export async function guidedComposer({owner,kubernetes,org,portalUrl,directory,d
     await page.getByText('Connected to documents',{exact:true}).waitFor()
     await button('Deploy…').click()
     await page.getByRole('combobox',{name:'Database server'}).selectOption('dedicated')
-    await field('Resource name').fill('notes-data')
+    await field('Server name').fill('notes-data')
     await field('Administrator password').fill(password)
     const review = await submit('Review deployment','/definitions/'+saved.reference.id+'/1/review')
     assert.equal(review.application.members[0].resourceKind,'mongodb')
