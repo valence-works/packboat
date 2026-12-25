@@ -2,7 +2,7 @@
 
 The Packboat portal and worker run as separate Container Apps. Keycloak handles sign-in and Azure SQL holds the portal queue and identity data in separate databases. Azure Batch runs each plan or build in its own one-node Linux pool. The worker publishes verified archives to a private ACR repository using a separate managed identity. The build node receives scoped Blob URLs for its inputs and outputs.
 
-Existing installations use `nuplane` identifiers for Azure identities, registry paths, Pulumi state and Keycloak clients. Keep those identifiers when redeploying Packboat so it can access the same resources and resume pending operations. That is what happens when `Portal__Namespace` is not set. A new installation can set it to `packboat` on the portal and the worker, and must never change it afterwards. Read `nuplane/` in registry paths and access rules below as `packboat/` in that case.
+Existing installations use `nuplane` identifiers for Azure identities, registry paths, Pulumi state and Keycloak clients. Keep those identifiers when redeploying Packboat so it can access the same resources and resume pending operations. The templates in this folder only grant access to `nuplane/`, so leave `Portal__Namespace` unset here. New installations on [one server](../../docs/product/decisions/0023-one-server.md) use `packboat`.
 
 ## Pre-release cutover to Rivetline
 

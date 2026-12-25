@@ -3,7 +3,7 @@ using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal.Worker;
 
-internal sealed class PublicationService(IServiceScopeFactory scopes, IConfiguration configuration, IHostEnvironment environment, ILogger<PublicationService> logger) : BackgroundService
+internal sealed class PublicationService(IServiceScopeFactory scopes, PublicationRule rule, ILogger<PublicationService> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -25,9 +25,7 @@ internal sealed class PublicationService(IServiceScopeFactory scopes, IConfigura
         var pending = db.Operations.AsNoTracking().Where(op => op.Kind == OperationKind.Publish &&
                 (op.Status == OperationStatus.Submitted || op.Status == OperationStatus.Running))
             .OrderBy(op => op.CreatedUtc);
-        var operation = configuration["Azure:BatchEndpoint"] is { Length: > 0 }
-            ? await pending.FirstOrDefaultAsync(ct)
-            : (await pending.ToListAsync(ct)).Find(row => WorkerPublicationRunner.Publishes(PortalJson.Decode<OperationInput>(row.InputJson), environment));
+        var operation = (await pending.ToListAsync(ct)).Find(rule.IsForWorker);
         if (operation is null) return;
         var input = PortalJson.Decode<OperationInput>(operation.InputJson);
         if (input.OperationId != operation.Id || input.OrganizationId != operation.OrganizationId || input.ProjectId != operation.ProjectId)

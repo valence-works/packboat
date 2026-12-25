@@ -62,8 +62,12 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
     private async Task<PulumiStack> EnvironmentStackAsync(CloudConnection connection, EnvironmentProvisionInput input, CancellationToken ct) =>
         AzureEnvironmentStack.For(connection, input, await authentication.PrincipalAsync(connection, ct), authentication.PulumiEnvironment(connection));
 
+    internal static string RegistryProject(AzureCloudScope scope) => scope.Namespace + "-registries";
+    internal static string RepositoryCondition(AzureCloudScope scope) =>
+        $"@Resource[Microsoft.ContainerRegistry/registries/repositories:name] StringLike '{scope.Namespace}/*'";
+
     private PulumiStack RegistryStack(CloudConnection connection, RegistryProvisionInput input) =>
-        new(connection.AzureScope().Namespace + "-registries", $"{connection.Provider}-{connection.Id:N}-{input.RegistryName}", "registry",
+        new(RegistryProject(connection.AzureScope()), $"{connection.Provider}-{connection.Id:N}-{input.RegistryName}", "registry",
             PulumiFn.Create(() => RegistryProgram(connection.AzureScope(), input)), authentication.PulumiEnvironment(connection))
         {
             Resources = new Dictionary<string, PulumiResource>
@@ -94,7 +98,7 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
                 Scope = registry.Id, PrincipalId = principal.ToString(), PrincipalType = type,
                 RoleDefinitionId = $"{scope.SubscriptionPath}/providers/Microsoft.Authorization/roleDefinitions/{role}",
                 ConditionVersion = "2.0",
-                Condition = $"@Resource[Microsoft.ContainerRegistry/registries/repositories:name] StringLike '{scope.Namespace}/*'"
+                Condition = RepositoryCondition(scope)
             });
         }
     }

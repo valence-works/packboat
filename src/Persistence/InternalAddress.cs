@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Configuration;
+
 namespace Nuplane.Portal.Persistence;
 
 /// <summary>
@@ -8,5 +10,10 @@ public static class InternalAddress
 {
     public static bool Accepts(Uri address) => address is { IsAbsoluteUri: true, UserInfo.Length: 0 } &&
         (address.Scheme == Uri.UriSchemeHttps || address.Scheme == Uri.UriSchemeHttp &&
-            (address.IsLoopback || address.HostNameType == UriHostNameType.Dns && !address.Host.Contains('.')));
+            (address.IsLoopback || address.HostNameType == UriHostNameType.Dns && !address.IdnHost.Contains('.')));
+
+    /// <summary>Reads an address that secrets are sent to.</summary>
+    public static Uri Require(IConfiguration configuration, string setting) =>
+        Uri.TryCreate(configuration[setting], UriKind.Absolute, out var address) && Accepts(address) ? address
+            : throw new InvalidOperationException($"Set {setting} to an HTTPS address, or to the name of a container on this server.");
 }

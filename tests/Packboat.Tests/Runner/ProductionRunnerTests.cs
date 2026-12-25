@@ -27,7 +27,11 @@ public sealed class ProductionRunnerTests : IAsyncLifetime
     public async ValueTask DisposeAsync()
     {
         client.Dispose();
-        if (runner is not null) await runner.DisposeAsync();
+        if (runner is not null)
+        {
+            await runner.StopAsync();
+            await runner.DisposeAsync();
+        }
         artifacts.Delete(recursive: true);
     }
 

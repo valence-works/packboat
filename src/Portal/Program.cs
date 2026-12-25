@@ -15,6 +15,8 @@ var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = BuildEndpoints.UploadLimit);
 var local = builder.Environment.IsDevelopment();
 var authority = builder.Configuration["Identity:Authority"] ?? throw new InvalidOperationException("Set Identity:Authority.");
+if (!local && !authority.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+    throw new InvalidOperationException("Identity:Authority must be an HTTPS address.");
 builder.AddPortalInfrastructure();
 builder.Services.AddCShellsAspNetCore(shells => shells
     .WithAssemblies(typeof(PortalFeature).Assembly)
@@ -71,13 +73,12 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         options.ClientSecret = builder.Configuration["Identity:ClientSecret"]
             ?? throw new InvalidOperationException("Set Identity:ClientSecret.");
         options.RequireHttpsMetadata = !(local && new Uri(authority).IsLoopback);
-        if (builder.Configuration["Identity:MetadataAddress"] is { Length: > 0 } metadata)
+        if (builder.Configuration["Identity:MetadataAddress"] is { Length: > 0 })
         {
             // On one server the portal reads the keys and exchanges codes inside the machine. The browser and the issuer keep the public address.
-            if (!Uri.TryCreate(metadata, UriKind.Absolute, out var address) || !InternalAddress.Accepts(address))
-                throw new InvalidOperationException("Set Identity:MetadataAddress to an HTTPS address, or to the name of a container.");
-            options.MetadataAddress = metadata;
-            options.RequireHttpsMetadata = address.Scheme == Uri.UriSchemeHttps;
+            var metadata = InternalAddress.Require(builder.Configuration, "Identity:MetadataAddress");
+            options.MetadataAddress = metadata.AbsoluteUri;
+            options.RequireHttpsMetadata = metadata.Scheme == Uri.UriSchemeHttps;
         }
         options.ResponseType = "code";
         options.UsePkce = true;

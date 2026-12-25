@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Nuplane.Portal.Persistence;
+using Nuplane.Portal.Worker;
 using Packboat.Tests.Support;
 
 namespace Packboat.Tests.Installation;
@@ -51,6 +52,16 @@ public sealed class InstallationNamespaceTests
     [InlineData("packboat", "packboat/")]
     public void The_review_of_a_new_registry_shows_the_path_that_gets_access(string? name, string path) =>
         Assert.Contains($"repositories under {path}.", Azure(name).Scope.RegistryTarget("shopimages")!.Description, StringComparison.Ordinal);
+
+    // Changing these would cut an existing installation off from its Pulumi state and its images.
+    [Theory]
+    [InlineData(null, "nuplane-registries", "StringLike 'nuplane/*'")]
+    [InlineData("packboat", "packboat-registries", "StringLike 'packboat/*'")]
+    public void Azure_and_Pulumi_know_a_registry_by_the_name_of_the_installation(string? name, string project, string condition)
+    {
+        Assert.Equal(project, AzureCloudProvider.RegistryProject(Azure(name).AzureScope()));
+        Assert.EndsWith(condition, AzureCloudProvider.RepositoryCondition(Azure(name).AzureScope()), StringComparison.Ordinal);
+    }
 
     // The hash of the connection is saved with every pending approval.
     [Fact]

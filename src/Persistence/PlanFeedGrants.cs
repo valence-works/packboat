@@ -14,9 +14,9 @@ public sealed class PlanFeedGrants(WorkspaceCredentials credentials, IConfigurat
     public OperationInput Attach(OperationInput input)
     {
         if (input.Kind != OperationKind.Plan || input.DependencyFeedId is null) return input;
-        if (!Uri.TryCreate(config["Runner:PortalEndpoint"], UriKind.Absolute, out var portal) ||
-            !InternalAddress.Accepts(portal) || portal.AbsolutePath != "/" || portal.Query.Length != 0 || portal.Fragment.Length != 0)
-            throw new InvalidOperationException("Set Runner:PortalEndpoint to the portal origin: an HTTPS address, or the name of its container.");
+        var portal = InternalAddress.Require(config, "Runner:PortalEndpoint");
+        if (portal.AbsolutePath != "/" || portal.Query.Length != 0 || portal.Fragment.Length != 0)
+            throw new InvalidOperationException("Set Runner:PortalEndpoint to the portal origin, without a path.");
 
         var expiry = DateTimeOffset.UtcNow.Add(Lifetime).ToUnixTimeSeconds();
         var signature = Sign(input, expiry) ?? throw new InvalidOperationException("Configure the workspace key for runner feed access.");

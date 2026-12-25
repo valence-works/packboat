@@ -9,7 +9,7 @@ internal static class Requests
         { DependencyFeedId = Guid.NewGuid(), FeedAccess = feed };
 
     internal static OperationInput Publish(bool managed) => Operation(OperationKind.Publish) with
-        { ParentId = Guid.NewGuid(), Destination = new(Guid.NewGuid(), "registry.example.com", "team/shop", managed) };
+        { ParentId = Guid.NewGuid(), Destination = new(Guid.NewGuid(), "shopimages.azurecr.io", "team/shop", managed) };
 
     internal static OperationInput Build() => Operation(OperationKind.Build) with { ParentId = Guid.NewGuid() };
 
