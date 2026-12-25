@@ -61,7 +61,7 @@ export async function verifyEnvironmentOverview({owner, developer, outsider, por
   const cards = screen.getByRole('list',{name:'Configured environments'})
   const table = page.getByRole('table',{name:'Configured environments'})
   const search = screen.getByRole('searchbox',{name:'Search environments'})
-  const filter = screen.getByRole('combobox',{name:'Service placements'})
+  const filter = screen.getByRole('combobox',{name:'Applications and services'})
   const inspector = screen.getByRole('complementary',{name:'Dependency inspector'})
   const stagingHeading = inspector.getByRole('heading',{name:staging.name,exact:true})
   const rail = page.getByRole('navigation',{name:'Workspace'})
