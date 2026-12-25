@@ -9,6 +9,7 @@
     <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
     <PackageReference Include="NuGet.Packaging" />
+    <PackageReference Include="YamlDotNet" />
     <PackageReference Include="ValenceWorks.MinimalEndpoints" />
     <PackageReference Include="Microsoft.Bcl.Cryptography" />
   </ItemGroup>

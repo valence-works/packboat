@@ -1,11 +1,12 @@
 import { DestinationPicker } from './Destination'
 import { useEffect, useRef, useState } from 'react'
-import { request } from '../api'
+import { HttpError, request } from '../api'
 import { EntityIcon, Panel } from '../design/Primitives'
 import type { ContainerService, RuntimeSources } from './registryImage'
 import { address, blank, compositionSize, connections, imageInput, message, post, suggestedName, type Application, type ImageInfo, type Client, type Draft,
   type DatabaseGrant, type Edge, type Observation, type Member, type SecretOption, type Receipt, type Review, type Target } from './application'
-import { assignments, describe, restore, valuesRoute, versionPath, type SavedDefinition } from './definitions'
+import { CodeFile, Difference, fileName } from './CodeFile'
+import { assignments, describe, replaceDesign, restore, signature, valuesRoute, versionPath, type Definition, type SavedDefinition, type VersionRef } from './definitions'
 import { readWorkspaceLocation, workspaceHref } from '../workspace/navigation'
 import { AssignResource, ResourcePicker } from './ResourcePicker'
 import { ServiceEditor } from './ServiceEditor'
@@ -104,6 +105,14 @@ export function ReviewPlan({app, target, readiness, settings}: {app: Application
   </div>
 }
 
+const STARTER = `packboat: 1
+name: my-app
+services:
+  web:
+    image: nginx:1.29
+    port: 80
+    path: /
+`
 type Props = { azure?:{id:string;name:string}[]; openAzure?:(version:SavedDefinition['reference'],environment:string)=>void; onDraft?:(draft:boolean)=>void; gallery?:boolean; openResource?:(provider:string)=>void; onSetup?:(ref:SavedDefinition['reference'])=>void; deploymentOnly?:boolean; owner?:boolean; saved?:SavedDefinition; onSaved?:(saved:SavedDefinition,here:boolean)=>void; items:Observation[]; client:Client; sources:RuntimeSources; base?:Application; quick:boolean; select:(id?:string) => void }
 export function ApplicationComposer({azure=[], openAzure, onDraft, client, gallery, openResource, deploymentOnly, onSetup, items, owner, sources:access, base, quick, select, saved, onSaved, targets=[]}: Props & {targets?:Target[]}) {
   const [target,setTarget] = useState('local-docker')
@@ -163,10 +172,18 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
   const [busy,setBusy] = useState(false)
   const [saving,setSaving] = useState(false)
   const [inspecting,setInspecting] = useState(false)
-  const [pinned,setPinned] = useState(() => saved && JSON.stringify(describe(saved.definition.name,services,edges)))
+  // The file shows the same design as the canvas. Only one of them is open, so they can't disagree.
+  const [code,setCode] = useState<{text:string;applied:string}>()
+  const [newer,setNewer] = useState<{latest:VersionRef;text:string}>()
+  const [onTop,setOnTop] = useState<VersionRef>()
+  const [cleared,setCleared] = useState<ReturnType<typeof replaceDesign>['cleared']>()
+  const [conflict,setConflict] = useState(false)
+  const [pinned,setPinned] = useState(() => saved && signature(describe(saved.definition.name,services,edges)))
+  const unapplied = !!code && code.text!==code.applied
+  // Following someone else's version is a change by itself, also when it brings the opened one back.
   let changed = false
   if (saved) {
-    try { changed = JSON.stringify(describe(name,services,edges)) !== pinned }
+    try { changed = unapplied || !!onTop || signature(describe(name,services,edges)) !== pinned }
     catch { changed = true }
   }
   const settled = useRef(false)
@@ -229,7 +246,7 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
     !edges.some(e=>e.provider===d.key || e.consumer===d.key)
   const chosen = services.filter(s=>!pristine(s))
   const draft = (saved ? changed : base ? services.length>base.members.length || edges.length>0 : services.some(d=>!pristine(d))) ||
-    services.some(d=>d.resource || d.volume || d.variables.some(v=>v.secret && v.value))
+    unapplied && code.text!==STARTER || services.some(d=>d.resource || d.volume || d.variables.some(v=>v.secret && v.value))
   useEffect(()=>{onDraft?.(draft);return ()=>onDraft?.(false)},[draft])
   const consumers = chosen.filter(s=>candidates.includes(s))
   const unbound = consumers.filter(s => !edges.some(e => e.binding && e.consumer === s.key))
@@ -465,26 +482,73 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
     setServices(rows=>rows.map(d=>({...d,volume:'',launchId:undefined,resource:undefined,readOnly:undefined,
       service:d.requirement ?? d.service,variables:d.variables.map(v=>v.secret ? {...v,value:'',grant:undefined,pin:undefined} : v)})))
   }
-  async function save() {
+  const writeFile = (definition:Definition) => post<{text:string}>(client,'/definitions/file/write',{definition}).then(r=>r.text)
+  async function openCode() {
     setSaving(true); setError('')
     try {
-      const definition = describe(name,services,edges)
-      const next = await post<SavedDefinition>(client,'/definitions',{definition,parent:saved?.reference,layout:positions()})
+      const text = chosen.length ? await writeFile(describe(name,chosen,edges)) : STARTER
+      setCode({text,applied:chosen.length ? text : ''});setCanvas(true);setCleared(undefined);choose('');setUndo(undefined)
+    } catch (reason) {setError(message(reason))}
+    finally {setSaving(false)}
+  }
+  // Puts the file on the canvas. An error leaves both as they were.
+  async function applyCode() {
+    if (!code || !unapplied) return {name,rows:chosen,edges}
+    const {definition,text} = await post<{definition:Definition;text:string}>(client,'/definitions/file/read',{text:code.text,parent:saved?.reference})
+    const next = replaceDesign(definition,sources,chosen,[...cleared?.changed ?? [],...cleared?.gone ?? []])
+    setName(definition.name);setServices(next.rows);setLinks(next.edges);setUndo(undefined);setCleared(designOnly ? undefined : next.cleared)
+    setCode({text,applied:text})
+    return {name:definition.name,...next}
+  }
+  async function openCanvas() {
+    setSaving(true); setError('')
+    try {
+      await applyCode()
+      setCode(undefined);setNewer(undefined)
+    } catch (reason) {setError(message(reason))}
+    finally {setSaving(false)}
+  }
+  // Back to the canvas as it was. What the file would have merged goes too, so the next save must not follow that version.
+  function discardCode() {
+    setCode(undefined);setNewer(undefined);setOnTop(undefined);setConflict(false);setError('')
+  }
+  async function compareNewest() {
+    setSaving(true); setError('')
+    try {
+      const all = await request<VersionRef[]>(client.root+'/applications/definitions')
+      const latest = all.filter(v=>v.id===saved!.reference.id).sort((a,b)=>b.version-a.version)[0]
+      const {definition} = await request<SavedDefinition>(client.root+'/applications'+versionPath(latest))
+      setNewer({latest:{id:latest.id,version:latest.version},text:await writeFile(definition)});setConflict(false)
+    } catch (reason) {setError(message(reason))}
+    finally {setSaving(false)}
+  }
+  async function save() {
+    setSaving(true); setError('');setConflict(false)
+    try {
+      const draft = code ? await applyCode() : {name,rows:services,edges}
+      const definition = describe(draft.name,draft.rows,draft.edges)
+      const at = Object.fromEntries(draft.rows.flatMap(s=>layout[s.key] ? [[s.requirement ?? s.service,layout[s.key]]] : []))
+      const next = await post<SavedDefinition>(client,'/definitions',{definition,parent:onTop ?? saved?.reference,layout:at})
       if (!alive.current) {onSaved?.(next,false);return}
-      setStored(placed);setUndo(undefined)
-      setPinned(JSON.stringify(definition))
+      setNewer(undefined);setOnTop(undefined)
+      setStored(JSON.stringify(at));setUndo(undefined)
+      setPinned(signature(definition))
       // Reassign the server deliberately when a version changes. Never turn a grant into private access silently.
       setServices(rows=>rows.map(d=>({...d,...(d.readOnly?.length || (remote && d.requirement) ? {resource:remote ? undefined : d.resource,readOnly:undefined,launchId:undefined,service:d.requirement!} : {}),
         variables:d.variables.map(v=>v.grant?{...v,grant:undefined,pin:undefined}:v)})))
       setName(definition.name)
       onSaved?.(next,true)
       return next.reference
-    } catch (reason) {setError(message(reason))}
+    } catch (reason) {
+      setError(message(reason))
+      setConflict(!!saved && reason instanceof HttpError && reason.status===409 && reason.message.startsWith('A newer version'))
+    }
     finally {setSaving(false)}
   }
   // Deploying always starts from a saved version, so what runs can be found and repeated.
   async function deploy() {
-    const unresolved = needs.find(pending)
+    // An open file is read first. The deployment screen names what is missing after that.
+    const unresolved = code ? undefined : needs.find(pending)
     if (unresolved) {
       choose(needKey(unresolved))
       return setError('Connect '+unresolved.row.service+' to '+unresolved.need.name+' before deploying.')
@@ -556,7 +620,7 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
     {versioned && <button className="primary" type="button" disabled={saving || inspecting || selected === 'resource' || !!editing}
       onClick={()=>void deploy()}>Deploy…</button>}
     {azurePlace && <button className="primary" type="button" disabled={needs.some(pending)} onClick={()=>openAzure?.(saved!.reference,azurePlace.id)}>Continue</button>}
-    {!designOnly && !versioned && !azurePlace && <button className="primary" type="button" disabled={busy || !!deploymentOnly && !review && (!!missing.length || needs.some(pending)) || !!confirmRecovery && !keepRunning || selected === 'resource' || !!editing || !!base && services.length === base.members.length}
+    {!designOnly && !versioned && !azurePlace && <button className="primary" type="button" disabled={busy || unapplied || !!deploymentOnly && !review && (!!missing.length || needs.some(pending)) || !!confirmRecovery && !keepRunning || selected === 'resource' || !!editing || !!base && services.length === base.members.length}
       onClick={submit}>{busy ? review ? 'Deploying…' : 'Reviewing…' : review ? 'Deploy application' : 'Review deployment'}</button>}
     {reusable && !deploymentOnly && !review && <button className={designOnly && !versioned ? 'primary' : 'secondary'} type="button" disabled={saving || busy || selected === 'resource' || !!editing || !!saved && !changed}
       onClick={save}>{saving ? 'Saving…' : saved ? 'Save new version' : 'Save version'}</button>}
@@ -566,6 +630,10 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
   if (review) return <Panel className="pc-review"><ReviewPlan app={review.application} target={review.target ?? sources.target} readiness={review.readiness} settings={review.settings}/>
     {error && <p role="alert" className="notice">{error}</p>}{actions}</Panel>
   if (!sources.sources.length) return <Panel title="No authorized image sources"><p>Connect an image registry for this workspace.</p><button className="secondary" onClick={cancel}>Back</button></Panel>
+  const clearedNotice = !!cleared && cleared.changed.length+cleared.gone.length>0 && <p role="status" className="notice">
+    {cleared.changed.length>0 && <>Check the deployment inputs of {cleared.changed.join(', ')}. The file changed what they belong to, so some were cleared. </>}
+    {cleared.gone.length>0 && <>The file no longer has {cleared.gone.join(', ')}, so the deployment inputs entered there were cleared. </>}
+    <button type="button" className="pc-text" onClick={()=>setCleared(undefined)}>Dismiss</button></p>
   const targetNotes = <>
       {saved && (targets.length>1 || environments.length>0 || azure.length>0) && <small>Changing the destination clears deployment secrets, storage and server choices.</small>}
       {environment && <small>Services share a private network in {environment.name}. {environment.assigned ? '' : 'Review the first Docker association before deploying.'}</small>}
@@ -589,6 +657,7 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
         <DestinationPicker targets={targets} azure={azure} local={!designOnly} fallback={sources.target} target={azurePlace ? 'azure' : target} environment={azurePlace?.id ?? environmentId} owner={owner}
           storage={services.some(d=>d.mount)} choose={changeDestination}/>
         <div className="pc-fields pd-notes">{azurePlace ? <small>Next you see what changes in {azurePlace.name}, choose the public address and supply the secrets. Nothing runs before you confirm.</small> : targetNotes}</div>
+        {!azurePlace && clearedNotice}
         {inputs.length>0 && !azurePlace && <Panel className="pc-fields" title="Deployment inputs">
           <small>These choices stay with this deployment. The saved version stays unchanged.</small>
           <PasswordSetup rows={services} edges={edges} catalog={catalog} update={setServices}/>
@@ -629,8 +698,11 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
     connect={chosen.length>1 && consumers.includes(current) ? ()=>connect() : undefined}/>
   return <fieldset className="pc-compose" disabled={busy || saving || inspecting}>
     <div className="pa-row pc-top">
-      <label>Application name<input className="field" placeholder={services[0]?.service || 'Defaults to service name'} disabled={!!base} value={name} onChange={e => setName(e.target.value)}/></label>
+      <label>Application name<input className="field" placeholder={services[0]?.service || 'Defaults to service name'} disabled={!!base || !!code} value={name} onChange={e => setName(e.target.value)}/></label>
       {!versioned && !designOnly && <span className="pc-target"><EntityIcon kind="target" size={24}/>{sources.target}</span>}
+      {reusable && canvas && !deploymentOnly && <div className="pa-tabs" role="group" aria-label="View">
+        <button type="button" aria-pressed={!code} disabled={!!editing || selected==='resource'} onClick={()=>{if (code) void openCanvas()}}>Canvas</button>
+        <button type="button" aria-pressed={!!code} disabled={!!editing || selected==='resource'} onClick={()=>{if (!code) void openCode()}}>Code</button></div>}
       {canvas && actions}
     </div>
     {reusable && <div className="pc-version">
@@ -639,8 +711,22 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
         changed ? 'Deploying saves a new version first. Running deployments stay unchanged.' :
         'Versions include ordinary settings. Secret values, servers and volume names stay with each deployment.'}</small>
     </div>}
-    {error && !(canvas && activeNeed) && <p role="alert" className="notice">{error}</p>}
-    {canvas ? <div className="pc-flex" data-inspecting={!!selected || undefined}>
+    {error && !code && !(canvas && activeNeed) && <p role="alert" className="notice">{error}</p>}
+    {clearedNotice}
+    {onTop && <p role="status" className="notice">Your next save follows version {onTop.version}.{' '}
+      <button type="button" className="pc-text" disabled={saving} onClick={()=>setOnTop(undefined)}>Follow version {saved!.reference.version} again</button></p>}
+    {conflict && <p><button type="button" className="pc-text" onClick={()=>void (code ? compareNewest() : openCode().then(compareNewest))}>Compare with the newest version</button></p>}
+    {newer && <section className="pc-fields pa-newer" aria-label="Newer version">
+      <h2>What your file changes in version {newer.latest.version}</h2>
+      <p>Lines with − are in version {newer.latest.version} and not in yours. Change your file below until this is what you want.</p>
+      <Difference before={newer.text} after={code?.text ?? ''} label={'Changes to version '+newer.latest.version}/>
+      {onTop?.version!==newer.latest.version && <div className="pa-actions"><button type="button" className="secondary" onClick={()=>{setOnTop(newer.latest);setError('')}}>Save mine after version {newer.latest.version}</button></div>}
+    </section>}
+    {code ? <div className="pc-code"><CodeFile label="Application file" name={fileName(name || 'application')} text={code.text}
+      setText={text=>{setCode({...code,text});setError('')}} error={error} busy={saving}/>
+      {code.text!==(code.applied || STARTER) && <button type="button" className="pc-text" disabled={saving} onClick={discardCode}>Discard file changes</button>}
+      <small>Settings and secret names are in the file. Secret values, volumes and servers are not. A setting without a value has to be filled in per environment.</small></div>
+    : canvas ? <div className="pc-flex" data-inspecting={!!selected || undefined}>
       <Palette items={base || editing ? [] : paletteItems(catalog,cluster ? [] : sources.databaseProviders ?? [],builds)} checking={inspecting}
         add={item=>void addItem(item)} actions={[
           {label:'+ Add image',run:addImage},

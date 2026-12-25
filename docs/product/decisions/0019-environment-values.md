@@ -33,9 +33,24 @@ More copies only help a service that keeps nothing in its own memory. An ASP.NET
 
 They sit on the same screen as the values, below the settings, because the question is the same: how does Production differ from Staging? A separate page would hide half of the answer. Fields in the composer would suggest that they belong to the application.
 
-## The file, planned
+## The file
 
-One YAML file describes the application: services, images, settings, secret names, connections, databases and the public service. A small second file per environment holds its values, number of copies, size and database server. Neither contains secret values. The saved version in Packboat stays the source. The canvas and the file both edit it, and YAML comments are not kept. Syncing with Git, or letting Git lead, is a separate, later decision.
+One YAML file describes the application, and a smaller one describes its values in one environment. The [format](../../application-file.md) covers everything a saved version holds. The saved version stays the source. A file is another way to write it, so canvas and file always show the same design, and a save from either side makes a version.
+
+- **Nothing is ignored.** An unknown name, a repeated name, a YAML reference or a tag is an error with its line number.
+- **Values are text.** `1.10` stays `1.10` and `yes` stays `yes`. A name with nothing behind it has no default. `""` is empty text. `null` and `~` are refused, because they could mean either.
+- **Images are exact.** A tag is looked up and the file then shows the tag and the digest. If they disagree, Packboat asks which one was meant. Otherwise somebody who raises a tag and forgets the digest keeps running the old image. The tag is only a label in the saved version.
+- **An environment’s file names its application and environment.** Uploading the values of Staging into Production is refused.
+- **Applying a file saves nothing.** It fills in the canvas or the column, and the usual checks and Save follow. When somebody saved the application in between, Packboat shows the difference with the newest version. The person then decides line by line and saves on top of it. For the values of an environment, the changes of both join. Where both changed the same value, Packboat shows the other one before it is replaced.
+- **Comments are not kept.** The screen says so before they disappear. Keeping them would mean storing the text as well as the data, and the two could disagree.
+
+Differences from the approved example:
+
+- An environment doesn’t name a database server. The server belongs to the environment itself, and all its applications share it.
+- `public` is not in the file yet, because a saved version doesn’t hold it. Somebody chooses the public service in the Azure review.
+- `prefix` is always required for a database, because Packboat always fills in the separate settings. `connection` adds one setting with the complete connection string.
+
+The editor is a plain text field. A code editor would add a large dependency for colors and suggestions, while the errors come from the server either way. Syncing with Git, or letting Git lead, is a separate, later decision.
 
 ## Earlier design
 

@@ -67,11 +67,18 @@ export async function proveValues({page,owner,other,org,portalUrl,root,post,imag
   // Two people save at once: one wins, the other is asked to reload and nothing is lost silently.
   const race=await Promise.all(['a','b'].map(name=>save(production,0,[value('MERCHANT',name)])))
   assert.deepEqual(race.map(r=>r.status()).sort(),[200,409])
+  await field('Production · api · MERCHANT').fill('mine')
   await button('Save Production').click()
   await page.getByRole('alert').filter({hasText:'Someone saved newer values'}).waitFor()
   assert.equal(await field('Production · api · CURRENCY').inputValue(),'USD')
-  await button('Discard and reload Production').click()
-  await page.getByRole('alert').waitFor({state:'detached'})
+  // Their other values join mine. Where both changed the same one, theirs is shown before mine replaces it.
+  await button('Reload and keep my changes').click()
+  await page.getByText(/^api · MERCHANT: [ab]$/).waitFor()
+  assert.equal(await field('Production · api · MERCHANT').inputValue(),'mine')
+  assert.equal(await field('Production · api · CURRENCY').inputValue(),'USD')
+  await screen('values-overlap')
+  await button('Discard changes to Production').click()
+  await page.getByText('Saving Production replaces these values',{exact:false}).waitFor({state:'detached'})
   assert.match(await field('Production · api · MERCHANT').inputValue(),/^[ab]$/)
   assert.equal(await field('Staging · api · MERCHANT').inputValue(),'test-4471')
   // Clearing a field returns to the default, or to "needed" without one.
@@ -88,6 +95,34 @@ export async function proveValues({page,owner,other,org,portalUrl,root,post,imag
     [['Production',2,['live-9002']],['Staging',1,['test-4471']]])
   assert.deepEqual(environments.map(e=>e.scales),[[{service:'api',copies:3,size:{cpu:1,memory:2}}],[]])
   await screen('copies')
+  // The same column as a file. It belongs to one environment and fills in the fields without saving them.
+  await button('Edit Production as a file').press('Enter')
+  const file=field('File for Production').and(page.locator('textarea'))
+  assert.equal(await file.inputValue(),`packboat: 1
+app: Shop
+environment: Production
+services:
+  api:
+    copies: 3
+    size: {cpu: 1, memory: 2Gi}
+    settings:
+      MERCHANT: live-9002
+`)
+  assert.ok(await field('Production · api · MERCHANT').isDisabled())
+  const text=await file.inputValue()
+  await file.fill(text.replace('environment: Production','environment: Staging'))
+  await button('Apply to Production').click()
+  await page.getByRole('alert').getByText('Line 3: This file is for Staging, not for Production.',{exact:true}).waitFor()
+  await file.fill(text.replace('copies: 3','copies: 4').replace('MERCHANT: live-9002','MERCHANT: 0042\n      CURRENCY: ""'))
+  await screen('values-file')
+  await button('Apply to Production').click()
+  await file.waitFor({state:'detached'})
+  assert.equal(await field('Production · api · MERCHANT').inputValue(),'0042')
+  assert.equal(await field('Production · api · CURRENCY').getAttribute('placeholder'),'Empty text')
+  assert.equal(await field('Production · api · copies').inputValue(),'4')
+  assert.equal((await (await page.request.get(root+path)).json()).environments[0].version,2,'Applying a file must not save it')
+  assert.equal((await other.context.request.post(root+path+'/'+production.id+'/file/read',{data:{text},headers:{'X-CSRF':other.csrfToken}})).status(),404)
+  await button('Discard changes to Production').click()
   // A value whose name the newest version dropped stays until someone removes it.
   const saved=await (await page.request.get(root+'/applications/definitions/'+id+'/2')).json()
   saved.definition.services[0].settings=saved.definition.services[0].settings.filter(s=>s.name!=='MERCHANT')
@@ -177,6 +212,18 @@ export async function proveValues({page,owner,other,org,portalUrl,root,post,imag
   await button('Save Production').click()
   await field('Production · api · copies').waitFor({state:'detached'})
   assert.equal(await field('Production · api · size').inputValue(),'1/2')
+  // A file can use a setting that someone added after this screen was opened.
+  const newest=await (await page.request.get(root+'/applications/definitions/'+id+'/6')).json()
+  newest.definition.services[0].settings.push({name:'LATE',secret:false,value:null})
+  assert.equal((await post('/applications/definitions',{definition:newest.definition,parent:newest.reference})).status(),200)
+  await button('Edit Production as a file').click()
+  await file.fill((await file.inputValue()).replace('    settings:\n','    settings:\n      LATE: now\n'))
+  await button('Apply to Production').click()
+  await file.waitFor({state:'detached'})
+  assert.equal(await field('Production · api · LATE').inputValue(),'now')
+  assert.equal(await page.getByText('The newest version no longer has',{exact:false}).count(),0)
+  await button('Save Production').click()
+  await page.getByText(/^Production values v\d+ saved/).waitFor()
   await page.setViewportSize({width:390,height:844})
   await page.reload()
   await table.waitFor()

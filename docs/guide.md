@@ -14,7 +14,7 @@ Use **Environments → Databases** to create a workspace database server. In **N
 
 Choose **Deploy…** to save the design as a version and continue. Pick where it should run, supply the secrets, volumes and database servers it needs, then review and deploy. [See the Deploy and Operate screens](reviews/deploy-and-operate/README.md).
 
-Mark a setting **Set per environment** when it has no sensible default. Open **Environment values** in the application to fill it in and compare Staging with Production.
+Mark a setting **Set per environment** when it has no sensible default. Open **Environment values** in the application to fill it in and compare Staging with Production. Prefer text? Choose **Code** to edit the same design as a [YAML file](application-file.md), or to download and upload it.
 
 **Applications** lists every design with the places it runs. Open one to design, deploy or check on it. **Save version** keeps a design without deploying it. **Save new version** leaves running containers unchanged. [See the version walkthrough](reviews/application-composer/versions.md).
 

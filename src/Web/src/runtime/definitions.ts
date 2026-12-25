@@ -5,7 +5,7 @@ export type VersionRef = {id:string; version:number}
 export type ImagePin = {registry:string; repository:string; digest:string}
 type ServiceSpec = {
   name:string; image:ImagePin; settings:{name:string;secret:boolean;value:string|null}[]
-  port:number|null; path:string|null; readiness:string|null; mount:string|null; user:string|null; restart:string
+  port:number|null; path:string|null; readiness:string|null; mount:string|null; user:string|null; restart:string; tag?:string|null
 }
 export type Definition = {name:string; services:ServiceSpec[]; resources:{name:string;kind:string}[]; connections:Edge[]}
 export type SavedDefinition = {reference:VersionRef; definition:Definition; layout?:Record<string,{x:number;y:number}> | null}
@@ -37,7 +37,9 @@ export function describe(name:string, rows:Draft[], edges:Edge[]):Definition {
     if (d.volume && !d.mount.trim()) throw Error('Enter a mount path for '+d.service+'.')
     if (d.endpoint !== 'none' && !Number(d.port)) throw Error('Enter the container port for '+d.service+'.')
     names.set(d.key,d.service)
-    return {name:d.service,image,settings:d.variables.map(v => ({name:v.name,secret:v.secret,value:v.secret || v.perEnvironment ? null : v.value})),
+    // Inspecting a pinned image again reads its digest. The tag it came from still holds.
+    const tag = source && !source.reference.startsWith('sha256:') ? source.reference : !source || source.sourceDigest === d.pin?.digest ? d.tag ?? null : null
+    return {name:d.service,image,tag,settings:d.variables.map(v => ({name:v.name,secret:v.secret,value:v.secret || v.perEnvironment ? null : v.value})),
       port:d.endpoint === 'none' ? null : Number(d.port),path:d.endpoint === 'http' ? d.path.trim() : null,
       readiness:d.endpoint === 'http' && d.check.trim() || null,mount:d.mount.trim() || null,user:d.user.trim() || null,
       restart:d.restart === 'no' ? 'never' : d.restart === 'unless-stopped' ? 'always' : d.restart}
@@ -60,7 +62,7 @@ export function restore(definition:Definition, sources:RuntimeSources) {
       (!r.namespace || s.image.repository === r.namespace || s.image.repository.startsWith(r.namespace+'/')))
     const display = source?.namespace && s.image.repository.startsWith(source.namespace+'/')
       ? s.image.repository.slice(source.namespace.length+1) : s.image.repository
-    return {...blank(source?.id ?? ''), service:s.name, pin:s.image, image:display+'@'+s.image.digest,
+    return {...blank(source?.id ?? ''), service:s.name, pin:s.image, tag:s.tag, image:display+'@'+s.image.digest,
       endpoint:s.path ? 'http' : s.port ? 'tcp' : 'none',port:String(s.port ?? ''),path:s.path ?? '/',check:s.readiness ?? '',
       mount:s.mount ?? '',user:s.user ?? '',restart:s.restart === 'never' ? 'no' : s.restart === 'always' ? 'unless-stopped' : s.restart,
       variables:s.settings.map(v => ({name:v.name,secret:v.secret,value:v.value ?? '',perEnvironment:!v.secret && v.value===null || undefined}))}
@@ -70,6 +72,45 @@ export function restore(definition:Definition, sources:RuntimeSources) {
       image:sources.databaseProviders.find(p => p.id === r.kind)?.name ?? r.kind})
   const keys = new Map(rows.map(d => [d.service,d.key]))
   return {rows, edges:definition.connections.map(e => ({...e,consumer:keys.get(e.consumer)!,provider:keys.get(e.provider)!}))}
+}
+
+// Whether two designs say the same. The file groups connections by service and puts secrets last, which changes nothing.
+export function signature(definition:Definition) {
+  const sorted = <T>(items:T[],key:(item:T)=>string) => [...items].sort((a,b)=>key(a)<key(b) ? -1 : 1)
+  return JSON.stringify({...definition,services:definition.services.map(s=>({...s,settings:sorted(s.settings,v=>v.name)})),
+    connections:sorted(definition.connections,e=>e.consumer+' '+e.variable)})
+}
+
+// How much someone filled in that belongs to a deployment and not to the design.
+const supplied = (d:Draft) => Number(!!d.volume)+Number(!!d.resource || !!d.resourceKind && !!d.launchId)+d.variables.filter(v=>v.secret && (v.value || v.grant)).length
+
+// The file knows no secret values, volumes or servers. Keep what someone already chose for the same service.
+export function replaceDesign(definition:Definition, sources:RuntimeSources, before:Draft[], earlier:string[]=[]) {
+  const next = restore(definition,sources)
+  const keys = new Map<string,string>()
+  // Services whose secrets, volume or server could not be kept.
+  const cleared = new Set(before.filter(d => supplied(d)).map(d => d.requirement ?? d.service))
+  const rows = next.rows.map(row => {
+    const old = before.find(d => (d.requirement ?? d.service) === (row.requirement ?? row.service) && d.resourceKind === row.resourceKind)
+    if (!old) return row
+    keys.set(row.key,old.key)
+    if (row.resourceKind) {cleared.delete(row.requirement!);return old}
+    const source = old.info?.source, pin = row.pin!
+    // A mirror can hold the same digest, but it is another image to pull.
+    const same = (source?.sourceDigest ?? old.pin?.digest) === pin.digest &&
+      (source?.repository ?? old.pin?.repository) === pin.repository && (source?.registry ?? old.pin?.registry) === pin.registry
+    const kept = {...row,key:old.key,volume:row.mount === old.mount ? old.volume : '',
+      ...same && old.info ? {info:{...old.info,source:{...old.info.source,reference:row.tag ?? pin.digest}}} : {},
+      variables:row.variables.map(v => (v.secret && same && old.variables.find(o => o.secret && o.name === v.name)) || v)}
+    if (supplied(kept) === supplied(old)) cleared.delete(row.service)
+    return kept
+  })
+  const key = (id:string) => keys.get(id) ?? id
+  const present = (name:string) => next.rows.some(r=>(r.requirement ?? r.service)===name)
+  // A failed save applies the file more than once, so what it cleared before still counts.
+  const names = [...new Set([...earlier,...cleared])]
+  return {rows,cleared:{changed:names.filter(present),gone:names.filter(name=>!present(name))},
+    edges:next.edges.map(e => ({...e,consumer:key(e.consumer),provider:key(e.provider)}))}
 }
 
 export function assignments(rows:Draft[], definition:Definition) {
