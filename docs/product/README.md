@@ -1,6 +1,6 @@
 # Packboat product review
 
-Start here for a discovery conversation or architecture review. [Roadmap](roadmap.md) gives the order of work, what is frozen and when each step is done. [Vision](vision.md) defines the approved product boundaries. [Implementation checkpoint](checkpoint.md) gives the last examined revision, evidence and next question. The [decision register](decisions/README.md) records why a boundary exists. The [field guide](https://packboat-field-guide.sfmskywalker.chatgpt.site/) illustrates the experience.
+Start here for a discovery conversation or architecture review. [Roadmap](roadmap.md) gives the order of work, which areas need the owner's approval and when each step is done. [Vision](vision.md) defines the approved product boundaries. [Implementation checkpoint](checkpoint.md) gives the last examined revision, evidence and next question. The [decision register](decisions/README.md) records why a boundary exists. The [field guide](https://packboat-field-guide.sfmskywalker.chatgpt.site/) illustrates the experience.
 
 ## Bring the implementation into the conversation
 
