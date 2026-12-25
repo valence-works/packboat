@@ -121,7 +121,9 @@ An owner first creates an environment under **Environments → Create in Azure**
 
 A service with a folder for stored files keeps them in Azure Files, apart from its versions. Packboat makes a snapshot before every update and rollback. You restore one in the Azure portal, because rolling back a version doesn't bring back older files.
 
-Databases and private registries outside Azure aren't supported there yet. Every service runs one copy all the time. [How the rollout works](product/decisions/0021-azure-rollout.md)
+A service that needs PostgreSQL gets its own database when the environment has a PostgreSQL server. An owner chooses that when creating the environment, or later with **Add PostgreSQL**. Packboat makes the password itself. [How databases work in Azure](product/decisions/0022-azure-postgresql.md)
+
+MongoDB and private registries outside Azure aren't supported there yet. Every service runs one copy all the time. [How the rollout works](product/decisions/0021-azure-rollout.md)
 
 ### Bring your own web server
 

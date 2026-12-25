@@ -485,6 +485,31 @@ public sealed class AzureApplicationRolloutTests
     }
 
     [Fact]
+    public async Task A_database_server_accepts_passwords_after_one_change_and_nobody_learns_the_administrators()
+    {
+        var (looks, bodies) = (0, new List<string>());
+        AzureManagement Server(string outcome) => new(new(new RoutingHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/operation") return Json(new() { ["status"] = outcome, ["error"] = new JsonObject { ["message"] = "Not now." } });
+            Assert.EndsWith("/flexibleServers/staging", request.RequestUri.AbsolutePath);
+            if (request.Method == HttpMethod.Get)
+                return Json(new() { ["properties"] = new JsonObject { ["state"] = looks++ == 1 ? "Updating" : "Ready",
+                    ["authConfig"] = new JsonObject { ["passwordAuth"] = bodies.Count > 0 && outcome == "Succeeded" ? "Enabled" : "Disabled" } } });
+            bodies.Add(request.Content!.ReadAsStringAsync().Result);
+            return new(System.Net.HttpStatusCode.Accepted) { Headers = { { "Azure-AsyncOperation", "https://management.azure.com/operation" } } };
+        })), new Credential(), TimeSpan.Zero);
+        await new AzureDatabases(Server("Succeeded"), Scope, Place).AllowPasswordsAsync(Stop);
+        await new AzureDatabases(Server("Succeeded"), Scope, Place).AllowPasswordsAsync(Stop);
+        var properties = JsonNode.Parse(Assert.Single(bodies))!["properties"]!;
+        Assert.Equal("Enabled", (string?)properties["authConfig"]!["activeDirectoryAuth"]);
+        var error = await Assert.ThrowsAsync<CloudOperationException>(() => new AzureDatabases(Server("Failed"), Scope, Place).AllowPasswordsAsync(Stop));
+        Assert.Equal("PostgreSQL server: Not now.", error.Message);
+        Assert.NotEqual((string?)properties["administratorLoginPassword"], (string?)JsonNode.Parse(bodies[1])!["properties"]!["administratorLoginPassword"]);
+
+        static HttpResponseMessage Json(JsonObject body) => new(System.Net.HttpStatusCode.OK) { Content = System.Net.Http.Json.JsonContent.Create(body) };
+    }
+
+    [Fact]
     public async Task Nothing_starts_when_the_database_could_not_be_prepared()
     {
         azure.JobResult = "Failed";

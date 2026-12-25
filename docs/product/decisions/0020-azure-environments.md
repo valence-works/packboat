@@ -6,7 +6,7 @@
 
 | | Pulumi | Packboat's rollout |
 | --- | --- | --- |
-| Owns | Network, Container Apps environment, logs, Key Vault, storage account, identities, later the PostgreSQL server | Container Apps, their versions, traffic and settings, file shares, databases and logins |
+| Owns | Network, Container Apps environment, logs, Key Vault, storage account, identities, [PostgreSQL server](0022-azure-postgresql.md) | Container Apps, their versions, traffic and settings, file shares, databases and logins |
 | Runs when | An owner creates or changes an environment | Someone deploys, updates, rolls back or removes an application |
 | Approved by | Reviewing the Pulumi plan | Reviewing the application change |
 

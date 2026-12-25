@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
@@ -23,7 +24,7 @@ public abstract class AzureProof : IDisposable
         var id = Guid.Parse(configuration.GetSection("Cloud:Connections").GetChildren().Single().Key);
         Connection = new CloudConnections(configuration, [new AzureCloudConnectionDefinition()])
             .Find(Guid.Parse(configuration[$"Cloud:Connections:{id}:OrganizationId"]!), id)!;
-        Input = new(configuration["Environment:Name"]!, Guid.Parse(configuration["Environment:Id"]!));
+        Input = new(configuration["Environment:Name"]!, Guid.Parse(configuration["Environment:Id"]!), configuration.GetValue<bool>("Environment:Postgres"));
         Authentication = new(configuration, new Development());
         Provider = new(http, Authentication, new(configuration));
     }
@@ -83,7 +84,7 @@ public sealed class AzureApplicationProof(ITestOutputHelper output) : AzureProof
 {
     private readonly Guid definition = Guid.NewGuid();
     private AzureEnvironment environment = null!;
-    private string? kept;
+    private string? kept, password;
 
     [Fact(Explicit = true)]
     public async Task A_real_environment_runs_updates_and_rolls_back_connected_services()
@@ -160,7 +161,18 @@ public sealed class AzureApplicationProof(ITestOutputHelper output) : AzureProof
         string To(AzureService provider, string format) => AzureApplication.Address(new("web", provider.Name, "X", format, provider.Port), provider, environment.Domain);
         var secret = await new AzureApplicationAccess(Http, Authentication).WriteSecretAsync(Connection, environment,
             AzureApplication.SecretName(definition, "web", "PODINFO_UI_MESSAGE"), message, Stop);
-        return new(Guid.NewGuid(), new(definition, 1), "Proof", null, [api, cache,
+        AzureService[] services = [api, cache];
+        if (environment.Databases is { } server)
+        {
+            // Grafana creates its tables when it starts, and its health check asks the database.
+            password ??= await new AzureApplicationAccess(Http, Authentication).WriteSecretAsync(Connection, environment,
+                AzureApplication.SecretName(definition, "stats", "GF_DATABASE_PASSWORD"), RandomNumberGenerator.GetHexString(48), Stop);
+            var database = App("stats").Replace('-', '_');
+            services = [.. services, new("stats", App("stats"), "docker.io/grafana/grafana:12.3.0", 3000, true, "/api/health", false,
+                [new("GF_DATABASE_TYPE", "postgres"), new("GF_DATABASE_HOST", server.Host), new("GF_DATABASE_NAME", database), new("GF_DATABASE_USER", database), new("GF_DATABASE_SSL_MODE", "require")],
+                [new("GF_DATABASE_PASSWORD", password)], Database: new(database, "GF_DATABASE_PASSWORD"))];
+        }
+        return new(Guid.NewGuid(), new(definition, 1), "Proof", null, [.. services,
             new("web", App("web"), "docker.io/stefanprodan/podinfo:6.7.1", 9898, true, "/readyz", true,
                 [new("PODINFO_BACKEND_URL", To(api, "http") + "/echo"), new("PODINFO_CACHE_SERVER", To(cache, "tcp")), new("PODINFO_DATA_PATH", "/files")],
                 [new("PODINFO_UI_MESSAGE", secret)], new("/files", App("web")))]);
