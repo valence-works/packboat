@@ -45,12 +45,13 @@ ENV PULUMI_HOME=/opt/pulumi
 RUN pulumi plugin install resource azure 6.40.2 && pulumi plugin install resource azure-native 3.32.2
 
 FROM golang:1-bookworm AS pulumi-licenses
-COPY deploy/azure/go-licenses.sh /usr/local/bin/
+COPY deploy/azure/go-licenses.sh /tools/
+COPY deploy/azure/licenses/ /tools/licenses/
 RUN --mount=type=bind,from=pulumi,source=/,target=/pulumi \
     cd /pulumi/opt/pulumi/plugins \
- && go-licenses.sh /licenses/pulumi /pulumi/usr/local/bin/pulumi "github.com/pulumi/pulumi/pkg/v3@$(/pulumi/usr/local/bin/pulumi version)" \
- && go-licenses.sh /licenses/pulumi-resource-azure resource-azure-v*/pulumi-resource-azure "github.com/pulumi/pulumi-azure/sdk/v6@$(basename resource-azure-v* | cut -d - -f 3)" \
- && go-licenses.sh /licenses/pulumi-resource-azure-native resource-azure-native-v*/pulumi-resource-azure-native "github.com/pulumi/pulumi-azure-native@$(basename resource-azure-native-v* | cut -d - -f 4)+incompatible"
+ && /tools/go-licenses.sh /licenses/pulumi /pulumi/usr/local/bin/pulumi "github.com/pulumi/pulumi/pkg/v3@$(/pulumi/usr/local/bin/pulumi version)" \
+ && /tools/go-licenses.sh /licenses/pulumi-resource-azure resource-azure-v*/pulumi-resource-azure "github.com/pulumi/pulumi-azure/sdk/v6@$(basename resource-azure-v* | cut -d - -f 3)" \
+ && /tools/go-licenses.sh /licenses/pulumi-resource-azure-native resource-azure-native-v*/pulumi-resource-azure-native "github.com/pulumi/pulumi-azure-native@$(basename resource-azure-native-v* | cut -d - -f 4)+incompatible"
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble AS worker
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl skopeo && rm -rf /var/lib/apt/lists/*
@@ -66,11 +67,14 @@ ENTRYPOINT ["dotnet", "Nuplane.Portal.Worker.dll"]
 FROM docker:28-cli AS docker-tools
 
 FROM golang:1-bookworm AS docker-licenses
-COPY deploy/azure/go-licenses.sh /usr/local/bin/
+COPY deploy/azure/go-licenses.sh /tools/
+COPY deploy/azure/licenses/ /tools/licenses/
 RUN --mount=type=bind,from=docker-tools,source=/usr/local,target=/docker \
     docker=/docker/bin/docker buildx=/docker/libexec/docker/cli-plugins/docker-buildx \
- && go-licenses.sh /licenses/docker "$docker" "github.com/docker/cli@v$("$docker" --version | sed 's/Docker version \([^,]*\),.*/\1/')+incompatible" vendor.mod \
- && go-licenses.sh /licenses/docker-buildx "$buildx" "github.com/docker/buildx@$(go version -m "$buildx" | awk '$1 == "mod" { print $3 }')"
+ && /tools/go-licenses.sh /licenses/docker "$docker" "github.com/docker/cli@v$("$docker" --version | sed 's/Docker version \([^,]*\),.*/\1/')+incompatible" vendor.mod \
+ && /tools/go-licenses.sh /licenses/docker-buildx "$buildx" "github.com/docker/buildx@$(go version -m "$buildx" | awk '$1 == "mod" { print $3 }')"
+# The docker program also contains the C library of Alpine.
+RUN cp -r /tools/licenses/musl /licenses/docker/
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0-noble AS runner
 RUN apt-get update && apt-get install -y --no-install-recommends skopeo && rm -rf /var/lib/apt/lists/*

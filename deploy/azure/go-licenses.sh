@@ -6,6 +6,7 @@ output=${1:?Usage: go-licenses.sh <folder> <program> <module@version of the prog
 program=$2
 main=$3
 list=${4:-}
+extra=$(dirname "$0")/licenses
 # A module can require a newer Go than the one in the image.
 export GOTOOLCHAIN=auto
 
@@ -30,12 +31,21 @@ else
 fi
 [[ -n $modules ]] || { echo "$program doesn't list its modules. Give a file that does."; exit 1; }
 
-echo "$(basename "$program") contains these modules. Each address leads to the source code. The first is the program itself, whose repository also has its changes to other modules. The licenses are in the folders next to this file." > "$output/SOURCES.txt"
+echo "$(basename "$program") can contain these modules. Each address leads to the source code. The first is the program itself, whose repository also has its changes to other modules. The licenses are in the folders next to this file." > "$output/SOURCES.txt"
 for module in "$main" $modules; do
   folder=$(download "$module")
-  mapfile -d '' files < <(cd "$folder" && find . -type f -regextype posix-extended -iregex '.*/(un)?(licen[cs]e|copying|copyright|notice|patents)([.-][^/]*)?' -not -iname '*.go' -not -path '*/testdata/*' -print0)
-  [[ ${#files[@]} -gt 0 ]] || { echo "$module, which is part of $program, has no license file."; exit 1; }
+  mapfile -d '' files < <(cd "$folder" && find . -type f -regextype posix-extended \
+    -iregex '.*/([^/]*[-_ ])?(un)?(licen[cs]es?|copying|copyright|notices?|patents|credits)([-_. ][^/]*)?|.*/licenses/[^/]*' \
+    -not -iname '*.go' -not -path '*/testdata/*' -print0)
   mkdir -p "$output/$module"
-  (cd "$folder" && cp --parents --no-preserve=mode "${files[@]}" "$output/$module/")
+  [[ ${#files[@]} -eq 0 ]] || (cd "$folder" && cp --parents --no-preserve=mode "${files[@]}" "$output/$module/")
+  # Some modules only refer to their license. Its text is then in this repository.
+  [[ ! -d $extra/${module%@*} ]] || cp "$extra/${module%@*}"/* "$output/$module/"
+
+  mapfile -d '' own < <(find "$output/$module" -maxdepth 1 -type f -iregex '.*/[^/]*\(licen[cs]e\|copying\)[^/]*' -print0)
+  [[ ${#own[@]} -gt 0 ]] || { echo "$module, which is part of $program, has no license. Find it, and add it to deploy/azure/licenses if Packboat may publish it."; exit 1; }
+  if head -qn 15 "${own[@]}" | grep -iE 'GENERAL PUBLIC LICENSE|Business Source License|Server Side Public License|Elastic License|Commons Clause'; then
+    echo "$module, which is part of $program, has a license with more conditions than Packboat is prepared for."; exit 1
+  fi
   echo "https://pkg.go.dev/$module" >> "$output/SOURCES.txt"
 done
