@@ -2,7 +2,7 @@
   display:grid; min-width:0; grid-template-columns:minmax(0,1fr); gap:1rem; overflow-wrap:anywhere
 }
 .pb-applications:has(.pc-flex,.pc-code,.pd-operate) { max-width:none }
-.pb-applications { max-width:1240px; margin:auto; width:100%; container-type:inline-size }
+.pb-applications { max-width:1240px; width:100%; container-type:inline-size }
 .pa-row,.pa-actions,.pa-inspector,.pc-target,.pc-tags,.pc-links,.pa-check,.pa-choice,.pa-row h2 { display:flex;flex-wrap:wrap;gap:.65rem;align-items:center }
 .pa-row,.pa-inspector { justify-content:space-between }
 .pa-row h2,.pa-row h1,.pb-applications h3,.pb-applications p { margin:0 }
@@ -49,10 +49,8 @@
 .pc-flex[data-inspecting] {grid-template-columns:clamp(190px,17%,240px) minmax(0,1fr) clamp(320px,27%,440px)}
 .pb-layout:has(.pc-flex,.pc-code,.pd-operate) {max-width:none}
 /* On a wide screen the canvas ends where the window ends, and each column scrolls on its own. */
-@media(min-width:1000px) and (min-height:640px) {
-  .pb-shell:has(.pc-flex) {height:100dvh;display:flex;flex-direction:column}
-  .pb-shell:has(.pc-flex)>.pb-masthead {flex:none}
-  .pb-shell:has(.pc-flex)>.pb-layout {flex:1;min-height:0;padding-bottom:14px}
+@media(min-width:1180px) and (min-height:640px) {
+  .pb-shell:has(.pc-flex)>.pb-layout {height:100dvh;padding:14px 14px 14px 18px}
   .pb-shell:has(.pc-flex) :is(.pb-layout,.pb-main,.pb-applications,.pc-compose) {display:flex;flex-direction:column}
   .pb-shell:has(.pc-flex) :is(.pb-main,.pb-applications,.pc-compose,.pc-flex) {flex:1;min-height:0}
   .pb-shell:has(.pc-flex) .pc-flex>* {min-height:0;overflow:auto}

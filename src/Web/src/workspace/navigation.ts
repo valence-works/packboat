@@ -17,8 +17,8 @@ export const sections = [
 
 // The first page listed for an area is where its menu link goes.
 export const areas = [
-  { id: 'build', label: 'Build' },
   { id: 'applications', label: 'Applications' },
+  { id: 'build', label: 'Build' },
   { id: 'environments', label: 'Environments' },
   { id: 'settings', label: 'Settings' },
 ] as const

@@ -26,7 +26,7 @@ With the [optional local Kubernetes runner](reviews/application-composer/kuberne
 
 ## Find your way around
 
-The header has four areas. **Build** makes services from NuGet packages. **Applications** composes and deploys them. **Environments** holds the places they run, with databases and the business map. **Settings** holds package feeds, base images, container registries, and people and access. Bookmarks to earlier pages keep working.
+The menu on the left has four areas with their pages below them. **Applications** composes and deploys services. **Build** makes them from NuGet packages, and shows the pages of the service you opened. **Environments** holds the places they run, with databases and the business map. **Settings** holds package feeds, base images, container registries, and people and access. The button beside the logo reduces the menu to icons, which show the pages of an area when you point at them or reach them with the keyboard. In a narrow window **Menu** opens it. Bookmarks to earlier pages keep working.
 
 Open **Build** to choose a service or start a new one. In the code and API a service here is still a *project*. It keeps its build plan, packages, builds, published candidates and releases together. **Build and publish** groups the package, image, publication and local runtime tasks. **Applications → Templates** opens application templates. Operators without an organization open organization setup.
 

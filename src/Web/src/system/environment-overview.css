@@ -37,12 +37,8 @@
 .env-table .pb-status { white-space:normal; }
 .env-table-compact-runtime { display:none; }
 .env-cell img,.env-card-title img { flex-shrink:0; }
-@media (max-width:980px) {
+@media (max-width:1180px) {
   .env-directory:has(.env-inspector) { grid-template-columns:minmax(0,1fr); }
-}
-@media (721px <= width <= 860px) {
-  .pb-shell[data-view="environments"] .pb-masthead { flex-wrap:wrap;gap:6px 14px;padding-block:8px; }
-  .pb-shell[data-view="environments"] .pb-primary-nav { order:3;width:100%;flex-wrap:wrap; }
 }
 @media (max-width:540px) {
   .env-heading,.env-toolbar { display:grid;align-items:stretch; }

@@ -2,7 +2,7 @@
 
 Packboat helps teams compose, build, deploy and operate software across environments. Bring a compatible OCI image from an authorized registry, or build one from reviewed NuGet packages and CShells settings. Packboat verifies the image, publishes it, deploys it by digest and shows what is running.
 
-![Packboat's Environments page, with Build, Applications, Environments and Settings in the header](docs/reviews/shorter-menu/environments-desktop.png)
+![Packboat's Environments page, with Applications, Build, Environments and Settings in the menu on the left](docs/reviews/vertical-menu/environments.png)
 
 ## Run locally
 

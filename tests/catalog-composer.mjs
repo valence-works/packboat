@@ -169,7 +169,7 @@ export async function proveCatalog({reference,page,source,read,post,submit,scree
   await page.reload()
   await page.getByRole('combobox',{name:'Database server'}).waitFor()
   await page.setViewportSize({width:360,height:814})
-  await page.getByRole('navigation',{name:'Workspace',exact:true}).getByRole('link',{name:'Templates',exact:true}).waitFor()
+  await page.getByRole('button',{name:'Menu',exact:true}).waitFor()
   await screen('task-inputs-mobile')
   await page.setViewportSize({width:1480,height:1040})
   await screen('task-inputs')
