@@ -18,6 +18,21 @@ A review resolves the values once, shows each one with its origin, and seals the
 
 Local Docker uses the values of a named environment. The Local default, Kubernetes and the Linux web server have no named environment, so they use defaults and refuse a version that needs more. **Shared settings** and **Shared secrets** keep working on running local deployments and are separate from these values.
 
+## Copies and size
+
+An environment also decides how many copies of each service run and how large each copy is. The application says nothing about it. Both are saved with the values, share their version number, and are recorded in the Azure release, so a rollback restores them.
+
+- A service that names neither runs one copy with 0.5 cores and 1 GB, as before. Settings and releases saved earlier keep meaning that.
+- 1 to 30 copies. Azure allows 1000, but every copy costs money all the time, and the review shows the total. The number is fixed. Scaling with the load is not part of this.
+- 0.25 to 4 cores in steps of 0.25, always with 2 GB per core. Container Apps [offers nothing else](https://learn.microsoft.com/azure/container-apps/containers#allocations) without reserved machines. Packboat stores both numbers, because another target may allow other combinations.
+- A service that keeps files runs one copy. More are refused when somebody chooses them, and again in the review, because a newer version can start to keep files.
+- Visitors move to a new version when all its copies are ready. Azure already calls a revision healthy when one is.
+- Local Docker, Kubernetes and the Linux web server ignore copies and size. The screen says so.
+
+More copies only help a service that keeps nothing in its own memory. An ASP.NET Core application has to share its data protection keys between copies, or people get signed out and forms fail. Packboat can't see that, so the guide warns about it.
+
+They sit on the same screen as the values, below the settings, because the question is the same: how does Production differ from Staging? A separate page would hide half of the answer. Fields in the composer would suggest that they belong to the application.
+
 ## The file, planned
 
 One YAML file describes the application: services, images, settings, secret names, connections, databases and the public service. A small second file per environment holds its values, number of copies, size and database server. Neither contains secret values. The saved version in Packboat stays the source. The canvas and the file both edit it, and YAML comments are not kept. Syncing with Git, or letting Git lead, is a separate, later decision.

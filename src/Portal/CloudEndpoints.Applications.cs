@@ -126,6 +126,7 @@ internal static partial class CloudEndpoints
         var settings = await OciRuntimeEndpoints.LoadSettings(org, version.Id, place.Id, null, db, ct);
         var resolved = (settings?.Settings ?? ApplicationSettings.Empty).Resolve(saved.Definition);
         if (resolved.Missing is { Length: > 0 } missing) return Invalid($"No value for {string.Join(", ", missing)}. Add it under Environment values for {place.Name}.");
+        if (settings?.Settings.CopiesProblem(saved.Definition) is { } crowded) return Invalid(crowded);
         var sites = AzureReleasePlan.Sites(saved.Definition);
         if (request.Site is { } chosen && !sites.Contains(chosen)) return Invalid("Only an HTTP service can have a public address.");
 
@@ -153,7 +154,7 @@ internal static partial class CloudEndpoints
         }
 
         var site = request.Private ? null : request.Site ?? AzureReleasePlan.Site(saved.Definition, state.Current);
-        var release = AzureReleasePlan.Build(saved with { Definition = resolved.Definition }, settings?.Version, site, state.Known, place.Id, place.Azure.Domain, images);
+        var release = AzureReleasePlan.Build(saved with { Definition = resolved.Definition }, settings?.Version, site, state.Known, place.Id, place.Azure.Domain, images, settings?.Settings.Scales);
         var secrets = AzureReleasePlan.Secrets(saved.Definition, release);
         var input = new AzureApplicationInput(version.Id, place.Id, release.Name, AzureApplicationAction.Deploy, release, state.Current, request.Replace, state.Failed);
         return Results.Ok(new
@@ -164,7 +165,7 @@ internal static partial class CloudEndpoints
             Secrets = secrets, Values = resolved.Values,
             Services = release.Services.Select(service => new
             {
-                service.Name, service.Image, service.Public,
+                service.Name, service.Image, service.Public, service.Copies, service.Cpu, service.Memory,
                 Changes = state.Current?.Services.FirstOrDefault(old => old.Name == service.Name) is { } before ? AzureReleasePlan.Differences(before, service) : null
             }),
             Stops = state.Current?.Services.Where(old => release.Services.All(service => service.Name != old.Name)).Select(old => old.Name) ?? [],

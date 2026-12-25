@@ -14,6 +14,11 @@ export const valuesRoute = (id:string) => 'values-'+id
 export const deployRoute = (v:VersionRef) => 'deploy-'+v.id+'-'+v.version
 export const azureRoute = (v?:VersionRef) => v ? 'azure-'+v.id+'-'+v.version : 'azure'
 export const isAzure = (route?:string) => route === 'azure' || !!route?.startsWith('azure-')
+// How much of one service runs in an environment. What is left out uses the default.
+export type Size = {cpu:number; memory:number}
+export type Scale = {service:string; copies?:number|null; size?:Size|null}
+export const copiesText = (copies:number) => copies+(copies === 1 ? ' copy' : ' copies')
+export const sizeText = ({cpu,memory}:Size) => cpu+(cpu === 1 ? ' core' : ' cores')+' · '+memory+' GB'
 export const versionPath = (v:VersionRef) => '/definitions/'+v.id+'/'+v.version
 
 // Build the request from an allowlist. Secrets, volume names and existing launches stay in this tab.

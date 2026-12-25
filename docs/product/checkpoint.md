@@ -6,6 +6,12 @@ The [roadmap](roadmap.md) decides what comes next. A next step named in a sectio
 
 Keep only the current work here. When a delivery is no longer current, move its section to the top of the [delivery history](history.md).
 
+## Copies and size per environment
+
+**Applications → Environment values** now also sets how many copies of each service run in Azure and how large they are. Production can run three copies of a service while Staging runs one, from the same saved version. The review shows the total that Azure charges for, visitors move only when every copy is ready, and a rollback restores the earlier numbers. A service that keeps files stays at one copy. [Decision 0019](decisions/0019-environment-values.md#copies-and-size)
+
+The .NET tests cover the limits, older saved settings and releases, and a rollout where only some copies start. `--design-only` covers the screen and `--azure-environment` covers the review and the release that the worker gets. Not yet run in a real subscription: several copies. `AzureApplicationProof` now asks for two, so its next run covers it. The application file follows.
+
 ## Applications in Azure · step 2 of 4
 
 [PR 140](https://github.com/valence-works/packboat/pull/140). **Applications → Azure** deploys a saved version to an environment in Azure. The review shows what changes per service, the public address and the secrets that are missing. All new services must be healthy before visitors move to them. When one isn't, the page names it with the reason and the old version keeps serving. The owner can update, roll back and remove. It uses the values of that environment. Databases and file storage follow in step 3. [Decision 0021](decisions/0021-azure-rollout.md)

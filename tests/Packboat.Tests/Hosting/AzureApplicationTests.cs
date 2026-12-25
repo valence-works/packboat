@@ -111,6 +111,28 @@ public sealed class AzureApplicationRolloutTests
     }
 
     [Fact]
+    public async Task Visitors_move_when_all_copies_are_ready_and_a_rollback_restores_the_old_number()
+    {
+        var first = Scaled("ok", 2);
+        await RunAsync(AzureApplicationAction.Deploy, first, null);
+        var template = azure.Apps["orders-web"]["properties"]!["template"]!;
+        Assert.Equal("""{"minReplicas":2,"maxReplicas":2}""", template["scale"]!.ToJsonString());
+        Assert.Equal("""{"cpu":1.25,"memory":"2.5Gi"}""", template["containers"]![0]!["resources"]!.ToJsonString());
+
+        var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, Scaled("crowded", 3), first));
+        Assert.Equal("web did not become healthy. Only 1 of 3 copies started in time. The previous version keeps serving.", error.Message);
+        Assert.Equal(first.Revision(first.Services[1]), azure.Serving("orders-web"));
+
+        var second = Scaled("ok", 1);
+        await RunAsync(AzureApplicationAction.Deploy, second, first);
+        await RunAsync(AzureApplicationAction.Rollback, first, second);
+        Assert.Equal([first.Revision(first.Services[1])], azure.Active("orders-web"));
+
+        AzureRelease Scaled(string image, int copies) => Release(image) is var release
+            ? release with { Services = [release.Services[0], release.Services[1] with { Copies = copies, Cpu = 1.25m, Memory = 2.5m }] } : release;
+    }
+
+    [Fact]
     public async Task A_run_that_was_interrupted_anywhere_continues()
     {
         var (first, second) = (Release(), Release());

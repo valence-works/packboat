@@ -3,7 +3,7 @@ import { request, type Organization } from '../api'
 import { EmptyState, EntityIcon, Panel, StatusBadge } from '../design/Primitives'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
-import { azureRoute, type VersionRef } from './definitions'
+import { azureRoute, copiesText, sizeText, type VersionRef } from './definitions'
 import './applications.css'
 import './webServer.css'
 
@@ -22,13 +22,14 @@ type Directory = { canManage: boolean; environments: { id: string; name: string;
 type Review = {
   ticket: string; environment: string; name: string; version: number; from?: number; site?: string; sites: string[]; address?: string
   secrets: { service: string; name: string; saved: boolean }[]; values: { service: string; name: string; value: string; fromEnvironment: boolean }[]
-  services: { name: string; image: string; public: boolean; changes?: string[] }[]; stops: string[]; changed?: string[]
+  services: { name: string; image: string; public: boolean; copies: number; cpu: number; memory: number; changes?: string[] }[]; stops: string[]; changed?: string[]
 }
 type Choice = { version: string; environment: string; site?: string; replace?: boolean }
 
 const versionKey = (version: VersionRef) => version.id + '-' + version.version
 const rowKey = (row: Application) => row.environmentId + '/' + row.definitionId
 const secretKey = (secret: { service: string; name: string }) => secret.service + '/' + secret.name
+const sum = (review: Review, part: 'cpu' | 'memory') => review.services.reduce((total, service) => total + service.copies * service[part], 0)
 const running = { Deploy: 'Deploying', Rollback: 'Rolling back', Remove: 'Removing' } as const
 const failed = { Deploy: 'The deployment failed', Rollback: 'The rollback failed', Remove: 'The removal failed' } as const
 const tones = { Waiting: 'neutral', Starting: 'neutral', Healthy: 'success', Serving: 'success', Stopped: 'neutral', Failed: 'error' } as const
@@ -138,7 +139,7 @@ export default function AzureApplications({ organization, token, route, navigate
         <Panel className="pa-detail">
           <h2 tabIndex={-1} ref={focus}>{review.name} · v{review.version} in {review.environment}</h2>
           <p>{review.from ? `This replaces v${review.from}. All services start next to the old ones, and visitors switch over only when every new one is healthy.`
-            : 'All services must be healthy before the address opens.'} Each service runs one copy all the time, which Azure charges for.</p>
+            : 'All services must be healthy before the address opens.'} Azure charges for {sum(review, 'cpu')} {sum(review, 'cpu') === 1 ? 'core' : 'cores'} and {sum(review, 'memory')} GB of memory, all the time.</p>
           {!!review.sites.length && <label>Public address<select className="field" value={review.site ?? ''} disabled={pending}
             onChange={event => check({ ...choice, site: event.target.value })}>
             {review.sites.map(name => <option key={name} value={name}>{name}</option>)}
@@ -146,7 +147,8 @@ export default function AzureApplications({ organization, token, route, navigate
           </select></label>}
           {review.address && <p>{review.address}</p>}
           <ul className="ws-services">{review.services.map(service => <li key={service.name} className="pa-row">
-            <div><strong>{service.name}</strong> <small>{service.image.split('@')[0]}</small></div>
+            <div><strong>{service.name}</strong> <small>{service.image.split('@')[0]}</small>
+              <p>{copiesText(service.copies)} · {sizeText(service)}{service.copies > 1 && ' each'}</p></div>
             <StatusBadge tone={service.changes?.length ? 'warning' : 'neutral'}>{!service.changes ? 'New' : service.changes.length ? 'Changes: ' + service.changes.join(', ') : 'No change'}</StatusBadge>
           </li>)}
           {review.stops.map(name => <li key={name} className="pa-row"><strong>{name}</strong><StatusBadge tone="warning">Stops</StatusBadge></li>)}</ul>

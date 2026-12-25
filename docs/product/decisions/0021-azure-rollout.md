@@ -28,7 +28,7 @@ The portal needs permission to write to that Key Vault. A hosted portal uses the
 
 ## Consequences
 
-- Every service runs exactly one copy with half a CPU core and 1 GB of memory, all the time. Scaling and sizes come later. Container Apps restarts what stops, so the restart setting has no effect.
+- Every service runs all the time. The [environment](0019-environment-values.md#copies-and-size) chooses the number of copies and their size, and the default is one copy with half a CPU core and 1 GB of memory. The number doesn’t follow the load. Container Apps restarts what stops, so the restart setting has no effect.
 - Old and new services run next to each other for a moment. During the switch, a new service can still reach an old one, because services call each other by app name. A version must be able to work with the one before it.
 - Azure publishes internal HTTP services on port 80, whatever port the container uses. Packboat adjusts the addresses it fills in. An address that somebody typed as a setting is not adjusted.
 - Images must have a Linux AMD64 build that Azure can pull: a public image, or an Azure container registry on which the environment's identity has pull access. Packboat doesn't hand its other registry passwords to Azure.

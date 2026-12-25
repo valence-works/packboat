@@ -32,9 +32,10 @@ internal static class AzureReleasePlan
 
     /// <param name="known">The last release that Packboat tried in this environment. App names and secret values carry over from it.</param>
     /// <param name="images">The AMD64 image of each service.</param>
+    /// <param name="scales">How many copies this environment runs, and how large.</param>
     /// <returns>The release, without the secrets that have no value yet.</returns>
     public static AzureRelease Build(SavedDefinition saved, int? settings, string? site, AzureRelease? known, Guid environment, string domain,
-        IReadOnlyDictionary<string, string> images)
+        IReadOnlyDictionary<string, string> images, ServiceScale[]? scales = null)
     {
         var definition = saved.Definition;
         var id = saved.Reference.Id;
@@ -44,10 +45,13 @@ internal static class AzureReleasePlan
             var before = known?.Services.FirstOrDefault(service => service.Name == spec.Name);
             var links = definition.Connections.Where(link => link.Consumer == spec.Name)
                 .Select(link => new AzureVariable(link.Variable, AzureApplication.Address(link, services[link.Provider], domain)));
+            var scale = scales?.FirstOrDefault(scale => scale.Service == spec.Name);
+            var size = scale?.Size ?? ServiceSize.Default;
             services.Add(spec.Name, new(spec.Name, before?.App ?? AzureApplication.AppName(environment, id, definition.Name, spec.Name), images[spec.Name],
                 spec.Port, spec.Path is not null, spec.Readiness, spec.Name == site,
                 [.. spec.Settings.Where(setting => !setting.Secret).Select(setting => new AzureVariable(setting.Name, setting.Value!)), .. links],
-                [.. spec.Settings.Where(setting => setting.Secret).Select(setting => before?.Secrets.FirstOrDefault(secret => secret.Name == setting.Name)).OfType<AzureSecret>()]));
+                [.. spec.Settings.Where(setting => setting.Secret).Select(setting => before?.Secrets.FirstOrDefault(secret => secret.Name == setting.Name)).OfType<AzureSecret>()],
+                scale?.Copies ?? 1, size.Cpu, size.Memory));
         }
         return new(Guid.NewGuid(), saved.Reference, definition.Name, settings, [.. services.Values]);
     }
@@ -56,7 +60,7 @@ internal static class AzureReleasePlan
         [.. from service in definition.Services from setting in service.Settings where setting.Secret
             select new AzureSecretSlot(service.Name, setting.Name, release.Services.Single(planned => planned.Name == service.Name).Secrets.Any(secret => secret.Name == setting.Name))];
 
-    /// <summary>The names of what differs, never a value: "image", "settings", "secrets", "public address" or "port".</summary>
+    /// <summary>The names of what differs, never a value: "image", "settings", "secrets", "public address", "copies", "size" or "port".</summary>
     public static string[] Differences(AzureService before, AzureService after)
     {
         var changes = new List<string>();
@@ -65,6 +69,8 @@ internal static class AzureReleasePlan
         if (!before.Secrets.ToHashSet().SetEquals(after.Secrets)) changes.Add("secrets");
         if (before.Port != after.Port || before.Http != after.Http || before.Readiness != after.Readiness) changes.Add("port or health check");
         if (before.Public != after.Public) changes.Add("public address");
+        if (before.Copies != after.Copies) changes.Add("copies");
+        if (before.Cpu != after.Cpu || before.Memory != after.Memory) changes.Add("size");
         return [.. changes];
     }
 
