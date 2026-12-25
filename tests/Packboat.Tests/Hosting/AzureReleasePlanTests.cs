@@ -90,6 +90,9 @@ public sealed class AzureReleasePlanTests
         web = release.Services[2] = web with { Secrets = [new("DB_PASSWORD", "https://vault.example/secrets/password/1")] };
         var renamed = Build(stored with { Name = "Webshop" }, release).Services[2];
         Assert.Equal((web.Database, web.Secrets.Single()), (renamed.Database, renamed.Secrets.Single()));
+        // The serving version still signs in with this password, so another prefix must not replace it.
+        var moved = Build(stored with { Connections = [new("web", "store", "SQL_HOST", "host", null, new("SQL_", "main"))] }, release).Services.Single(service => service.Name == "web");
+        Assert.Equal((web.Database.Name, web.Secrets.Single() with { Name = "SQL_PASSWORD" }), (moved.Database!.Name, moved.Secrets.Single()));
     }
 
     private static AzureRelease Build(ApplicationDefinition definition, AzureRelease? known = null, string? site = "web") =>
