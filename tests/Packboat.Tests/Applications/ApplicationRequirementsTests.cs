@@ -30,21 +30,30 @@ public sealed class ApplicationRequirementsTests
     public void Manifest_digest_covers_the_exact_bytes() =>
         Check(ApplicationRequirements.Import([.. SharedFile, 32]).ManifestDigest != ApplicationRequirements.Import(SharedFile).ManifestDigest);
 
-    [Fact]
-    public void Rejects_any_unsupported_field_or_value()
+    private static readonly Dictionary<string, Action<JsonNode>> Unsupported = new()
     {
-        foreach (Action<JsonNode> mutation in new Action<JsonNode>[] {
-            m => m["schema"] = "unknown", m => m["credentials"] = "never", m => m["mapping"]!["sha256"] = "bad",
-            m => m["requirements"]![0]!["role"] = "read", m => m["requirements"]![0]!["connection"] = "absent",
-            m => m["requirements"]![0]!["stage"] = "build", m => m["requirements"]![0]!["source"] = "unknown",
-            m => m["requirements"]![0] = m["requirements"]![1]!.DeepClone(), m => m["targets"]![0] = null,
-            m => m["targets"]![0]!["imageDigest"] = "latest", m => m["connections"]![0]!["provider"] = "other"
-        })
-        {
-            var json = JsonNode.Parse(SharedFile)!;
-            mutation(json);
-            Reject(JsonSerializer.SerializeToUtf8Bytes(json));
-        }
+        ["schema"] = m => m["schema"] = "unknown",
+        ["extra property"] = m => m["credentials"] = "never",
+        ["mapping digest"] = m => m["mapping"]!["sha256"] = "bad",
+        ["role"] = m => m["requirements"]![0]!["role"] = "read",
+        ["connection"] = m => m["requirements"]![0]!["connection"] = "absent",
+        ["stage"] = m => m["requirements"]![0]!["stage"] = "build",
+        ["source"] = m => m["requirements"]![0]!["source"] = "unknown",
+        ["duplicate requirement"] = m => m["requirements"]![0] = m["requirements"]![1]!.DeepClone(),
+        ["missing target"] = m => m["targets"]![0] = null,
+        ["image digest"] = m => m["targets"]![0]!["imageDigest"] = "latest",
+        ["provider"] = m => m["connections"]![0]!["provider"] = "other"
+    };
+
+    public static TheoryData<string> UnsupportedCases => [.. Unsupported.Keys];
+
+    [Theory]
+    [MemberData(nameof(UnsupportedCases))]
+    public void Rejects_any_unsupported_field_or_value(string name)
+    {
+        var json = JsonNode.Parse(SharedFile)!;
+        Unsupported[name](json);
+        Reject(JsonSerializer.SerializeToUtf8Bytes(json));
     }
 
     [Fact]
@@ -52,5 +61,6 @@ public sealed class ApplicationRequirementsTests
         Reject(Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(SharedFile).Replace("\"schema\":", "\"schema\":\"other\",\"schema\":")));
 
     [Fact]
-    public void Rejects_a_file_over_16_KiB() => Reject(new byte[16385]);
+    public void Rejects_a_file_over_16_KiB() => 
+        Reject([.. SharedFile, .. Enumerable.Repeat((byte)' ', 16385 - SharedFile.Length)]);
 }

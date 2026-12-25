@@ -25,13 +25,13 @@ public sealed class OciRegistryTests : IAsyncLifetime
     private const string ConfigType = "application/vnd.oci.image.config.v1+json";
     private static readonly string ForeignDigest = "sha256:" + new string('8', 64);
     private static readonly OciSource Public = new("public", "Published registry", "public.example", "samples");
+    private static readonly IWebHostEnvironment HostEnvironment = WebApplication.CreateBuilder().Environment;
 
     private readonly Guid _org = Guid.NewGuid();
     private readonly Guid _resource = Guid.NewGuid();
     private readonly string _secret = Convert.ToBase64String(RandomNumberGenerator.GetBytes(18));
     private readonly string _token = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
     private readonly IConfiguration _config;
-    private readonly IWebHostEnvironment _environment = WebApplication.CreateBuilder().Environment;
     private readonly WorkspaceCredentials _credentials;
     private readonly OciSource _private;
     private readonly SqliteConnection _sqlite = new("Data Source=:memory:");
@@ -145,7 +145,7 @@ public sealed class OciRegistryTests : IAsyncLifetime
     [Fact(Explicit = true)]
     public async Task Official_Orchard_image_matches_the_curated_release()
     {
-        using var http = new HttpClient(WorkspaceNetwork.CreateHandler(_environment, _config, developmentLoopback: false));
+        using var http = new HttpClient(WorkspaceNetwork.CreateHandler(HostEnvironment, _config, developmentLoopback: false));
         var template = DeploymentTemplates.ById("orchard-core")!;
         var reference = template.Definition.Artifact;
         var artifact = await Resolver(http).ReviewAsync(_org, template.Source, template.Source.Namespace, reference.Reference, reference.Platform,
@@ -157,7 +157,7 @@ public sealed class OciRegistryTests : IAsyncLifetime
         _registry.ReviewAsync(org ?? _org, source, repository, tag, platform, TestContext.Current.CancellationToken);
 
     private OciRegistry Resolver(HttpClient http) => new(new ClientFactory(http),
-        new ContainerRegistryReleases(http, _db, _credentials, _config, _environment, new(_config, []), new(_config, _environment)));
+        new ContainerRegistryReleases(http, _db, _credentials, _config, HostEnvironment, new(_config, []), new(_config, HostEnvironment)));
 
     private HttpResponseMessage Respond(HttpRequestMessage request)
     {

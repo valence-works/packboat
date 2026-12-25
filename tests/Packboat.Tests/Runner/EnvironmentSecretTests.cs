@@ -32,6 +32,7 @@ public sealed class EnvironmentSecretTests : IDisposable
         using var runner = Runner("runner");
         var store = Store(runner);
         store.Save(_org, _environment, _source, _revision, "value");
+        Check(store.Resolve(_org, _environment, _source, _revision) == "value");
         Check(store.Resolve(_org, Guid.NewGuid(), _source, _revision) is null);
         Check(store.Resolve(_org, _environment, Guid.NewGuid(), _revision) is null);
         Check(store.Resolve(_org, _environment, _source, _revision with { Revoked = true }) is null);

@@ -110,27 +110,32 @@ public sealed class DeploymentTemplateTests
     {
         var volume = Orchard.Definition.Requirements.Volume;
         var profile = Essentials.Definition;
-        foreach (var invalid in new[] { Sample with { SchemaVersion = 2 }, Sample with { Artifact = Sample.Artifact with { Digest = "latest" } },
-            Sample with { Settings = Sample.Settings with { ContainerPort = -1 } },
-            Sample with { Requirements = new("NativeLocalDocker", volume with { ClaimFile = "berth.json" }) },
-            Sample with { Requirements = new("Cloud", volume) }, Sample with { Requirements = new("NativeLocalDocker", volume with { ClaimFile = "../shared.json" }) },
-            Sample with { Dependencies = new(new("SQLite", "unbound", volume.MountPath + "/db")) },
-            Sample with { Dependencies = new(new("SQLite", volume.Id, volume.MountPath + "/../outside/db")) },
-            Sample with { Readiness = Sample.Readiness with { Responses = [new(200, "ok", "Healthy"), new(200, "ok", "Degraded")] } },
-            Sample with { Readiness = profile.Readiness },
-            Sample with { Requirements = profile.Requirements },
-            profile with { Readiness = profile.Readiness with { Shell = "other" } },
-            profile with { Requirements = profile.Requirements with { Volume = profile.Requirements.Volume with { InitializeFromImageUid = 0 } } },
-            Sample with { Lifecycle = Sample.Lifecycle with { Remove = "DeleteVolume" } } })
-            Assert.Throws<InvalidDataException>(() => { Read(invalid); });
+        var invalid = new Dictionary<string, TemplateDefinition>
+        {
+            ["schema version"] = Sample with { SchemaVersion = 2 },
+            ["image digest"] = Sample with { Artifact = Sample.Artifact with { Digest = "latest" } },
+            ["port"] = Sample with { Settings = Sample.Settings with { ContainerPort = -1 } },
+            ["reserved claim file"] = Sample with { Requirements = new("NativeLocalDocker", volume with { ClaimFile = "berth.json" }) },
+            ["claim file path"] = Sample with { Requirements = new("NativeLocalDocker", volume with { ClaimFile = "../shared.json" }) },
+            ["target"] = Sample with { Requirements = new("Cloud", volume) },
+            ["unbound database"] = Sample with { Dependencies = new(new("SQLite", "unbound", volume.MountPath + "/db")) },
+            ["database path"] = Sample with { Dependencies = new(new("SQLite", volume.Id, volume.MountPath + "/../outside/db")) },
+            ["ambiguous readiness"] = Sample with { Readiness = Sample.Readiness with { Responses = [new(200, "ok", "Healthy"), new(200, "ok", "Degraded")] } },
+            ["readiness of another profile"] = Sample with { Readiness = profile.Readiness },
+            ["requirements of another profile"] = Sample with { Requirements = profile.Requirements },
+            ["shell"] = profile with { Readiness = profile.Readiness with { Shell = "other" } },
+            ["root user"] = profile with { Requirements = profile.Requirements with { Volume = profile.Requirements.Volume with { InitializeFromImageUid = 0 } } },
+            ["removal deletes data"] = Sample with { Lifecycle = Sample.Lifecycle with { Remove = "DeleteVolume" } }
+        };
+        Assert.All(invalid, item => Assert.Throws<InvalidDataException>(() => { Read(item.Value); }));
     }
 
     [Fact]
     public void Rejects_unknown_properties_and_loose_types()
     {
         var json = PortalJson.Encode(Sample);
-        foreach (var invalid in new[] { json.Insert(1, "\"customCommand\":\"override\","),
-            json.Replace("\"containerPort\":8080", "\"containerPort\":\"8080\"", StringComparison.Ordinal) })
-            Assert.ThrowsAny<JsonException>(() => { DeploymentTemplate.Read(Encoding.UTF8.GetBytes(invalid)); });
+        string[] invalid = [json.Insert(1, "\"customCommand\":\"override\","),
+            json.Replace("\"containerPort\":8080", "\"containerPort\":\"8080\"", StringComparison.Ordinal)];
+        Assert.All(invalid, item => Assert.ThrowsAny<JsonException>(() => { DeploymentTemplate.Read(Encoding.UTF8.GetBytes(item)); }));
     }
 }

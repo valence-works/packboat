@@ -130,6 +130,9 @@ public sealed class AzureContainerAppTests : IDisposable
     public async Task Version_changes_with_ingress_and_secret_configuration()
     {
         var initial = await Read();
+        _ingress["external"] = false;
+        Check((await Read()).Version != initial.Version);
+        _ingress["external"] = true;
         _ingress["transport"] = "http2";
         var transport = await Read();
         Check(transport.Version != initial.Version);
