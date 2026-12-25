@@ -1,3 +1,4 @@
+import { openMenu } from './navigation.mjs'
 import assert from 'node:assert/strict'
 import { lstat, readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -117,6 +118,7 @@ async function run(browser, viewport, { username, password }, checkpoint, result
       await form.locator('#username').fill(username)
       await form.locator('#password').fill(password)
       await form.locator('#kc-login').click()
+      await openMenu(page)
       await page.getByRole('button', { name: 'Sign out', exact: true }).waitFor()
       signedIn = true
       phase = 'verify'
@@ -162,6 +164,7 @@ async function run(browser, viewport, { username, password }, checkpoint, result
       if (signedIn) {
         phase = 'logout'
         try {
+          await openMenu(page)
           await page.getByRole('button', { name: 'Sign out', exact: true }).click()
           await page.getByRole('link', { name: 'Sign in', exact: true }).waitFor()
           assert.equal(await page.evaluate(async () => (await fetch('/api/session', { redirect: 'error' })).status), 401)

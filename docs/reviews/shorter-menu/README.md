@@ -1,5 +1,7 @@
 # Shorter menu
 
+> Replaced by [one menu on the left](../vertical-menu/README.md).
+
 **User:** a .NET developer who makes services from NuGet packages and runs them in applications.
 
 **Journey:** open Packboat, find the area for the task, and reach any page in at most two choices.

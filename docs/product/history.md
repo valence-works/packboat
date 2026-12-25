@@ -2,6 +2,10 @@
 
 Earlier deliveries, newest first. Each section describes the product as it was at the revision it names, so use the [checkpoint](checkpoint.md) for the current state.
 
+## Shorter menu
+
+The header now has four areas: Build, Applications, Environments and Settings. They replace nine side-menu links and three header links. This was the first of three steps towards a canvas-first composer. [Design and evidence](../reviews/shorter-menu/README.md)
+
 ## Design, Deploy and Operate · local Applications pilot
 
 [Try the three tasks and review the local checks](../reviews/application-composer/tasks.md#try-it-locally). Product commit `a13c912` separates the Applications home into three bookmarkable views. Design opens the composer and saved versions. Deploy asks for a destination and outstanding inputs for an exact version, with direct image and ACS import paths. Operate lists deployments by target and health, links back to their source versions and keeps imported placements accessible. The workspace menu collapses on small Applications screens.

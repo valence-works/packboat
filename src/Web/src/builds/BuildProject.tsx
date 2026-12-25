@@ -10,12 +10,13 @@ import { PublicationDestinationReview } from './PublicationDestinationReview'
 import { projectViews, type ProjectView } from '../workspace/navigation'
 import { EmptyState, EntityIcon } from '../design/Primitives'
 
-export function BuildProject({ project, subject, token, view, operationId, onSelect, packageAction, editBuildPlan, releaseAction, operationLink, projectPicker, publicationLinks,
+export function BuildProject({ project, subject, token, view, operationId, onSelect, packageAction, packageFeeds, editBuildPlan, releaseAction, operationLink, projectPicker, publicationLinks,
   canBuild, canPublish, configureProject, publicationReview, onPublicationReview }: {
   project: Project; subject: string | null; token: string; view: ProjectView | 'packages' | 'workshop'; operationId: string | null;
   onSelect: (kind: OperationKind, id: string, replace?: boolean) => void
   editBuildPlan: (plan?: string) => ReactNode
-  packageAction: (primary: boolean) => ReactNode; releaseAction: (id: string) => ReactNode
+  packageAction: (primary: boolean) => ReactNode; packageFeeds: ReactNode
+  releaseAction: (id: string) => ReactNode
   operationLink: (kind: OperationKind, id: string, label: string) => ReactNode
   publicationLinks: (id: string, digest: string) => ReactNode
   projectPicker: ReactNode; canBuild: boolean; canPublish: boolean
@@ -144,7 +145,7 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
   if (view === 'packages') return <div className="grid min-w-0 gap-5">
     <header className="flex flex-wrap items-end justify-between gap-3">
       <div><h1>Packages</h1><p className="mt-1 text-sm text-muted wrap-anywhere">{project.name}</p></div>
-      {canBuild && <div className="flex flex-wrap gap-2">{editBuildPlan()}{packageAction(false)}</div>}
+      {canBuild && <div className="flex flex-wrap gap-2">{packageFeeds}{editBuildPlan()}{packageAction(false)}</div>}
       {projectPicker}
     </header>
     {canBuild && <div className="workspace-columns">
@@ -290,6 +291,8 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
               onClick={startPublication}>{operation.publicationDeferred ? 'Review publication' : 'Publish candidate'}</button>}
           </div>
           {!id && <p className="text-sm text-muted" role="status">{selectionReady ? emptyMessage[activePhase.kind] : loadingMessage}</p>}
+          {!id && inWorkshop && canBuild && <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+            <span>Most applications use several packages. Combine them in the build plan.</span>{editBuildPlan()}</div>}
           {operation?.kind === 'Plan' && operation.status !== 'Succeeded' && operation.status !== 'Failed' &&
             <p className="text-sm text-muted">Preparing the build manifest. The image build is a separate action after resolution.</p>}
           {operation && <div className="text-sm text-muted empty:hidden"><QueueMessage status={operation.status} /></div>}
