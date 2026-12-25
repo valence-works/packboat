@@ -47,7 +47,7 @@ export default function EnvironmentOverview({ organization, route, navigate, tok
   const list = route.environmentList ?? {}
   const query = list.query?.trim().toLocaleLowerCase() ?? ''
   const shown = rows.filter(row => row.name.toLocaleLowerCase().includes(query)
-    && (!list.placements || azure.loading || (row.placements > 0 || inAzure(row.id).length > 0) === (list.placements === 'with')))
+    && (!list.placements || azure.loading && !row.placements || (row.placements > 0 || inAzure(row.id).length > 0) === (list.placements === 'with')))
   const selected = scope || requested ? context.selection : undefined
   const activeEnvironment = selected?.environment?.id ?? (selected?.selected.kind === 'environment' ? selected.selected.id : undefined)
   const hidden = activeEnvironment && !shown.some(row => row.id === activeEnvironment)
@@ -134,7 +134,7 @@ export default function EnvironmentOverview({ organization, route, navigate, tok
               const value = event.target.value
               updateList({ placements: value === 'with' || value === 'without' ? value : undefined })
             }}>
-              <option value="">All environments</option><option value="with">With applications or services</option><option value="without">Without applications or services</option>
+              <option value="">All environments</option><option value="with">With</option><option value="without">Without</option>
             </select></label>
             <div className="env-view" role="group" aria-label="Environment view">
               <button type="button" className="secondary" aria-pressed={!list.layout} onClick={() => updateList({ layout: undefined })}>Cards</button>

@@ -53,7 +53,7 @@
   .env-table .env-table-runtime { display:none; }
   .env-table-compact-runtime { display:grid;justify-items:start;gap:3px;margin-top:8px;font-size:.72rem;font-weight:500; }
   .env-cell { display:grid;gap:3px; }
-  .env-cell a { display:flex;align-items:center;min-block-size:24px; }
+  :is(.env-cell,.env-azure) a { display:flex;align-items:center;min-block-size:24px; }
   .env-table .pb-status { padding:2px 3px;overflow-wrap:anywhere; }
 }
 .env-card-actions { display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px; }
