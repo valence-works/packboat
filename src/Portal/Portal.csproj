@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup><AssemblyName>Nuplane.Portal</AssemblyName></PropertyGroup>
   <ItemGroup>
-    <InternalsVisibleTo Include="Packboat.OciRegistryChecks" />
+    <InternalsVisibleTo Include="Packboat.Tests" />
+    <InternalsVisibleTo Include="Packboat.ProtectedReaderCheck" />
     <EmbeddedResource Include="../../deploy/server/packboat-server.py" LogicalName="packboat-server.py" />
     <ProjectReference Include="../Persistence/Persistence.csproj" />
     <PackageReference Include="CShells.AspNetCore" />

@@ -180,7 +180,7 @@ With an authorized Azure connection, open **Container registries** as an owner. 
 
 As an organization owner, open **Releases → Deployments** on a service whose registry selects an authorized Container App connection. **Existing Container App** shows the scoped resource ID, the latest provider observation and the registry’s provisioning provenance. Choose **Review resource registration** to inspect the organization and target, then **Confirm local registration** to save the reference. The receipt records the owner and registration time. Azure retains lifecycle ownership.
 
-The provider reader verifies the configured app, tenant, identity and container. A stopped app can be registered when its resource configuration is settled. Inaccessible targets and settings that changed during review require a fresh observation. The signed-in browser proof uses a controlled provider and checks that registration leaves both the deployment journal and provider mutation counts intact. [Registration test](../tests/hosted-registration.mjs) · [Azure reader checks](../tests/HostedBerthChecks/Program.cs)
+The provider reader verifies the configured app, tenant, identity and container. A stopped app can be registered when its resource configuration is settled. Inaccessible targets and settings that changed during review require a fresh observation. The signed-in browser proof uses a controlled provider and checks that registration leaves both the deployment journal and provider mutation counts intact. [Registration test](../tests/hosted-registration.mjs) · [Azure reader tests](../tests/Packboat.Tests/Hosting/AzureContainerAppTests.cs)
 
 ## Manage organization access
 

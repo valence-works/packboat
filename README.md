@@ -45,6 +45,7 @@ The code still uses the product's earlier name, Nuplane, in namespaces and assem
 
 ```sh
 dotnet build Nuplane.Portal.slnx
+dotnet test --project tests/Packboat.Tests --no-build
 npm --prefix src/Web ci
 npm --prefix src/Web run build
 (cd src/Web && npx playwright install chromium)
@@ -68,3 +69,7 @@ dotnet ef migrations add <Name> --project src/Persistence --startup-project src/
 - [Product vision, roadmap and decisions](docs/product/README.md)
 - [Azure deployment guide](deploy/azure/README.md)
 - [Rules for contributors and coding agents](AGENTS.md)
+
+## License
+
+Packboat is available under the [MIT license](LICENSE). Copyright 2026 Valence Works. Some screenshots under `docs/` show other products or earlier artwork that is no longer in the app. The license does not cover those products or that artwork.

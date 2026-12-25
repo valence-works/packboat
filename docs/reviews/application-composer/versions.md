@@ -29,13 +29,13 @@ From the repository root with the usual [local prerequisites](../../../README.md
 ```sh
 dotnet build Nuplane.Portal.slnx
 npm --prefix src/Web run build
-dotnet run --project tests/OciRegistryChecks
+dotnet test --project tests/Packboat.Tests
 npm --prefix src/Web run test:e2e -- Sqlite --application-definitions
 npm --prefix src/Web run test:e2e -- SqlServer --application-definitions
 npm --prefix src/Web run test:e2e -- Sqlite --application-composer
 ```
 
-The [signed-in test](../../../tests/application-composer.mjs) uses a generated relay image from a loopback registry. It saves v1 and v2, checks stale and cross-workspace access, deploys v1, reads a value across the service connection, saves v3 and checks that both container IDs remain unchanged. After removal the original version remains available. A separate graph verifies that the request excludes the administrator password, physical server name and volume name while retaining the database requirement and mount path. The [binding tests](../../../tests/OciRegistryChecks/DefinitionChecks.cs) exercise shared and dedicated choices against one immutable definition.
+The [signed-in test](../../../tests/application-composer.mjs) uses a generated relay image from a loopback registry. It saves v1 and v2, checks stale and cross-workspace access, deploys v1, reads a value across the service connection, saves v3 and checks that both container IDs remain unchanged. After removal the original version remains available. A separate graph verifies that the request excludes the administrator password, physical server name and volume name while retaining the database requirement and mount path. The [binding tests](../../../tests/Packboat.Tests/Applications/ApplicationDefinitionTests.cs) exercise shared and dedicated choices against one immutable definition.
 
 ## Observed locally on 21 December 2026
 

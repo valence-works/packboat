@@ -85,7 +85,7 @@ Run the suite from the repository root with the local development prerequisites.
 ```sh
 dotnet build Nuplane.Portal.slnx
 npm --prefix src/Web run build
-dotnet run --project tests/OciRegistryChecks --no-build
+dotnet test --project tests/Packboat.Tests --no-build
 npm --prefix src/Web run test:e2e -- Sqlite --workspace-resources
 npm --prefix src/Web run test:e2e -- Sqlite --application-composer
 npm --prefix src/Web run test:e2e -- Sqlite --docker-hub

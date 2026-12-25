@@ -47,7 +47,7 @@ The [signed-in test](../../../tests/shared-settings.mjs) used a relay returning 
 Run after building the web app and solution, with the local test images available.
 
 ```sh
-dotnet run --project tests/OciRegistryChecks
+dotnet test --project tests/Packboat.Tests
 npm --prefix src/Web run test:e2e -- Sqlite --application-definitions --docker-environments --shared-settings
 npm --prefix src/Web run test:e2e -- SqlServer --application-definitions --docker-environments --shared-settings
 tests/local-kubernetes.sh Sqlite
