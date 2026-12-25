@@ -228,7 +228,8 @@ try {
       assert.equal(running.exitCode, null, `packboat ${name} ended by itself`)
       await setTimeout(200)
     }
-    root('pkill', '-KILL', '-x', 'packboat')
+    // Like a server that stops, this also ends what the command started.
+    root('pkill', '-KILL', '-x', 'packboat|docker|docker-compose')
     await ended
   }
 
