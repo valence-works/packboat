@@ -25,6 +25,34 @@ namespace Persistence.Migrations.SqlServer
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("Nuplane.Portal.Persistence.ApplicationSettingsVersion", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("DefinitionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("EnvironmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Document")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("OrganizationId", "DefinitionId", "EnvironmentId", "Version");
+
+                    b.HasIndex("OrganizationId", "EnvironmentId");
+
+                    b.ToTable("ApplicationSettings");
+                });
+
             modelBuilder.Entity("Nuplane.Portal.Persistence.ApplicationVersion", b =>
                 {
                     b.Property<Guid>("OrganizationId")
@@ -961,6 +989,15 @@ namespace Persistence.Migrations.SqlServer
                         .IsUnique();
 
                     b.ToTable("Resources");
+                });
+
+            modelBuilder.Entity("Nuplane.Portal.Persistence.ApplicationSettingsVersion", b =>
+                {
+                    b.HasOne("Nuplane.Portal.Persistence.ServiceEnvironment", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "EnvironmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Nuplane.Portal.Persistence.ApplicationVersion", b =>
