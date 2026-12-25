@@ -1,3 +1,4 @@
+import { screenText } from './browser.mjs'
 import assert from 'node:assert/strict'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
@@ -175,7 +176,7 @@ export async function guidedComposer({owner,kubernetes,org,portalUrl,directory,d
     await brokers()
   } catch (error) {
     await page.screenshot({path:resolve(directory,'guided-failure.png'),fullPage:true})
-    console.error((await page.locator('main').innerText()).replaceAll(password,'[hidden]').slice(0,1200))
+    console.error((await screenText(page)).replaceAll(password,'[hidden]').slice(0,1200))
     throw error
   } finally {await page.close()}
   async function brokers() {

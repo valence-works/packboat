@@ -1,3 +1,4 @@
+import { screenText } from './browser.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -73,7 +74,7 @@ export async function exercise(url, info, {page, headers}) {
     }
   } catch (error) {
     await shot('failed')
-    console.error((await page.locator('main').innerText()).slice(-650))
+    console.error((await screenText(page)).slice(-650))
     throw error
   }
 }

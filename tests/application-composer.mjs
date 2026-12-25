@@ -1,3 +1,4 @@
+import { screenText } from './browser.mjs'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -368,7 +369,7 @@ CMD ["node","/relay.mjs"]
 
   } catch (reason) {
     await page.screenshot({path:resolve(directory,'composer-error.png'),fullPage:true})
-    console.log((await page.locator('main').innerText()).replaceAll(key,'[redacted]').slice(0,600))
+    console.log((await screenText(page)).replaceAll(key,'[redacted]').slice(0,600))
     throw reason
   } finally {
     for (const {serviceName:name} of await read('/services').catch(()=>[])) {
