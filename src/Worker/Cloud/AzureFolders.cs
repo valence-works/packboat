@@ -46,7 +46,8 @@ internal sealed class AzureFolders(AzureManagement azure, AzureCloudScope scope,
         using var made = await azure.SendAsync(HttpMethod.Put, AzureManagement.Url($"{Shares}/{share}", Storage) + "&$expand=snapshots",
             new() { ["properties"] = new JsonObject { ["metadata"] = new JsonObject { [Mark] = "update" } } }, ct);
         await AzureManagement.RequireAsync(made, "make a snapshot of the files", ct);
-        var mine = (await azure.PagesAsync(Shares, Storage, ct, $"&$expand=snapshots&$filter=startswith(name, {share})"))
+        // Azure leaves the metadata out unless somebody asks for it.
+        var mine = (await azure.PagesAsync(Shares, Storage, ct, $"&$expand=snapshots,metadata&$filter=startswith(name, {share})"))
             .Where(row => (string?)row["name"] == share && row["properties"]?["metadata"]?[Mark] is not null)
             .Select(row => (string?)row["properties"]?["snapshotTime"]).OfType<string>().OrderDescending(StringComparer.Ordinal);
         foreach (var old in mine.Skip(Kept))

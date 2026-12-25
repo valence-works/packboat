@@ -76,6 +76,31 @@ public sealed class AzureEnvironmentProof(ITestOutputHelper output) : AzureProof
     }
 }
 
+/// <summary>Makes more snapshots of a share than Packboat keeps. The share stays in the environment, and the next run uses it again.</summary>
+public sealed class AzureSnapshotProof : AzureProof
+{
+    [Fact(Explicit = true)]
+    public async Task A_real_share_keeps_the_newest_twenty_snapshots()
+    {
+        const string share = "proof-snapshots";
+        var scope = (AzureCloudScope)Connection.Scope;
+        var place = new AzureEnvironment(scope.EnvironmentTarget(Input.Name, Input.EnvironmentId).Id, "", "", "", "", "", Guid.Empty,
+            AzureEnvironmentNames.For(Input.Name, Input.EnvironmentId).Files);
+        var shares = $"{scope.SubscriptionPath}/resourceGroups/{scope.ResourceGroup}/providers/Microsoft.Storage/storageAccounts/{place.StorageAccount}/fileServices/default/shares";
+        var azure = new AzureManagement(Http, Authentication.Credential(Connection), TimeSpan.FromSeconds(3));
+        var folders = new AzureFolders(azure, scope, place);
+        async Task<string[]> TimesAsync() => [.. (await azure.PagesAsync(shares, "2023-05-01", Stop, "&$expand=snapshots")).Where(row => (string?)row["name"] == share).Select(row => (string?)row["properties"]?["snapshotTime"]).OfType<string>().Order(StringComparer.Ordinal)];
+        await folders.PrepareAsync(share, Stop);
+        while ((await TimesAsync()).Length < 20) await folders.SnapshotAsync(share, Stop);
+        var before = await TimesAsync();
+        await folders.SnapshotAsync(share, Stop);
+        var after = await TimesAsync();
+        Assert.Equal(20, after.Length);
+        Assert.Equal(before[1..], after[..^1]);
+        Assert.NotNull(await azure.ReadAsync($"{shares}/{share}", "2023-05-01", Stop));
+    }
+}
+
 /// <summary>
 /// Deploys three connected services to the environment that <see cref="AzureEnvironmentProof"/> made: a public site, an internal
 /// HTTP service and a Redis cache. It updates, fails, rolls back and removes them. The test's secret and its file share stay in the environment.
