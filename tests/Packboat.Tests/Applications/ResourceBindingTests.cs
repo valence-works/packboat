@@ -38,6 +38,20 @@ public sealed class ResourceBindingTests
     }
 
     [Fact]
+    public void A_complete_connection_string_keeps_its_service_on_the_same_host()
+    {
+        Check(CanSwitch(Binding));
+        Check(!CanSwitch(Binding with { ConnectionString = "Site__Connection" }));
+
+        static bool CanSwitch(ResourceBinding binding)
+        {
+            var app = Application with { Definition = new(Guid.NewGuid(), 1), Connections = [Edge with { Binding = binding }] };
+            var snapshot = new SettingSnapshot(new(1, []), [new(Owner, "Active"), new(app, "Active")], null);
+            return ConnectionEndpoint.From(snapshot, Database.Launch.Id)!.Fields.Single().Supported;
+        }
+    }
+
+    [Fact]
     public void Provider_requires_the_pinned_image_and_no_published_port()
     {
         Check(!Mongo.Matches(Database.Launch with { Source = DatabaseImage with { Reference = "latest" } }));
