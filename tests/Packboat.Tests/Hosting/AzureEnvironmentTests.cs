@@ -2,11 +2,13 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json.Nodes;
 using Azure.Core;
+using Grpc.Core;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Nuplane.Portal.Persistence;
 using Nuplane.Portal.Worker;
 using Packboat.Tests.Support;
+using Pulumi.Automation;
 using Xunit;
 
 namespace Packboat.Tests.Hosting;
@@ -287,6 +289,38 @@ public sealed class AzureEnvironmentStackTests : IAsyncLifetime
         azure.Refuse = null;
         azure.Resources.Clear();
         Assert.Equal((await RunAsync(ct)).NewResources!.Count, azure.Resources.Count);
+    }
+
+    [Theory]
+    [InlineData(false, 1, 2)]
+    [InlineData(false, 2, 2)]
+    [InlineData(true, 1, 1)]
+    public async Task A_program_that_could_not_reach_the_engine_runs_once_more(bool reached, int failures, int expected)
+    {
+        var runs = 0;
+        var program = PulumiFn.Create(async () =>
+        {
+            var last = ++runs > failures;
+            if (last || reached) await new Registered().Completed;
+            if (!last) throw new RpcException(new Status(StatusCode.Unavailable, "Error connecting to subchannel."));
+        });
+        var preview = stacks.PreviewAsync(new("connection", "test", "test", program, new() { ["PULUMI_SKIP_UPDATE_CHECK"] = "true" }), TestContext.Current.CancellationToken);
+        if (expected > failures) Assert.Equal(2, (await preview).Summary.Changes["Create"]);
+        else await Assert.ThrowsAnyAsync<Exception>(() => preview);
+        Assert.Equal(expected, runs);
+    }
+
+    private sealed class Registered() : Pulumi.ComponentResource("packboat:test:Registered", "registered")
+    {
+        public Task Completed
+        {
+            get
+            {
+                var done = new TaskCompletionSource();
+                Urn.Apply(urn => { done.SetResult(); return urn; });
+                return done.Task;
+            }
+        }
     }
 
     private JsonObject Resource(string id, string except = "/roleAssignments/") => azure.Resources.Single(row => row.Key.Contains(id) && !row.Key.Contains(except)).Value;

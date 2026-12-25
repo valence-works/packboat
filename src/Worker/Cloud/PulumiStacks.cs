@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Grpc.Core;
 using Nuplane.Portal.Persistence;
 using Pulumi.Automation;
 using Pulumi.Automation.Commands.Exceptions;
@@ -174,19 +175,25 @@ internal sealed class PulumiStacks(IConfiguration configuration)
         definition.Resources?.GetValueOrDefault(urn[(urn.LastIndexOf("::", StringComparison.Ordinal) + 2)..]);
 
     /// <summary>Runs a Pulumi command and turns the first error about a resource into a reason that an owner can act on.</summary>
-    private static async Task<T> RunAsync<T>(PulumiStack definition, Func<Action<EngineEvent>, Task<T>> run)
+    private static async Task<T> RunAsync<T>(PulumiStack definition, Func<Action<EngineEvent>, Task<T>> run, bool retry = true)
     {
         var errors = new ConcurrentQueue<DiagnosticEvent>();
+        var reached = false;
         try
         {
             return await run(change =>
             {
+                reached |= change.ResourcePreEvent is { } step && !IsStack(step.Metadata.Urn);
                 if (change.DiagnosticEvent is { Severity: "error" } error) errors.Enqueue(error);
             });
         }
+        // Every command starts an engine on a random local port, and Pulumi keeps its connection to each port it ever used. When
+        // the port of a stopped engine comes back, that connection still counts as broken, and the program can't register anything.
+        // Another try gets another port.
+        catch (Exception error) when (retry && !reached && IsUnavailable(error)) { }
         catch (Exception error) when (error is not (OperationCanceledException or ConcurrentUpdateException))
         {
-            var messages = errors.Where(item => item.Urn is { Length: > 0 } urn && !urn.Contains("::pulumi:pulumi:Stack::", StringComparison.Ordinal))
+            var messages = errors.Where(item => item.Urn is { Length: > 0 } urn && !IsStack(urn))
                 .Select(item => (item.Urn, Text: Regex.Replace(item.Message, @"<\{%.*?%\}>|\s+", match => match.Value[0] == '<' ? "" : " ").Trim())).ToArray();
             if (messages.Any(item => item.Text.Contains("not allowed by the plan", StringComparison.Ordinal)))
                 throw new CloudOperationException($"The infrastructure of this {definition.Subject} changed after the plan was made. Request a new plan.");
@@ -194,7 +201,13 @@ internal sealed class PulumiStacks(IConfiguration configuration)
             if (messages.FirstOrDefault(item => !item.Text.StartsWith("expected resource operations", StringComparison.Ordinal)) is not { Urn: { } failed } first) throw;
             throw new CloudOperationException($"{Resource(definition, failed)?.Kind ?? "A resource"}: {first.Text}");
         }
+        return await RunAsync(definition, run, retry: false);
     }
+
+    private static bool IsStack(string urn) => urn.Contains("::pulumi:pulumi:Stack::", StringComparison.Ordinal);
+
+    private static bool IsUnavailable(Exception? error) => error is RpcException { StatusCode: StatusCode.Unavailable } ||
+        (error is AggregateException all ? all.InnerExceptions.Any(IsUnavailable) : error is not null && IsUnavailable(error.InnerException));
 
     private sealed record PulumiApproval(string Plan, StackSettings? Settings);
 
