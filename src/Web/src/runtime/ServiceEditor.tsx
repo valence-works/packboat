@@ -73,7 +73,10 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
       {conflict ? <p role="alert">This input’s protection changed. Reset it and enter a new value.</p>
         : <>
           {v && secretSource(v,index)}
-          {designOnly && s.secret ? v && <small>Supply this value when you deploy.</small> : !v?.grant && (s.type==='boolean' ? <select className="field" aria-label={s.title} value={v?.value??''}
+          {!s.secret && <label className="pa-check"><input type="checkbox" aria-label={'Set '+s.title+' per environment'} checked={!!v?.perEnvironment} onChange={e=>
+            !e.target.checked ? reset() : v ? edit(index,{value:'',perEnvironment:true}) :
+              change({variables:[...draft.variables,{name:s.name,secret:false,value:'',perEnvironment:true}]})}/>Set per environment</label>}
+          {v?.perEnvironment ? null : designOnly && s.secret ? v && <small>Supply this value when you deploy.</small> : !v?.grant && (s.type==='boolean' ? <select className="field" aria-label={s.title} value={v?.value??''}
             onChange={e=>e.target.value?set(e.target.value):reset()}>
             <option value="">{s.required?'Choose a value':fallback}</option>
             <option value="true">True</option><option value="false">False</option>
@@ -81,7 +84,7 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
             autoComplete="new-password" aria-label={s.title} placeholder={s.required ? 'Required' : fallback}
             value={v?.value??''} onChange={e=>set(e.target.value)}/>)}
           {s.secret && !v && <button type="button" className="pc-text" onClick={()=>set('')}>Supply {s.title} at deployment</button>}
-          {v && !s.secret && v.value==='' && <small>Empty override. Reset to omit this variable.</small>}
+          {v && !s.secret && !v.perEnvironment && v.value==='' && <small>Empty override. Reset to omit this variable.</small>}
         </>}
     </div>
   }
@@ -157,12 +160,14 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
           <input className="field" aria-label={'Variable name '+(i+1)} placeholder="NAME" value={v.name} onChange={e => {
             const name=e.target.value
             if (declared.some(s=>s.name===name)) {setError('Use the declared setting for '+name+'.');return}
-            setError(''); edit(i,{name,secret:v.secret || sensitive(name)})
+            setError(''); edit(i,{name,...(!v.secret && sensitive(name) ? {secret:true,perEnvironment:undefined} : {})})
           }}/>
           {secretSource(v,i)}
-          {designOnly && v.secret ? <small>Supply at deployment</small> : !v.grant && <input className="field" aria-label={'Variable value '+(i+1)} placeholder={v.secret ? 'Secret' : 'Value'} autoComplete="new-password" type={v.secret ? 'password' : 'text'}
+          {v.perEnvironment ? <small>Each environment supplies a value</small> : designOnly && v.secret ? <small>Supply at deployment</small> : !v.grant && <input className="field" aria-label={'Variable value '+(i+1)} placeholder={v.secret ? 'Secret' : 'Value'} autoComplete="new-password" type={v.secret ? 'password' : 'text'}
             value={v.value} onChange={e => edit(i,{value:e.target.value})}/>}
-          <label className="pa-check"><input type="checkbox" checked={v.secret} onChange={e => edit(i,{secret:e.target.checked})}/>Secret</label>
+          <label className="pa-check"><input type="checkbox" checked={v.secret} onChange={e => edit(i,{secret:e.target.checked,perEnvironment:undefined})}/>Secret</label>
+          {!v.secret && <label className="pa-check"><input type="checkbox" checked={!!v.perEnvironment}
+            onChange={e => edit(i,{value:'',perEnvironment:e.target.checked || undefined})}/>Set per environment</label>}
           <button type="button" className="pc-text" onClick={() => change({variables:draft.variables.filter((_,idx) => i !== idx)})}>Remove variable</button>
         </div>)}
         {connect && <button type="button" className="secondary" onClick={connect}>Connect to a service</button>}

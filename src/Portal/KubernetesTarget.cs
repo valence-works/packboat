@@ -60,8 +60,9 @@ internal sealed class KubernetesTarget(LocalBerthClient runner, OciRegistry regi
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; }
     }
 
-    public async Task<IResult> ReviewDefinitionAsync(Guid org, SavedDefinition saved, DeploymentInputs input, HttpContext http, CancellationToken ct)
+    public async Task<IResult> ReviewDefinitionAsync(Guid org, DeployableDefinition version, DeploymentInputs input, HttpContext http, CancellationToken ct)
     {
+        var saved = version.Saved;
         if (await CheckAsync(org, ct) is not { } check)
             return Results.BadRequest(new { error = Offline });
         if (check.Blocker is { } reason) return Results.Conflict(new { error = reason });

@@ -4,7 +4,7 @@ import { EntityIcon, Panel } from '../design/Primitives'
 import type { ContainerService, RuntimeSources } from './registryImage'
 import { address, blank, compositionSize, connections, imageInput, message, post, type Application, type Client, type Draft,
   type DatabaseGrant, type Edge, type Observation, type Member, type SecretOption, type Receipt, type Review, type Target } from './application'
-import { assignments, describe, restore, versionPath, type SavedDefinition } from './definitions'
+import { assignments, describe, restore, valuesRoute, versionPath, type SavedDefinition } from './definitions'
 import { AssignResource, ResourcePicker } from './ResourcePicker'
 import { ServiceEditor } from './ServiceEditor'
 import { ImageCatalog, Shelf, type Catalog } from './ImageCatalog'
@@ -53,7 +53,7 @@ export function MemberFacts({member}: {member:Member}) {
   </div>
 }
 
-export function ReviewPlan({app, target, readiness}: {app: Application; target:string; readiness?:Review['readiness']}) {
+export function ReviewPlan({app, target, readiness, settings}: {app: Application; target:string; readiness?:Review['readiness']; settings?:Review['settings']}) {
   const cluster = !!app.members[0]?.networkName
   const retained = app.members.flatMap(m=>m.databaseGrant ? [m.databaseGrant.host] : [])
   return <div className="pc-fields">
@@ -83,6 +83,10 @@ export function ReviewPlan({app, target, readiness}: {app: Application; target:s
       {readiness?.images.filter(i=>i.service===member.service).map(i=><details key={i.service}>
         <summary>Image pull · {i.access}</summary><code>{i.image}</code>
       </details>)}
+      {!!settings?.some(s=>s.service===member.service) && <dl className="pa-resolved" aria-label={member.service+' settings'}>
+        {settings.filter(s=>s.service===member.service).map(s=><div key={s.name}><dt>{s.name}</dt>
+          <dd>{s.value || 'Empty text'} <small>{s.fromEnvironment ? app.environment?.name+' v'+app.settingsVersion : 'Default'}</small></dd></div>)}
+      </dl>}
       {app.secretLinks?.filter(l=>l.service===member.service).map(l=>
         <small key={l.variable}>{l.variable} · {l.pinned?'Pin':'Follow'} · {l.sourceName} v{l.version}</small>)}
       {connections(app).filter(e => e.consumer === member.service).map(e => <code className="pc-binding" key={e.variable}>
@@ -320,6 +324,11 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
         select(receipt.application.id)
         return
       }
+      const open = !saved && services.find(d=>d.variables.some(v=>v.perEnvironment))
+      if (open) {
+        choose(open.key)
+        throw Error('Save a version first. '+open.service+' has a setting that each environment supplies.')
+      }
       const unresolved = needs.find(pending)
       if (unresolved) {
         setCanvas(true);choose(needKey(unresolved))
@@ -370,7 +379,7 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
     {review && <button className="secondary" type="button" disabled={busy} onClick={() => {setReview(undefined);setError('')}}>{deploymentOnly?'Back to inputs':'Back to editing'}</button>}
     <button className="secondary" type="button" disabled={busy} onClick={cancel}>Cancel</button>
   </div>
-  if (review) return <Panel className="pc-review"><ReviewPlan app={review.application} target={review.target ?? sources.target} readiness={review.readiness}/>
+  if (review) return <Panel className="pc-review"><ReviewPlan app={review.application} target={review.target ?? sources.target} readiness={review.readiness} settings={review.settings}/>
     {error && <p role="alert" className="notice">{error}</p>}{actions}</Panel>
   if (!sources.sources.length) return <Panel title="No authorized image sources"><p>Connect an image registry for this workspace.</p><button className="secondary" onClick={cancel}>Back</button></Panel>
   const targetFields = <>
@@ -425,6 +434,7 @@ export function ApplicationComposer({client, gallery, openResource, deploymentOn
           <div><h2>{saved.definition.name}</h2><small>Saved version {saved.reference.version}</small></div>
         </div>
         <div>{compositionSize(services)} · {pairs} connection{pairs===1?'':'s'}</div>
+        {services.some(d=>d.variables.some(v=>!v.secret)) && <button type="button" className="pc-text" onClick={()=>select(valuesRoute(saved.reference.id))}>Environment values</button>}
         <details><summary>Services and images</summary>
           {saved.definition.services.map(s=><div className="pa-pinned" key={s.name}><strong>{s.name}</strong>
             <code>{s.image.registry}/{s.image.repository}@{s.image.digest}</code></div>)}

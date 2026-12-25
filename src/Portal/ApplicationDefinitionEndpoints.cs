@@ -32,6 +32,8 @@ internal static partial class OciRuntimeEndpoints
         library.MapGet("/{id:guid}/{version:int}", async (Guid org, Guid id, int version, PortalDb db, CancellationToken ct) =>
             await LoadDefinition(org, id, version, db, ct) is { } saved ? Results.Ok(saved) : Results.NotFound());
         library.MapPost("/", SaveVersionAsync);
+        library.MapGet("/{id:guid}/settings", ReadSettingsAsync);
+        library.MapPost("/{id:guid}/settings/{environment:guid}", SaveSettingsAsync);
         // Reading a declaration does not authorize an image, a placement or a connection.
         applications.MapPost("/requirements", async (Guid org, HttpContext http, InspectRequirements input,
             LocalBerthClient runner, IConfiguration config, PortalDb db, CancellationToken ct) =>
@@ -65,8 +67,16 @@ internal static partial class OciRuntimeEndpoints
             DeploymentInputs input, PortalDb db, HttpContext http, CancellationToken ct) =>
         {
             if (await LoadDefinition(org, id, version, db, ct) is not { } saved) return Results.NotFound();
+            // The target has already checked this environment. Without one, only the defaults apply.
+            LoadedSettings? settings = null;
+            if (Guid.TryParse(http.Request.Query["environmentId"], out var environment))
+                settings = await LoadSettings(org, id, environment, null, db, ct);
+            var resolved = (settings?.Settings ?? ApplicationSettings.Empty).Resolve(saved.Definition);
+            if (resolved.Missing.Length > 0)
+                return Results.BadRequest(new { error = $"This destination needs a value for {string.Join(", ", resolved.Missing)}. Add it under Environment values, or choose another environment." });
             var target = (IApplicationTarget)http.Items[typeof(IApplicationTarget)]!;
-            return await target.ReviewDefinitionAsync(org, saved, input, http, ct);
+            return await target.ReviewDefinitionAsync(org,
+                new(saved with { Definition = resolved.Definition }, resolved.Values, settings?.Version), input, http, ct);
         }).WithMetadata(new SupportsEnvironment());
     }
 

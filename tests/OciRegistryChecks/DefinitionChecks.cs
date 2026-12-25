@@ -58,6 +58,46 @@ internal static class DefinitionChecks
         Check(!(grant with { Binding = new("OTHER_", "notes") }).Matches(saved));
         Check(!(grant with { Binding = new("MONGO_", "private") }).Matches(saved));
         Check(!grant.Matches(saved with { Definition = definition with { Connections = [edge, edge with { Consumer = "another" }] } }));
+        RunSettings();
         Console.WriteLine("Application definitions, pinned images, named secrets, storage, Docker assignments and scoped Kubernetes grants passed.");
+    }
+
+    private static void RunSettings()
+    {
+        static void Check(bool success)
+        {
+            if (!success) throw new InvalidOperationException("Environment values departed from the reviewed contract.");
+        }
+        var image = new ImageIdentity("docker.io", "team/api", "sha256:" + new string('c', 64));
+        var definition = new ApplicationDefinition("Shop", [new("api", image,
+            [new("CURRENCY", false, "EUR"), new("MERCHANT", false), new("NOTE", false, ""), new("API_KEY", true)])], [], []);
+        Check(definition.Validate() is null);
+        Check(!PortalJson.Encode(PortalJson.Decode<ApplicationDefinition>(PortalJson.Encode(definition))).Contains("\"MERCHANT\",\"secret\":false,\"value\":\"\""));
+        static ApplicationSettings Values(params (string Name, string Value)[] rows) => new([.. rows.Select(r => new SettingValue("api", r.Name, r.Value))]);
+        string? Validate(ApplicationSettings next, ApplicationSettings? previous = null) => next.Validate(definition, previous ?? ApplicationSettings.Empty);
+
+        // Without a value the environment is incomplete. Nothing falls back silently.
+        var defaults = ApplicationSettings.Empty.Resolve(definition);
+        Check(defaults.Missing is ["api · MERCHANT"] && defaults.Values.All(v => !v.FromEnvironment));
+        var production = Values(("MERCHANT", "live-9002"), ("CURRENCY", ""));
+        Check(Validate(production) is null);
+        var resolved = production.Resolve(definition);
+        Check(resolved.Missing.Length == 0 && resolved.Definition.Validate() is null);
+        Check(resolved.Definition.Services[0].Settings.Select(s => s.Value).SequenceEqual(["", "live-9002", "", null]));
+        Check(resolved.Values.Single(v => v.Name == "NOTE") is { FromEnvironment: false } && resolved.Values.Single(v => v.Name == "CURRENCY").FromEnvironment);
+        Check(resolved.Values.All(v => v.Name != "API_KEY"));
+
+        Check(Validate(Values(("MERCHAND", "typo"))) is not null);
+        Check(Validate(Values(("API_KEY", "leak"))) is not null);
+        Check(Validate(Values(("MERCHANT", "a"), ("MERCHANT", "b"))) is not null);
+        Check(Validate(Values(("MERCHANT", "two\nlines"))) is not null);
+        Check(Validate(Values(("MERCHANT", new string('x', 2049)))) is not null);
+        Check(new ApplicationSettings([new("web", "MERCHANT", "x")]).Validate(definition, ApplicationSettings.Empty) is not null);
+        Check(new ApplicationSettings([null!]).Validate(definition, ApplicationSettings.Empty) is not null);
+        // An older application version may still need a name that the newest one dropped.
+        var old = Values(("REGION", "eu"));
+        Check(Validate(old, old) is null && Validate(Values(("REGION", "us")), old) is not null);
+        Check(old.Resolve(definition).Values.All(v => v.Name != "REGION"));
+        Console.WriteLine("Environment values keep to the names of the application and report what is missing.");
     }
 }
