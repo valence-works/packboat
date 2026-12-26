@@ -77,7 +77,8 @@ using var hangup = PosixSignalRegistration.Create(PosixSignal.SIGHUP, signal =>
     closed.Cancel();
 });
 try { return await root.Parse(args).InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false, ProcessTerminationTimeout = TimeSpan.FromMinutes(10) }, closed.Token); }
-catch (CommandException error)
+// A full disk also ends in a message, not in a stack trace.
+catch (Exception error) when (error is CommandException or IOException or UnauthorizedAccessException)
 {
     await Console.Error.WriteLineAsync(error.Message);
     return 1;
