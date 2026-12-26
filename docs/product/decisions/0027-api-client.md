@@ -7,7 +7,8 @@
 - **One request plans, builds and publishes.** In the portal those are three steps with a person in between. A program has nobody to ask, and an image that isn't published is of no use to it.
 - **A build starts from the newest published image**, not from the newest plan. Somebody who tries another version in the portal doesn't change what a pipeline builds.
 - **Other packages that change don't stop a build.** The answer lists them, and the program decides. An automatic build in the portal still stops for a person, because there nobody asked for it.
-- **The portal carries a build from step to step, from the database.** So it goes on after a restart, and a key that is revoked halfway doesn't leave half a build.
+- **The portal carries a build from step to step, from the database.** So it goes on after a restart, and a key that is revoked halfway doesn't leave half a build. The worker hands a step to the runner again when that failed at first or when the runner lost it.
+- **After two hours a build is given up, and its step too.** Nobody watches a pipeline, and one build that waits forever would block all later ones.
 - **One build at a time per project, by an index in the database.** Two pipelines at once would otherwise both start from the same image, and the last one would undo the first.
 - **The API is outside the CShells shell of the portal.** The shell has its own copy of every service, and work that was queued there never started.
 

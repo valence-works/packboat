@@ -70,7 +70,7 @@ What an environment fills in itself, such as values and copies, is at `/applicat
 
 ## Build an image
 
-These are under `/projects/webshop-api`. Make the project in the portal first, with its base image, registry and package feed.
+These are under `/projects/webshop-api`. Make the project in the portal first, with its base image, registry and package feed. To follow a build, a key also needs `projects:read`.
 
 | Address | What it does | Permission |
 | --- | --- | --- |
@@ -85,11 +85,12 @@ curl https://packboat.example.com/api/v1/projects/webshop-api/builds \
 ```
 
 - **Name only what changes.** The other packages stay as they are in the newest published image. Without `packages`, you build the same ones again on the newest base image.
-- **Packboat gets a version that it doesn't have from the feed of the project.** You only upload a package that isn't there.
+- **Packboat gets a version that it doesn't have from the feed of the project**, or else from the one that the previous version came from. You only upload a package that isn't there.
 - **A version never changes.** Another file with the same version is refused with `package-differs`.
 - **`otherChanges` lists what changed along**, because your packages need it. The build doesn't stop for that. Look at it before you deploy if you want to decide yourself.
-- **One build at a time per project.** Another one is refused with `busy`.
-- **It goes on when Packboat restarts**, and the image is published only after the test start that every build gets.
+- **One build at a time per project.** Another one is refused with `busy`. Somebody who changes the settings of the project in the meantime ends the build.
+- **It goes on when Packboat restarts.** Only a step that the build program was working on at that moment fails, and then you start again. After two hours, a build that is still not done ends.
+- **The image is published only after the test start** that every build gets.
 
 ## Deploy an application
 
@@ -126,10 +127,11 @@ dotnet add package ValenceWorks.Packboat.Client
 
 It works with .NET 10 and later, also in a trimmed app and in a [C# file without a project](../samples/github-pipeline/deploy.cs). [What it looks like](../src/Client/README.md).
 
-- **Every call gives a result**, with either the value or an `Error` with the same `code` as below. `Then` goes on after a success, `Match` handles both, and `OrThrow` is for a script that has to stop.
+- **Every call gives a result**, with either the value or an `Error` with a `code` as below. The client has a few of its own: `build-failed`, `deployment-failed`, `rollback-failed`, `removal-failed`, `changed-outside` and, for a package that isn't on your disk, `no-file`. `Then` goes on after a success, `Match` handles both, and `OrThrow` is for a script that has to stop.
 - **An exception means that something is broken:** Packboat can't be reached, it doesn't accept the key, or it has an error inside.
 - **`BuildAsync`, `DeployAsync`, `RollBackAsync` and `RemoveAsync` wait until the work is done.** They wait up to five minutes for a Packboat that restarts in between. The ones that begin with `Start` don't wait.
-- **It has the version number of Packboat.** Until 1.0, a new one can change what you call.
+- **It has the version number of Packboat.** Until 1.0, a new one can change what you call, so use the version that you installed.
+- **It never sends a change twice.** If your app does that for every request, turn it off for this client.
 
 ## Limit a key
 

@@ -7,10 +7,15 @@ public sealed class PackboatClient
 
     /// <param name="address">Where Packboat is, such as https://packboat.example.com.</param>
     /// <param name="key">A key, from sudo packboat key create or from <see cref="KeyCalls.CreateAsync"/>.</param>
-    public PackboatClient(string address, string key) : this(Prepare(new HttpClient(), new() { Address = address, Key = key })) { }
+    public PackboatClient(string address, string key) : this(Prepare(new HttpClient(Handler()), new() { Address = address, Key = key })) { }
 
-    /// <param name="http">Has the address of Packboat, and sends the key with every request.</param>
-    public PackboatClient(HttpClient http) : this(new Connection(http)) { }
+    /// <param name="http">Has the address of Packboat with a slash at the end, and sends the key with every request.</param>
+    public PackboatClient(HttpClient http) : this(new Connection(http))
+    {
+        Check(http.BaseAddress?.OriginalString);
+        // Without it, the last part of the address would be lost.
+        if (!http.BaseAddress!.AbsolutePath.EndsWith('/')) throw new ArgumentException($"The address {http.BaseAddress} has to end with a slash.");
+    }
 
     internal PackboatClient(Connection connection)
     {
@@ -35,8 +40,7 @@ public sealed class PackboatClient
 
     internal static HttpClient Prepare(HttpClient http, PackboatOptions options)
     {
-        if (!Uri.TryCreate(options.Address, UriKind.Absolute, out var address) || address.Scheme != Uri.UriSchemeHttps && !(address.Scheme == Uri.UriSchemeHttp && address.IsLoopback))
-            throw new ArgumentException($"“{options.Address}” isn't the address of a Packboat. It starts with https://, because the key goes along with every request.");
+        var address = Check(options.Address);
         if (string.IsNullOrWhiteSpace(options.Key)) throw new ArgumentException("Packboat needs a key. Make one with sudo packboat key create.");
         http.BaseAddress = new(address.AbsoluteUri.TrimEnd('/') + "/");
         // A build first gets its packages from their feed.
@@ -45,6 +49,13 @@ public sealed class PackboatClient
         http.DefaultRequestHeaders.UserAgent.Add(new("Packboat.Client", typeof(PackboatClient).Assembly.GetName().Version!.ToString(3)));
         return http;
     }
+
+    /// <summary>Doesn't follow another address, because a request can hold secrets.</summary>
+    internal static SocketsHttpHandler Handler() => new() { AllowAutoRedirect = false };
+
+    private static Uri Check(string? text) =>
+        Uri.TryCreate(text, UriKind.Absolute, out var address) && (address.Scheme == Uri.UriSchemeHttps || address.Scheme == Uri.UriSchemeHttp && address.IsLoopback) ? address
+            : throw new ArgumentException($"“{text}” isn't the address of a Packboat. It starts with https://, because the key goes along with every request.");
 }
 
 /// <summary>Where Packboat is, and how to get in.</summary>

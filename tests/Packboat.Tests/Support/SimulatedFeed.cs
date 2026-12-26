@@ -11,9 +11,24 @@ internal sealed class SimulatedFeed : HttpMessageHandler
     public const string Address = "https://feed.example/index.json";
     private readonly ConcurrentDictionary<string, byte[]> packages = new();
 
+    private readonly ConcurrentDictionary<string, Held> held = new();
+
     public bool Broken { get; set; }
 
-    public void Push(string id, string version, string content = "") => packages[$"/{id}/{version}/{id}.{version}.nupkg"] = Pack(id, version, content);
+    /// <summary>Keeps everybody waiting who asks for this package, until the result is disposed.</summary>
+    public Held Hold(string id, string version) => held[File(id, version)] = new();
+
+    internal sealed class Held : IDisposable
+    {
+        private readonly TaskCompletionSource reached = new(TaskCreationOptions.RunContinuationsAsynchronously), released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task Reached => reached.Task;
+        public void Dispose() => released.TrySetResult();
+        internal Task PassAsync(CancellationToken ct) { reached.TrySetResult(); return released.Task.WaitAsync(ct); }
+    }
+
+    public void Push(string id, string version, string content = "") => packages[File(id, version)] = Pack(id, version, content);
+
+    private static string File(string id, string version) => $"/{id}/{version}/{id}.{version}.nupkg";
 
     /// <param name="content">Makes this another archive with the same version.</param>
     public static byte[] Pack(string id, string version, string content = "")
@@ -27,13 +42,14 @@ internal sealed class SimulatedFeed : HttpMessageHandler
         return file.ToArray();
     }
 
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        if (Broken) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadGateway));
+        if (Broken) return new(HttpStatusCode.BadGateway);
         var path = request.RequestUri!.AbsolutePath;
+        if (held.TryGetValue(path, out var pause)) await pause.PassAsync(cancellationToken);
         var content = path == "/index.json"
             ? JsonSerializer.SerializeToUtf8Bytes(new { resources = new[] { new Dictionary<string, string> { ["@id"] = "https://feed.example/", ["@type"] = "PackageBaseAddress/3.0.0" } } })
             : packages.GetValueOrDefault(path);
-        return Task.FromResult(content is null ? new(HttpStatusCode.NotFound) : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(content) });
+        return content is null ? new(HttpStatusCode.NotFound) : new(HttpStatusCode.OK) { Content = new ByteArrayContent(content) };
     }
 }

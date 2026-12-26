@@ -117,7 +117,7 @@ public sealed class ClientTests(PortalHost portal) : ApiTests(portal)
         var id = Guid.NewGuid();
         var answers = new Queue<Func<HttpResponseMessage>>([
             () => Answer(Row(BuildStatus.Running), HttpStatusCode.Accepted), () => Answer(Row(BuildStatus.Running)), () => new(HttpStatusCode.BadGateway), () => throw new HttpRequestException("Refused."),
-            () => Answer(new Problem("Internal Server Error", 500, "Broken.", "internal-error"), HttpStatusCode.InternalServerError), () => Answer(Row(BuildStatus.Failed) with { Error = "It failed." }),
+            () => Answer(new Problem("Internal Server Error", 500, "Broken.", "internal-error"), HttpStatusCode.InternalServerError), () => Answer(Row(BuildStatus.Failed) with { Error = "It failed.", CompletedAt = Noon }),
             () => new(HttpStatusCode.OK) { Content = new StringContent(string.Join('\n', Enumerable.Range(1, 30)) + "\nNU1101: Unable to find package\n") }]);
         var packboat = Follow(new HttpClient(new RoutingHandler(_ => answers.Dequeue()())) { BaseAddress = new("https://packboat.example/") });
         var error = Assert.IsType<Failure<PublishedBuild>>(await packboat.Projects.BuildAsync("webshop-api", new() { ["Webshop.Api"] = "2.4.0" })).Error;
@@ -128,6 +128,54 @@ public sealed class ClientTests(PortalHost portal) : ApiTests(portal)
         Build Row(BuildStatus status) => new(id, status, BuildStep.Resolve, "pipeline (key)", Noon, null, [], [], null, null);
         static HttpResponseMessage Answer<T>(T body, HttpStatusCode status = HttpStatusCode.OK) =>
             new(status) { Content = JsonContent.Create(body, status == HttpStatusCode.InternalServerError ? new MediaTypeHeaderValue("application/problem+json") : null) };
+    }
+
+    [Fact]
+    public async Task Waiting_ends_at_a_word_from_a_newer_Packboat_and_survives_a_connection_that_hangs()
+    {
+        var id = Guid.NewGuid();
+        var looks = 0;
+        var http = new HttpClient(new HangingHandler(request => request.Method == HttpMethod.Post ? Json("running", null) : ++looks == 1 ? null : Json("cancelled", "2026-12-26T12:00:00Z"))) { BaseAddress = new("https://packboat.example/") };
+        var packboat = new PackboatClient(new Connection(http) { Pause = TimeSpan.Zero, LookTime = TimeSpan.FromMilliseconds(50) });
+        var change = await packboat.Applications.RemoveAsync("shop", "demo");
+        Assert.Equal(("removal-failed", 2), (Assert.IsType<Failure<DeploymentChange>>(change).Error.Code, looks));
+
+        HttpResponseMessage Json(string status, string? completed) => new(HttpStatusCode.OK)
+        {
+            Content = JsonContent.Create(new { id, kind = "remove", status, requestedBy = "pipeline (key)", requestedAt = "2026-12-26T11:00:00Z", completedAt = completed, services = Array.Empty<object>(), changedOutside = Array.Empty<string>() })
+        };
+    }
+
+    [Fact]
+    public async Task Waiting_stops_when_you_cancel_or_when_nothing_answers_any_more()
+    {
+        var http = new HttpClient(new HangingHandler(request => request.Method == HttpMethod.Post ? new(HttpStatusCode.Accepted) { Content = JsonContent.Create(new Build(Guid.NewGuid(), BuildStatus.Running, BuildStep.Resolve, "", Noon, null, [], [], null, null)) } : null)) { BaseAddress = new("https://packboat.example/") };
+        var impatient = new PackboatClient(new Connection(http) { Pause = TimeSpan.Zero, LookTime = TimeSpan.FromMilliseconds(20), Patience = TimeSpan.FromMilliseconds(100) });
+        Assert.Contains("doesn't answer any more", (await Assert.ThrowsAsync<HttpRequestException>(() => impatient.Projects.BuildAsync("webshop-api"))).Message);
+        using var cancel = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Follow(http).Projects.BuildAsync("webshop-api", ct: cancel.Token));
+        // A timeout isn't something that the caller cancelled.
+        http = new HttpClient(new HangingHandler(_ => null)) { BaseAddress = new("https://packboat.example/"), Timeout = TimeSpan.FromMilliseconds(20) };
+        await Assert.ThrowsAsync<HttpRequestException>(() => new PackboatClient(http).Projects.ListAsync());
+    }
+
+    [Fact]
+    public async Task An_answer_from_something_else_is_an_exception_and_secrets_stay_out_of_text()
+    {
+        var page = new PackboatClient(new HttpClient(new RoutingHandler(_ => new(HttpStatusCode.OK) { Content = new StringContent("<html>", new MediaTypeHeaderValue("text/html")) })) { BaseAddress = new("https://packboat.example/") });
+        Assert.Contains("isn't from Packboat's API", (await Assert.ThrowsAsync<HttpRequestException>(() => page.Projects.ListAsync())).Message);
+        var moved = new HttpResponseMessage(HttpStatusCode.PermanentRedirect) { Headers = { Location = new("https://other.example/") } };
+        var elsewhere = new PackboatClient(new HttpClient(new RoutingHandler(_ => moved)) { BaseAddress = new("https://packboat.example/") });
+        Assert.Contains("points to https://other.example/", (await Assert.ThrowsAsync<HttpRequestException>(() => elsewhere.Projects.ListAsync())).Message);
+        Assert.False(PackboatClient.Handler().AllowAutoRedirect);
+        Assert.Equal("no-file", await page.Projects.UploadPackageAsync("webshop-api", "nothing.nupkg").Match(_ => "", error => error.Code));
+
+        var made = new Success<CreatedKey>(new(new("pipeline", "packboat_AAAAAAAA", [], null, null, "the server", Noon, Noon, null), "packboat_hidden"));
+        Assert.DoesNotContain("hidden", made.ToString());
+        var seen = "";
+        made.Match(key => seen = key.Secret, _ => Assert.Fail());
+        Assert.Equal("packboat_hidden", seen);
+        Assert.Equal("look-first", await Task.FromResult<Result<CreatedKey>>(made).Then(_ => Result.Fail<Build>("look-first", "Look.")).Match(_ => "", error => error.Code));
     }
 
     [Fact]
@@ -149,7 +197,10 @@ public sealed class ClientTests(PortalHost portal) : ApiTests(portal)
             .Select(method => method.ReturnType.GetGenericArguments()[0].GetGenericArguments()[0])
             .Except([typeof(string), typeof(Nothing), typeof(PublishedBuild)]).ToArray();
         Assert.True(answers.Length > 10);
-        Assert.All(answers, type => Assert.NotNull(JsonTypes.Default.GetTypeInfo(type)));
+        // The portal refuses unknown fields in what programs send.
+        var requests = typeof(PackboatClient).Assembly.GetTypes().Where(type => type.IsDefined(typeof(System.Text.Json.Serialization.JsonUnmappedMemberHandlingAttribute), false)).ToArray();
+        Assert.True(requests.Length > 5);
+        Assert.All([.. answers, .. requests], type => Assert.NotNull(JsonTypes.Default.GetTypeInfo(type)));
     }
 
     [Fact]
@@ -158,6 +209,7 @@ public sealed class ClientTests(PortalHost portal) : ApiTests(portal)
         Assert.NotNull(Create("https://packboat.example.com"));
         Assert.NotNull(Create("http://localhost:5000"));
         foreach (var wrong in new[] { "http://packboat.example.com", "packboat.example.com", "" }) Assert.Throws<ArgumentException>(() => Create(wrong));
+        foreach (var wrong in new[] { "http://packboat.example.com/", "https://example.com/packboat" }) Assert.Throws<ArgumentException>(() => new PackboatClient(new HttpClient { BaseAddress = new(wrong) }));
 
         static PackboatClient Create(string address)
         {
@@ -185,6 +237,17 @@ public sealed class ClientTests(PortalHost portal) : ApiTests(portal)
             if (changed == 1) return;
             Assert.True(attempt < 100, "The change never started.");
             await Task.Delay(50, Stop);
+        }
+    }
+
+    /// <summary>Never answers when there is no answer.</summary>
+    private sealed class HangingHandler(Func<HttpRequestMessage, HttpResponseMessage?> route) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (route(request) is { } answer) return answer;
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new InvalidOperationException();
         }
     }
 }

@@ -17,17 +17,18 @@ public sealed class ProjectCalls
     /// <param name="ct">Stops the call.</param>
     public async Task<Result<ProjectPackage>> UploadPackageAsync(string project, string file, CancellationToken ct = default)
     {
+        if (!File.Exists(file)) return new Failure<ProjectPackage>(new("no-file", $"There is no file {file}."));
         using var content = new ByteArrayContent(await File.ReadAllBytesAsync(file, ct).ConfigureAwait(false));
         content.Headers.ContentType = new("application/octet-stream");
         return await connection.SendAsync<ProjectPackage>(HttpMethod.Post, Address(project) + "/packages", content, ct).ConfigureAwait(false);
     }
 
-    /// <summary>Builds an image with other versions of packages, publishes it, and waits until that is done.</summary>
+    /// <summary>Builds an image with other versions of packages, publishes it, and waits until that is done. The key also needs projects:read, to follow it.</summary>
     /// <param name="project">The short name of the project.</param>
     /// <param name="packages">Versions by package ID. Other packages stay as they are in the newest published image. Without any, the same packages are built again, on the newest base image.</param>
     /// <param name="ct">Stops waiting. The build goes on.</param>
     public Task<Result<PublishedBuild>> BuildAsync(string project, Dictionary<string, string>? packages = null, CancellationToken ct = default) => StartBuildAsync(project, packages, ct)
-        .Then(started => connection.FollowAsync<Build>($"{Address(project)}/builds/{started.Id}", row => row.Status is BuildStatus.Running or BuildStatus.Unknown, ct))
+        .Then(started => connection.FollowAsync<Build>($"{Address(project)}/builds/{started.Id}", row => row.CompletedAt is null, ct))
         .Then(async build => build is { Status: BuildStatus.Succeeded, Image: { } image } ? new Success<PublishedBuild>(new(build.Id, image, build.Packages, build.OtherChanges))
             : (Result<PublishedBuild>)new Failure<PublishedBuild>(new("build-failed", $"{build.Error}{await EndOfLogAsync(project, build.Id, ct).ConfigureAwait(false)}")));
 

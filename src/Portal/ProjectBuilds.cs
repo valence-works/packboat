@@ -9,6 +9,8 @@ namespace Nuplane.Portal;
 internal sealed class ProjectBuilds(PortalDb db, ArtifactStore artifacts, ConfiguredFeed feed, IConfiguration config, IDbContextOutbox outbox)
 {
     private const int MaxPackages = 32;
+    // A step can wait for a server that restarts or a registry that doesn't answer. After this, the project is free for the next build.
+    private static readonly TimeSpan Patience = TimeSpan.FromHours(2);
 
     /// <summary>What the next image starts from.</summary>
     private sealed record Baseline(Guid PlanId, DateTime PlannedUtc, OperationInput Input);
@@ -34,7 +36,7 @@ internal sealed class ProjectBuilds(PortalDb db, ArtifactStore artifacts, Config
         if (ids.Length == 0) return (null, Refusal.Conflict("no-packages", "This project has no packages yet. Name at least one with its version."));
         if (ids.Length > MaxPackages) return (null, Refusal.Invalid("too-many-packages", $"An image can have up to {MaxPackages} packages of its own."));
 
-        var feeds = await db.Resources.AsNoTracking().Where(row => row.OrganizationId == organization && row.Kind == ResourceKind.Feed).ToListAsync(ct);
+        var feeds = await db.Resources.AsNoTracking().Where(row => row.OrganizationId == organization && row.Kind == ResourceKind.Feed).OrderBy(row => row.NameKey).ToListAsync(ct);
         var packages = new List<PackageVersion>();
         foreach (var package in ids)
         {
@@ -44,6 +46,9 @@ internal sealed class ProjectBuilds(PortalDb db, ArtifactStore artifacts, Config
             if (found is null) return (null, refusal);
             packages.Add(found);
         }
+
+        // Getting packages can take minutes, and this image has to replace the newest one.
+        if ((await BaselineAsync(project, ct))?.PlanId != baseline?.PlanId) return (null, Refusal.Conflict(AzureDeployments.Busy, "Another image of this project was published at the same moment. Try again."));
 
         var settings = baseline is null ? project.ShellSettings : ProfileEndpoints.SettingsOf(baseline.Input, project);
         using (var parsed = JsonDocument.Parse(settings))
@@ -60,14 +65,15 @@ internal sealed class ProjectBuilds(PortalDb db, ArtifactStore artifacts, Config
         };
         db.ProjectBuilds.Add(build);
         // The portal then shows this build. It keeps showing a review that somebody started after the newest image, so that nobody loses their work.
-        var shown = project.ProfilePlanId;
         if (await IsSeenAsync(project, baseline, ct)) project.ProfilePlanId = input.OperationId;
+        // Refuse when somebody changed the settings since they were read.
+        db.Entry(project).Property(row => row.Revision).IsModified = true;
         try { await BuildEndpoints.QueueAsync(input, db, outbox, ct); }
-        catch (DbUpdateException)
+        catch (DbUpdateException error)
         {
             db.ChangeTracker.Clear();
             if (await IsBuildingAsync(organization, id, ct)) return (null, Busy);
-            if (await db.Projects.AnyAsync(row => row.OrganizationId == organization && row.Id == id && row.Revision == input.ProjectRevision && row.ProfilePlanId == shown, ct)) throw;
+            if (error is not DbUpdateConcurrencyException) throw;
             return (null, Refusal.Conflict(AzureDeployments.Busy, "Somebody changed this project at the same moment. Try again."));
         }
         return (build, null);
@@ -93,7 +99,22 @@ internal sealed class ProjectBuilds(PortalDb db, ArtifactStore artifacts, Config
     private async Task<(PackageVersion? Package, Refusal? Refusal)> ObtainAsync(ImageProject project, (string Id, string Version) package, string? previousFeed, List<WorkspaceResource> feeds, CancellationToken ct)
     {
         if (await BuildEndpoints.FindVersionAsync(db, project, package.Id, package.Version, ct) is { } known) return (known, null);
-        var resource = feeds.Find(row => row.Address == previousFeed) ?? feeds.Find(row => row.Id == project.FeedId);
+        // The feed of the project, and else the one that the previous version came from.
+        var assigned = feeds.Find(row => row.Id == project.FeedId);
+        WorkspaceResource?[] candidates = assigned is null ? [feeds.Find(row => row.Address == previousFeed)] : [assigned, .. feeds.Where(row => row.Address == previousFeed && row.Address != assigned.Address).Take(1)];
+        (PackageVersion? Package, Refusal? Refusal)? first = null;
+        foreach (var candidate in candidates)
+        {
+            var answer = await FetchAsync(project, package, candidate, ct);
+            if (answer.Package is not null) return answer;
+            // The feed of the project is the one that somebody expects to have it.
+            first ??= answer;
+        }
+        return first!.Value;
+    }
+
+    private async Task<(PackageVersion? Package, Refusal? Refusal)> FetchAsync(ImageProject project, (string Id, string Version) package, WorkspaceResource? resource, CancellationToken ct)
+    {
         if (BuildEndpoints.FeedAddress(project, resource, feed) is not { } source)
             return (null, Refusal.Conflict("unknown-package", $"The project doesn't have {package.Id} {package.Version}, and no package feed to get it from. Upload it first."));
         var (found, refusal) = await BuildEndpoints.FetchAsync(project, package, resource, source, db, artifacts, feed, ct);
@@ -117,15 +138,33 @@ internal sealed class ProjectBuilds(PortalDb db, ArtifactStore artifacts, Config
     {
         var step = await db.Operations.AsNoTracking().SingleAsync(row => row.OrganizationId == build.OrganizationId && row.ProjectId == build.ProjectId && row.Id == build.OperationId, ct);
         var result = step is { Status: OperationStatus.Succeeded, ResultJson: { } json } ? PortalJson.Decode<OperationResult>(json) : null;
-        if (result is null && step.Status is not OperationStatus.Failed) return;
+        if (result is null && step.Status is not OperationStatus.Failed)
+        {
+            if (DateTime.UtcNow - build.RequestedUtc < Patience) return;
+            var late = $"This took more than {Patience.TotalHours:0} hours. Check on the server whether everything works, with sudo packboat status, and start again.";
+            // Otherwise this step could still publish its image later, over a newer one.
+            var stopped = await db.Operations.Where(row => row.OrganizationId == step.OrganizationId && row.ProjectId == step.ProjectId && row.Id == step.Id && row.Status == step.Status)
+                .ExecuteUpdateAsync(set => set.SetProperty(row => row.Status, OperationStatus.Failed).SetProperty(row => row.CompletedUtc, DateTime.UtcNow).SetProperty(row => row.Error, late), ct);
+            if (stopped == 1) await EndAsync(build, DateTime.UtcNow, null, late, ct);
+            return;
+        }
 
         if (result is null || step.Kind == OperationKind.Publish)
         {
-            (build.CompletedUtc, build.Image, build.Error) = (step.CompletedUtc ?? DateTime.UtcNow, result?.Image, result is null ? step.Error ?? "The build failed. Its log says why." : null);
-            await db.SaveChangesAsync(ct);
+            await EndAsync(build, step.CompletedUtc ?? DateTime.UtcNow, result?.Image, result is null ? step.Error ?? "The build failed. Its log says why." : null, ct);
             return;
         }
-        if (step.Kind == OperationKind.Plan) build.OtherChanges = PortalJson.Encode(await CompareAsync(build, PortalJson.Decode<OperationInput>(step.InputJson), result, ct));
+        if (step.Kind == OperationKind.Plan)
+        {
+            var planned = PortalJson.Decode<OperationInput>(step.InputJson);
+            // The portal asks for a new review in that case.
+            if (!await db.Projects.AnyAsync(row => row.OrganizationId == build.OrganizationId && row.Id == build.ProjectId && row.Revision == planned.ProjectRevision, ct))
+            {
+                await EndAsync(build, DateTime.UtcNow, null, "Somebody changed the settings of the project during this build. Start it again.", ct);
+                return;
+            }
+            build.OtherChanges = PortalJson.Encode(await CompareAsync(build, planned, result, ct));
+        }
         build.Step = step.Kind == OperationKind.Plan ? OperationKind.Build : OperationKind.Publish;
         // Somebody can be faster in the portal.
         if (await BuildEndpoints.FindChildAsync(db, build.OrganizationId, build.ProjectId, step.Id, build.Step, ct) is { } started)
@@ -137,6 +176,12 @@ internal sealed class ProjectBuilds(PortalDb db, ArtifactStore artifacts, Config
         var next = PortalJson.Decode<OperationInput>(step.InputJson) with { OperationId = Guid.NewGuid(), ParentId = step.Id, Kind = build.Step };
         build.OperationId = next.OperationId;
         await BuildEndpoints.QueueAsync(next, db, outbox, ct);
+    }
+
+    private Task EndAsync(ProjectBuild build, DateTime completed, string? image, string? error, CancellationToken ct)
+    {
+        (build.CompletedUtc, build.Image, build.Error) = (completed, image, error);
+        return db.SaveChangesAsync(ct);
     }
 
     private async Task<List<DependencyChange>> CompareAsync(ProjectBuild build, OperationInput input, OperationResult result, CancellationToken ct)
@@ -183,7 +228,8 @@ internal sealed class ProjectBuildService(IServiceScopeFactory scopes, ILogger<P
                 await scope.ServiceProvider.GetRequiredService<ProjectBuilds>().ContinueAsync(build, ct);
             }
             // Another portal was first, or somebody started this step at the same moment. The next look finds that.
-            catch (DbUpdateException) { }
+            catch (DbUpdateException error) when (error is DbUpdateConcurrencyException || error.InnerException is Microsoft.Data.SqlClient.SqlException { Number: 2601 or 2627 } or
+                Microsoft.Data.Sqlite.SqliteException { SqliteExtendedErrorCode: 1555 or 2067 }) { }
             catch (Exception error) when (!ct.IsCancellationRequested)
             {
                 logger.LogWarning(error, "Could not continue build {Build}. Trying again.", build.Id);

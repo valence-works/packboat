@@ -71,15 +71,15 @@ public sealed class ApplicationCalls
     public Task<Result<PlannedDeployment>> CheckAsync(string application, string environment, DeployApplication? options = null, CancellationToken ct = default) =>
         connection.SendAsync<PlannedDeployment>(HttpMethod.Post, Address(application, environment) + "/check", options ?? new(), ct);
 
-    /// <summary>Brings a version to an environment, and waits until it runs.</summary>
+    /// <summary>Brings a version to an environment, and waits until it runs. The key also needs applications:read, to follow it.</summary>
     /// <param name="application">The short name of the application.</param>
     /// <param name="environment">The short name of the environment.</param>
     /// <param name="options">The version, the secrets and more. Without them, the newest version goes.</param>
     /// <param name="ct">Stops waiting. The deployment goes on.</param>
     public Task<Result<Deployment>> DeployAsync(string application, string environment, DeployApplication? options = null, CancellationToken ct = default) =>
-        StartDeployAsync(application, environment, options, ct).Then(change => FollowAsync(application, environment, change, ct)).Then(_ => GetDeploymentAsync(application, environment, ct));
+        StartDeployAsync(application, environment, options, ct).Then(change => FollowAsync(application, environment, change, ct)).Then(_ => ArrivedAsync(application, environment, ct));
 
-    /// <summary>Brings the version that you just saved to an environment, and waits until it runs.</summary>
+    /// <summary>Brings the version that you just saved to an environment, and waits until it runs. The key also needs applications:read, to follow it.</summary>
     /// <param name="version">What <see cref="SaveAsync"/> or <see cref="UseImagesAsync"/> gave.</param>
     /// <param name="environment">The short name of the environment.</param>
     /// <param name="options">The secrets and more.</param>
@@ -97,7 +97,7 @@ public sealed class ApplicationCalls
     /// <param name="options">Send From with the change that you want to undo, and running this twice is safe.</param>
     /// <param name="ct">Stops waiting. The rollback goes on.</param>
     public Task<Result<Deployment>> RollBackAsync(string application, string environment, RollBackApplication? options = null, CancellationToken ct = default) =>
-        StartRollBackAsync(application, environment, options, ct).Then(change => FollowAsync(application, environment, change, ct)).Then(_ => GetDeploymentAsync(application, environment, ct));
+        StartRollBackAsync(application, environment, options, ct).Then(change => FollowAsync(application, environment, change, ct)).Then(_ => ArrivedAsync(application, environment, ct));
 
     /// <summary>Starts a rollback and doesn't wait. Follow it with <see cref="GetChangeAsync"/>.</summary>
     public Task<Result<DeploymentChange>> StartRollBackAsync(string application, string environment, RollBackApplication? options = null, CancellationToken ct = default) =>
@@ -115,8 +115,11 @@ public sealed class ApplicationCalls
     public Task<Result<DeploymentChange>> StartRemoveAsync(string application, string environment, RemoveApplication? options = null, CancellationToken ct = default) =>
         connection.SendAsync<DeploymentChange>(HttpMethod.Post, Address(application, environment) + "/remove", options ?? new(), ct);
 
+    // The deployment is done, so an unlucky moment here shouldn't make it look as if it failed.
+    private Task<Result<Deployment>> ArrivedAsync(string application, string environment, CancellationToken ct) => connection.FollowAsync<Deployment>(Address(application, environment), _ => false, ct);
+
     private Task<Result<DeploymentChange>> FollowAsync(string application, string environment, DeploymentChange change, CancellationToken ct) =>
-        connection.FollowAsync<DeploymentChange>($"{Address(application, environment)}/changes/{change.Id}", row => row.Status is ChangeStatus.Running or ChangeStatus.Unknown, ct)
+        connection.FollowAsync<DeploymentChange>($"{Address(application, environment)}/changes/{change.Id}", row => row.CompletedAt is null, ct)
             .Then(done => Task.FromResult<Result<DeploymentChange>>(done.Status == ChangeStatus.Succeeded ? new Success<DeploymentChange>(done) : new Failure<DeploymentChange>(Explain(done))));
 
     private static Error Explain(DeploymentChange change) => change.ChangedOutside.Length > 0

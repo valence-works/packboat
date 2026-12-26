@@ -16,6 +16,13 @@ public abstract record Result<T>
     /// <summary>Handles both outcomes.</summary>
     public TOut Match<TOut>(Func<T, TOut> success, Func<Error, TOut> failure) => this is Success<T> { Value: var value } ? success(value) : failure(((Failure<T>)this).Error);
 
+    /// <summary>Handles both outcomes, without a value for afterwards.</summary>
+    public void Match(Action<T> success, Action<Error> failure)
+    {
+        if (this is Success<T> { Value: var value }) success(value);
+        else failure(((Failure<T>)this).Error);
+    }
+
     /// <summary>Goes on with the next call, unless this one failed. Then the failure is the result of the whole chain.</summary>
     public Task<Result<TNext>> Then<TNext>(Func<T, Task<Result<TNext>>> next) => Match(next, error => Task.FromResult<Result<TNext>>(new Failure<TNext>(error)));
 
@@ -31,11 +38,24 @@ public sealed record Success<T>(T Value) : Result<T>;
 /// <param name="Error">The reason.</param>
 public sealed record Failure<T>(Error Error) : Result<T>;
 
+/// <summary>Ends a chain by yourself.</summary>
+public static class Result
+{
+    /// <summary>Stops a chain inside Then, such as when a person has to look first: return Result.Fail&lt;SavedApplication&gt;("look-first", "...").</summary>
+    /// <typeparam name="T">What the next call would have given.</typeparam>
+    /// <param name="code">What is wrong, for programs.</param>
+    /// <param name="message">What is wrong, for people.</param>
+    public static Task<Result<T>> Fail<T>(string code, string message) => Task.FromResult<Result<T>>(new Failure<T>(new(code, message)));
+}
+
 /// <summary>Makes chains of calls that you await once, at the end.</summary>
 public static class ResultTasks
 {
     /// <summary>Handles both outcomes.</summary>
     public static async Task<TOut> Match<T, TOut>(this Task<Result<T>> result, Func<T, TOut> success, Func<Error, TOut> failure) => (await result.ConfigureAwait(false)).Match(success, failure);
+
+    /// <summary>Handles both outcomes, without a value for afterwards.</summary>
+    public static async Task Match<T>(this Task<Result<T>> result, Action<T> success, Action<Error> failure) => (await result.ConfigureAwait(false)).Match(success, failure);
 
     /// <summary>Goes on with the next call, unless this one failed. Then the failure is the result of the whole chain.</summary>
     public static async Task<Result<TNext>> Then<T, TNext>(this Task<Result<T>> result, Func<T, Task<Result<TNext>>> next) => await (await result.ConfigureAwait(false)).Then(next).ConfigureAwait(false);

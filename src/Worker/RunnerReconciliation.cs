@@ -5,6 +5,9 @@ namespace Nuplane.Portal.Worker;
 
 public sealed class RunnerReconciliation(IServiceScopeFactory scopes, ILogger<RunnerReconciliation> logger) : BackgroundService
 {
+    // The queue normally hands an operation over at once. It gives up when the runner doesn't answer at that moment, such as after a restart of the server.
+    private static readonly TimeSpan Overdue = TimeSpan.FromSeconds(30);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
@@ -18,7 +21,7 @@ public sealed class RunnerReconciliation(IServiceScopeFactory scopes, ILogger<Ru
         }
     }
 
-    private async Task ReconcileAsync(CancellationToken ct)
+    internal async Task ReconcileAsync(CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PortalDb>();
@@ -31,8 +34,15 @@ public sealed class RunnerReconciliation(IServiceScopeFactory scopes, ILogger<Ru
         {
             RunnerReply reply;
             try { reply = await runner.GetAsync(job, ct); }
-            catch (Exception exception) when (exception is HttpRequestException or Azure.RequestFailedException ||
-                (exception is OperationCanceledException && !ct.IsCancellationRequested))
+            catch (HttpRequestException exception) when (exception.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                // It lost its files, so it gets the operation again.
+                logger.LogWarning("The runner doesn't know operation {OperationId} any more.", job.Id);
+                await db.Operations.Where(x => x.OrganizationId == job.OrganizationId && x.ProjectId == job.ProjectId && x.Id == job.Id && x.ExternalExecutionId == job.ExternalExecutionId && x.Status == job.Status)
+                    .ExecuteUpdateAsync(set => set.SetProperty(x => x.Status, OperationStatus.Queued).SetProperty(x => x.ExternalExecutionId, (string?)null).SetProperty(x => x.Stage, (ExecutionStage?)null), ct);
+                continue;
+            }
+            catch (Exception exception) when (IsUnavailable(exception, ct))
             {
                 logger.LogWarning(exception, "Runner unavailable for operation {OperationId}.", job.Id);
                 continue;
@@ -63,5 +73,19 @@ public sealed class RunnerReconciliation(IServiceScopeFactory scopes, ILogger<Ru
                 .SetProperty(x => x.ResultJson, result)
                 .SetProperty(x => x.Error, reply.Error), ct);
         }
+
+        var before = DateTime.UtcNow - Overdue;
+        foreach (var job in await db.Operations.AsNoTracking().Where(x => x.Status == OperationStatus.Queued && x.CreatedUtc < before).OrderBy(x => x.CreatedUtc).ToListAsync(ct))
+        {
+            // The runner recognizes an operation that it has already.
+            try { await DispatchOperationHandler.Handle(new(job.OrganizationId, job.ProjectId, job.Id), db, runner, scope.ServiceProvider.GetRequiredService<DispatchFailpoint>(), ct); }
+            catch (Exception exception) when (IsUnavailable(exception, ct))
+            {
+                logger.LogWarning(exception, "Runner unavailable for operation {OperationId}.", job.Id);
+            }
+        }
     }
+
+    private static bool IsUnavailable(Exception exception, CancellationToken ct) =>
+        exception is HttpRequestException or Azure.RequestFailedException || exception is OperationCanceledException && !ct.IsCancellationRequested;
 }

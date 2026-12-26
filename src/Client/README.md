@@ -33,6 +33,7 @@ return await packboat.Projects.BuildAsync("webshop-api", new() { ["Webshop.Api"]
 - **Every call gives a result.** `Then` goes on with the next call and skips the rest after a failure. `Match` makes you handle both outcomes.
 - **`OrThrow()` is for scripts.** C# doesn't warn when you ignore a result, so end every chain with `Match` or `OrThrow`.
 - **You get an exception when something is broken:** Packboat can't be reached, it doesn't accept the key, or it has an error inside.
+- **Until 1.0, use the version of your Packboat.** `sudo packboat status` shows it.
 - **`BuildAsync` and `DeployAsync` wait until the work is done.** `StartBuildAsync` and `StartDeployAsync` don't.
 
 In an app with dependency injection, add it like this and ask for a `PackboatClient`:
@@ -40,5 +41,7 @@ In an app with dependency injection, add it like this and ask for a `PackboatCli
 ```csharp
 builder.Services.AddPackboat(options => builder.Configuration.GetSection("Packboat").Bind(options)); // Address and Key
 ```
+
+If your app sends failed requests again by itself, such as with `AddStandardResilienceHandler`, turn that off for changes with `DisableForUnsafeHttpMethods()`. Otherwise it could deploy or roll back twice.
 
 [How to get a key](https://github.com/valence-works/packboat/blob/main/docs/public-api.md#get-a-key)

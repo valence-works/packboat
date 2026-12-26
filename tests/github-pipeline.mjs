@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { randomInt } from 'node:crypto'
-import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -29,8 +28,10 @@ export async function proveGitHubPipeline({ root, portalUrl, environment, organi
   const folder = await mkdtemp(join(tmpdir(), 'packboat-pipeline-'))
   try {
     await copyFile(resolve(root, 'samples/github-pipeline/deploy.cs'), join(folder, 'deploy.cs'))
-    // Exactly this version of the client, as a package. NuGet remembers a version that it saw, so every run has its own.
-    run(['dotnet', 'pack', 'src/Client', '-o', join(folder, 'packages'), `-p:Version=0.${Math.floor(Date.now() / 86400000)}.${randomInt(65000)}`, '--nologo'])
+    // The client from this repository, under the version that the example asks for. NuGet remembers packages, so this run has its own memory.
+    await writeFile(join(folder, 'Directory.Packages.props'), '<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup></Project>')
+    const version = /^#:package ValenceWorks\.Packboat\.Client@(\S+)$/m.exec(await readFile(join(folder, 'deploy.cs'), 'utf8'))[1]
+    run(['dotnet', 'pack', 'src/Client', '-o', join(folder, 'packages'), `-p:Version=${version}`, '--nologo'])
     await writeFile(join(folder, 'nuget.config'), `<configuration>
       <packageSources><clear /><add key="here" value="packages" /><add key="nuget.org" value="https://api.nuget.org/v3/index.json" /></packageSources>
       <packageSourceMapping>
@@ -39,8 +40,8 @@ export async function proveGitHubPipeline({ root, portalUrl, environment, organi
       </packageSourceMapping>
     </configuration>`)
     run(['dotnet', 'pack', 'src/HelloFeature', '-o', folder, `-p:PackageVersion=${packageVersion}`, '--nologo'])
-    const { status, stdout, stderr } = spawnSync('dotnet', ['run', 'deploy.cs', '--', `Acme.Hello.${packageVersion}.nupkg`], { cwd: folder, encoding: 'utf8',
-      env: { ...process.env, PACKBOAT_ADDRESS: portalUrl, PACKBOAT_KEY: key, PACKBOAT_PROJECT: name, PACKBOAT_APPLICATION: 'greeter', PACKBOAT_SERVICE: 'api', PACKBOAT_ENVIRONMENT: 'demo' } })
+    const { status, stdout, stderr } = spawnSync('dotnet', ['run', '--file', 'deploy.cs', '--', `Acme.Hello.${packageVersion}.nupkg`], { cwd: folder, encoding: 'utf8', timeout: 600_000,
+      env: { ...process.env, NUGET_PACKAGES: join(folder, 'cache'), PACKBOAT_ADDRESS: portalUrl, PACKBOAT_KEY: key, PACKBOAT_PROJECT: name, PACKBOAT_APPLICATION: 'greeter', PACKBOAT_SERVICE: 'api', PACKBOAT_ENVIRONMENT: 'demo' } })
     assert.match(stderr, /^unknown-environment: /m, stdout + stderr)
     assert.equal(status, 1)
     const image = /^Built (.+@sha256:[0-9a-f]{64})$/m.exec(stdout)?.[1]

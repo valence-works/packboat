@@ -84,7 +84,6 @@ public static partial class BuildEndpoints
         var resource = selected is null ? await AssignedFeedAsync(db, project, ct) : selected.Resource;
         var source = selected is not null ? resource?.Address ?? feed.IndexUrl : FeedAddress(project, resource, feed);
         if (source is null) return Results.NotFound();
-        if (source.Length > 512) return Results.StatusCode(503);
         return Identify(request.PackageId, request.Version) is { } identity
             ? Registered(await FetchAsync(project, identity, resource, source, db, artifacts, feed, ct))
             : Results.BadRequest(new { error = "Enter a valid NuGet package ID and exact version." });
@@ -103,6 +102,7 @@ public static partial class BuildEndpoints
     internal static async Task<(PackageVersion? Package, Refusal? Refusal)> FetchAsync(ImageProject project, (string Id, string Version) package, WorkspaceResource? resource, string source,
         PortalDb db, ArtifactStore artifacts, ConfiguredFeed feed, CancellationToken ct)
     {
+        if (source.Length > 512) return (null, new(StatusCodes.Status503ServiceUnavailable, "feed-unreachable", "The address of the package feed is too long."));
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(45));
         try

@@ -1,9 +1,12 @@
 #!/usr/bin/env dotnet
-#:package ValenceWorks.Packboat.Client@0.*
+// Take the version of your Packboat, which sudo packboat status shows.
+#:package ValenceWorks.Packboat.Client@0.2.0
+// This file has its own version, also in a repository that keeps them all in Directory.Packages.props.
+#:property ManagePackageVersionsCentrally=false
 
 using Packboat.Client;
 
-// Puts one package into a new image, and deploys the application with it: dotnet run deploy.cs -- artifacts/Webshop.Api.2.4.0.nupkg
+// Puts one package into a new image, and deploys the application with it: dotnet run --file deploy.cs -- artifacts/Webshop.Api.2.4.0.nupkg
 var package = args.Single();
 var project = Setting("PACKBOAT_PROJECT");
 var application = Setting("PACKBOAT_APPLICATION");
@@ -16,7 +19,7 @@ return await packboat.Projects.UploadPackageAsync(project, package)
     .Then(build =>
     {
         Console.WriteLine($"Built {build.Image}");
-        // Packages that changed along with yours. Return a Failure here if you want a person to look at them first.
+        // Packages that changed along with yours. If a person has to look at them first: return Result.Fail<SavedApplication>("look-first", "...");
         foreach (var other in build.OtherChanges) Console.WriteLine($"  {other.Id}: {other.From ?? "new"} to {other.To ?? "gone"}");
         return packboat.Applications.UseImagesAsync(application, new() { [service] = build.Image });
     })

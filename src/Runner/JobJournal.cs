@@ -102,7 +102,7 @@ public sealed class JobExecutor(JobJournal journal, ImageOperations operations, 
                 PortalJson.Encode(DateTime.UtcNow), stoppingToken))
         {
             await journal.FinishAsync(directory, new RunnerReply(execution, "Failed",
-                Error: "The runner restarted during this operation. Request a new plan and attempt."), stoppingToken);
+                Error: "The runner restarted during this step, so it is incomplete. Start again."), stoppingToken);
             return;
         }
 

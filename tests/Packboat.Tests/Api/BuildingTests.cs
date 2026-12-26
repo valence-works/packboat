@@ -92,6 +92,57 @@ public sealed class BuildingTests(PortalHost portal) : ApiTests(portal)
     }
 
     [Fact]
+    public async Task A_build_ends_when_the_project_changes_or_when_nothing_happens_for_hours()
+    {
+        using var http = await PipelineAsync();
+        Portal.Packages.Push("webshop.api", "1.0.0");
+        var changed = await StartAsync(http, new() { ["Webshop.Api"] = "1.0.0" });
+        await InDatabaseAsync(db => db.Projects.Where(row => row.Id == project).ExecuteUpdateAsync(set => set.SetProperty(row => row.Revision, row => row.Revision + 1), Stop));
+        await ResolveAsync(changed.Id, ("webshop.api", "1.0.0"));
+        Assert.Contains("changed the settings", (await DoneAsync(http, changed.Id)).Error);
+
+        // Its step can't publish anything later either.
+        var stuck = await StartAsync(http, new() { ["Webshop.Api"] = "1.0.0" });
+        await InDatabaseAsync(db => db.ProjectBuilds.Where(row => row.Id == stuck.Id).ExecuteUpdateAsync(set => set.SetProperty(row => row.RequestedUtc, DateTime.UtcNow.AddHours(-3)), Stop));
+        Assert.Contains("more than 2 hours", (await DoneAsync(http, stuck.Id)).Error);
+        Assert.Equal(OperationStatus.Failed, (await OperationAsync(stuck.Id)).Status);
+        await StartAsync(http, new() { ["Webshop.Api"] = "1.0.0" });
+    }
+
+    [Fact]
+    public async Task A_new_version_comes_from_the_feed_that_the_project_uses_now()
+    {
+        using var http = await PipelineAsync();
+        Portal.Packages.Push("webshop.api", "1.0.0");
+        await FinishAsync(http, new() { ["Webshop.Api"] = "1.0.0" }, "1", ("webshop.api", "1.0.0"));
+        // The version before came from another feed, which has nothing new.
+        const string old = "https://old.example/index.json";
+        await Portal.SaveAsync(new WorkspaceResource { OrganizationId = Acme.Id, Id = Guid.NewGuid(), Kind = ResourceKind.Feed, Name = "A retired feed", NameKey = "A RETIRED FEED", Address = old });
+        var plan = await InDatabaseAsync(db => db.Operations.Where(row => row.ProjectId == project && row.Kind == OperationKind.Plan).Select(row => row.InputJson).SingleAsync(Stop));
+        await InDatabaseAsync(db => db.Operations.Where(row => row.ProjectId == project && row.Kind == OperationKind.Plan).ExecuteUpdateAsync(set => set.SetProperty(row => row.InputJson, plan.Replace(SimulatedFeed.Address, old)), Stop));
+
+        Portal.Packages.Push("webshop.api", "1.1.0");
+        await StartAsync(http, new() { ["Webshop.Api"] = "1.1.0" });
+        Assert.Equal(SimulatedFeed.Address, await InDatabaseAsync(db => db.Packages.Where(row => row.ProjectId == project && row.Version == "1.1.0").Select(row => row.SourceFeed).SingleAsync(Stop)));
+    }
+
+    [Fact]
+    public async Task A_build_doesnt_undo_an_image_that_was_published_while_it_got_its_packages()
+    {
+        using var http = await PipelineAsync();
+        foreach (var version in new[] { "1.0.0", "1.1.0" }) { Portal.Packages.Push("webshop.api", version); Portal.Packages.Push("webshop.mail", version); }
+        await FinishAsync(http, new() { ["Webshop.Api"] = "1.0.0", ["Webshop.Mail"] = "1.0.0" }, "1", ("webshop.api", "1.0.0"), ("webshop.mail", "1.0.0"));
+
+        using var pause = Portal.Packages.Hold("webshop.mail", "1.1.0");
+        var slow = http.PostAsJsonAsync(Builds, new StartBuild(new() { ["Webshop.Mail"] = "1.1.0" }), Stop);
+        await pause.Reached.WaitAsync(Stop);
+        await FinishAsync(http, new() { ["Webshop.Api"] = "1.1.0" }, "2", ("webshop.api", "1.1.0"), ("webshop.mail", "1.0.0"));
+        pause.Dispose();
+        await RefusedAsync(await slow, HttpStatusCode.Conflict, "busy");
+        Assert.Equal([new("webshop.api", "1.1.0"), new("webshop.mail", "1.1.0")], (await StartAsync(http, new() { ["Webshop.Mail"] = "1.1.0" })).Packages);
+    }
+
+    [Fact]
     public async Task Somebody_who_reviews_other_packages_in_the_portal_keeps_that_review()
     {
         using var http = await PipelineAsync();

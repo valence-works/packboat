@@ -1,4 +1,4 @@
-# Copy this to .github/workflows/deploy.yml, and deploy.cs to the root of your repository.
+# Copy this to .github/workflows/deploy.yml, and deploy.cs to .github/packboat/deploy.cs.
 name: Deploy
 on:
   push:
@@ -23,6 +23,6 @@ jobs:
           dotnet-version: '10.0.x'
       # Another attempt gets another version, because Packboat never replaces a package that it has.
       - run: dotnet pack src/Webshop.Api --output artifacts -p:Version=1.${{ github.run_number }}.${{ github.run_attempt }}
-      - run: dotnet run deploy.cs -- artifacts/*.nupkg
+      - run: dotnet run --file .github/packboat/deploy.cs -- artifacts/*.nupkg
         env:
           PACKBOAT_KEY: ${{ secrets.PACKBOAT_KEY }}
