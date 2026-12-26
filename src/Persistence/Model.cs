@@ -176,6 +176,7 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
     public DbSet<HostedResourceRegistration> HostedResourceRegistrations => Set<HostedResourceRegistration>();
     public DbSet<CloudOperation> CloudOperations => Set<CloudOperation>();
     public DbSet<ApplicationHealth> ApplicationHealth => Set<ApplicationHealth>();
+    public DbSet<ApplicationHealthPeriod> ApplicationHealthPeriods => Set<ApplicationHealthPeriod>();
     public DbSet<StablePromotion> StablePromotions => Set<StablePromotion>();
     public DbSet<WorkspaceResource> Resources => Set<WorkspaceResource>();
     public DbSet<PackageVersion> Packages => Set<PackageVersion>();
@@ -339,6 +340,15 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
         {
             entity.HasKey(x => x.Target);
             entity.Property(x => x.Target).HasMaxLength(320).IsUnicode(false);
+            entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<ApplicationHealthPeriod>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.HasIndex(x => new { x.Target, x.SinceUtc });
+            entity.HasIndex(x => x.UntilUtc);
+            entity.Property(x => x.Target).HasMaxLength(320).IsUnicode(false);
+            entity.Property(x => x.Service).HasMaxLength(100);
             entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
         });
         model.Entity<StablePromotion>(entity =>

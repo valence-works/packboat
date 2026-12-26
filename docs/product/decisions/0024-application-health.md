@@ -4,7 +4,7 @@
 
 ## Decision
 
-The worker checks every application in Azure once a minute, and right after each deployment. The lists and environment cards show the result. "Deployed" is gone, because it only said that the last deployment had worked.
+The worker checks every application in Azure once a minute, and right after each deployment. The lists, the environment cards and **Operate** show the result. "Deployed" is gone, because it only said that the last deployment had worked.
 
 | Status | When |
 | --- | --- |
@@ -23,7 +23,18 @@ A change that runs is shown first, then Degraded or Down, then a change that fai
 - **The public address is visited like a visitor would,** at `/`, without following redirects. The worker also reads whether the address is open and which version gets its visitors. Any answer below 500 counts, because a page that isn't found or needs a sign-in also shows that the program works.
 - **A check never changes anything.** Packboat doesn't restart, roll back or repair by itself.
 - **Several workers share the work.** A check starts with a claim in the database, so two workers never count one failure twice. One application that is slow or can't be read doesn't hold up the others.
-- **One row per application.** It holds the last check and disappears with the application. There are no measurements to keep.
+- **One row per application** holds the last check. A second table keeps for 30 days when each service was fine and when it had a problem. There are no measurements to keep. Both disappear with the application.
+
+### On the canvas
+
+**Operate** draws an application in Azure as it was designed, with the state of each service on its block. It replaces the separate page with applications in Azure.
+
+- **Smoke is Degraded and fire is Down.** They stay with the service that has the problem. A connection to a service that is down turns red.
+- **The panel says what is wrong, since when, and how long after which version.** It says "after v5", never "because of v5", because Packboat can't know that. It calls the version before it good only when the checks saw it and found nothing.
+- **Trouble that changes between smoke and fire is one problem,** also when a repair failed in between. After more than an hour without checks it counts as a new one, and the panel says when it was found instead of since when.
+- **Roll back is the main button when the trouble began within an hour after a deployment,** and the version before didn't have it. Later, or after a rollback, it is an ordinary button. A person decides, because a rollback doesn't undo changes to the database.
+- **People who may not deploy see the same canvas,** without the names of settings.
+- **A gap in the checks is a gap in the history.** Packboat never fills in what it didn't see, and the panel says how long nobody checked. Only a gap of up to an hour in the middle of one problem counts as part of that problem.
 
 ## Consequences
 
@@ -31,10 +42,14 @@ A change that runs is shown first, then Degraded or Down, then a change that fai
 - Azure doesn't say why a program stopped. Running out of memory looks the same as any other crash. The last lines of the log would tell, and are the first thing to add later.
 - A check costs two reads per service, and one more and a visit for the public one. Azure allows 25 reads a second for each login.
 - After a gap of more than three minutes the worker starts afresh, so it forgets earlier restarts and doesn't see those from during the gap.
+- A worker does at most 8 checks at the same time for each cloud connection, and starts new ones every 5 seconds. With one worker and more than about 90 applications on one connection, a check comes less than once a minute.
+- The canvas doesn't check the database server yet, and says so.
 - A service without a public address and without its own readiness check counts as ready when its port is open.
 - While somebody's own copy of Packboat is off, nobody checks. The page says Unknown when it is on again, until the first check.
 
 ## Evidence
+
+![Operate with a service that is down shortly after a deployment](../../reviews/service-health/operate.png)
 
 On 26 December 2026 services in a temporary environment in a real subscription were broken on purpose, while a visitor kept requesting each of them.
 
@@ -52,6 +67,6 @@ On 26 December 2026 services in a temporary environment in a real subscription w
 
 The copies showed a crash within 10 seconds, and a hanging program after about 40. The simulation in the tests uses the same answers.
 
-`ApplicationHealthTests.cs` covers the rules, `ApplicationHealthServiceTests.cs` the timing, several workers and an Azure that doesn't answer, and `AzureApplicationCheckTests.cs` what the worker reads from Container Apps. `--azure-environment` breaks and repairs a service and follows it in the browser.
+`ApplicationHealthTests.cs` covers the rules, `ApplicationHealthServiceTests.cs` the timing, several workers and an Azure that doesn't answer, and `AzureApplicationCheckTests.cs` what the worker reads from Container Apps. `--azure-environment` breaks and repairs services and follows them on the canvas, in the lists and in the history.
 
 Not run yet: the worker's own check in a real subscription. `AzureApplicationProof` includes it for the next time.

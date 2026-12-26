@@ -8,7 +8,7 @@ import { groupOf, linkLabel, type ServiceKind } from './serviceKind'
 const linkDrag='application/x-packboat-requirement'
 type Socket={key:string;label:string;variable:string;connected?:string}
 type Outlet={port:number;protocol:string;reason?:string;connect:(key:string)=>void}
-export type Node = { id:string; name:string; image:string; meta:string; state?:string; kind:ServiceKind; warning?:boolean
+export type Node = { id:string; name:string; image:string; meta:string; state?:string; kind:ServiceKind; warning?:boolean; down?:boolean
   sockets?:Socket[]; outlets?:Outlet[]; connectable?:boolean }
 export type Point = {x:number;y:number}
 export type Layout = Record<string,Point>
@@ -111,7 +111,7 @@ export function ServiceGraph({nodes, edges, selection, select, chooseEdge,active
     })
     const label=options.find(p=>labels.every(l=>Math.abs(p.x-l.x)>94 || Math.abs(p.y-l.y)>34)) ?? options[0]
     labels.push(label)
-    return [{edge,i,d,focus,text:linkLabel(b.node.kind),...label}]
+    return [{edge,i,d,focus,broken:!!b.node.down,text:linkLabel(b.node.kind),...label}]
   })
   const links=<div className="pc-links">{edges.map((edge,i) => <button type="button" key={i}
       aria-pressed={selection === 'link-'+i} onClick={() => chooseEdge(i)}>{edge.consumer} → {edge.provider}{edge.variable && ' · '+edge.variable}</button>)}</div>
@@ -134,9 +134,9 @@ export function ServiceGraph({nodes, edges, selection, select, chooseEdge,active
         setDrag({...drag,...pointAt(e)})
       }}>
       <svg width="100%" height="100%" aria-hidden="true">
-        <defs><marker id={marker} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10Z" fill="currentColor"/></marker></defs>
-        {lines.map(({d,i,focus})=><g key={i} className={focus ? 'is-focus' : ''} onClick={() => chooseEdge(i)}>
-          <path d={d} fill="none" stroke="currentColor" markerEnd={'url(#'+marker+')'} strokeWidth="2"/>
+        <defs>{['','-broken'].map(kind=><marker key={kind} id={marker+kind} className={kind && 'is-broken'} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10Z" fill="currentColor"/></marker>)}</defs>
+        {lines.map(({d,i,focus,broken})=><g key={i} className={(focus ? 'is-focus' : '')+(broken ? ' is-broken' : '')} onClick={() => chooseEdge(i)}>
+          <path d={d} fill="none" stroke="currentColor" markerEnd={'url(#'+marker+(broken ? '-broken' : '')+')'} strokeWidth="2"/>
           <path d={d} fill="none" stroke="transparent" strokeWidth="18"/>
         </g>)}
         {drag && <line x1={drag.from.x} y1={drag.from.y} x2={drag.x} y2={drag.y} stroke="currentColor" strokeDasharray="5 4" strokeWidth="2" pointerEvents="none"/>}
@@ -174,7 +174,7 @@ export function ServiceGraph({nodes, edges, selection, select, chooseEdge,active
           }}>
           <span className="pa-art"><EntityIcon kind={n.kind} size={46}/>
             {n.warning && <HealthSignal kind="smoke"/>}
-            {n.state && !['Running','Pending','Starting','Creating','Pulling'].includes(n.state) && <HealthSignal kind="fire"/>}</span>
+            {(n.down || n.state && !['Running','Pending','Starting','Creating','Pulling'].includes(n.state)) && <HealthSignal kind="fire"/>}</span>
           <span><strong title={n.name}>{n.name || 'New service'}</strong><small>{n.meta}</small></span>
           <code title={n.image}>{n.image.split('/').pop()?.split('@')[0] || 'Choose an image'}</code>
         </button>
@@ -206,8 +206,8 @@ export function ServiceGraph({nodes, edges, selection, select, chooseEdge,active
             e.dataTransfer.setData(linkDrag,n.id);e.dataTransfer.effectAllowed='link';setDrag({node:n.id,from,...from})
           }}/>}
       </div>)}
-      {lines.map(({edge,i,x,y,text})=><button type="button" key={i} className="pc-wire" aria-pressed={selection==='link-'+i}
-        style={{left:x,top:y}} onClick={()=>chooseEdge(i)} aria-label={'Inspect '+edge.consumer+' to '+edge.provider+' '+edge.variable}>
+      {lines.map(({edge,i,x,y,text,broken})=><button type="button" key={i} className={'pc-wire'+(broken ? ' is-broken' : '')} aria-pressed={selection==='link-'+i}
+        style={{left:x,top:y}} onClick={()=>chooseEdge(i)} aria-label={'Inspect '+edge.consumer+' to '+edge.provider+(edge.variable && ' '+edge.variable)+(broken ? ', which is down' : '')}>
         {text}</button>)}
     </div></div>
     {move && <span hidden id={marker+'-help'}>Use the arrow keys to move this block.</span>}

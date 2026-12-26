@@ -15,6 +15,7 @@ internal static partial class CloudEndpoints
             HttpMethods.IsGet(context.HttpContext.Request.Method) || BerthEndpoints.CanManage(context.HttpContext) ? next(context) :
                 ValueTask.FromResult<object?>(Results.StatusCode(StatusCodes.Status403Forbidden)));
         azure.MapGet("", ReadApplicationsAsync);
+        azure.MapGet("/{environment:guid}/{definition:guid}", ReadApplicationAsync);
         azure.MapPost("/review", ReviewApplicationAsync);
         azure.MapPost("", DeployApplicationAsync);
         azure.MapPost("/{environment:guid}/{definition:guid}/rollback", (Guid org, Guid environment, Guid definition, ExpectedRelease expected, HttpContext http,
@@ -61,15 +62,13 @@ internal static partial class CloudEndpoints
             return new
             {
                 State = reading.ToString(), CheckedUtc = Utc(row?.CheckedUtc),
-                Services = (report?.Services ?? []).Select(service => new { service.Service, State = service.State.ToString(), service.Reason, SinceUtc = Utc(service.SinceUtc) })
+                Services = (report?.Services ?? []).Select(service => new { service.Service, State = service.State.ToString(), service.Reason })
             };
         }
-        // SQLite forgets that a time is UTC.
-        static DateTime? Utc(DateTime? time) => time is { } known ? DateTime.SpecifyKind(known, DateTimeKind.Utc) : null;
         static object? Summary(AzureRelease? release) => release is null ? null : new
         {
             release.Id, release.Version, Settings = release.SettingsVersion,
-            Services = release.Services.Select(service => new { service.Name, service.App, service.Public, Folder = service.Folder?.Path, Database = service.Database?.Name })
+            Services = release.Services.Select(service => new { service.Name, service.App, service.Public, service.Copies, Folder = service.Folder?.Path, Database = service.Database?.Name })
         };
         static object Describe(CloudOperation row)
         {
@@ -82,6 +81,37 @@ internal static partial class CloudEndpoints
                 Services = (progress?.Services ?? []).Select(service => new { service.Service, State = service.State.ToString(), service.Detail }), progress?.Changed
             };
         }
+    }
+
+    // SQLite forgets that a time is UTC.
+    private static DateTime? Utc(DateTime? time) => time is { } known ? DateTime.SpecifyKind(known, DateTimeKind.Utc) : null;
+
+    /// <summary>What the canvas shows of one application. Everybody in the workspace may see this, so it has no settings, not even their names.</summary>
+    private static async Task<IResult> ReadApplicationAsync(Guid org, Guid environment, Guid definition, PortalDb db, HttpContext http, TimeProvider clock, CancellationToken ct)
+    {
+        var target = AzureApplication.Target(org, environment, definition);
+        var state = await StateAsync(db, org, environment, definition, ct);
+        // During a change, the canvas shows what is on its way.
+        if ((state.Busy ? state.Known : state.Current ?? state.Known) is not { } release) return Results.NotFound();
+        var saved = await OciRuntimeEndpoints.LoadDefinition(org, release.Version.Id, release.Version.Version, db, ct);
+        var changes = await db.CloudOperations.AsNoTracking().Where(row => row.OrganizationId == org && row.Kind == CloudOperationKind.Application && row.Target == target &&
+            row.Status == CloudOperationStatus.Succeeded).OrderByDescending(row => row.RequestedUtc).Take(2).ToListAsync(ct);
+        var oldest = clock.GetUtcNow().UtcDateTime - ApplicationHealthPeriod.Kept;
+        var periods = await db.ApplicationHealthPeriods.AsNoTracking().Where(row => row.Target == target && (row.UntilUtc == null || row.UntilUtc > oldest)).ToListAsync(ct);
+        var check = await db.ApplicationHealth.AsNoTracking().SingleOrDefaultAsync(row => row.Target == target, ct);
+        var past = AzureApplicationPast.From(changes, periods, check, clock.GetUtcNow().UtcDateTime);
+        var manage = BerthEndpoints.CanManage(http);
+        return Results.Ok(new
+        {
+            Version = release.Version.Version,
+            Services = release.Services.Select(service => new { service.Name, Image = service.Image.Split('@')[0], service.Http }),
+            Resources = saved?.Definition.Resources ?? [],
+            Connections = (saved?.Definition.Connections ?? []).Select(link => new { link.Consumer, link.Provider, Variable = manage ? link.Variable : null }).Distinct(),
+            saved?.Layout, LiveUtc = Utc(past.LiveUtc), past.Deployed, past.Suspect, WatchedUtc = Utc(past.WatchedUtc), MissedMinutes = (int)past.Missed.TotalMinutes,
+            Before = past.Before is { } before ? new { before.Version, SinceUtc = Utc(before.SinceUtc) } : null,
+            Troubles = past.Troubles.Select(row => new { row.Service, SinceUtc = Utc(row.SinceUtc), row.Found, row.Already }),
+            Problems = past.Problems.Select(row => new { row.Service, State = row.State.ToString(), row.Reason, row.Version, SinceUtc = Utc(row.SinceUtc), UntilUtc = Utc(row.UntilUtc) })
+        });
     }
 
     private sealed record Place(Guid Id, string Name, AzureEnvironment Azure, CloudConnection Connection);

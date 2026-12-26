@@ -43,6 +43,55 @@ namespace Persistence.Migrations.Sqlite
                     b.ToTable("ApplicationHealth");
                 });
 
+            modelBuilder.Entity("Nuplane.Portal.Persistence.ApplicationHealthPeriod", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("Release")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Service")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("SinceUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("State")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Target")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .IsUnicode(false)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("UntilUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId");
+
+                    b.HasIndex("UntilUtc");
+
+                    b.HasIndex("Target", "SinceUtc");
+
+                    b.ToTable("ApplicationHealthPeriods");
+                });
+
             modelBuilder.Entity("Nuplane.Portal.Persistence.ApplicationSettingsVersion", b =>
                 {
                     b.Property<Guid>("OrganizationId")
@@ -1019,6 +1068,15 @@ namespace Persistence.Migrations.Sqlite
                 });
 
             modelBuilder.Entity("Nuplane.Portal.Persistence.ApplicationHealth", b =>
+                {
+                    b.HasOne("Nuplane.Portal.Persistence.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Nuplane.Portal.Persistence.ApplicationHealthPeriod", b =>
                 {
                     b.HasOne("Nuplane.Portal.Persistence.Organization", null)
                         .WithMany()

@@ -26,7 +26,7 @@ const PublicationBlueprint = lazy(() => import('./blueprint/PublicationBlueprint
 const HostedDeployment = lazy(() => import('./runtime/HostedDeployment'))
 const Applications = lazy(() => import('./runtime/Applications'))
 const WebServer = lazy(() => import('./runtime/WebServer'))
-const AzureApplications = lazy(() => import('./runtime/AzureApplications'))
+const AzureDeployment = lazy(() => import('./runtime/AzureDeployment'))
 const OrganizationBerth = lazy(() => import('./runtime/OrganizationBerth'))
 const ApplicationCatalog = lazy(() => import('./workspace/ApplicationCatalog'))
 const ProjectDelivery = lazy(() => import('./runtime/ProjectDelivery'))
@@ -214,8 +214,8 @@ function App() {
       <BusinessMap key={organization.id + session.subject} organization={organization} route={route} navigate={navigate}/>
     </Suspense> : organization && isWebServer(route) ? <Suspense fallback={<p role="status">Opening web server…</p>}>
       <WebServer key={organization.id + session.subject} organization={organization} token={session.csrfToken} navigate={navigate}/>
-    </Suspense> : organization && view === 'applications' && isAzure(route.runtimeApplication) ? <Suspense fallback={<p role="status">Opening applications…</p>}>
-      <AzureApplications key={organization.id + session.subject} organization={organization} token={session.csrfToken} route={route.runtimeApplication} navigate={navigate}/>
+    </Suspense> : organization && view === 'applications' && isAzure(route.runtimeApplication) ? <Suspense fallback={<p role="status">Opening deployment…</p>}>
+      <AzureDeployment key={organization.id + session.subject} organization={organization} token={session.csrfToken} route={route.runtimeApplication} navigate={navigate}/>
     </Suspense> : organization && (view === 'applications' || view === 'resources') ? <Suspense fallback={<p role="status">Opening applications…</p>}>
       <Applications webServers={session.webServers} key={organization.id + session.subject + view} organization={organization} token={session.csrfToken} route={route} navigate={navigate}/>
     </Suspense> : organization && view === 'deployments' ? <Suspense fallback={<p role="status">Opening organization deployments…</p>}>

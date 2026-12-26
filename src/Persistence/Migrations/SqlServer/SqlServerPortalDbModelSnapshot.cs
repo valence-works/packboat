@@ -48,6 +48,55 @@ namespace Persistence.Migrations.SqlServer
                     b.ToTable("ApplicationHealth");
                 });
 
+            modelBuilder.Entity("Nuplane.Portal.Persistence.ApplicationHealthPeriod", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Reason")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("Release")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Service")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime>("SinceUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("State")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Target")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(320)");
+
+                    b.Property<DateTime?>("UntilUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId");
+
+                    b.HasIndex("UntilUtc");
+
+                    b.HasIndex("Target", "SinceUtc");
+
+                    b.ToTable("ApplicationHealthPeriods");
+                });
+
             modelBuilder.Entity("Nuplane.Portal.Persistence.ApplicationSettingsVersion", b =>
                 {
                     b.Property<Guid>("OrganizationId")
@@ -1029,6 +1078,15 @@ namespace Persistence.Migrations.SqlServer
                 });
 
             modelBuilder.Entity("Nuplane.Portal.Persistence.ApplicationHealth", b =>
+                {
+                    b.HasOne("Nuplane.Portal.Persistence.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Nuplane.Portal.Persistence.ApplicationHealthPeriod", b =>
                 {
                     b.HasOne("Nuplane.Portal.Persistence.Organization", null)
                         .WithMany()
