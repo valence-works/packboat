@@ -27,6 +27,7 @@ public abstract class AzureProof : IDisposable
         Connection = new CloudConnections(configuration, [new AzureCloudConnectionDefinition(configuration)])
             .Find(Guid.Parse(configuration[$"Cloud:Connections:{id}:OrganizationId"]!), id)!;
         Input = new(configuration["Environment:Name"]!, Guid.Parse(configuration["Environment:Id"]!), configuration.GetValue<bool>("Environment:Postgres"));
+        Email = configuration["Environment:Email"] ?? "nobody@example.com";
         Authentication = new(configuration, new HostEnvironment(Environments.Development));
         Provider = new(http, Authentication, new(configuration), NullLogger<AzureCloudProvider>.Instance);
     }
@@ -34,6 +35,7 @@ public abstract class AzureProof : IDisposable
     protected HttpClient Http => http;
     protected CloudConnection Connection { get; }
     protected EnvironmentProvisionInput Input { get; }
+    protected string Email { get; }
     protected AzureCloudAuthentication Authentication { get; }
     private protected AzureCloudProvider Provider { get; }
     protected static CancellationToken Stop => TestContext.Current.CancellationToken;
@@ -333,4 +335,65 @@ public sealed class AzureApplicationProof(ITestOutputHelper output) : AzureProof
         output.WriteLine($"{visits} visits, failed: {string.Join(", ", failures)}");
         return (visits, failures);
     }
+}
+
+/// <summary>
+/// Switches on the e-mail for a small site, takes the site away and brings it back. It writes down when Azure's rule notices both, which
+/// takes up to an hour. Azure sends the e-mails to Environment:Email. Without it they go to an address that nobody reads.
+/// </summary>
+public sealed class AzureMailProof(ITestOutputHelper output) : AzureProof
+{
+    private readonly Guid definition = Guid.NewGuid();
+    private AzureEnvironment environment = null!;
+
+    [Fact(Explicit = true)]
+    public async Task A_real_rule_notices_that_a_site_is_down_and_back()
+    {
+        var (plan, _) = await Provider.PreviewEnvironmentAsync(Connection, Input, Stop);
+        environment = await Provider.ProvisionEnvironmentAsync(Connection, Input, Guid.NewGuid(), plan, Stop);
+        var (name, scope) = (AzureApplication.AppName(Input.EnvironmentId, definition, "Proof", "down"), (AzureCloudScope)Connection.Scope);
+        var azure = new AzureManagement(Http, Authentication.Credential(Connection), TimeSpan.FromSeconds(5));
+        var rule = $"{scope.SubscriptionPath}/resourceGroups/{scope.ResourceGroup}/providers/Microsoft.Insights/metricAlerts/{name}";
+        var release = new AzureRelease(Guid.NewGuid(), new(definition, 1), "Proof", null,
+            [new("web", AzureApplication.AppName(Input.EnvironmentId, definition, "Proof", "web"), "docker.io/stefanprodan/podinfo:6.7.1", 9898, true, "/readyz", true, [], [], Cpu: 0.25m, Memory: 0.5m)]);
+        try
+        {
+            var address = (await RunAsync(AzureApplicationAction.Deploy, release, null)).Address!;
+            var mail = new MailRule(Email, address, "Proof", release.Id);
+            // The second time changes nothing.
+            for (var i = 0; i < 2; i++) await Provider.MailAsync(Connection, environment, Input.EnvironmentId, name, mail, Stop);
+            await UntilAsync("Healthy", TimeSpan.FromMinutes(30));
+            // One round of tests that pass, so the rule has something to compare with.
+            await Task.Delay(TimeSpan.FromMinutes(16), Stop);
+            Assert.Equal("Healthy", await StatusAsync());
+            await RunAsync(AzureApplicationAction.Remove, null, release);
+            await UntilAsync("Unhealthy", TimeSpan.FromMinutes(45));
+            Assert.Equal(address, (await RunAsync(AzureApplicationAction.Deploy, release with { Id = Guid.NewGuid() }, null)).Address);
+            await UntilAsync("Healthy", TimeSpan.FromMinutes(45));
+        }
+        finally
+        {
+            // Also when somebody stops this test.
+            using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+            await Provider.MailAsync(Connection, environment, Input.EnvironmentId, name, null, limit.Token);
+            await RunAsync(AzureApplicationAction.Remove, null, release, limit.Token);
+        }
+        Assert.Null(await azure.ReadAsync(rule, "2018-03-01", Stop));
+
+        async Task<string?> StatusAsync() => (string?)(await azure.ReadAsync(rule + "/status", "2018-03-01", Stop))?["value"]?.AsArray().FirstOrDefault()?["properties"]?["status"];
+
+        async Task UntilAsync(string expected, TimeSpan patience)
+        {
+            var started = TimeProvider.System.GetTimestamp();
+            for (var last = ""; last != expected; await Task.Delay(15000, Stop))
+            {
+                var passed = TimeProvider.System.GetElapsedTime(started);
+                if ((await StatusAsync() ?? "No answer yet") is var now && now != last) output.WriteLine($"{passed.TotalMinutes,5:0.0} min: {last = now}");
+                Assert.True(passed < patience, $"The rule did not become {expected}.");
+            }
+        }
+    }
+
+    private Task<AzureApplicationProgress> RunAsync(AzureApplicationAction action, AzureRelease? release, AzureRelease? current, CancellationToken? ct = null) =>
+        Provider.RollOutAsync(Connection, environment, new(definition, Input.EnvironmentId, "Proof", action, release, current), _ => Task.CompletedTask, ct ?? Stop);
 }

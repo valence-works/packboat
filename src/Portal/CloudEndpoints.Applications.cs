@@ -18,6 +18,8 @@ internal static partial class CloudEndpoints
         azure.MapGet("/{environment:guid}/{definition:guid}", ReadApplicationAsync);
         azure.MapPost("/review", ReviewApplicationAsync);
         azure.MapPost("", DeployApplicationAsync);
+        azure.MapGet("/{environment:guid}/{definition:guid}/mail", ReadMailAsync);
+        azure.MapPost("/{environment:guid}/{definition:guid}/mail", ChangeMailAsync);
         azure.MapPost("/{environment:guid}/{definition:guid}/rollback", (Guid org, Guid environment, Guid definition, ExpectedRelease expected, HttpContext http,
             CloudConnections connections, PortalDb db, TimeProvider clock, CancellationToken ct) =>
             ChangeApplicationAsync(org, environment, definition, AzureApplicationAction.Rollback, expected, http, connections, db, clock, ct));

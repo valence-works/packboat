@@ -17,6 +17,8 @@ internal interface ICloudProvider
         Func<AzureApplicationProgress, Task> report, CancellationToken ct);
     /// <summary>Looks at every service of a release that runs. It changes nothing, and it throws when the cloud doesn't answer.</summary>
     Task<ServiceObservation[]> ObserveAsync(CloudConnection connection, AzureEnvironment environment, AzureRelease release, CancellationToken ct);
+    /// <summary>Lets the cloud test an address and send an e-mail when it is down. Without a rule, it stops that and leaves nothing behind.</summary>
+    Task MailAsync(CloudConnection connection, AzureEnvironment environment, Guid environmentId, string name, MailRule? rule, CancellationToken ct);
 }
 
 internal sealed class CloudOperationException(string message, Exception? cause = null) : Exception(message, cause);

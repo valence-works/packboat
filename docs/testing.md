@@ -14,6 +14,8 @@ One test creates an environment in a real subscription, stops the worker halfway
 
 `Packboat.Tests.Hosting.AzureDatabaseServerProof` stops the PostgreSQL server of that environment, waits until Packboat notices and starts it again. Every application in the environment loses its database meanwhile. If the test fails, check that the server runs, and start it in the Azure portal if it doesn't.
 
+`Packboat.Tests.Hosting.AzureMailProof` switches on the e-mail for a small site, takes the site away and brings it back. It takes up to two hours, because Azure tests every 15 minutes. Set `Environment:Email` to get the e-mails.
+
 Another test runs only on request because it reads the published Orchard Core image from Docker Hub: `dotnet test --project tests/Packboat.Tests --explicit only --filter-class Packboat.Tests.Registry.OciRegistryTests`.
 
 ## End-to-end check

@@ -38,6 +38,16 @@ A change that runs is shown first, then Degraded or Down, then a change that fai
 - **People who may not deploy see the same canvas,** without the names of settings.
 - **A gap in the checks is a gap in the history.** Packboat never fills in what it didn't see, and the panel says how long nobody checked. Only a gap of up to an hour in the middle of one problem counts as part of that problem.
 
+### The e-mail
+
+Somebody who may deploy can switch on an e-mail for an application with a public address, on its panel in **Operate**. It is off until then, because Azure charges about $4.40 a month for it.
+
+- **Azure tests the address and sends the e-mail,** so it also works while Packboat is off. Packboat only makes the test and the rule.
+- **Azure opens the address from Amsterdam, Dublin and Virginia every 15 minutes.** The e-mail goes out when two of the three fail, and another one when the address works again. More often costs more: every 5 minutes is about three times the price.
+- **The test expects the status that the site answers when the rule is made,** because Azure accepts only one. When the site is broken at that moment, it expects 200.
+- **The worker keeps the rule the same as the choice.** It makes the rule again after every deployment and removes it with the application. While an application has no public address, the choice stays and there is no rule. When Azure refuses, the panel says why and the worker tries again every minute.
+- **One address for each application.** A mailing list reaches more people. Only somebody who may deploy sees the address.
+
 ## Consequences
 
 - A service that stops shows as Degraded within about a minute, and as Down a minute later.
@@ -50,7 +60,10 @@ A change that runs is shown first, then Degraded or Down, then a change that fai
 - A service that speaks something else than HTTP has no failed requests to count.
 - Azure charges for measurements that are read above a million a month. That is about 23 services that speak HTTP, checked every minute.
 - A service without a public address and without its own readiness check counts as ready when its port is open.
-- While somebody's own copy of Packboat is off, nobody checks. The page says Unknown when it is on again, until the first check.
+- While somebody's own copy of Packboat is off, nobody checks. The page says Unknown when it is on again, until the first check. The e-mail still works.
+- The e-mail only knows whether the public address answers. A service inside that fails, or a page that fails while `/` works, sends nothing.
+- A deployment that changes what `/` answers, such as from a page to a sign-in, can cause an e-mail in the seconds before the rule is made again. A site that changes it without a deployment keeps failing the test until somebody deploys, or switches the e-mail off and on.
+- Each environment gets one Application Insights resource for the results. It stays until the environment is deleted.
 
 ## Evidence
 

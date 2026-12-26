@@ -39,6 +39,7 @@ builder.Services.AddHostedService<CloudOperationService>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(new HealthPace(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(10)));
 builder.Services.AddHostedService<ApplicationHealthService>();
+builder.Services.AddHostedService<ApplicationMailService>();
 var app = builder.Build();
 app.MapGet("/health", (PortalDb db, CancellationToken ct) => db.Database.CanConnectAsync(ct));
 await app.RunAsync();

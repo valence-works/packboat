@@ -10,5 +10,6 @@
     <Compile Include="../../src/Worker/Cloud/CloudProvider.cs" Link="CloudProvider.cs" />
     <Compile Include="../../src/Worker/Cloud/CloudOperationService.cs" Link="CloudOperationService.cs" />
     <Compile Include="../../src/Worker/Cloud/ApplicationHealthService.cs" Link="ApplicationHealthService.cs" />
+    <Compile Include="../../src/Worker/Cloud/ApplicationMailService.cs" Link="ApplicationMailService.cs" />
   </ItemGroup>
 </Project>
