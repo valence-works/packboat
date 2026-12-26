@@ -177,6 +177,7 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
     public DbSet<CloudOperation> CloudOperations => Set<CloudOperation>();
     public DbSet<ApplicationHealth> ApplicationHealth => Set<ApplicationHealth>();
     public DbSet<ApplicationHealthPeriod> ApplicationHealthPeriods => Set<ApplicationHealthPeriod>();
+    public DbSet<ApplicationMail> ApplicationMails => Set<ApplicationMail>();
     public DbSet<StablePromotion> StablePromotions => Set<StablePromotion>();
     public DbSet<WorkspaceResource> Resources => Set<WorkspaceResource>();
     public DbSet<PackageVersion> Packages => Set<PackageVersion>();
@@ -349,6 +350,16 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
             entity.HasIndex(x => x.UntilUtc);
             entity.Property(x => x.Target).HasMaxLength(320).IsUnicode(false);
             entity.Property(x => x.Service).HasMaxLength(100);
+            entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<ApplicationMail>(entity =>
+        {
+            entity.HasKey(x => x.Target);
+            entity.Ignore(x => x.Rule);
+            entity.Property(x => x.Target).HasMaxLength(320).IsUnicode(false);
+            entity.Property(x => x.Name).HasMaxLength(60).IsUnicode(false);
+            entity.Property(x => x.Email).HasMaxLength(254);
+            entity.Property(x => x.Actor).HasMaxLength(200);
             entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
         });
         model.Entity<StablePromotion>(entity =>

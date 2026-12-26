@@ -102,6 +102,8 @@ POST   /api/orgs/{org:guid}/runtime/applications/websites/review [applications:d
 GET    /api/orgs/{org:guid}/runtime/azure-applications [applications:read] every member
 POST   /api/orgs/{org:guid}/runtime/azure-applications [applications:deploy] owner, developer, builder
 GET    /api/orgs/{org:guid}/runtime/azure-applications/{environment:guid}/{definition:guid} [applications:read] every member
+GET    /api/orgs/{org:guid}/runtime/azure-applications/{environment:guid}/{definition:guid}/mail [applications:deploy] owner, developer, builder
+POST   /api/orgs/{org:guid}/runtime/azure-applications/{environment:guid}/{definition:guid}/mail [applications:deploy] owner, developer, builder
 POST   /api/orgs/{org:guid}/runtime/azure-applications/{environment:guid}/{definition:guid}/remove [applications:deploy] owner, developer, builder
 POST   /api/orgs/{org:guid}/runtime/azure-applications/{environment:guid}/{definition:guid}/rollback [applications:deploy] owner, developer, builder
 POST   /api/orgs/{org:guid}/runtime/azure-applications/review [applications:deploy] owner, developer, builder

@@ -7,6 +7,7 @@ import type { WorkspaceLocation } from '../workspace/navigation'
 import { badge } from './ApplicationList'
 import type { Edge } from './application'
 import { azureBadge, ChangeDetails, ChangeState, changeAzure, ConfirmChange, earlier, postAzure, text, time, type Change } from './AzureChange'
+import { AzureMail } from './AzureMail'
 import { azurePlace, azureVersion, type Application } from './azurePlaces'
 import { azureRoute, copiesText, versionRoute, type VersionSummary } from './definitions'
 import { ServiceGraph, type Layout, type Node } from './ServiceGraph'
@@ -151,6 +152,7 @@ export function AzureOperate({ row, root, token, canManage, history, location, n
         {canvas.missedMinutes > 0 && <small>Packboat didn’t check for {duration(canvas.missedMinutes * minute)} of this time.</small>}
         {problems.length > recent.length && <details><summary>Earlier</summary><Problems rows={problems.filter(problem => !recent.includes(problem))}/></details>}
       </section>}
+      {canManage && !!current && <AzureMail row={row} root={root} token={token}/>}
       {canManage && !!history.length && <section className="pa-history" aria-label="Versions">
         <h3>Versions</h3>
         <ul>{history.map(version => <li key={version.version} className="pa-row">

@@ -125,6 +125,8 @@ An owner first creates an environment under **Environments → Create in Azure**
 
 Packboat checks the application every minute. **Applications** and **Environments** show its status, and **Operate** shows which service has a problem: smoke when it is degraded, fire when it is down. Select the service to read why, since when and after which version. [What each status means](product/decisions/0024-application-health.md)
 
+**E-mail when it is down** in **Operate** lets Azure send an e-mail when the public address of an application stops answering, and another one when it works again. That also works while Packboat is off. Azure sends a code to a new address first, and nothing else until somebody enters it. The e-mail is off until you turn it on, and Azure charges about $4.40 a month for each application. Azure tests every 15 minutes, so the e-mail comes within about 20 minutes.
+
 A service with a folder for stored files keeps them in Azure Files, apart from its versions. Packboat makes a snapshot before every update and rollback. You restore one in the Azure portal, because rolling back a version doesn't bring back older files.
 
 A service that needs PostgreSQL gets its own database when the environment has a PostgreSQL server. An owner chooses that when creating the environment, or later with **Add PostgreSQL** on the card of the environment. Packboat makes the password itself. [How databases work in Azure](product/decisions/0022-azure-postgresql.md)

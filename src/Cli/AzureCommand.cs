@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace Packboat.Cli;
 
 /// <summary>What the database knows about in Azure. An application is the ID of its environment and its own.</summary>
-internal sealed record KnownInAzure(string[] Environments, string[] Databases, string[] Applications, string[] Registries);
+internal sealed record KnownInAzure(string[] Environments, string[] Databases, string[] Applications, string[] Registries, string[] Mails);
 
 internal static class AzureCommand
 {
@@ -126,9 +126,12 @@ internal static class AzureCommand
             "microsoft.app/containerapps" when resource.Tag("packboat-application") is { } application && !known.Applications.Contains($"{environment}/{application}") =>
                 $"application service {resource.Name}",
             "microsoft.containerregistry/registries" when resource.Tag("managed-by") == "packboat" && !known.Registries.Contains(resource.Name) => $"container registry {resource.Name}",
+            // The action group comes before the test and goes after it, so a worker that stopped halfway can leave only that.
+            "microsoft.insights/webtests" or "microsoft.insights/actiongroups" when resource.Tag("managed-by") == "packboat" && !known.Mails.Contains(resource.Name) =>
+                $"e-mail when a site is down {resource.Name} (a test, an alert rule and an action group can have this name)",
             _ => null
         };
-    }).OfType<string>().Order(StringComparer.Ordinal)];
+    }).OfType<string>().Distinct().Order(StringComparer.Ordinal)];
 
     private static HttpClient Http() => new() { Timeout = TimeSpan.FromSeconds(30) };
 

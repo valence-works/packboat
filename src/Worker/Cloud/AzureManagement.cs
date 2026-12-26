@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json.Nodes;
 using Azure.Core;
 
@@ -30,7 +31,8 @@ internal sealed class AzureManagement(HttpClient http, TokenCredential credentia
             using var request = new HttpRequestMessage(method, url);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", (await credential.GetTokenAsync(Arm, ct)).Token);
             foreach (var (name, value) in headers) request.Headers.Add(name, value);
-            if (body is not null) request.Content = JsonContent.Create(body);
+            // JsonContent sends no length, and Application Insights then reads an empty body.
+            if (body is not null) request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
             HttpResponseMessage response;
             try { response = await http.SendAsync(request, ct); }
             // The client also cancels a request that takes too long.
