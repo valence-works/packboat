@@ -238,12 +238,12 @@ try {
   }
 
   // Runs a command, and kills it as soon as something is the case.
-  const killed = async (name, when) => {
-    const [program, ...args] = [...sudo, command, name]
+  const killed = async (what, when) => {
+    const [program, ...args] = [...sudo, command, ...what]
     const running = spawn(program, args, { stdio: ['ignore', 'inherit', 'inherit'] })
     const ended = new Promise(resolve => running.on('exit', resolve))
     while (!when()) {
-      assert.equal(running.exitCode, null, `packboat ${name} ended by itself`)
+      assert.equal(running.exitCode, null, `packboat ${what.join(' ')} ended by itself`)
       await setTimeout(200)
     }
     // Like a server that stops, this also ends what the command started.
@@ -275,16 +275,19 @@ try {
     run('docker', ['tag', image(name, 'kept'), image(name, version)])
   }
   // The server stops while the new release starts. Only a person can decide to go back then, and that also undoes what happened to the data.
-  await killed('update', () => settings().includes(`PACKBOAT_VERSION=${version}`))
+  await killed(['update'], () => settings().includes(`PACKBOAT_VERSION=${version}`))
   root('truncate', '--size', '0', base + '/data/database/portal.db')
-  assert.match(packboat('update', '--go-back', '--yes'), /Packboat 0\.0\.0 works again/)
+  assert.match(refused('user', 'add', 'cy@example.com', '--name', 'Cy'), /An update didn't finish/)
+  // It stops once more right after that decision, and then it still goes back.
+  await killed(['update', '--go-back', '--yes'], () => root('ls', base + '/update/before').includes('given-up'))
+  assert.match(packboat('update'), /Packboat 0\.0\.0 works again/)
   packboat('status')
   assert.equal(compose('run', '--rm', '--no-deps', '-T', 'portal', '--installation', 'organization').trim(), organization)
   const works = new RegExp(`Packboat ${version.replaceAll('.', '\\.')} works`)
   assert.match(packboat('update'), works)
   assert.match(refused('update', '--go-back'), /There is no unfinished update/)
   older()
-  await killed('update', () => settings().includes(`PACKBOAT_VERSION=${version}`))
+  await killed(['update'], () => settings().includes(`PACKBOAT_VERSION=${version}`))
   assert.match(packboat('update'), /Finishing the update to Packboat/)
   packboat('status')
   await visit(address, async page => {
@@ -302,7 +305,7 @@ try {
   console.log('An update that fails is undone, and one that works keeps everything.')
 
   // A backup that is killed halfway leaves the worker off, and the next one repairs everything.
-  await killed('backup', () => !compose('ps', 'worker', '--quiet').trim())
+  await killed(['backup'], () => !compose('ps', 'worker', '--quiet').trim())
   packboat('backup')
   packboat('status')
 

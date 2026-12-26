@@ -299,8 +299,13 @@ public sealed partial class ImageOperations(ArtifactPaths paths, string? registr
         progress.Report("Verified image saved.");
         // Only a runner that also publishes needs the image in Docker. Otherwise every build would stay there.
         if (registry is null)
-            try { await DockerAsync(directory, ["image", "rm", "--force", tag], ct); }
-            catch (InvalidOperationException) { }
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(TimeSpan.FromSeconds(30));
+            // The archive is what counts, so the build is good without this.
+            try { await DockerAsync(directory, ["image", "rm", "--force", tag], limit.Token); }
+            catch (Exception error) when (error is InvalidOperationException or OperationCanceledException && !ct.IsCancellationRequested) { }
+        }
         return new OperationResult(Image: imageId);
     }
 

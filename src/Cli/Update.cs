@@ -31,7 +31,13 @@ internal sealed class Update(Installation installation)
         {
             Console.WriteLine($"\n{(error is OperationCanceledException ? "The update was stopped." : error.Message)}");
             if (installation.Updating) await GoBackAsync();
-            else await compose.StartAsync(CancellationToken.None);
+            else
+            {
+                // First, because it can fill the disk. The next attempt also removes it.
+                try { RemoveUnfinishedCopy(); }
+                catch (Exception problem) when (problem is IOException or UnauthorizedAccessException) { }
+                await compose.StartAsync(CancellationToken.None);
+            }
             throw new CommandException("The update didn't work. Nothing is lost.");
         }
         await FinishAsync();
@@ -72,9 +78,20 @@ internal sealed class Update(Installation installation)
 
     /// <summary>
     /// Whether the new release may have run. The version in .env changes right before it starts, and going back restores that version
-    /// before it touches any data.
+    /// before it touches any data. Once somebody gave it up, it only goes back.
     /// </summary>
-    public bool Started => installation.Settings["PACKBOAT_VERSION"] != VersionBefore;
+    public bool Started => installation.Settings["PACKBOAT_VERSION"] != VersionBefore && !File.Exists(GivenUp);
+
+    /// <summary>Remembers the decision to go back, so an interruption doesn't start the new release again.</summary>
+    public void GiveUp() => File.WriteAllText(GivenUp, "");
+    private string GivenUp => Path.Combine(installation.BeforeUpdate, "given-up");
+
+    /// <summary>A copy that was interrupted is worthless, and can take the space that the next attempt needs.</summary>
+    public void RemoveUnfinishedCopy()
+    {
+        if (Directory.Exists(Copying)) Directory.Delete(Copying, recursive: true);
+    }
+    private string Copying => Path.Combine(Folder, "copying");
 
     /// <summary>
     /// The worker comes after everything it needs, because it can change Azure and that can't be undone. Caddy comes last. Until then
@@ -88,8 +105,10 @@ internal sealed class Update(Installation installation)
         await compose.StartAsync(ct, [.. Compose.Services.Except(["worker", "caddy"])]);
         await File.WriteAllTextAsync(WorkerStarted, "", ct);
         await compose.StartAsync(ct, "worker");
-        await compose.StartAsync(ct);
-        if (checkAddress && await address.WaitAsync(ct) is { } problem) throw new CommandException($"{address.Url} doesn't work: {problem}");
+        ct.ThrowIfCancellationRequested();
+        // Ctrl+C has no effect from here on, because people can already use it. An address that doesn't work is still undone: then nobody could.
+        await compose.StartAsync(CancellationToken.None);
+        if (checkAddress && await address.WaitAsync(CancellationToken.None) is { } problem) throw new CommandException($"{address.Url} doesn't work: {problem}");
     }
 
     /// <summary>A file that says that the new worker may have changed something in Azure.</summary>
@@ -114,6 +133,7 @@ internal sealed class Update(Installation installation)
         Console.WriteLine($"Going back to Packboat {version}");
         try
         {
+            GiveUp();
             if (workerStarted)
             {
                 // A new release that is broken may not be able to say what it is doing.
@@ -158,8 +178,8 @@ internal sealed class Update(Installation installation)
 
     private async Task KeepAsync(CancellationToken ct)
     {
-        var copy = new Installation(Path.Combine(Folder, "copying"));
-        if (Directory.Exists(copy.Folder)) Directory.Delete(copy.Folder, recursive: true);
+        RemoveUnfinishedCopy();
+        var copy = new Installation(Copying);
         Directory.CreateDirectory(copy.Folder, OnlyRoot);
         copy.CreateDataFolder();
         foreach (var name in Data) await CopyAsync(installation.Data(name), copy.Data(name), ct);

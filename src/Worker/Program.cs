@@ -57,7 +57,7 @@ else
         client.Timeout = TimeSpan.FromSeconds(12);
     });
     builder.Services.AddTransient<IRunnerClient, WorkerPublicationRunner>();
-    if (!builder.Environment.IsDevelopment()) builder.Services.AddHostedService<BuiltImageCleanup>();
+    if (!builder.Environment.IsDevelopment() && builder.Configuration["Azure:BlobServiceEndpoint"] is not { Length: > 0 }) builder.Services.AddHostedService<BuiltImageCleanup>();
 }
 builder.Services.AddSingleton<PublicationRule>();
 builder.Services.AddHttpClient<RegistryPublisher>().RedactLoggedHeaders(_ => true)
