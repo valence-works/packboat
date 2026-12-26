@@ -120,13 +120,13 @@ internal sealed class AzureDeployments(PortalDb db, CloudConnections connections
             }
             catch (HttpRequestException error) when (error.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             {
-                return Invalid($"{image.Registry} doesn’t give Packboat access to the image of {service.Name}.");
+                return (null, Refusal.Conflict("registry-denied", $"{image.Registry} doesn’t give Packboat access to the image of {service.Name}."));
             }
             catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
             {
                 return Invalid($"The image of {service.Name} no longer exists.");
             }
-            catch (InvalidDataException)
+            catch (UnsuitableImageException)
             {
                 return Invalid($"Container Apps needs a Linux AMD64 build of {service.Name}, and Packboat could not find one.");
             }
@@ -162,7 +162,7 @@ internal sealed class AzureDeployments(PortalDb db, CloudConnections connections
         var sources = await OciRuntimeEndpoints.GrantedSourcesAsync(org, runner.Enabled, db, config, ct);
         if (release.Services.FirstOrDefault(service => service.Image.Split('@')[0].Split('/', 2) is not [var registry, var repository] ||
             !sources.Any(source => source.Supplies(registry, repository))) is { } closed)
-            return Refused(Refusal.Conflict("changed", $"This workspace may no longer use the image source of {closed.Name}. Review again."));
+            return Refused(Refusal.Conflict("changed", $"This workspace may no longer use the image source of {closed.Name}. Look at the application again before you deploy."));
         Task<string> WriteAsync(string service, string name, string value) =>
             azure.WriteSecretAsync(place.Connection, place.Azure, AzureApplication.SecretName(input.DefinitionId, service, name), value, ct);
         try
@@ -181,7 +181,10 @@ internal sealed class AzureDeployments(PortalDb db, CloudConnections connections
                 Change(service.Name, planned => planned.SignsInWith(saved, connection));
             }
         }
-        catch (HostedTargetException error) { return Refused(Refusal.Conflict("cannot-store-secret", error.Message)); }
+        catch (HostedTargetException error)
+        {
+            return Refused(error.Temporary ? new(StatusCodes.Status503ServiceUnavailable, "unreachable", error.Message) : Refusal.Conflict("cannot-store-secret", error.Message));
+        }
         return await QueueAsync(org, place, input with { Release = release }, actor, ct);
 
         void Change(string name, Func<AzureService, AzureService> change) =>

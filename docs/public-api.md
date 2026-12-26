@@ -53,7 +53,7 @@ jq --null-input --rawfile file webshop.yaml '{ name: "webshop", file: $file }' |
 ```
 
 - **The first time makes the application, and later ones add a version.** When nothing changed, `changed` is `false` and there is no new version. So a pipeline can always send the file.
-- **`name` is the short name**, and says which application this is, also when somebody changes its title. Without it, Packboat looks for the application with the title in the file, and refuses when there are two.
+- **`name` is the short name**, and says which application this is, also when somebody changes its title. Without it, Packboat looks for the application with the title in the file. A pipeline should always send it.
 - **The order in the file doesn't matter.** A tag that refers to another image now does make a new version.
 - **Send `basedOn` with the version that you edited**, and Packboat refuses with `newer-version` when somebody saved another one in the meantime. Without it, yours becomes the newest.
 

@@ -34,7 +34,11 @@ public sealed class HostedResourceRegistration
     public DateTime RegisteredUtc { get; init; }
 }
 
-public sealed class HostedTargetException(string message) : Exception(message);
+public sealed class HostedTargetException(string message) : Exception(message)
+{
+    /// <summary>Whether the same request can work a little later.</summary>
+    public bool Temporary { get; init; }
+}
 
 public sealed class AzureHostedBerthObserver(HttpClient http, AzureCloudAuthentication authentication) : IHostedBerthObserver
 {

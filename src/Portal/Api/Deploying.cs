@@ -19,9 +19,9 @@ internal static class Deploying
         reading.MapGet("/changes/{change:guid}", ProgressAsync).WithSummary("Shows how far a change is").Produces<DeploymentChange>();
 
         var changing = deployment.MapGroup("").RequirePermission(Permission.ApplicationsDeploy)
-            .Refuses(StatusCodes.Status400BadRequest, StatusCodes.Status404NotFound, StatusCodes.Status409Conflict).ExplainsTrouble();
-        changing.MapPost("/check", CheckAsync).WithSummary("Shows what a deployment would do, and changes nothing").Produces<PlannedDeployment>();
-        changing.MapPost("/deploy", DeployAsync).WithSummary("Brings a version to an environment").Produces<DeploymentChange>(StatusCodes.Status202Accepted);
+            .Refuses(StatusCodes.Status400BadRequest, StatusCodes.Status404NotFound, StatusCodes.Status409Conflict);
+        changing.MapPost("/check", CheckAsync).WithSummary("Shows what a deployment would do, and changes nothing").Produces<PlannedDeployment>().ExplainsTrouble();
+        changing.MapPost("/deploy", DeployAsync).WithSummary("Brings a version to an environment").Produces<DeploymentChange>(StatusCodes.Status202Accepted).ExplainsTrouble();
         changing.MapPost("/rollback", (string application, string environment, RollBackApplication? input, HttpContext http, PortalDb db, AzureDeployments deployments, CancellationToken ct) =>
                 ChangeAsync(AzureApplicationAction.Rollback, input?.From, input?.Replace ?? false, http, db, deployments, ct))
             .WithSummary("Goes back to the deployment before").Produces<DeploymentChange>(StatusCodes.Status202Accepted);

@@ -117,7 +117,7 @@ public sealed class OciRegistryTests : IAsyncLifetime
     [InlineData("stable", "linux/arm64")] // The listed child has other content than its digest.
     [InlineData("stable", "linux/s390x")] // The index has no such platform.
     public async Task Rejects_a_platform_the_image_does_not_provide(string tag, string platform) =>
-        await Assert.ThrowsAnyAsync<InvalidDataException>(() => Review(_private, "team/api", tag, platform));
+        await Assert.ThrowsAsync<UnsuitableImageException>(() => Review(_private, "team/api", tag, platform));
 
     // Designing has no deployment target, so it accepts any supported platform and still pins the index.
     [Fact]

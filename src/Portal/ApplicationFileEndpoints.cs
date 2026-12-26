@@ -88,7 +88,8 @@ internal static partial class OciRuntimeEndpoints
         if (fitting.Length == 0) throw new ApplicationFileException($"This workspace has no access to {name}.", line);
         OciArtifact? found;
         try { found = await OciRegistry.FromFirstAsync(fitting, source => registries.ReviewAnyAsync(org, source, image.Repository, service.Tag ?? image.Digest, null, ct)); }
-        catch (InvalidDataException problem) { throw new ApplicationFileException(problem.Message, line); }
+        catch (UnsuitableImageException problem) { throw new ApplicationFileException(problem.Message, line); }
+        catch (InvalidDataException problem) { throw new ApplicationFileException(problem.Message, line) { Code = Trouble(problem, ct)!.Code, Status = Trouble(problem, ct)!.Status }; }
         catch (HttpRequestException problem) when (problem.StatusCode != HttpStatusCode.NotFound)
         {
             throw new ApplicationFileException(problem.StatusCode switch

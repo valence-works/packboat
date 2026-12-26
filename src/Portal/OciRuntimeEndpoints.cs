@@ -20,15 +20,20 @@ internal static partial class OciRuntimeEndpoints
     private sealed record Confirm(Guid Id, string Name, int? ContainerPort, string? AppPath, OciArtifact? Review);
 
     /// <summary>Says what went wrong at a registry or in the cloud, instead of answering that Packboat itself is broken.</summary>
-    internal static async ValueTask<object?> ExplainTroubleAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next, Func<Refusal, IResult> answer)
+    /// <param name="onlyOutside">Leaves out what can also be a fault of Packboat itself, so that it isn't blamed on a registry.</param>
+    internal static async ValueTask<object?> ExplainTroubleAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next, Func<Refusal, IResult> answer, bool onlyOutside = false)
     {
         try { return await next(context); }
-        catch (Exception error) when (Trouble(error, context.HttpContext.RequestAborted) is { } refusal) { return answer(refusal); }
+        catch (Exception error) when (Trouble(error, context.HttpContext.RequestAborted) is { } refusal && (!onlyOutside || error is not (KeyNotFoundException or FormatException or InvalidOperationException)))
+        {
+            context.HttpContext.RequestServices.GetRequiredService<ILogger<OciRegistry>>().LogWarning(error, "A registry or a cloud was in the way of {Method} {Path}.", context.HttpContext.Request.Method, context.HttpContext.Request.Path);
+            return answer(refusal);
+        }
     }
 
     private static Refusal? Trouble(Exception error, CancellationToken stopped) => error switch
     {
-        InvalidDataException => Refusal.Conflict("unexpected-answer", error.Message),
+        UnsuitableImageException or InvalidDataException => Refusal.Conflict("unexpected-answer", error.Message),
         HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests } => new(StatusCodes.Status429TooManyRequests, "registry-limit", "The registry pull limit was reached. Wait before trying again."),
         HttpRequestException { StatusCode: HttpStatusCode.NotFound } => new(StatusCodes.Status404NotFound, "unknown-image", "The referenced image or configuration is unavailable."),
         HttpRequestException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden } => Refusal.Conflict("registry-denied", "The registry did not authorize this repository pull."),

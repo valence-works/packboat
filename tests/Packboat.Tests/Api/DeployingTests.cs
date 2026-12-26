@@ -108,6 +108,8 @@ public sealed class DeployingTests(PortalHost portal) : ApiTests(portal)
         await WrongAsync("invalid-secret", Key(null!));
         await WrongAsync("unknown-secret", new() { ["web"] = new() { ["ApiKey"] = "one", ["Other"] = "two" } });
         await WrongAsync("cannot-store-secret", Key("refused"), HttpStatusCode.Conflict);
+        await WrongAsync("unreachable", Key("later"), HttpStatusCode.ServiceUnavailable);
+        await WrongAsync("internal-error", Key("broken"), HttpStatusCode.InternalServerError);
 
         var value = $"value-{Guid.NewGuid()}";
         await FinishAsync(await DeployAsync(http, new(Secrets: Key(value))));

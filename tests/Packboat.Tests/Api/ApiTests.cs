@@ -77,7 +77,8 @@ public abstract class ApiTests(PortalHost portal) : IClassFixture<PortalHost>, I
     protected static readonly (HttpStatusCode Registry, HttpStatusCode Answer, string Code)[] RegistryTrouble =
     [
         (0, HttpStatusCode.ServiceUnavailable, "unreachable"), (HttpStatusCode.BadGateway, HttpStatusCode.ServiceUnavailable, "unreachable"),
-        (HttpStatusCode.TooManyRequests, HttpStatusCode.TooManyRequests, "registry-limit")
+        (HttpStatusCode.TooManyRequests, HttpStatusCode.TooManyRequests, "registry-limit"),
+        (HttpStatusCode.Forbidden, HttpStatusCode.Conflict, "registry-denied"), (HttpStatusCode.Unauthorized, HttpStatusCode.Conflict, "unexpected-answer")
     ];
 
     protected static async Task RefusedAsync(HttpResponseMessage answer, HttpStatusCode status, string code)

@@ -13,7 +13,7 @@ internal static class Problems
 
     /// <summary>For addresses that ask a registry or Azure something.</summary>
     public static T ExplainsTrouble<T>(this T addresses) where T : IEndpointConventionBuilder =>
-        addresses.AddEndpointFilter((context, next) => OciRuntimeEndpoints.ExplainTroubleAsync(context, next, refusal => refusal.AsResult()))
+        addresses.AddEndpointFilter((context, next) => OciRuntimeEndpoints.ExplainTroubleAsync(context, next, refusal => refusal.AsResult(), onlyOutside: true))
             .Refuses(StatusCodes.Status429TooManyRequests, StatusCodes.Status503ServiceUnavailable);
 
     /// <summary>Gives every answer without content the form of the others, such as for an address that doesn't exist or a body that can't be read.</summary>

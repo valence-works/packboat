@@ -6,6 +6,9 @@ using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal;
 
+/// <summary>The registry works, but Packboat can't run this image, or not on that platform.</summary>
+internal sealed class UnsuitableImageException(string message) : Exception(message);
+
 internal sealed partial class OciRegistry(IHttpClientFactory clients, ContainerRegistryReleases registries)
 {
     internal const string PublicClient = "oci-public-distribution";
@@ -63,14 +66,14 @@ internal sealed partial class OciRegistry(IHttpClientFactory clients, ContainerR
             var (artifact, mismatch) = await TryReviewAsync(org, source, repository, reference, platform, ct, inspect);
             if (mismatch is null) return artifact;
         }
-        throw new InvalidDataException("This image has no Linux build for AMD64 or ARM64.");
+        throw new UnsuitableImageException("This image has no Linux build for AMD64 or ARM64.");
     }
 
     public async Task<OciArtifact?> ReviewAsync(Guid org, OciSource source, string repository, string reference, string platform, CancellationToken ct,
         Action<JsonElement>? inspect = null)
     {
         var (artifact, mismatch) = await TryReviewAsync(org, source, repository, reference, platform, ct, inspect);
-        return mismatch is null ? artifact : throw new InvalidDataException(mismatch);
+        return mismatch is null ? artifact : throw new UnsuitableImageException(mismatch);
     }
 
     private async Task<(OciArtifact? Artifact, string? Mismatch)> TryReviewAsync(Guid org, OciSource source, string repository, string reference,
@@ -92,12 +95,12 @@ internal sealed partial class OciRegistry(IHttpClientFactory clients, ContainerR
             manifest = await connection.ReadAsync(digest!, ct);
             if (manifest is null) return default;
         }
-        if (!IsImage(manifest.MediaType)) throw new InvalidDataException("Expected a runnable image manifest.");
+        if (!IsImage(manifest.MediaType)) throw new UnsuitableImageException("Expected a runnable image manifest.");
         using var image = JsonDocument.Parse(manifest.Content);
         var descriptor = image.RootElement.GetProperty("config");
         if (image.RootElement.GetProperty("schemaVersion").GetInt32() != 2 || image.RootElement.TryGetProperty("artifactType", out _) ||
             descriptor.GetProperty("mediaType").GetString() is not ("application/vnd.oci.image.config.v1+json" or "application/vnd.docker.container.image.v1+json"))
-            throw new InvalidDataException("The selected artifact is not a runnable image.");
+            throw new UnsuitableImageException("The selected artifact is not a runnable image.");
         using var config = await connection.ReadConfigAsync(descriptor.GetProperty("digest").GetString()!, clients.CreateClient(PublicClient), ct);
         if (!Matches(config.RootElement, platform)) return (null, "The image configuration is incompatible with the local Docker platform.");
         if (config.RootElement.TryGetProperty("config", out var details) && details.ValueKind == JsonValueKind.Object)

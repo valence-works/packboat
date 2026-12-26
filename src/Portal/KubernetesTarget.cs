@@ -104,7 +104,7 @@ internal sealed class KubernetesTarget(LocalBerthClient runner, OciRegistry regi
                 return Results.BadRequest(new { error = $"{next.Service} needs a cluster-accessible registry. Ask the operator to authorize its image source." });
             OciArtifact? artifact;
             try { artifact = await registries.ReviewAsync(org, source, image.Repository, image.Reference, target.Platform, ct); }
-            catch (Exception ex) when (ex is InvalidDataException or HttpRequestException)
+            catch (Exception ex) when (ex is UnsuitableImageException or InvalidDataException or HttpRequestException)
             {
                 return Results.BadRequest(new { error = $"Cannot verify {next.Service} for {target.Platform}. Check source access and the image platform." });
             }
