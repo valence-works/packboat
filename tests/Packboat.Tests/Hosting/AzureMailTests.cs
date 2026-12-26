@@ -118,6 +118,9 @@ public sealed class AzureMailTests
         var name = request.RequestUri!.AbsolutePath.Split("/Microsoft.Insights/")[1];
         if (request.Method == HttpMethod.Put)
         {
+            // Application Insights reads a body that comes without a length as empty.
+            if (request.Content!.Headers.ContentLength is null)
+                return new(HttpStatusCode.BadRequest) { Content = JsonContent.Create(new JsonObject { ["error"] = new JsonObject { ["message"] = "Value cannot be null." } }) };
             resources[name] = request.Content!.ReadFromJsonAsync<JsonObject>(Stop).GetAwaiter().GetResult()!;
             log.Add(name + (Of(name)["emailReceivers"] is JsonArray { Count: 0 } ? " without receivers" : ""));
         }
