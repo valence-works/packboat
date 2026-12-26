@@ -113,7 +113,7 @@ def preview():
         wait(url + "/health", proc)
 
     try:
-        address = container("quay.io/keycloak/keycloak:26.5.6", 8080,
+        address = container("quay.io/keycloak/keycloak:26.8.4", 8080,
                             [f"--volume={source}:/opt/keycloak/data/import/nuplane-realm.json:ro"], ["start-dev", "--import-realm"])
         registry = container("registry:2", 5000)
         issuer = f"http://{address}/realms/nuplane"

@@ -20,16 +20,32 @@ internal sealed class AzureDatabases(AzureManagement azure, AzureCloudScope scop
         return reader.ReadToEnd();
     });
 
+    private const string ServerVersion = "2025-08-01";
+    private string Server => $"{scope.SubscriptionPath}/resourceGroups/{scope.ResourceGroup}/providers/Microsoft.DBforPostgreSQL/flexibleServers/{environment.Databases!.Host.Split('.')[0]}";
+
+    /// <summary>
+    /// Why the server doesn't run, or null. Azure can't tell whether it accepts logins, and its own "database is alive" measurement is
+    /// known to be wrong. A server that is being changed counts as running, because most changes don't stop it.
+    /// </summary>
+    public async Task<string?> ProblemAsync(CancellationToken ct) => (string?)(await azure.ReadAsync(Server, ServerVersion, ct))?["properties"]?["state"] switch
+    {
+        "Ready" or "Updating" => null,
+        "Starting" or "Restarting" => "It is starting.",
+        "Stopping" or "Stopped" => "Somebody stopped it in Azure.",
+        "Disabled" => "Azure disabled it. That happens when the subscription is blocked, for example because of an unpaid bill.",
+        "Inaccessible" => "It can’t read its data, because its encryption key in Azure doesn’t work.",
+        null or "Dropping" => "It no longer exists in Azure.",
+        { } state => $"Azure says that it is “{state}”."
+    };
+
     /// <summary>
     /// Lets logins use a password, because most images only support that. Azure then demands an administrator with a password too.
     /// Packboat never signs in as that one, so it makes up a password and forgets it. Neither Pulumi nor the database ever sees it.
     /// </summary>
     public async Task AllowPasswordsAsync(CancellationToken ct)
     {
-        const string Version = "2025-08-01";
-        var server = $"{scope.SubscriptionPath}/resourceGroups/{scope.ResourceGroup}/providers/Microsoft.DBforPostgreSQL/flexibleServers/{environment.Databases!.Host.Split('.')[0]}";
         if (await AllowedAsync()) return;
-        using var response = await azure.SendAsync(HttpMethod.Patch, AzureManagement.Url(server, Version), new()
+        using var response = await azure.SendAsync(HttpMethod.Patch, AzureManagement.Url(Server, ServerVersion), new()
         {
             ["properties"] = new JsonObject
             {
@@ -43,7 +59,7 @@ internal sealed class AzureDatabases(AzureManagement azure, AzureCloudScope scop
 
         async Task<bool> AllowedAsync()
         {
-            var found = (await azure.ReadAsync(server, Version, ct))?["properties"];
+            var found = (await azure.ReadAsync(Server, ServerVersion, ct))?["properties"];
             return (string?)found?["authConfig"]?["passwordAuth"] == "Enabled" && (string?)found["state"] == "Ready";
         }
     }

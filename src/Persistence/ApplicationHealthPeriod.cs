@@ -1,7 +1,7 @@
 namespace Nuplane.Portal.Persistence;
 
 /// <summary>
-/// A time in which the checks saw one service without a problem, or with one. Trouble that comes and goes between smoke and fire is one
+/// A time in which the checks saw one service, or the database server, without a problem or with one. Trouble that comes and goes between smoke and fire is one
 /// period, with the worst state it had. Between two periods nobody looked.
 /// </summary>
 public sealed class ApplicationHealthPeriod

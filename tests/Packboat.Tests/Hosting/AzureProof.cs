@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
 using Nuplane.Portal.Persistence;
 using Nuplane.Portal.Worker;
 using Packboat.Tests.Support;
@@ -27,7 +28,7 @@ public abstract class AzureProof : IDisposable
             .Find(Guid.Parse(configuration[$"Cloud:Connections:{id}:OrganizationId"]!), id)!;
         Input = new(configuration["Environment:Name"]!, Guid.Parse(configuration["Environment:Id"]!), configuration.GetValue<bool>("Environment:Postgres"));
         Authentication = new(configuration, new HostEnvironment(Environments.Development));
-        Provider = new(http, Authentication, new(configuration));
+        Provider = new(http, Authentication, new(configuration), NullLogger<AzureCloudProvider>.Instance);
     }
 
     protected HttpClient Http => http;
@@ -66,6 +67,67 @@ public sealed class AzureEnvironmentProof(ITestOutputHelper output) : AzureProof
         output.WriteLine((await Provider.ProvisionEnvironmentAsync(Connection, Input, operation, plan, Stop)).ToString());
         var (_, again) = await Provider.PreviewEnvironmentAsync(Connection, Input, Stop);
         Assert.Equal(["Same"], again.Changes.Keys);
+    }
+}
+
+/// <summary>Stops the PostgreSQL server of the environment and starts it again. It writes down what Azure says meanwhile.</summary>
+public sealed class AzureDatabaseServerProof(ITestOutputHelper output) : AzureProof
+{
+    [Fact(Explicit = true)]
+    public async Task A_real_database_server_that_stops_is_noticed()
+    {
+        var (scope, name) = ((AzureCloudScope)Connection.Scope, AzureEnvironmentNames.For(Input.Name, Input.EnvironmentId).Databases);
+        var azure = new AzureManagement(Http, Authentication.Credential(Connection), TimeSpan.FromSeconds(5));
+        var databases = new AzureDatabases(azure, scope, new("", "", "", "", "", "", Guid.Empty, Databases: new(name + ".postgres.database.azure.com", "", Guid.Empty, "")));
+        var server = $"{scope.SubscriptionPath}/resourceGroups/{scope.ResourceGroup}/providers/Microsoft.DBforPostgreSQL/flexibleServers/{name}";
+        var started = TimeProvider.System.GetTimestamp();
+        var sent = false;
+        Assert.Null(await databases.ProblemAsync(Stop));
+        try
+        {
+            await ChangeAsync("stop", Stop);
+            await UntilAsync(problem => problem == "Somebody stopped it in Azure.");
+        }
+        finally
+        {
+            // Also when somebody stops this test. Azure only starts a server once it has stopped completely, and may not answer meanwhile.
+            // Right after a stop it can still say "Ready", so only a server that keeps saying it really runs.
+            using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(30));
+            for (var ready = 0; sent && ready < 24; await Task.Delay(5000, limit.Token))
+            {
+                try
+                {
+                    var state = await StateAsync(limit.Token);
+                    ready = state == "Ready" ? ready + 1 : 0;
+                    if (state == "Stopped") await ChangeAsync("start", limit.Token);
+                }
+                catch (Exception error) when (!limit.IsCancellationRequested) { output.WriteLine(error.Message); }
+            }
+        }
+        await UntilAsync(problem => problem is null);
+
+        async Task<string?> StateAsync(CancellationToken ct) => (string?)(await azure.ReadAsync(server, "2025-08-01", ct))?["properties"]?["state"];
+
+        async Task ChangeAsync(string action, CancellationToken ct)
+        {
+            sent |= action == "stop";
+            using var response = await azure.SendAsync(HttpMethod.Post, AzureManagement.Url($"{server}/{action}", "2025-08-01"), null, ct);
+            await AzureManagement.RequireAsync(response, $"{action} the database server", ct);
+            output.WriteLine($"{TimeProvider.System.GetElapsedTime(started).TotalSeconds,5:0}s {action}");
+            var change = azure.FinishAsync(response, action, ct);
+            for (var last = ""; !change.IsCompleted; await Task.Delay(3000, ct))
+                if ((await databases.ProblemAsync(ct) ?? "It runs.") is var now && now != last) output.WriteLine($"{TimeProvider.System.GetElapsedTime(started).TotalSeconds,5:0}s {last = now}");
+            Assert.Null(await change);
+        }
+
+        async Task UntilAsync(Func<string?, bool> expected)
+        {
+            for (var attempt = 0; !expected(await databases.ProblemAsync(Stop)); attempt++)
+            {
+                Assert.True(attempt < 60, "Azure kept saying something else.");
+                await Task.Delay(5000, Stop);
+            }
+        }
     }
 }
 
@@ -131,8 +193,10 @@ public sealed class AzureApplicationProof(ITestOutputHelper output) : AzureProof
             Assert.Equal("cached", await Http.GetStringAsync(address + "cache/packboat", Stop));
 
             // The check of a running application sees every copy and the public address.
-            Assert.All((await Provider.ObserveAsync(Connection, environment, first, Stop)).Zip(first.Services),
-                row => Assert.Equal((row.Second.Name, row.Second.Copies, null, null), (row.First.Service, row.First.Ready, row.First.Reason, row.First.Site)));
+            var seen = await Provider.ObserveAsync(Connection, environment, first, Stop);
+            Assert.All(seen.Zip(first.Services), row => Assert.Equal((row.Second.Name, row.Second.Copies, null, null), (row.First.Service, row.First.Ready, row.First.Reason, row.First.Site)));
+            if (environment.Databases is not null) Assert.Equal((ServiceObservation.DatabaseServer, 1), (seen[^1].Service, seen[^1].Ready));
+            await CountRequestsAsync(address, first);
 
             // The site runs as a user without rights, and its files must outlive every version.
             using var stored = await Http.PostAsync(address + "store", new StringContent("kept"), Stop);
@@ -172,6 +236,26 @@ public sealed class AzureApplicationProof(ITestOutputHelper output) : AzureProof
         }
         finally { await RunAsync(AzureApplicationAction.Remove, null, first); }
         Assert.Empty((await RunAsync(AzureApplicationAction.Remove, null, first)).Services);
+    }
+
+    /// <summary>Azure counts what visitors got, and what services asked each other.</summary>
+    private async Task CountRequestsAsync(string address, AzureRelease release)
+    {
+        for (var i = 0; i < 25; i++)
+        {
+            using var failed = await Http.GetAsync(address + "status/500", Stop);
+            using var passed = await Http.PostAsync(address + "echo", JsonContent.Create(new { i }), Stop);
+        }
+        var started = TimeProvider.System.GetTimestamp();
+        while (true)
+        {
+            var seen = (await Provider.ObserveAsync(Connection, environment, release, Stop)).ToDictionary(row => row.Service, row => row.Requests);
+            output.WriteLine($"{TimeProvider.System.GetElapsedTime(started).TotalSeconds,5:0}s requests of web: {seen["web"]}, of api: {seen["api"]}");
+            Assert.Null(seen["cache"]);
+            if (seen["web"] is { Failed: >= 25, TooMany: true } && seen["api"] is { Total: >= 25, Failed: 0 }) return;
+            Assert.True(TimeProvider.System.GetElapsedTime(started) < TimeSpan.FromMinutes(7), "Azure did not count the requests.");
+            await Task.Delay(15000, Stop);
+        }
     }
 
     private static AzureRelease Broken(AzureRelease release) =>

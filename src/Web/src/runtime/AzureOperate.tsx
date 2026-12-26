@@ -29,6 +29,8 @@ export function duration(ms: number) {
   return ms < 2 * day ? count(Math.floor(ms / hour), 'hour') : count(Math.floor(ms / day), 'day')
 }
 const between = (from: string, to: string | number = Date.now()) => new Date(to).getTime() - new Date(from).getTime()
+// The worker calls the server that all applications in an environment share by this name.
+const databaseServer = 'database server'
 const names = (list: string[]) => list.join(', ').replace(/, ([^,]*)$/, ' and $1')
 
 /** One application in one Azure environment, drawn as it was designed, with the health of each service. */
@@ -67,6 +69,8 @@ export function AzureOperate({ row, root, token, canManage, history, location, n
     if (!known) return steps.get(service) ?? health?.state ?? 'Not running'
     return known.state + (known.state === 'Ready' ? ' · ' + copiesText(copies.get(service) ?? 1) : '')
   }
+  const server = healths.get(databaseServer)
+  const isDatabase = (name?: string) => !!canvas?.resources.some(resource => resource.name === name)
   const nodes: Node[] = canvas ? [...canvas.services.map(service => {
     const known = healths.get(service.name)
     return {
@@ -74,16 +78,21 @@ export function AzureOperate({ row, root, token, canManage, history, location, n
       warning: known?.state === 'Degraded', down: known?.state === 'Down' || steps.get(service.name) === 'Failed',
       meta: meta(service.name)
     }
-  }), ...canvas.resources.map(resource => ({ id: resource.name, name: resource.name, image: resource.kind === 'postgresql' ? 'PostgreSQL' : resource.kind, kind: resourceKind(resource.kind), meta: 'Database' }))] : []
+  }), ...canvas.resources.map(resource => ({
+    id: resource.name, name: resource.name, image: resource.kind === 'postgresql' ? 'PostgreSQL' : resource.kind, kind: resourceKind(resource.kind),
+    warning: server?.state === 'Degraded', down: server?.state === 'Down', meta: server?.state ?? (health && health.state !== 'Ready' ? health.state : 'Database')
+  }))] : []
   const edges: Edge[] = canvas?.connections.map(link => ({ consumer: link.consumer, provider: link.provider, variable: link.variable ?? '', format: 'host', port: null })) ?? []
-  const troubled = health?.services.find(service => service.state === 'Down') ?? health?.services.find(service => service.state === 'Degraded')
-  const tab = chosen && (nodes.some(node => node.id === chosen) || edges.some((_, i) => chosen === 'link-' + i)) ? chosen : troubled?.service ?? nodes[0]?.id
+  // Without the database server, the services that use it fail too. So that one comes first.
+  const worst = (state: string) => health?.services.find(service => service.state === state)
+  const troubled = server && server.state !== 'Ready' ? server : worst('Down') ?? worst('Degraded')
+  const tab = chosen && (nodes.some(node => node.id === chosen) || edges.some((_, i) => chosen === 'link-' + i)) ? chosen : (troubled?.service === databaseServer ? canvas?.resources[0]?.name : troubled?.service) ?? nodes[0]?.id
   const selected = nodes.find(node => node.id === tab)
   const edge = tab?.startsWith('link-') && !selected ? edges[Number(tab.slice(5))] : undefined
-  const state = tab ? healths.get(tab) : undefined
+  const state = isDatabase(tab) ? server : tab ? healths.get(tab) : undefined
   const trouble = state && state.state !== 'Ready' ? troubles.get(state.service) : undefined
   // Packboat can't know that a deployment caused it, but shortly after one, going back is the first thing to try.
-  const suspect = canvas?.release === row.release && canvas.suspect && !!troubled
+  const suspect = canvas?.release === row.release && canvas.suspect && !!troubled && troubled !== server
   const manage = canManage && !busy && !!row.environment
   // The question is about what ran when it was asked. A change by somebody else takes it away.
   const confirm = manage && asked?.release === row.release && asked.operation === operation.id ? asked.action : undefined
@@ -124,9 +133,10 @@ export function AzureOperate({ row, root, token, canManage, history, location, n
         {selected ? <div className="pa-facts">
           <h3>{selected.name} {state && badge(state.state)}</h3>
           {state?.reason && <strong>{state.reason}</strong>}
+          {state?.uncounted && <small>{state.countedUtc ? `Azure hasn’t said how many requests failed since ${time(state.countedUtc)}.` : 'Azure doesn’t say how many requests failed.'}</small>}
           {trouble && <p>{story(row, canvas!, trouble)}</p>}
           <Links edges={edges} name={selected.name}/>
-          {!healths.has(selected.name) && canvas?.resources.some(resource => resource.name === selected.name) && <small>Packboat doesn’t check the database server yet.</small>}
+          {isDatabase(selected.name) && <small>One database server serves every application in {row.environment ?? 'this environment'}.</small>}
         </div> : edge && <div className="pa-facts">
           <h3>{edge.consumer} → {edge.provider}</h3>
           {edge.variable && <code>{edge.variable}</code>}
@@ -167,7 +177,9 @@ function Problems({ rows }: { rows: Problem[] }) {
 }
 
 /** Since when a service has trouble, and what Packboat saw around the last deployment. It never says that one caused the other. */
-function story(row: Application, { liveUtc, deployed, before }: Canvas, { sinceUtc, found, already }: Canvas['troubles'][number]) {
+function story(row: Application, { liveUtc, deployed, before }: Canvas, { service, sinceUtc, found, already }: Canvas['troubles'][number]) {
+  // A deployment doesn't touch the database server.
+  if (service === databaseServer) return `Trouble ${found ? 'found at' : 'since'} ${time(sinceUtc)}.`
   const again = row.previous?.version.version === row.current?.version.version
   const late = liveUtc ? between(liveUtc, sinceUtc) : 0
   const after = liveUtc && deployed ? `, ${late < 2 * minute ? 'right' : duration(late)} after ${again ? 'the last deployment' : `v${row.current?.version.version} went live`}` : ''

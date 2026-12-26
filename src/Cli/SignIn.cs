@@ -53,6 +53,8 @@ internal sealed class SignIn(Compose compose)
         // through, to choose a password and add their own. Keycloak only forgets that half of a sign-in when it restarts.
         await compose.RunAsync(ct, null, "restart", "keycloak");
         await compose.StartAsync(ct, "keycloak");
+        // Before the account is on again, so whatever goes wrong after this, nobody goes on with a session from before the reset.
+        await compose.ChangeDatabaseAsync("end-sessions", id, ct);
         var codes = Rows(await RunAsync("admin get \"users/$1/credentials\" -r packboat", ct, null, id)).Where(row => row.Type == "otp").Select(row => row.Id);
         await RunAsync("""
             user=$1; shift

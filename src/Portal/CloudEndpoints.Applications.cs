@@ -27,9 +27,9 @@ internal static partial class CloudEndpoints
 
     private sealed record ExpectedRelease(Guid Release, bool Replace = false);
     private sealed record ApplicationReview(DefinitionReference Version, Guid EnvironmentId, string? Site = null, bool Private = false, bool Replace = false);
-    private sealed record ApplicationSecret(string Service, string Name, string Value);
-    private sealed record DeployApplication(string Ticket, ApplicationSecret[]? Secrets = null);
-    private sealed record ReviewedApplication(AzureApplicationInput Input, AzureSecretSlot[] Secrets, Guid? Last);
+    internal sealed record ApplicationSecret(string Service, string Name, string Value);
+    internal sealed record DeployApplication(string Ticket, ApplicationSecret[]? Secrets = null);
+    internal sealed record ReviewedApplication(AzureApplicationInput Input, AzureSecretSlot[] Secrets, Guid? Last);
 
     private static async Task<IResult> ReadApplicationsAsync(Guid org, PortalDb db, HttpContext http, CloudConnections connections, TimeProvider clock, CancellationToken ct)
     {
@@ -58,10 +58,11 @@ internal static partial class CloudEndpoints
             if (state.Current is null || state.Busy) return null;
             var row = checks.GetValueOrDefault(state.Last!.Target);
             var (reading, report) = ApplicationHealth.Read(row, state.Current.Id, state.Last.CompletedUtc ?? state.Last.RequestedUtc, clock.GetUtcNow().UtcDateTime);
+            // The panel then already says what is wrong, and a missing number would only distract.
             return new
             {
                 State = reading.ToString(), CheckedUtc = Utc(row?.CheckedUtc),
-                Services = (report?.Services ?? []).Select(service => new { service.Service, State = service.State.ToString(), service.Reason })
+                Services = (report?.Services ?? []).Select(service => new { service.Service, State = service.State.ToString(), service.Reason, Uncounted = service.Uncounted && !service.Failed, CountedUtc = Utc(service.CountedUtc) })
             };
         }
         static object? Summary(AzureRelease? release) => release is null ? null : new
@@ -161,7 +162,7 @@ internal static partial class CloudEndpoints
             var image = service.Image;
             foreach (var setting in service.Settings.Where(setting => !setting.Secret))
                 if (catalog.CheckValue(image, setting.Name, setting.Value!) is { } wrong) return Invalid($"{service.Name} · {wrong}");
-            var fitting = sources.Where(source => source.Registry == image.Registry && source.Contains(image.Repository)).ToArray();
+            var fitting = sources.Where(source => source.Supplies(image.Registry, image.Repository)).ToArray();
             if (fitting.Length == 0) return Invalid($"This workspace may no longer use the image source of {service.Name}.");
             if (!azure.CanPull(image.Registry, signIn: fitting.All(source => source.RegistryId is not null)))
                 return Invalid($"Azure can’t reach the registry of {service.Name}. Use a public image or an Azure container registry.");
@@ -202,8 +203,8 @@ internal static partial class CloudEndpoints
         });
     }
 
-    private static async Task<IResult> DeployApplicationAsync(Guid org, DeployApplication request, HttpContext http, PortalDb db, CloudConnections connections,
-        IAzureApplicationAccess azure, IDataProtectionProvider protection, TimeProvider clock, CancellationToken ct)
+    internal static async Task<IResult> DeployApplicationAsync(Guid org, DeployApplication request, HttpContext http, PortalDb db, CloudConnections connections,
+        LocalBerthClient runner, IConfiguration config, IAzureApplicationAccess azure, IDataProtectionProvider protection, TimeProvider clock, CancellationToken ct)
     {
         ReviewedApplication review;
         try { review = PortalJson.Decode<ReviewedApplication>(ApplicationTickets(org, http, protection).Unprotect(request.Ticket ?? "")); }
@@ -220,6 +221,11 @@ internal static partial class CloudEndpoints
             return Results.BadRequest(new { error = $"Enter a value for {empty.Service} · {empty.Name}." });
 
         var release = input.Release!;
+        // An operator can have taken a registry away since the review.
+        var sources = await OciRuntimeEndpoints.GrantedSourcesAsync(org, runner.Enabled, db, config, ct);
+        if (release.Services.FirstOrDefault(service => service.Image.Split('@')[0].Split('/', 2) is not [var registry, var repository] ||
+            !sources.Any(source => source.Supplies(registry, repository))) is { } closed)
+            return Conflict($"This workspace may no longer use the image source of {closed.Name}. Review again.");
         Task<string> WriteAsync(string service, string name, string value) =>
             azure.WriteSecretAsync(place.Connection, place.Azure, AzureApplication.SecretName(input.DefinitionId, service, name), value, ct);
         try
@@ -264,6 +270,6 @@ internal static partial class CloudEndpoints
         QueueAsync(db, connection, CloudOperationKind.Application, CloudOperationStatus.DeployQueued,
             AzureApplication.Target(org, input.EnvironmentId, input.DefinitionId), input, http, clock, ct);
 
-    private static ITimeLimitedDataProtector ApplicationTickets(Guid org, HttpContext http, IDataProtectionProvider protection) =>
+    internal static ITimeLimitedDataProtector ApplicationTickets(Guid org, HttpContext http, IDataProtectionProvider protection) =>
         OciRuntimeEndpoints.Tickets(org, http, protection).CreateProtector("azure-application.v1").ToTimeLimitedDataProtector();
 }
