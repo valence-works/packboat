@@ -13,10 +13,10 @@ internal static class Reading
     {
         var applications = api.MapGroup("/applications").WithTags("Applications").RequirePermission(Permission.ApplicationsRead);
         applications.MapGet("", async (HttpContext http, PortalDb db, TimeProvider clock, CancellationToken ct) =>
-                Results.Ok(await ApplicationsAsync(http, db, await http.NamesAsync(NamedKind.Application), clock, ct)))
+                Results.Ok(await ApplicationsAsync(http, db, await http.NamesAsync(NamedKind.Application), null, clock, ct)))
             .WithSummary("Lists the applications and where they are deployed").Produces<Application[]>();
         applications.MapGet("/{application}", async (string application, HttpContext http, PortalDb db, TimeProvider clock, CancellationToken ct) =>
-                Results.Ok((await ApplicationsAsync(http, db, [http.Named(NamedKind.Application)], clock, ct)).Single()))
+                Results.Ok((await ApplicationsAsync(http, db, [http.Named(NamedKind.Application)], http.Named(NamedKind.Application).Id, clock, ct)).Single()))
             .WithSummary("Shows an application and where it is deployed").Produces<Application>().Refuses(StatusCodes.Status404NotFound);
         applications.MapGet("/{application}/versions", VersionsAsync)
             .WithSummary("Lists the saved versions of an application, newest first").Produces<ApplicationVersion[]>().Refuses(StatusCodes.Status404NotFound);
@@ -30,13 +30,16 @@ internal static class Reading
             .WithSummary("Lists the projects and the newest image of each").Produces<Project[]>();
     }
 
-    private static async Task<Application[]> ApplicationsAsync(HttpContext http, PortalDb db, List<Named> applications, TimeProvider clock, CancellationToken ct)
+    private static async Task<Application[]> ApplicationsAsync(HttpContext http, PortalDb db, List<Named> applications, Guid? only, TimeProvider clock, CancellationToken ct)
     {
         var organization = http.Key().OrganizationId;
         var environments = (await http.NamesAsync(NamedKind.Environment)).ToDictionary(row => row.Id, row => row.Name);
-        var deployed = (await CloudEndpoints.DeployedAsync(db, organization, clock, ct)).Where(row => environments.ContainsKey(row.Input.EnvironmentId)).ToLookup(row => row.Input.DefinitionId);
-        var versions = await Versions(db, organization).Where(row => !db.ApplicationVersions.Any(later => later.OrganizationId == organization && later.DefinitionId == row.DefinitionId && later.Version > row.Version))
-            .Select(row => new { row.DefinitionId, row.Version, row.CreatedUtc }).ToDictionaryAsync(row => row.DefinitionId, ct);
+        // A pipeline asks for its own application again and again, which must not get slower with everybody else's.
+        string[]? targets = only is { } id ? [.. environments.Keys.Select(environment => AzureApplication.Target(organization, environment, id))] : null;
+        var deployed = (await CloudEndpoints.DeployedAsync(db, organization, clock, ct, targets)).Where(row => environments.ContainsKey(row.Input.EnvironmentId)).ToLookup(row => row.Input.DefinitionId);
+        var newest = Versions(db, organization).Where(row => !db.ApplicationVersions.Any(later => later.OrganizationId == organization && later.DefinitionId == row.DefinitionId && later.Version > row.Version));
+        if (only is not null) newest = newest.Where(row => row.DefinitionId == only);
+        var versions = await newest.Select(row => new { row.DefinitionId, row.Version, row.CreatedUtc }).ToDictionaryAsync(row => row.DefinitionId, ct);
         return [.. applications.Select(row => new Application(row.Name, row.Title, versions[row.Id].Version, Utc(versions[row.Id].CreatedUtc),
             [.. deployed[row.Id].Select(place => Describe(place, environments[place.Input.EnvironmentId])).OrderBy(place => place.Environment, StringComparer.Ordinal)]))];
     }

@@ -78,10 +78,13 @@ internal static partial class CloudEndpoints
     internal sealed record DeploymentCheck(HealthReading State, DateTime? CheckedUtc, ServiceHealth[] Services);
 
     /// <summary>Every application in every environment of this organization. One that was removed is gone, unless its removal still needs attention.</summary>
-    internal static async Task<List<DeployedApplication>> DeployedAsync(PortalDb db, Guid org, TimeProvider clock, CancellationToken ct)
+    /// <param name="targets">Only these applications in these environments, if given.</param>
+    internal static async Task<List<DeployedApplication>> DeployedAsync(PortalDb db, Guid org, TimeProvider clock, CancellationToken ct, string[]? targets = null)
     {
-        var operations = (await AzureApplicationState.Telling(db, org).ToListAsync(ct)).ToLookup(row => row.Target);
-        var checks = await db.ApplicationHealth.AsNoTracking().Where(row => row.OrganizationId == org).ToDictionaryAsync(row => row.Target, ct);
+        var (telling, health) = (AzureApplicationState.Telling(db, org), db.ApplicationHealth.AsNoTracking().Where(row => row.OrganizationId == org));
+        if (targets is not null) (telling, health) = (telling.Where(row => targets.Contains(row.Target)), health.Where(row => targets.Contains(row.Target)));
+        var operations = (await telling.ToListAsync(ct)).ToLookup(row => row.Target);
+        var checks = await health.ToDictionaryAsync(row => row.Target, ct);
         return [.. operations.Select(group => (Input: PortalJson.Decode<AzureApplicationInput>(group.First().Input), State: AzureApplicationState.From(group)))
             .Where(row => row.State.Current is not null || row.State.Last is { Status: not CloudOperationStatus.Succeeded })
             .Select(row => new DeployedApplication(row.Input, row.State, Check(row.State)))];

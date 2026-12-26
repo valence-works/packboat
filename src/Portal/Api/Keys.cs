@@ -67,7 +67,7 @@ internal static partial class Keys
             return Invalid("invalid-expiry", $"A key with {string.Join(" or ", PowerfulPermissions)} lasts {Powerful.Days} days at most.");
 
         if ((input.Projects ?? input.Environments) is not null && permissions.Intersect(UnlimitedPermissions).ToArray() is { Length: > 0 } wide)
-            return Invalid("invalid-limit", $"{string.Join(" and ", wide)} {(wide.Length == 1 ? "covers" : "cover")} the whole organization. Leave that out, or don't limit the key.");
+            return Invalid("invalid-limit", $"{string.Join(" and ", wide)} {(wide.Length == 1 ? "covers" : "cover")} the whole organization. Choose other permissions, or don't limit the key.");
         var (projects, refusal) = await LimitAsync(db, organization, NamedKind.Project, input.Projects, ct);
         if (refusal is not null) return (null, refusal);
         (var environments, refusal) = await LimitAsync(db, organization, NamedKind.Environment, input.Environments, ct);
@@ -104,7 +104,8 @@ internal static partial class Keys
         if (names.Length == 0) return (null, new(StatusCodes.Status400BadRequest, "invalid-limit", $"Name at least one {word}, or leave the list out."));
         var known = (await Names.ReadAsync(db, organization, kind, ct)).ToDictionary(row => row.Name, row => row.Id);
         var unknown = names.Where(name => name is null || !known.ContainsKey(name)).ToArray();
-        return unknown.Length > 0 ? (null, new(StatusCodes.Status400BadRequest, "unknown-" + word, $"There is no {word} {string.Join(" or ", unknown)}."))
+        return unknown.Length > 0 ? (null, new(StatusCodes.Status400BadRequest, "unknown-" + word, $"There is no {word} {string.Join(" or ", unknown)}. " +
+                (known.Count == 0 ? "There are none yet." : $"These exist: {string.Join(", ", known.Keys)}.")))
             : ([.. names.Distinct().Select(name => known[name])], null);
     }
 

@@ -57,6 +57,8 @@ public sealed record DeploymentChange(ChangeKind Kind, int? Version, ChangeStatu
 [JsonConverter(typeof(JsonText<ChangeKind>))]
 public enum ChangeKind
 {
+    /// <summary>Something that this version of the client doesn't know yet.</summary>
+    Unknown,
     /// <summary>Brings a version.</summary>
     Deploy,
     /// <summary>Goes back to the version before.</summary>
@@ -69,6 +71,8 @@ public enum ChangeKind
 [JsonConverter(typeof(JsonText<ChangeStatus>))]
 public enum ChangeStatus
 {
+    /// <summary>Something that this version of the client doesn't know yet.</summary>
+    Unknown,
     /// <summary>It waits or is going on.</summary>
     Running,
     /// <summary>It is done.</summary>
@@ -81,6 +85,8 @@ public enum ChangeStatus
 [JsonConverter(typeof(JsonText<Health>))]
 public enum Health
 {
+    /// <summary>There is no recent check.</summary>
+    Unknown,
     /// <summary>Everything works.</summary>
     Ready,
     /// <summary>It works, but something is wrong.</summary>
@@ -88,7 +94,5 @@ public enum Health
     /// <summary>It doesn't work.</summary>
     Down,
     /// <summary>It was just changed, and the first check isn't done.</summary>
-    Checking,
-    /// <summary>There is no recent check.</summary>
-    Unknown
+    Checking
 }

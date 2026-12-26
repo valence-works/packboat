@@ -332,6 +332,8 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
             entity.HasKey(x => x.Id);
             entity.HasIndex(x => x.ActiveTarget).IsUnique().HasFilter("[ActiveTarget] IS NOT NULL");
             entity.HasIndex(x => new { x.OrganizationId, x.Kind, x.RequestedUtc });
+            // What an application does now follows from its newest rows, and somebody asks for that all the time.
+            entity.HasIndex(x => new { x.OrganizationId, x.Target, x.RequestedUtc });
             entity.HasIndex(x => new { x.Status, x.LeaseUntilUtc, x.RequestedUtc });
             entity.Property(x => x.ActiveTarget).HasMaxLength(320).IsUnicode(false);
             entity.Property(x => x.Target).HasMaxLength(320).IsUnicode(false);

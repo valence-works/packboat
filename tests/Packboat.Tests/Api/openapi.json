@@ -628,20 +628,12 @@
         "description": "A saved version of an application."
       },
       "ChangeKind": {
-        "enum": [
-          "deploy",
-          "rollback",
-          "remove"
-        ],
-        "description": "What a change does."
+        "type": "string",
+        "description": "One of unknown, deploy, rollback, remove. A newer version can add words."
       },
       "ChangeStatus": {
-        "enum": [
-          "running",
-          "succeeded",
-          "failed"
-        ],
-        "description": "How far a change is."
+        "type": "string",
+        "description": "One of unknown, running, succeeded, failed. A newer version can add words."
       },
       "CreatedKey": {
         "required": [
@@ -864,14 +856,8 @@
         "description": "A place where applications run, such as Demo or Production."
       },
       "Health": {
-        "enum": [
-          "ready",
-          "degraded",
-          "down",
-          "checking",
-          "unknown",
-          null
-        ]
+        "type": "string",
+        "description": "One of unknown, ready, degraded, down, checking. A newer version can add words."
       },
       "Key": {
         "required": [

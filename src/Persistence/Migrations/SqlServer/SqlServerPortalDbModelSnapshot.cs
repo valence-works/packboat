@@ -285,6 +285,8 @@ namespace Persistence.Migrations.SqlServer
 
                     b.HasIndex("OrganizationId", "Kind", "RequestedUtc");
 
+                    b.HasIndex("OrganizationId", "Target", "RequestedUtc");
+
                     b.HasIndex("Status", "LeaseUntilUtc", "RequestedUtc");
 
                     b.ToTable("CloudOperations");

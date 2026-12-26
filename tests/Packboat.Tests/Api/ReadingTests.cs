@@ -25,9 +25,10 @@ public sealed class ReadingTests(PortalHost portal) : ApiTests(portal)
         var shop = await ApplicationAsync("My shop", versions: 3);
         await DeployAsync(shop, demo, 2, CloudOperationStatus.Succeeded, from: 1);
         await DeployAsync(shop, production, 1, CloudOperationStatus.Failed);
+        await DeployAsync(await ApplicationAsync("Other"), demo, 1, CloudOperationStatus.Succeeded);
         using var http = await KeyAsync("reader", Reader);
 
-        var application = Assert.Single((await http.GetFromJsonAsync<Application[]>("/api/v1/applications", Stop))!);
+        var application = Assert.Single((await http.GetFromJsonAsync<Application[]>("/api/v1/applications", Stop))!, row => row.Name == "my-shop");
         Assert.Equal(("my-shop", "My shop", 3, new DateTimeOffset(Noon.AddMinutes(3))), (application.Name, application.Title, application.Version, application.SavedAt));
         Assert.Equal(["demo", "production"], application.Deployments.Select(row => row.Environment));
 
@@ -43,7 +44,17 @@ public sealed class ReadingTests(PortalHost portal) : ApiTests(portal)
         var one = await http.GetStringAsync("/api/v1/applications/my-shop", Stop);
         Assert.Contains("\"status\":\"failed\"", one);
         Assert.Contains("\"kind\":\"deploy\"", one);
-        await RefusedAsync(await http.GetAsync("/api/v1/applications/other", Stop), HttpStatusCode.NotFound, "unknown-application");
+        // Asking for one application reads less, but says the same.
+        Assert.Equal(System.Text.Json.JsonSerializer.Serialize(application), System.Text.Json.JsonSerializer.Serialize(await http.GetFromJsonAsync<Application>("/api/v1/applications/my-shop", Stop)));
+        await RefusedAsync(await http.GetAsync("/api/v1/applications/nothing", Stop), HttpStatusCode.NotFound, "unknown-application");
+    }
+
+    [Fact]
+    public void A_client_can_read_a_word_that_it_does_not_know_yet()
+    {
+        const string change = """{ "kind": "restart", "status": "succeeded", "requestedBy": "admin", "requestedAt": "2026-12-26T12:00:00Z", "changedOutside": [] }""";
+        var read = System.Text.Json.JsonSerializer.Deserialize<DeploymentChange>(change, System.Text.Json.JsonSerializerOptions.Web)!;
+        Assert.Equal((ChangeKind.Unknown, ChangeStatus.Succeeded), (read.Kind, read.Status));
     }
 
     [Fact]

@@ -21,5 +21,5 @@
 - **What a limited key can't reach gives `404`, not `403`.** Otherwise the key could find out which environments exist.
 - **An empty list of environments is refused.** A script whose list turned out empty would otherwise get a key for all of them.
 - **A limit refers to the environment itself, not to its name.** Making a new environment with the same name never opens it for an old key.
-- **Short names are given out when a program first asks**, in one place and in the order in which things were made. So the portal doesn't have to know them, and existing applications get one too.
+- **Short names are given out when a program first asks**, in one place. So the portal doesn't have to know them, and existing applications get one too. Of two applications with the same title, the oldest gets the name without a number.
 - **Somebody who may only read sees no application file**, because it holds the settings. The portal does the same.

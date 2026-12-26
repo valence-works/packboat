@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
@@ -22,8 +23,11 @@ internal static class PublicApi
             options.ShouldInclude = address => address.GroupName == Version;
             options.AddDocumentTransformer(DescribeAsync);
             // Packboat also reads a number from a text, but that is no reason to describe it as one.
-            options.AddSchemaTransformer((schema, _, _) =>
+            options.AddSchemaTransformer((schema, context, _) =>
             {
+                // A closed list of words would make a generated client fail on one that is added later.
+                if ((Nullable.GetUnderlyingType(context.JsonTypeInfo.Type) ?? context.JsonTypeInfo.Type) is { IsEnum: true } words)
+                    (schema.Type, schema.Description) = (JsonSchemaType.String, $"One of {string.Join(", ", Enum.GetNames(words).Select(JsonNamingPolicy.CamelCase.ConvertName))}. A newer version can add words.");
                 if (schema.Type is { } type && type.HasFlag(JsonSchemaType.Integer)) (schema.Type, schema.Pattern) = (type & ~JsonSchemaType.String, null);
                 return Task.CompletedTask;
             });
