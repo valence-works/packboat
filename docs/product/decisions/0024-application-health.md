@@ -34,7 +34,7 @@ A change that runs is shown first, then Degraded or Down, then a change that fai
 - **Trouble that changes between smoke and fire is one problem,** also when a repair failed in between. After more than an hour without checks it counts as a new one, and the panel says when it was found instead of since when.
 - **Roll back is the main button when the trouble began within an hour after a deployment,** and the version before didn't have it. Later, or after a rollback, it is an ordinary button. A person decides, because a rollback doesn't undo changes to the database.
 - **People who may not deploy see the same canvas,** without the names of settings.
-- **A gap in the checks is a gap in the history.** Packboat never fills in what it didn't see, and the panel says how long nobody checked.
+- **A gap in the checks is a gap in the history.** Packboat never fills in what it didn't see, and the panel says how long nobody checked. Only a gap of up to an hour in the middle of one problem counts as part of that problem.
 
 ## Consequences
 
@@ -42,7 +42,7 @@ A change that runs is shown first, then Degraded or Down, then a change that fai
 - Azure doesn't say why a program stopped. Running out of memory looks the same as any other crash. The last lines of the log would tell, and are the first thing to add later.
 - A check costs two reads per service, and one more and a visit for the public one. Azure allows 25 reads a second for each login.
 - After a gap of more than three minutes the worker starts afresh, so it forgets earlier restarts and doesn't see those from during the gap.
-- A cloud account gets at most 8 checks every 5 seconds. Above about 90 applications in one account, a check comes less than once a minute.
+- A worker does at most 8 checks at the same time for each cloud connection, and starts new ones every 5 seconds. With one worker and more than about 90 applications on one connection, a check comes less than once a minute.
 - The canvas doesn't check the database server yet, and says so.
 - A service without a public address and without its own readiness check counts as ready when its port is open.
 - While somebody's own copy of Packboat is off, nobody checks. The page says Unknown when it is on again, until the first check.

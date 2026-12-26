@@ -326,7 +326,7 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   await writeFile(health, JSON.stringify([{ service: 'web', ready: 0, restarts: {}, reason: 'Exit code 1.' }]))
   await state('Down')
   const back1 = button('Roll back to v1')
-  assert.match(await back1.getAttribute('class'), /primary/, 'Shortly after a deployment, going back comes first')
+  await until(async () => /primary/.test(await back1.getAttribute('class')), 'Shortly after a deployment, going back comes first')
   await card('Production').getByText(/after v2 went live\./).waitFor()
   await screen('suspect')
   await page.setViewportSize({ width: 390, height: 844 })

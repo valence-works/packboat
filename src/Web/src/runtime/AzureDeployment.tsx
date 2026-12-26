@@ -136,12 +136,12 @@ export default function AzureDeployment({ organization, token, route, navigate }
         <Panel className="pa-detail">
           <h2 tabIndex={-1} ref={focus}>Deploy a version</h2>
           <div className="ws-fields">
-            <label>Saved version<select className="field" required value={versions!.some(row => versionKey(row) === choice.version) ? choice.version : ''}
+            <label>Saved version<select className="field" required disabled={pending} value={versions!.some(row => versionKey(row) === choice.version) ? choice.version : ''}
               onChange={event => setChoice({ ...choice, version: event.target.value, site: undefined, replace: false })}>
               <option value="">Choose a version</option>
               {versions!.map(row => <option key={versionKey(row)} value={versionKey(row)}>{row.name} · v{row.version}</option>)}
             </select></label>
-            <label>Environment<select className="field" value={choice.environment} onChange={event => setChoice({ ...choice, environment: event.target.value, site: undefined, replace: false })}>
+            <label>Environment<select className="field" disabled={pending} value={choice.environment} onChange={event => setChoice({ ...choice, environment: event.target.value, site: undefined, replace: false })}>
               {environments.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
             </select></label>
           </div>
