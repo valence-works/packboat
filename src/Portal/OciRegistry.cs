@@ -44,6 +44,16 @@ internal sealed partial class OciRegistry(IHttpClientFactory clients, ContainerR
         return new(http, endpoint, value);
     }
 
+    /// <summary>Reads an image with the first source that has access. A registry can be in the workspace twice, each time with a token for another part of it.</summary>
+    /// <param name="sources">At least one.</param>
+    public static async Task<T> FromFirstAsync<T>(OciSource[] sources, Func<OciSource, Task<T>> read)
+    {
+        foreach (var source in sources[..^1])
+            try { return await read(source); }
+            catch (HttpRequestException error) when (error.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) { }
+        return await read(sources[^1]);
+    }
+
     // Reads whichever supported Linux build the image offers, trying the preferred platform first.
     public async Task<OciArtifact?> ReviewAnyAsync(Guid org, OciSource source, string repository, string reference, string? preferred,
         CancellationToken ct, Action<JsonElement>? inspect = null)

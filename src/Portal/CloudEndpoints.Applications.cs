@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -115,7 +116,7 @@ internal static partial class CloudEndpoints
     }
 
     private static async Task<IResult> ReviewApplicationAsync(Guid org, ApplicationReview request, HttpContext http, PortalDb db, CloudConnections connections,
-        OciRegistry registries, IAzureApplicationAccess azure, IConfiguration config, IDataProtectionProvider protection, CancellationToken ct)
+        OciRegistry registries, LocalBerthClient runner, IAzureApplicationAccess azure, IConfiguration config, IDataProtectionProvider protection, CancellationToken ct)
     {
         if (request.Version is not { } version || await OciRuntimeEndpoints.LoadDefinition(org, version.Id, version.Version, db, ct) is not { } saved ||
             (await PlacesAsync(org, db, connections, ct)).Find(place => place.Id == request.EnvironmentId) is not { } place) return Results.NotFound();
@@ -136,21 +137,25 @@ internal static partial class CloudEndpoints
         if (request.Site is { } chosen && !sites.Contains(chosen)) return Invalid("Only an HTTP service can have a public address.");
 
         var catalog = ComposerCatalog.Read(config, org);
-        var sources = await OciRuntimeEndpoints.GrantedSourcesAsync(org, db, config, ct);
+        var sources = await OciRuntimeEndpoints.GrantedSourcesAsync(org, runner.Enabled, db, config, ct);
         var images = new Dictionary<string, string>();
         foreach (var service in resolved.Definition.Services)
         {
             var image = service.Image;
             foreach (var setting in service.Settings.Where(setting => !setting.Secret))
                 if (catalog.CheckValue(image, setting.Name, setting.Value!) is { } wrong) return Invalid($"{service.Name} · {wrong}");
-            var source = sources.FirstOrDefault(source => source.Registry == image.Registry && source.Contains(image.Repository));
-            if (source is null) return Invalid($"This workspace may no longer use the image source of {service.Name}.");
-            if (!azure.CanPull(source.Registry, signIn: source.RegistryId is not null))
+            var fitting = sources.Where(source => source.Registry == image.Registry && source.Contains(image.Repository)).ToArray();
+            if (fitting.Length == 0) return Invalid($"This workspace may no longer use the image source of {service.Name}.");
+            if (!azure.CanPull(image.Registry, signIn: fitting.All(source => source.RegistryId is not null)))
                 return Invalid($"Azure can’t reach the registry of {service.Name}. Use a public image or an Azure container registry.");
             try
             {
-                if (await registries.ReviewAsync(org, source, image.Repository, image.Digest, "linux/amd64", ct) is not { } artifact) return Invalid($"The image of {service.Name} no longer exists.");
+                if (await OciRegistry.FromFirstAsync(fitting, source => registries.ReviewAsync(org, source, image.Repository, image.Digest, "linux/amd64", ct)) is not { } artifact) return Invalid($"The image of {service.Name} no longer exists.");
                 images[service.Name] = $"{artifact.Image}@{artifact.Digest}";
+            }
+            catch (HttpRequestException error) when (error.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+            {
+                return Invalid($"{image.Registry} doesn’t give Packboat access to the image of {service.Name}.");
             }
             catch (Exception error) when (error is InvalidDataException or HttpRequestException)
             {

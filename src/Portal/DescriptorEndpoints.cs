@@ -22,10 +22,10 @@ internal static partial class OciRuntimeEndpoints
             return Results.BadRequest(new { error = "Choose an ordinary image descriptor without credentials or runtime instructions." });
         if (image.Error() is { } problem) return Results.BadRequest(new { error = problem });
 
-        var sources = await GrantedSourcesAsync(org, db, config, ct);
+        var sources = await GrantedSourcesAsync(org, runner.Enabled, db, config, ct);
         var selected = new SelectImage(draft.SourceId, image.Repository, image.Digest, Guid.NewGuid(), "Descriptor", null, null);
         return TargetForCatalog(http) is null
-            ? await ResolveForDesignAsync(org, selected, http, registries, db, config, ct, (source, _) => Save(source))
+            ? await ResolveForDesignAsync(org, selected, http, runner, registries, db, config, ct, (source, _) => Save(source))
             : await ResolveImageAsync(org, selected, http, runner, registries, db, config, ct, null, launch => Save(launch.Source!));
 
         IResult Save(OciArtifact source)

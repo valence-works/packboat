@@ -49,7 +49,8 @@ internal static partial class OciRuntimeEndpoints
         });
         group.MapGet("/sources", async (Guid org, HttpContext http, LocalBerthClient runner, PortalDb db, IConfiguration config, CancellationToken ct) =>
         {
-            var sources = await GrantedSourcesAsync(org, db, config, ct);
+            // Someone who can't change applications only sees the registries of their own projects, under Settings.
+            var sources = BerthEndpoints.CanManage(http) ? await GrantedSourcesAsync(org, runner.Enabled, db, config, ct) : await ConfiguredSourcesAsync(org, db, config, ct);
             var connections = new List<object>();
             if (runner.Enabled && config.GetValue<bool>("Berth:RequirementsPilot"))
                 foreach (var id in await runner.ReadAsync<Guid[]>(org, Slot, "connection-placements", ct) ?? [])
@@ -279,19 +280,22 @@ internal static partial class OciRuntimeEndpoints
         provider.CreateProtector("packboat.external-oci.review.v3", org.ToString("N"), http.User.FindFirstValue(PortalFeature.IssuerClaim)!,
             http.User.FindFirstValue("sub")!).ToTimeLimitedDataProtector();
 
-    /// <summary>What a runner may start. It has no database, so it only knows the sources in its own settings.</summary>
+    // Deploying through the local runner needs a runner. Designing and saving use GrantedSourcesAsync.
     internal static Task<OciSource[]> SourcesAsync(Guid org, LocalBerthClient runner, PortalDb db, IConfiguration config, CancellationToken ct) =>
         runner.Enabled ? ConfiguredSourcesAsync(org, db, config, ct) : Task.FromResult(Array.Empty<OciSource>());
 
     /// <summary>What people can put in an application: the sources in the settings, and the registries that an owner added to the workspace.</summary>
-    internal static async Task<OciSource[]> GrantedSourcesAsync(Guid org, PortalDb db, IConfiguration config, CancellationToken ct)
+    /// <param name="localRunner">A development machine starts images itself. That runner has no database, so there only the settings count.</param>
+    internal static async Task<OciSource[]> GrantedSourcesAsync(Guid org, bool localRunner, PortalDb db, IConfiguration config, CancellationToken ct)
     {
         var configured = await ConfiguredSourcesAsync(org, db, config, ct);
-        // An operator who names a registry in the settings decides which part of it is open.
-        var named = config.GetSection("Oci:Sources").GetChildren().Select(source => Guid.TryParse(source["RegistryId"], out var id) ? id : Guid.Empty).ToHashSet();
+        if (localRunner) return configured;
         var registries = await db.Resources.AsNoTracking().Where(resource => resource.OrganizationId == org && resource.Kind == ResourceKind.Registry)
             .OrderBy(resource => resource.Name).ToListAsync(ct);
-        return [.. configured, .. registries.Where(registry => WorkspaceAddresses.IsRegistry(registry.Address) && !named.Contains(registry.Id))
+        // An operator who names a registry in the settings decides which part of it is open, also when there is a mistake in the rest.
+        var named = config.GetSection("Oci:Sources").GetChildren().Where(source => Guid.TryParse(source["OrganizationId"], out var owner) && owner == org)
+            .SelectMany(source => new[] { source["RegistryId"], source["Registry"] }).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return [.. configured, .. registries.Where(registry => WorkspaceAddresses.IsRegistry(registry.Address) && !named.Contains(registry.Id.ToString()) && !named.Contains(registry.Address))
             .Select(registry => new OciSource(registry.Id.ToString("N"), registry.Name, registry.Address,
                 // Packboat's own access to a registry that it made ends at this folder.
                 registry.CloudConnectionId is null ? "" : InstallationNamespace.Of(config), registry.Id))];

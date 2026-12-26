@@ -43,7 +43,7 @@ internal static partial class OciRuntimeEndpoints
 
     private static readonly string AnyDigest = "sha256:" + new string('0', 64);
 
-    private static async Task<IResult> ReadFileAsync(Guid org, ReadFile input, PortalDb db, IConfiguration config, OciRegistry registries, CancellationToken ct)
+    private static async Task<IResult> ReadFileAsync(Guid org, ReadFile input, LocalBerthClient runner, PortalDb db, IConfiguration config, OciRegistry registries, CancellationToken ct)
     {
         try
         {
@@ -54,7 +54,7 @@ internal static partial class OciRuntimeEndpoints
             // Somebody who merges a newer version into this file may copy an image from it.
             WorkloadSpec[] known = input.Parent is { } parent ? [.. (await LoadDefinition(org, parent.Id, parent.Version, db, ct))?.Definition.Services ?? [],
                 .. (await LatestDefinition(org, parent.Id, db, ct))?.Definition.Services ?? []] : [];
-            var sources = await GrantedSourcesAsync(org, db, config, ct);
+            var sources = await GrantedSourcesAsync(org, runner.Enabled, db, config, ct);
             var services = new List<WorkloadSpec>();
             var found = new Dictionary<(ImageIdentity, string?), ImageIdentity>();
             foreach (var service in definition.Services)
@@ -75,10 +75,10 @@ internal static partial class OciRuntimeEndpoints
     {
         var image = service.Image;
         var name = $"{image.Registry}/{image.Repository}";
-        var source = sources.FirstOrDefault(source => source.Registry == image.Registry && source.Contains(image.Repository)) ??
-            throw new ApplicationFileException($"This workspace has no access to {name}.", line);
+        var fitting = sources.Where(source => source.Registry == image.Registry && source.Contains(image.Repository)).ToArray();
+        if (fitting.Length == 0) throw new ApplicationFileException($"This workspace has no access to {name}.", line);
         OciArtifact? found;
-        try { found = await registries.ReviewAnyAsync(org, source, image.Repository, service.Tag ?? image.Digest, null, ct); }
+        try { found = await OciRegistry.FromFirstAsync(fitting, source => registries.ReviewAnyAsync(org, source, image.Repository, service.Tag ?? image.Digest, null, ct)); }
         catch (InvalidDataException problem) { throw new ApplicationFileException(problem.Message, line); }
         catch (HttpRequestException problem) when (problem.StatusCode != HttpStatusCode.NotFound)
         {

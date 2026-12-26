@@ -1,3 +1,4 @@
+using System.Net;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Nuplane.Portal;
@@ -75,16 +76,46 @@ public sealed class GrantedSourcesTests : IAsyncLifetime
         Assert.False(source.Contains("website"));
     }
 
-    [Fact]
-    public async Task A_mistake_in_that_limit_does_not_open_the_whole_registry()
+    [Theory]
+    [InlineData("/shop", null)]
+    [InlineData("shop", "not-an-id")]
+    public async Task A_mistake_in_that_limit_does_not_open_the_whole_registry(string folder, string? registry)
     {
-        var registry = await RegisterAsync(acme, "acmeteam.azurecr.io");
+        var id = await RegisterAsync(acme, "acmeteam.azurecr.io");
 
         Assert.Empty(await GrantedAsync(Settings.Of(("Oci:Sources:shop:OrganizationId", acme.Id.ToString()), ("Oci:Sources:shop:Registry", "acmeteam.azurecr.io"),
-            ("Oci:Sources:shop:RegistryId", registry.ToString()), ("Oci:Sources:shop:Namespace", "/shop"))));
+            ("Oci:Sources:shop:RegistryId", registry ?? id.ToString()), ("Oci:Sources:shop:Namespace", folder))));
     }
 
-    private Task<OciSource[]> GrantedAsync(IConfiguration settings) => OciRuntimeEndpoints.GrantedSourcesAsync(acme.Id, db, settings, TestContext.Current.CancellationToken);
+    [Fact]
+    public async Task A_limit_of_another_organization_changes_nothing()
+    {
+        await RegisterAsync(acme, "acmeteam.azurecr.io");
+
+        Assert.Single(await GrantedAsync(Settings.Of(("Oci:Sources:shop:OrganizationId", other.Id.ToString()), ("Oci:Sources:shop:Registry", "acmeteam.azurecr.io"), ("Oci:Sources:shop:Namespace", "shop"))));
+    }
+
+    [Fact]
+    public async Task A_local_runner_only_gets_what_it_can_start_itself()
+    {
+        await RegisterAsync(acme, "acmeteam.azurecr.io");
+
+        Assert.Empty(await GrantedAsync(Settings.Of(), localRunner: true));
+    }
+
+    [Fact]
+    public async Task The_token_that_fits_the_image_reads_it()
+    {
+        OciSource Token(string name) => new(name, name, "acmeteam.azurecr.io", "", Guid.NewGuid());
+        Task<string> Read(OciSource source, HttpStatusCode refusal) => source.Name == "blog" ? Task.FromResult("found") : throw new HttpRequestException("refused", null, refusal);
+
+        Assert.Equal("found", await OciRegistry.FromFirstAsync([Token("shop"), Token("blog")], source => Read(source, HttpStatusCode.Unauthorized)));
+        await Assert.ThrowsAsync<HttpRequestException>(() => OciRegistry.FromFirstAsync([Token("shop")], source => Read(source, HttpStatusCode.Forbidden)));
+        // Another token doesn't help a registry that is busy.
+        await Assert.ThrowsAsync<HttpRequestException>(() => OciRegistry.FromFirstAsync([Token("shop"), Token("blog")], source => Read(source, HttpStatusCode.TooManyRequests)));
+    }
+
+    private Task<OciSource[]> GrantedAsync(IConfiguration settings, bool localRunner = false) => OciRuntimeEndpoints.GrantedSourcesAsync(acme.Id, localRunner, db, settings, TestContext.Current.CancellationToken);
 
     private async Task<Guid> RegisterAsync(Organization owner, string address, Guid? connection = null)
     {

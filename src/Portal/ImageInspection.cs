@@ -32,15 +32,15 @@ internal static partial class OciRuntimeEndpoints
     // Marks work on a design that needs a registry but no deployment target.
     internal sealed class WorksWithoutTarget;
 
-    private static Task<IResult> InspectForDesignAsync(Guid org, SelectImage image, HttpContext http, OciRegistry registries,
+    private static Task<IResult> InspectForDesignAsync(Guid org, SelectImage image, HttpContext http, LocalBerthClient runner, OciRegistry registries,
         PortalDb db, IConfiguration config, CancellationToken ct) =>
-        ResolveForDesignAsync(org, image, http, registries, db, config, ct,
+        ResolveForDesignAsync(org, image, http, runner, registries, db, config, ct,
             (source, facts) => Results.Ok(new { source, facts.Variables, facts.Ports, facts.Volumes }));
 
-    private static async Task<IResult> ResolveForDesignAsync(Guid org, SelectImage draft, HttpContext http, OciRegistry registries,
+    private static async Task<IResult> ResolveForDesignAsync(Guid org, SelectImage draft, HttpContext http, LocalBerthClient runner, OciRegistry registries,
         PortalDb db, IConfiguration config, CancellationToken ct, Func<OciArtifact, ImageFacts, IResult> resolved)
     {
-        var source = (await GrantedSourcesAsync(org, db, config, ct)).FirstOrDefault(s => s.Id == draft.SourceId);
+        var source = (await GrantedSourcesAsync(org, runner.Enabled, db, config, ct)).FirstOrDefault(s => s.Id == draft.SourceId);
         if (source is null) return Results.NotFound();
         draft = WithOfficialNamespace(source, draft);
         if (!Selects(source, draft)) return InvalidSelection();

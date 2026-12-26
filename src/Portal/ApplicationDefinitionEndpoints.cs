@@ -99,13 +99,13 @@ internal static partial class OciRuntimeEndpoints
     }
 
     // The newest published image of each service built here, when this organization may run it.
-    private static async Task<IResult> PublishedBuildsAsync(Guid org, PortalDb db, IConfiguration config, CancellationToken ct)
+    private static async Task<IResult> PublishedBuildsAsync(Guid org, LocalBerthClient runner, PortalDb db, IConfiguration config, CancellationToken ct)
     {
-        var sources = await GrantedSourcesAsync(org, db, config, ct);
+        var sources = await GrantedSourcesAsync(org, runner.Enabled, db, config, ct);
         var projects = await db.Projects.AsNoTracking().Where(p => p.OrganizationId == org)
             .OrderBy(p => p.Name).Select(p => new
             {
-                p.Id, p.Name,
+                p.Id, p.Name, p.RegistryId,
                 Result = db.Operations.Where(o => o.OrganizationId == org && o.ProjectId == p.Id &&
                         o.Kind == OperationKind.Publish && o.Status == OperationStatus.Succeeded && o.ResultJson != null)
                     .OrderByDescending(o => o.CompletedUtc).ThenByDescending(o => o.Id).Select(o => o.ResultJson).FirstOrDefault()
@@ -116,7 +116,8 @@ internal static partial class OciRuntimeEndpoints
             if (project.Result is null || PortalJson.Decode<OperationResult>(project.Result) is not { Image: { } image, Digest: { } digest } ||
                 !image.EndsWith("@" + digest, StringComparison.Ordinal)) continue;
             var name = image[..^(digest.Length + 1)];
-            if (sources.FirstOrDefault(s => name.StartsWith(s.Registry + "/", StringComparison.Ordinal) &&
+            // The registry of the service has the right token, when the same one is in the workspace twice.
+            if (sources.OrderByDescending(s => s.RegistryId == project.RegistryId).FirstOrDefault(s => name.StartsWith(s.Registry + "/", StringComparison.Ordinal) &&
                 s.Contains(name[(s.Registry.Length + 1)..])) is { } source)
                 builds.Add(new { project.Id, project.Name, SourceId = source.Id, Repository = name[(source.Registry.Length + 1)..], Digest = digest });
         }
@@ -146,7 +147,7 @@ internal static partial class OciRuntimeEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<IResult> SaveVersionAsync(Guid org, SaveDefinition input, PortalDb db,
+    private static async Task<IResult> SaveVersionAsync(Guid org, SaveDefinition input, LocalBerthClient runner, PortalDb db,
         IConfiguration config, CancellationToken ct)
     {
         if (input.Definition is not { } definition) return Results.BadRequest();
@@ -158,7 +159,7 @@ internal static partial class OciRuntimeEndpoints
                 return Results.BadRequest(new { error = $"{service.Name} · {problem}" });
         var document = PortalJson.Encode(definition);
         if (document.Length > 256000) return Results.BadRequest(new { error = "This application exceeds the definition size limit." });
-        var sources = await GrantedSourcesAsync(org, db, config, ct);
+        var sources = await GrantedSourcesAsync(org, runner.Enabled, db, config, ct);
         if (definition.Services.Any(s => !sources.Any(r => r.Registry == s.Image.Registry && r.Contains(s.Image.Repository))))
             return Results.Conflict(new { error = "Choose an authorized registry for each image." });
 
