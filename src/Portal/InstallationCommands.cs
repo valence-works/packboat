@@ -41,6 +41,15 @@ internal static class InstallationCommands
             case "move-members":
                 await InstallationData.MoveMembersAsync(db, issuer, CancellationToken.None);
                 return 0;
+            case "is-deploying":
+                Console.WriteLine(await InstallationData.IsDeployingAsync(db, DateTime.UtcNow, CancellationToken.None) ? "yes" : "no");
+                return 0;
+            case "copy-database":
+                await InstallationData.CopyAsync(db, "/data/database/copy.db", CancellationToken.None);
+                return 0;
+            case "stop-unfinished-work":
+                await InstallationData.StopUnfinishedWorkAsync(db, CancellationToken.None);
+                return 0;
             default:
                 await Console.Error.WriteLineAsync("Unknown installation command.");
                 return 2;

@@ -2,15 +2,17 @@ using System.Net;
 
 namespace Packboat.Cli;
 
-internal sealed record InstallAnswers(string? Address, HttpsFrom? Https, string? Organization, string? Name, string? Email);
+internal sealed record InstallAnswers(string? Address, HttpsFrom? Https, string? Organization, string? Name, string? Email, BackupAnswers Backup);
 
 internal static class InstallCommand
 {
     public static async Task RunAsync(InstallAnswers given, CancellationToken ct)
     {
-        Installation.RequireRoot();
-        var installation = Installation.Current;
+        var (only, installation) = await Installation.ChangeAsync(finished: false, ct);
+        using var _ = only;
         if (installation.Finished) throw new CommandException($"Packboat is already installed. It runs at {PublicAddress.From(installation.Settings).Url}");
+        if (installation.Settings.Has(Installation.Restoring)) throw new CommandException("A restore didn't finish here. Run this again: sudo packboat restore");
+        if (installation.Orphaned) throw new CommandException(OrphanedMessage(installation));
         if (installation.Started) Console.WriteLine("Continuing an installation that didn't finish.\n");
 
         var https = given.Https ?? AskHttps();
@@ -21,9 +23,10 @@ internal static class InstallCommand
         var email = Questions.Ask(given.Email, "--email", "Your email address:", SignIn.Email);
 
         // After an attempt that didn't finish, Packboat itself can use the ports.
-        await CheckAsync([.. address.Ports.Except(installation.Started ? PublicAddress.From(installation.Settings).Ports : [])], installation, ct);
+        await RequireMachineAsync([.. address.Ports.Except(installation.Started ? PublicAddress.From(installation.Settings).Ports : [])], installation, ct);
 
         if (installation.Started && File.Exists(Path.Combine(installation.Data("database"), "portal.db"))) await RequireUnusedAsync(installation, ct);
+        await BackupCommand.AskPlaceAsync(installation, given.Backup, ct);
         if (installation.Started) await StartOverAsync(installation, ct);
 
         Console.WriteLine($"\nInstalling Packboat {Installation.Version} in {installation.Folder}");
@@ -42,8 +45,9 @@ internal static class InstallCommand
         UserCommands.ShowPassword(address, email, password);
         installation.Settings["PACKBOAT_INSTALLED"] = "yes";
         installation.Save();
-        try { await Front.ReportAsync(address, ct); }
-        catch (OperationCanceledException) { throw new CommandException("Packboat is installed. To check its address again, run: sudo packboat status"); }
+        await BackupCommand.PrepareAsync(installation, ct);
+        await Front.ReportAsync(address, ct);
+        await BackupCommand.FirstAsync(installation, ct);
     }
 
     /// <summary>
@@ -66,6 +70,9 @@ internal static class InstallCommand
         }
     }
 
+    public static string OrphanedMessage(Installation installation) => $"There is data of a Packboat in {installation.Data("")}, but its passwords and keys in {installation.Folder}/.env are gone. " +
+        "Nothing was changed. If you have a backup, move that folder away and run: sudo packboat restore";
+
     /// <summary>
     /// Removes the databases of an attempt that didn't finish. One that was interrupted while it was made can stay broken, and nothing in them is needed.
     /// </summary>
@@ -83,7 +90,7 @@ internal static class InstallCommand
         _ => throw new CommandException("Enter yes or no. With no, something like Tailscale Serve has to supply HTTPS.")
     });
 
-    private static async Task CheckAsync(IPEndPoint[] ports, Installation installation, CancellationToken ct)
+    public static async Task RequireMachineAsync(IPEndPoint[] ports, Installation installation, CancellationToken ct)
     {
         var machine = await Machine.InspectAsync(installation.Folder, ports, ct);
         if (machine.Problems().ToArray() is { Length: > 0 } problems)

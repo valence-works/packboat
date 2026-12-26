@@ -12,30 +12,54 @@ internal sealed class Installation
     private static readonly string[] OtherFolders = ["caddy", "keycloak"];
 
     public static string Version { get; } = typeof(Installation).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
-    public static Installation Current { get; } = new(Environment.GetEnvironmentVariable("PACKBOAT_HOME") ?? "/opt/packboat");
+    private static string Home => Environment.GetEnvironmentVariable("PACKBOAT_HOME") ?? "/opt/packboat";
+
+    public const string SettingsFile = ".env", OverrideFile = "compose.override.yaml";
+    /// <summary>In .env while a restore is going on. It says that the data here can be thrown away.</summary>
+    public const string Restoring = "PACKBOAT_RESTORING";
 
     private readonly string file;
 
-    public Installation(string folder)
+    public Installation(string folder, Settings? settings = null)
     {
         Folder = folder;
-        file = Path.Combine(folder, ".env");
-        Settings = File.Exists(file) ? Settings.Parse(File.ReadAllText(file)) : new();
+        file = Path.Combine(folder, SettingsFile);
+        Settings = settings ?? (File.Exists(file) ? Settings.Parse(File.ReadAllText(file)) : new());
     }
 
     public string Folder { get; }
     public Settings Settings { get; }
     public bool Started => Settings.Has("PACKBOAT_VERSION");
+    /// <summary>Whether there is data without the passwords and keys that belong to it. Nothing may write there.</summary>
+    public bool Orphaned => !Started && Directory.Exists(Data(""));
     public bool Finished => Settings.Has("PACKBOAT_INSTALLED");
     public string Data(string name) => Path.Combine(Folder, "data", name);
 
+    /// <summary>Opens a working installation, for a command that changes nothing in .env.</summary>
     public static Installation Require()
     {
         RequireRoot();
-        return Current.Finished ? Current : throw new CommandException("Packboat is not installed on this server. Run: sudo packboat install");
+        return RequireFinished(new(Home));
     }
 
-    public static void RequireRoot()
+    /// <summary>Opens the installation for a command that changes it. Other commands wait until this one is done, and only then read .env.</summary>
+    public static async Task<(IDisposable Lock, Installation Installation)> ChangeAsync(bool finished, CancellationToken ct)
+    {
+        RequireRoot();
+        if (finished) RequireFinished(new(Home));
+        var only = await LockAsync(Home, ct);
+        try { return (only, finished ? RequireFinished(new(Home)) : new(Home)); }
+        catch
+        {
+            only.Dispose();
+            throw;
+        }
+    }
+
+    private static Installation RequireFinished(Installation installation) => installation.Finished ? installation
+        : throw new CommandException("Packboat is not installed on this server. Run: sudo packboat install");
+
+    private static void RequireRoot()
     {
         if (!Environment.IsPrivilegedProcess) throw new CommandException("This command changes the server, so run it with sudo.");
     }
@@ -51,17 +75,37 @@ internal sealed class Installation
         foreach (var secret in new[] { "CLIENT_SECRET", "RUNNER_TOKEN", "PULUMI_PASSPHRASE", "KEYCLOAK_DATABASE_PASSWORD", "KEYCLOAK_ADMIN_SECRET" })
             Settings.Add("PACKBOAT_" + secret, Secrets.Random);
 
-        Directory.CreateDirectory(Folder);
+        NewFiles.CreateFolder(Folder);
         Save();
         foreach (var name in Files)
         {
             // In one step, so an interruption never leaves half a file.
             var target = Path.Combine(Folder, name);
-            await File.WriteAllTextAsync(target + ".new", Read(name), ct);
+            await NewFiles.WriteAsync(target + ".new", Read(name), ct);
             File.Move(target + ".new", target, overwrite: true);
         }
+        CreateDataFolder();
         foreach (var name in AppFolders.Concat(OtherFolders)) Directory.CreateDirectory(Data(name));
+        Backup.CreateFolders(Folder);
     }
+
+    /// <summary>Waits until no other packboat command changes this installation. A command that stops always lets go.</summary>
+    private static async Task<IDisposable> LockAsync(string folder, CancellationToken ct)
+    {
+        NewFiles.CreateFolder(folder);
+        for (var waited = false; ; waited = true)
+        {
+            try { return new FileStream(Path.Combine(folder, ".lock"), new FileStreamOptions
+                { Mode = FileMode.OpenOrCreate, Access = FileAccess.ReadWrite, Share = FileShare.None, UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite }); }
+            catch (IOException)
+            {
+                if (!waited) Console.WriteLine("Waiting for another packboat command to finish.");
+                await Task.Delay(TimeSpan.FromSeconds(2), ct);
+            }
+        }
+    }
+
+    public void CreateDataFolder() => Directory.CreateDirectory(Data(""), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
     /// <summary>Only the programs in Packboat's own images can open these folders.</summary>
     public async Task ProtectDataAsync(CancellationToken ct)

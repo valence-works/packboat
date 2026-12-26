@@ -40,6 +40,16 @@ internal sealed record Machine(string System, bool X64, int Processors, long Mem
         if (FreeDiskGigabytes is >= 20 and < 60) yield return $"{FreeDiskGigabytes} GB of free disk space fills up after a few hundred builds. 80 GB is better.";
     }
 
+    /// <summary>Puts this program where it can be found by name, also by the hourly backup.</summary>
+    public static async Task InstallCommandAsync(CancellationToken ct)
+    {
+        const string path = "/usr/local/bin/packboat";
+        // Under another name this isn't the released program.
+        if (Environment.ProcessPath is not { } current || Path.GetFileName(current) != "packboat" || current == path) return;
+        await Shell.ReadAsync("install", ["-m", "755", current, path + ".new"], ct: ct);
+        File.Move(path + ".new", path, overwrite: true);
+    }
+
     public static async Task<string> DockerGroupAsync(CancellationToken ct) => (await Shell.ReadAsync("stat", ["-c", "%g", "/var/run/docker.sock"], ct: ct)).Trim();
 
     private static async Task<Version?> VersionAsync(string[] arguments, CancellationToken ct)

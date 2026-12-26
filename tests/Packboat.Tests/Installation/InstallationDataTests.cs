@@ -145,6 +145,68 @@ public sealed class InstallationDataTests : IAsyncLifetime
         Assert.Equal((moved, moved), await db.Invitations.Select(row => ValueTuple.Create(row.InvitedByIssuer, row.RedeemedByIssuer)).SingleAsync(Stop));
     }
 
+    [Fact]
+    public async Task A_copy_of_the_database_is_complete_and_replaces_an_older_copy()
+    {
+        var copy = file + ".copy";
+        try
+        {
+            await InstallationData.CopyAsync(db, copy, Stop);
+            await InstallationData.CreateOrganizationAsync(db, Address, new("Acme", "subject-1", "Ann", "ann@example.com"), Stop);
+            await InstallationData.CopyAsync(db, copy, Stop);
+
+            await using var restored = new SqlitePortalDb(new DbContextOptionsBuilder<SqlitePortalDb>().UseSqlite($"Data Source={copy};Pooling=False").Options);
+            Assert.Equal("Acme", (await restored.Organizations.SingleAsync(Stop)).Name);
+            Assert.False(restored.Database.HasPendingModelChanges());
+            Assert.Empty(await restored.Database.GetPendingMigrationsAsync(Stop));
+        }
+        finally { File.Delete(copy); }
+    }
+
+    [Fact]
+    public async Task A_deployment_that_a_worker_is_busy_with_is_noticed()
+    {
+        var now = new DateTime(2026, 12, 25, 12, 0, 0, DateTimeKind.Utc);
+        var work = await DeployAsync(CloudOperationStatus.DeployQueued);
+        Assert.False(await InstallationData.IsDeployingAsync(db, now, Stop));
+        work.LeaseUntilUtc = now.AddMinutes(2);
+        await db.SaveChangesAsync(Stop);
+        Assert.True(await InstallationData.IsDeployingAsync(db, now, Stop));
+        Assert.False(await InstallationData.IsDeployingAsync(db, now.AddMinutes(3), Stop));
+    }
+
+    [Fact]
+    public async Task After_a_restore_unfinished_deployments_wait_for_a_person()
+    {
+        var busy = await DeployAsync(CloudOperationStatus.DeployQueued);
+        var done = await DeployAsync(CloudOperationStatus.Succeeded);
+        var project = new ImageProject { Id = Guid.NewGuid(), OrganizationId = busy.OrganizationId, Name = "Shop", BaseImage = "", Repository = "", ShellSettings = "{}" };
+        var package = new PackageVersion { Id = Guid.NewGuid(), OrganizationId = busy.OrganizationId, ProjectId = project.Id, PackageId = "Shop", Version = "1.0.0", Sha512 = "hash" };
+        var build = new Operation { Id = Guid.NewGuid(), OrganizationId = busy.OrganizationId, ProjectId = project.Id, PackageId = package.Id, Kind = OperationKind.Build, Status = OperationStatus.Running, InputJson = "{}" };
+        db.AddRange(project, package, build);
+        await db.SaveChangesAsync(Stop);
+        await InstallationData.StopUnfinishedWorkAsync(db, Stop);
+        db.ChangeTracker.Clear();
+
+        var rows = await db.CloudOperations.ToDictionaryAsync(row => row.Id, Stop);
+        Assert.Equal((CloudOperationStatus.Failed, null, null), (rows[busy.Id].Status, rows[busy.Id].ActiveTarget, rows[busy.Id].LeaseUntilUtc));
+        Assert.Contains("restored from a backup", rows[busy.Id].Error, StringComparison.Ordinal);
+        Assert.Equal(OperationStatus.Failed, (await db.Operations.SingleAsync(Stop)).Status);
+        Assert.Equal((CloudOperationStatus.Succeeded, null), (rows[done.Id].Status, rows[done.Id].Error));
+    }
+
+    private async Task<CloudOperation> DeployAsync(CloudOperationStatus status)
+    {
+        if (!await db.Organizations.AnyAsync(Stop))
+            await InstallationData.CreateOrganizationAsync(db, Address, new("Acme", "subject-1", "Ann", "ann@example.com"), Stop);
+        var target = status == CloudOperationStatus.Succeeded ? null : "shop";
+        var work = new CloudOperation { Id = Guid.NewGuid(), OrganizationId = (await db.Organizations.SingleAsync(Stop)).Id, ConnectionId = Guid.NewGuid(), ScopeHash = "scope",
+            Kind = CloudOperationKind.Application, Status = status, Target = "shop", ActiveTarget = target, Input = "{}", Actor = "Ann", RequestedUtc = DateTime.UtcNow };
+        db.Add(work);
+        await db.SaveChangesAsync(Stop);
+        return work;
+    }
+
     public async ValueTask InitializeAsync()
     {
         db = new SqlitePortalDb(new DbContextOptionsBuilder<SqlitePortalDb>().UseSqlite($"Data Source={file};Pooling=False;Foreign Keys=True").Options);

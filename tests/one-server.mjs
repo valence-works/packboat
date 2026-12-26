@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHmac } from 'node:crypto'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { setTimeout } from 'node:timers/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchBrowser, screenText } from './browser.mjs'
@@ -17,17 +19,20 @@ assert.ok(command, 'Set PACKBOAT_COMMAND to the published packboat command.')
 const repository = fileURLToPath(new URL('..', import.meta.url))
 const owner = { email: 'ann@example.com', password: 'a-long-enough-password' }
 const base = '/opt/packboat'
+const building = !process.argv.includes('--no-build')
 
 const run = (program, args, options = {}) => execFileSync(program, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], ...options })
-const sudo = process.getuid() === 0 ? [] : ['sudo']
+const sudo = process.getuid() === 0 ? [] : ['sudo', '--preserve-env=PACKBOAT_BACKUP_SECRET,PACKBOAT_RECOVERY_KEY']
 const root = (...args) => run([...sudo, ...args][0], [...sudo, ...args].slice(1))
+/** Some servers make new files unreadable for everyone else. It is set after sudo, because sudo has its own setting. The empty server is the opposite. */
+const strictly = [...sudo, 'sh', '-c', 'umask 077; exec "$0" "$@"', command]
 const packboat = (...args) => {
   console.log('$ packboat ' + args.join(' '))
-  return root(command, ...args)
+  return run(strictly[0], [...strictly, ...args].slice(1))
 }
 /** Returns why the command refuses to do this. */
 const refused = (...args) => {
-  const { status, stderr } = spawnSync([...sudo, command][0], [...sudo, command, ...args].slice(1), { encoding: 'utf8' })
+  const { status, stderr } = spawnSync(strictly[0], [...strictly, ...args].slice(1), { encoding: 'utf8' })
   assert.equal(status, 1, 'This has to be refused: packboat ' + args.join(' '))
   return stderr
 }
@@ -139,11 +144,22 @@ async function buildImage(page, organization) {
   } finally { await rm(folder, { recursive: true, force: true }) }
 }
 
+// Another server that keeps the backups, once as S3 storage and once over SFTP.
+const storage = await mkdtemp(join(tmpdir(), 'packboat-backups-'))
+await mkdir(join(storage, 'data', 'packboat'), { recursive: true })
+await chmod(join(storage, 'data'), 0o777)
+const serve = (name, ...args) => run('docker', ['run', '--detach', '--rm', '--name', name, '--network', 'host', '--volume', storage + ':/storage', 'rclone/rclone:1', 'serve', ...args])
+const servers = ['packboat-test-s3', 'packboat-test-sftp']
+const backups = ['--backup-to', 's3:http://127.0.0.1:9311/packboat', '--backup-user', 'test-key']
+process.env.PACKBOAT_BACKUP_SECRET = 'test-secret'
+
 try {
+  root('setfacl', '-k', '/opt')
+  serve(servers[0], 's3', '/storage/data', '--addr', '127.0.0.1:9311', '--auth-key', 'test-key,test-secret')
   let address = 'https://packboat.localhost'
-  const answers = ['--address', 'packboat.localhost', '--https', 'caddy', '--organization', 'Acme & Sons', '--name', 'Ann Smith', '--email', owner.email]
+  const answers = ['--address', 'packboat.localhost', '--https', 'caddy', '--organization', 'Acme & Sons', '--name', 'Ann Smith', '--email', owner.email, ...backups]
   // An installation that stops just before the end, and had mistakes in the answers.
-  packboat('install', '--address', 'typo.localhost', '--https', 'caddy', '--organization', 'Amce', '--name', 'An', '--email', 'an@example.com')
+  packboat('install', '--address', 'typo.localhost', '--https', 'caddy', '--organization', 'Amce', '--name', 'An', '--email', 'an@example.com', ...backups)
   root('sed', '-i', '/^PACKBOAT_INSTALLED=/d', base + '/.env')
   const password = oneTime(packboat('install', ...answers))
   assert.match(refused('install', ...answers), /already installed/)
@@ -160,9 +176,9 @@ try {
       '/identity/realms/packboat/%2e%2e/master/', '/identity/health', '/identity/metrics', '/internal/runner-feed/'])
       assert.equal(run('curl', ['-sk', '--noproxy', '*', '--path-as-is', '--resolve', 'packboat.localhost:443:127.0.0.1', '-o', '/dev/null',
         '-w', '%{http_code}', address + path]), '404', path)
-    if (!process.argv.includes('--no-build')) await buildImage(page, organization)
+    if (building) await buildImage(page, organization)
   })
-  console.log('The owner signed in with an authenticator app' + (process.argv.includes('--no-build') ? '.' : ' and built an image.'))
+  console.log('The owner signed in with an authenticator app' + (building ? ' and built an image.' : '.'))
 
   await visit(address, async page => {
     await returnVisit(page, owner.email, owner.password, owner.secret)
@@ -212,4 +228,86 @@ try {
   compose('stop', 'worker')
   refused('status')
   compose('start', 'worker')
-} finally { await browser.close() }
+
+  if (existsSync('/run/systemd/system')) {
+    assert.equal(root('systemctl', 'is-active', 'packboat-backup.timer').trim(), 'active')
+    root('systemctl', 'start', 'packboat-backup.service')
+    console.log('The hourly backup works.')
+  }
+
+  // A backup that is killed halfway leaves the worker off, and the next one repairs everything.
+  const killed = spawn([...sudo, command][0], [...sudo, command, 'backup'].slice(1), { stdio: ['ignore', 'inherit', 'inherit'] })
+  while (compose('ps', 'worker', '--quiet').trim()) {
+    assert.equal(killed.exitCode, null, 'The backup ended before it could be killed.')
+    await setTimeout(200)
+  }
+  root('pkill', '-KILL', '-x', 'packboat')
+  await new Promise(resolve => killed.exitCode === null && killed.signalCode === null ? killed.on('exit', resolve) : resolve())
+  packboat('backup')
+  packboat('status')
+
+  // Without its keys, the data stays where it is.
+  root('mv', base + '/.env', base + '/.env.gone')
+  assert.match(refused('restore'), /passwords and keys .+ are gone/)
+  assert.match(refused('install', ...answers), /passwords and keys .+ are gone/)
+  root('mv', base + '/.env.gone', base + '/.env')
+
+  // The server is lost, and an empty one gets the backup.
+  packboat('backup')
+  const recoveryKey = /Recovery key: +(\S+)/.exec(packboat('backup', '--sheet'))[1]
+  const lose = () => {
+    compose('down')
+    root('rm', '-rf', base)
+  }
+  lose()
+  // On this one, everyone can change new files unless a program prevents it.
+  root('setfacl', '-d', '-m', 'u::rwx,g::rwx,o::rwx', '/opt')
+  address = 'https://packboat.localhost'
+  const restore = ['restore', '--from', backups[1], '--user', backups[3], '--address', 'packboat.localhost', '--old-server-is-off']
+  process.env.PACKBOAT_RECOVERY_KEY = 'wrong'
+  assert.match(refused(...restore), /doesn't belong to these backups/)
+  process.env.PACKBOAT_RECOVERY_KEY = recoveryKey
+
+  // Someone stops it at the very end. Restoring again would throw away what people do from then on.
+  const stopped = spawn(strictly[0], [...strictly, ...restore].slice(1), { stdio: ['ignore', 'pipe', 'pipe'] })
+  let shown = '', said = ''
+  stopped.stdout.setEncoding('utf8').on('data', text => {
+    if (!shown.includes('RECOVERY SHEET') && (shown += text).includes('RECOVERY SHEET')) root('pkill', '-INT', '-x', 'packboat')
+  })
+  stopped.stderr.setEncoding('utf8').on('data', text => { said += text })
+  await new Promise(resolve => stopped.on('close', resolve))
+  assert.match(said, /Everything is restored, so don't restore again/)
+  assert.equal(compose('ps', 'caddy', '--quiet').trim(), '')
+  const start = /run: sudo (docker compose .+ up --detach)$/m
+  assert.equal(start.exec(refused(...restore))[1], start.exec(said)[1])
+  root(...start.exec(said)[1].split(' '))
+  assert.ok(compose('ps', 'caddy', '--quiet').trim())
+  lose()
+
+  packboat(...restore)
+  await visit(address, async page => {
+    await returnVisit(page, owner.email, owner.password, owner.secret)
+    assert.deepEqual((await get(page, '/organizations')).map(row => [row.id, row.role]), [[organization, 'Owner']])
+    if (building) assert.deepEqual((await get(page, '/projects')).map(row => row.name), ['Hello'])
+  })
+  assert.match(root('stat', '-c', '%A', base), /^drwx------/)
+  assert.equal(root('find', base, '-maxdepth', '1', '-type', 'f', '-perm', '/022'), '', 'Only root may change how Packboat runs.')
+  console.log('After losing the server, everything is back on an empty one.')
+
+  // Packboat makes its own key for SFTP and shows what to do with it.
+  const sftp = ['backup', '--to', 'sftp://packboat@127.0.0.1:9312//storage/data']
+  const advice = refused(...sftp)
+  assert.match(advice, /Connection refused/)
+  const publicKey = /^ssh-ed25519 .+$/m.exec(advice)[0]
+  await writeFile(join(storage, 'authorized_keys'), publicKey + '\n')
+  serve(servers[1], 'sftp', '/', '--addr', '127.0.0.1:9312', '--user', 'packboat', '--authorized-keys', '/storage/authorized_keys')
+  // It makes its own keys before it listens.
+  run('bash', ['-c', 'for _ in {1..100}; do (exec 3<>/dev/tcp/127.0.0.1/9312) 2>/dev/null && exit; sleep 0.1; done; exit 1'])
+  assert.match(packboat(...sftp), /RECOVERY SHEET/)
+  assert.match(packboat('status'), /last backup +\d{4}-.+ at sftp:/)
+} finally {
+  await browser.close()
+  for (const name of servers) spawnSync('docker', ['rm', '--force', name])
+  root('rm', '-rf', storage)
+  root('setfacl', '-k', '/opt')
+}

@@ -151,6 +151,7 @@ export function WorkspaceShell({ session, organization, organizations, project, 
           {inProjectContext && project && <><i>/</i><span>{project.name}</span></>}
           <i>/</i><strong>{label}</strong>
         </div>}
+        {area === 'settings' && session.backupWarning && <p className="notice" role="status">{session.backupWarning}</p>}
         {children}
       </main>
     </div>

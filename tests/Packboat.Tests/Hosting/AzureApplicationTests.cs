@@ -656,6 +656,20 @@ public sealed class AzureApplicationRolloutTests
     }
 
     [Fact]
+    public async Task An_app_that_was_updated_after_the_backup_that_Packboat_was_restored_from_needs_a_review()
+    {
+        var (backedUp, later, next) = (Release(), Release("later"), Release("next"));
+        await RunAsync(AzureApplicationAction.Deploy, backedUp, null);
+        await RunAsync(AzureApplicationAction.Deploy, later, backedUp);
+
+        var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, next, backedUp));
+        Assert.Contains("Review again to replace", error.Message, StringComparison.Ordinal);
+        AssertServes(later);
+        await RunAsync(AzureApplicationAction.Deploy, next, backedUp, replace: true);
+        AssertServes(next);
+    }
+
+    [Fact]
     public async Task A_change_made_in_the_Azure_portal_needs_a_new_review()
     {
         var first = Release();

@@ -34,8 +34,8 @@ internal sealed class Compose(Installation installation)
         return Services.Select(name => found.TryGetValue(name, out var service) ? new Service(name, service.State, service.Health) : new Service(name, "missing", "")).ToArray();
     }
 
-    /// <summary>Lets the portal's own program change its database.</summary>
-    public Task ChangeDatabaseAsync(string command, object? input, CancellationToken ct) =>
+    /// <summary>Lets the portal's own program change its database, and returns what it says.</summary>
+    public Task<string> ChangeDatabaseAsync(string command, object? input, CancellationToken ct) =>
         RunAsync(ct, input is null ? null : JsonSerializer.Serialize(input, JsonSerializerOptions.Web), "run", "--rm", "--no-deps", "-T", "portal", "--installation", command);
 
     public Task<string> RunAsync(CancellationToken ct, string? input, params string[] arguments) =>
