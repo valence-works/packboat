@@ -59,10 +59,11 @@ internal static partial class CloudEndpoints
             if (state.Current is null || state.Busy) return null;
             var row = checks.GetValueOrDefault(state.Last!.Target);
             var (reading, report) = ApplicationHealth.Read(row, state.Current.Id, state.Last.CompletedUtc ?? state.Last.RequestedUtc, clock.GetUtcNow().UtcDateTime);
+            // The panel then already says what is wrong, and a missing number would only distract.
             return new
             {
                 State = reading.ToString(), CheckedUtc = Utc(row?.CheckedUtc),
-                Services = (report?.Services ?? []).Select(service => new { service.Service, State = service.State.ToString(), service.Reason })
+                Services = (report?.Services ?? []).Select(service => new { service.Service, State = service.State.ToString(), service.Reason, Uncounted = service.Uncounted && !service.Failed, CountedUtc = Utc(service.CountedUtc) })
             };
         }
         static object? Summary(AzureRelease? release) => release is null ? null : new

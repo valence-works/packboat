@@ -6,11 +6,11 @@ The [roadmap](roadmap.md) decides what comes next. A next step named in a sectio
 
 Keep only the current work here. When a delivery is no longer current, move its section to the top of the [delivery history](history.md).
 
-## The real status of applications in Azure · step 2 of 4
+## The real status of applications in Azure · step 3 of 4
 
-The worker checks every application in Azure once a minute: its copies, their restarts and the public address. **Applications**, **Environments** and **Operate** show Ready, Degraded, Down or Unknown instead of "Deployed". Operate draws the application as it was designed, with smoke or fire on the service that has the problem, the reason, since when and after which version, and the problems of the last 30 days. It has Roll back, Remove and Deploy, so the separate page with applications in Azure is gone. [Decision 0024](decisions/0024-application-health.md)
+The worker checks every application in Azure once a minute: its copies, their restarts, the public address, the requests that failed and the database server. **Applications**, **Environments** and **Operate** show Ready, Degraded, Down or Unknown instead of "Deployed". Operate draws the application as it was designed, with smoke or fire on the service that has the problem, the reason, since when and after which version, and the problems of the last 30 days. It has Roll back, Remove and Deploy, so the separate page with applications in Azure is gone. [Decision 0024](decisions/0024-application-health.md)
 
-The .NET tests cover the rules, the timing, the history and several workers. `--azure-environment` breaks and repairs services in the browser, for an owner and for somebody who may not deploy. Next are failed requests and the database server, and an optional e-mail. The worker's own check has not run in a real subscription yet.
+The .NET tests cover the rules, the timing, the history and several workers. `--azure-environment` breaks and repairs services in the browser, for an owner and for somebody who may not deploy. Next is an optional e-mail. The worker's own check has not run in a real subscription yet.
 
 ## One menu on the left
 

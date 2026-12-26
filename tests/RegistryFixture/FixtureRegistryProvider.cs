@@ -83,7 +83,9 @@ internal sealed class FixtureRegistryProvider(IConfiguration configuration, Fixt
     public async Task<ServiceObservation[]> ObserveAsync(CloudConnection connection, AzureEnvironment environment, AzureRelease release, CancellationToken ct)
     {
         var broken = File.Exists(calls + ".health") ? PortalJson.Decode<ServiceObservation[]>(await File.ReadAllTextAsync(calls + ".health", ct)) : [];
-        return [.. release.Services.Select(service => broken.FirstOrDefault(row => row.Service == service.Name) ?? new(service.Name, service.Copies, []))];
+        var seen = release.Services.Select(service => new ServiceObservation(service.Name, service.Copies, []));
+        if (release.Services.Any(service => service.Database is not null)) seen = seen.Append(new(ServiceObservation.DatabaseServer, 1, []));
+        return [.. seen.Select(service => broken.FirstOrDefault(row => row.Service == service.Service) ?? service)];
     }
 
     private static string Plan<T>(CloudConnection connection, T input) => PortalJson.Encode(new { connection.Id, connection.ScopeHash, input });

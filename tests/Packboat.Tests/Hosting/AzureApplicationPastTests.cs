@@ -37,6 +37,26 @@ public sealed class AzureApplicationPastTests
     }
 
     [Fact]
+    public void Going_back_does_not_repair_the_database_server()
+    {
+        Assert.False(From(Twice, [Period(Old, HealthState.Ready, 73, 1), Period(Current, HealthState.Down, 0.9, null), Server(Current, HealthState.Down, 0.9, null)]).Suspect);
+        // The server runs again, and the service still counts requests that failed meanwhile.
+        Assert.False(From(Twice, [Period(Old, HealthState.Ready, 73, 1), Period(Current, HealthState.Down, 0.9, null), Server(Current, HealthState.Down, 0.9, 0.1), Server(Current, HealthState.Ready, 0.1, null)]).Suspect);
+        Assert.True(From(Twice, [Period(Old, HealthState.Ready, 73, 1), Period(Current, HealthState.Down, 0.5, null), Server(Current, HealthState.Down, 0.9, 0.7), Server(Current, HealthState.Ready, 0.7, null)]).Suspect);
+    }
+
+    [Fact]
+    public void Trouble_of_the_database_server_goes_on_from_one_release_to_the_next()
+    {
+        var first = Release(3);
+        Assert.Equal(Now.AddHours(-3), Since(Server(first, HealthState.Ready, 9, 3), Server(first, HealthState.Degraded, 3, 1.5), Server(Old, HealthState.Down, 1.4, 1.1), Server(Current, HealthState.Down, 1, null)));
+        // It ran again in between.
+        Assert.Equal(Now.AddHours(-0.5), Since(Server(Old, HealthState.Down, 3, 1.1), Server(Current, HealthState.Ready, 1, 0.5), Server(Current, HealthState.Down, 0.5, null)));
+
+        static DateTime Since(params ApplicationHealthPeriod[] periods) => From(Twice, periods).Troubles.Single().SinceUtc;
+    }
+
+    [Fact]
     public void Only_a_version_that_was_checked_can_be_called_good()
     {
         Assert.Null(From(Twice, []).Before);
@@ -85,8 +105,9 @@ public sealed class AzureApplicationPastTests
         Target = "shop", ScopeHash = "", Actor = "owner", Kind = CloudOperationKind.Application, Status = CloudOperationStatus.Succeeded,
         Input = PortalJson.Encode(new AzureApplicationInput(Definition, Environment, "Shop", action, release, before)), RequestedUtc = Now.AddHours(-hours).AddMinutes(-2), CompletedUtc = Now.AddHours(-hours)
     };
-    private static ApplicationHealthPeriod Period(AzureRelease release, HealthState state, double from, double? until) => new()
+    private static ApplicationHealthPeriod Server(AzureRelease release, HealthState state, double from, double? until) => Period(release, state, from, until, ServiceObservation.DatabaseServer);
+    private static ApplicationHealthPeriod Period(AzureRelease release, HealthState state, double from, double? until, string service = "web") => new()
     {
-        Target = "shop", Service = "web", Release = release.Id, Version = release.Version.Version, State = state, SinceUtc = Now.AddHours(-from), UntilUtc = until is { } hours ? Now.AddHours(-hours) : null
+        Target = "shop", Service = service, Release = release.Id, Version = release.Version.Version, State = state, SinceUtc = Now.AddHours(-from), UntilUtc = until is { } hours ? Now.AddHours(-hours) : null
     };
 }

@@ -69,6 +69,12 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
         if (path == Result) return looks++ == 0 ? new(HttpStatusCode.Accepted) : new(HttpStatusCode.BadRequest) {
             Content = JsonContent.Create(new JsonObject { ["error"] = new JsonObject { ["message"] = "No capacity." } }) };
         if (path.Contains("/storageAccounts/") || path.Contains("/storages/")) return await StoreAsync(request, path, ct);
+        if (path.Contains("/flexibleServers/")) return DatabaseServer is null ? new(HttpStatusCode.NotFound) : Json(new JsonObject { ["properties"] = new JsonObject { ["state"] = DatabaseServer } });
+        if (path.EndsWith("/metrics", StringComparison.Ordinal))
+        {
+            await Task.Delay(Counting, ct);
+            return Measure(Uri.UnescapeDataString(request.RequestUri.Query));
+        }
         if (path.Contains("/registries/")) return await AdmitAsync(request, path, ct);
         if (path == "/identity") return Json(new JsonObject { ["properties"] = new JsonObject { ["principalId"] = "apps-principal" } });
         if (path.Contains("/jobs/")) return await WorkAsync(request, path[(path.IndexOf("/jobs/", StringComparison.Ordinal) + 6)..].Split('/'), ct);
@@ -171,6 +177,31 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
         }
         Done?.Invoke($"{(parts[3] == "activate" ? "start" : "stop")} {parts[2]}");
         return new(HttpStatusCode.OK);
+    }
+
+    /// <summary>What Azure says about the PostgreSQL server of the environment. Null when it doesn't exist.</summary>
+    public string? DatabaseServer { get; set; } = "Ready";
+    /// <summary>What Azure Monitor counted in every minute, by revision and by category such as "5xx". Null when it doesn't answer.</summary>
+    public Dictionary<(string Revision, string Category), int>? Requests { get; set; } = [];
+    /// <summary>How long Azure Monitor thinks.</summary>
+    public TimeSpan Counting { get; set; }
+    /// <summary>What Azure Monitor says about the measurement itself.</summary>
+    public string MeasureCode { get; set; } = "Success";
+    /// <summary>The last question to Azure Monitor.</summary>
+    public string? Measured { get; private set; }
+
+    private HttpResponseMessage Measure(string query)
+    {
+        Measured = query;
+        if (Requests is null) return new(HttpStatusCode.Forbidden);
+        return Json(new JsonObject { ["value"] = new JsonArray(new JsonObject { ["errorCode"] = MeasureCode, ["timeseries"] = new JsonArray([.. Requests.Where(row => MeasureCode == "Success" && query.Contains($"revisionName eq '{row.Key.Revision}'")).Select(row => new JsonObject
+        {
+            ["metadatavalues"] = new JsonArray(Named("revisionname", row.Key.Revision), Named("statuscodecategory", row.Key.Category)),
+            // Azure leaves out the total of a minute without requests.
+            ["data"] = new JsonArray(new JsonObject { ["total"] = (double)row.Value }, new JsonObject { ["timeStamp"] = "2026-12-26T10:20:00Z" }, new JsonObject { ["total"] = (double)row.Value })
+        })]) }) });
+
+        static JsonObject Named(string name, string value) => new() { ["name"] = new JsonObject { ["value"] = name }, ["value"] = value };
     }
 
     private async Task<HttpResponseMessage> AdmitAsync(HttpRequestMessage request, string path, CancellationToken ct)
