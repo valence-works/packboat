@@ -1,13 +1,38 @@
 import { useEffect, useState } from 'react'
 import { request } from '../api'
-import type { Directory } from './AzureApplications'
+import type { VersionRef } from './definitions'
 
-const Fresh = 30000
-/** Keeps reading the applications in Azure until the returned function is called. It stops by itself after an answer for which `once` holds. */
-export function followAzure(url:string, seen:(value:Directory)=>void, lost:(reason:unknown)=>void, once = (_:Directory)=>false) {
+type Release = { id: string; version: VersionRef; settings?: number; services: { name: string; app: string; public: boolean; copies: number; folder?: string; database?: string }[] }
+type State = 'Waiting' | 'Starting' | 'Healthy' | 'Serving' | 'Stopped' | 'Failed'
+type Operation = {
+  id: string; action: 'Deploy' | 'Rollback' | 'Remove'; version?: VersionRef; actor: string; requestedUtc: string; completedUtc?: string
+  status: 'Running' | 'Succeeded' | 'Failed'; error?: string; services: { service: string; state: State; detail?: string }[]; changed?: string[]
+}
+type Health = {
+  state: 'Ready' | 'Degraded' | 'Down' | 'Checking' | 'Unknown'; checkedUtc?: string
+  services: { service: string; state: 'Ready' | 'Degraded' | 'Down'; reason?: string; sinceUtc: string }[]
+}
+export type Application = {
+  definitionId: string; environmentId: string; name: string; environment?: string; address?: string; busy: boolean
+  release: string; current?: Release; previous?: Release; operation: Operation; health?: Health
+}
+export type Directory = { canManage: boolean; environments: { id: string; name: string; domain: string }[]; applications: Application[] }
+
+// A browser slows the timers of a hidden page down to about one a minute.
+const Fresh = 90000
+/** Keeps reading the applications in Azure until the returned function is called. */
+function followAzure(url:string, seen:(value:Directory)=>void, lost:()=>void) {
   let stopped = false, current:AbortController|undefined, timer:ReturnType<typeof setTimeout>|undefined, answered = 0, last:Directory|undefined
+  // After a sleep, the page still shows what it read before. After a failure it no longer does.
+  function expire() {
+    if (!last || Date.now()-answered<Fresh) return false
+    seen({...last,applications:last.applications.map(unread)})
+    last = undefined
+    return true
+  }
   async function read() {
     clearTimeout(timer)
+    expire()
     const controller = current = new AbortController()
     // An answer that never comes would leave an old status on the page.
     const limit = setTimeout(()=>controller.abort(),10000)
@@ -18,18 +43,17 @@ export function followAzure(url:string, seen:(value:Directory)=>void, lost:(reas
       if (current!==controller) return
       answered = Date.now()
       seen(last = value)
-      if (once(value)) return stop()
+      if (!value.environments.length && !value.applications.length) return stop()
       wait = value.applications.some(row=>row.busy) ? 2000 : value.applications.some(row=>row.health?.state==='Checking') ? 5000 : 15000
-    } catch (reason) {
+    } catch {
       if (current!==controller) return
-      lost(reason)
+      last = undefined
+      lost()
     } finally { clearTimeout(limit) }
     timer = setTimeout(()=>void read(),wait)
   }
-  // A laptop that wakes up still shows what it read before it went to sleep.
   function wake() {
-    if (stopped || document.hidden || !last || Date.now()-answered<Fresh) return
-    seen({...last,applications:last.applications.map(unread)})
+    if (stopped || document.hidden || !expire()) return
     current?.abort()
     void read()
   }
@@ -51,28 +75,26 @@ export function useAzure(root:string, active:boolean, refresh:number) {
   const [failed,setFailed] = useState(false)
   useEffect(() => {
     if (!active) return
-    return followAzure(root+'/azure-applications',value=>{setDirectory(value);setFailed(false)},()=>setFailed(true),
-      value=>!value.environments.length && !value.applications.length)
+    return followAzure(root+'/azure-applications',value=>{setDirectory(value);setFailed(false)},()=>setFailed(true))
   },[root,active,refresh])
   return {
     applications:(directory?.applications ?? []).map(row=>failed ? unread(row) : row),
     environments:directory?.canManage ? directory.environments : [],
-    loading:active && !directory && !failed, failed:active && failed
+    canManage:directory?.canManage, loading:active && !directory && !failed, failed:active && failed
   }
 }
 export type AzurePlaces = ReturnType<typeof useAzure>
 
-type Row = Directory['applications'][number]
 // What was read earlier says nothing about now, so it never stays green.
-export const unread = (row:Row):Row => row.health ? {...row,health:{...row.health,state:'Unknown',services:[]}} : row
+const unread = (row:Application):Application => row.health ? {...row,health:{...row.health,state:'Unknown',services:[]}} : row
 
 /** What somebody has to know first: a change that runs, then trouble, then a change that failed. */
-export function azureStatus(row:Row) {
+export function azureStatus(row:Application) {
   if (row.busy) return {Deploy:'Deploying',Rollback:'Rolling back',Remove:'Removing'}[row.operation.action]
   const health = row.health?.state ?? 'Unknown'
   return health==='Down' || health==='Degraded' || row.operation.status!=='Failed' ? health : 'Last change failed'
 }
 // During a deployment, the status is about the version that is on its way.
-export const azureVersion = (row:Row) =>
+export const azureVersion = (row:Application) =>
   (row.busy && row.operation.action==='Deploy' ? row.operation.version : row.current?.version ?? row.operation.version)?.version
 export const azurePlace = (row:{environment?:string}) => (row.environment ?? 'Removed environment')+' · Azure'

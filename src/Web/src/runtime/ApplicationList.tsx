@@ -4,7 +4,7 @@ import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
 import { azurePlace, azureStatus, azureVersion, type AzurePlaces } from './azurePlaces'
 import { compositionSize, type Observation } from './application'
-import { azureRoute, deployRoute, versionRoute, type VersionSummary } from './definitions'
+import { deployRoute, operateRoute, versionRoute, type VersionSummary } from './definitions'
 import type { RuntimeSources } from './registryImage'
 
 export function badge(status: string) {
@@ -28,7 +28,7 @@ export function ApplicationList({azure,websites,webServers,sources,items,complet
   const places=[
     ...items.map(({receipt:{application:app},target,status})=>({key:app.id,route:app.id,name:app.name,size:compositionSize(app.members),
       definition:app.definition?.id,version:app.definition?.version,status,place:target?.name ?? sources.target})),
-    ...azure.applications.map(row=>({key:row.environmentId+row.definitionId,route:azureRoute(),name:row.name,size:'',
+    ...azure.applications.map(row=>({key:row.environmentId+row.definitionId,route:operateRoute(row.definitionId,row.environmentId),name:row.name,size:'',
       definition:row.definitionId,version:azureVersion(row),status:azureStatus(row),place:azurePlace(row)}))
   ]
   const groups=new Map<string,VersionSummary[]>()

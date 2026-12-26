@@ -3,7 +3,7 @@ import type { Organization } from '../api'
 import { EmptyState, EntityIcon, StatusBadge } from '../design/Primitives'
 import { badge } from '../runtime/ApplicationList'
 import { azureStatus, azureVersion, useAzure } from '../runtime/azurePlaces'
-import { azureRoute } from '../runtime/definitions'
+import { operateRoute } from '../runtime/definitions'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { EnvironmentListLocation, WorkspaceLocation } from '../workspace/navigation'
 import { AzureAttention, AzureEnvironmentDetails, AzureEnvironmentForm, useAzureSetups } from './AzureEnvironments'
@@ -109,7 +109,7 @@ export default function EnvironmentOverview({ organization, route, navigate, tok
 
   function azureLinks(environment: string) {
     return inAzure(environment).map(application => <span className="env-azure" key={application.definitionId}>
-      <WorkspaceLink route={{ view: 'applications', organization: organization.id, runtimeApplication: azureRoute() }} navigate={inspect} className="project-text-link">
+      <WorkspaceLink route={{ view: 'applications', organization: organization.id, runtimeApplication: operateRoute(application.definitionId, environment) }} navigate={inspect} className="project-text-link">
         {application.name}{azureVersion(application) && ` · v${azureVersion(application)}`}</WorkspaceLink> {badge(azureStatus(application))}</span>)
   }
 

@@ -101,6 +101,7 @@ public sealed class ApplicationHealthServiceTests : IAsyncLifetime
         await CheckAsync();
         Assert.Equal(1, azure.Checks);
         Assert.Equal(0, await workspace.WithAsync(db => db.ApplicationHealth.CountAsync(Stop)));
+        Assert.Empty(await PeriodsAsync());
     }
 
     [Fact]
@@ -172,6 +173,76 @@ public sealed class ApplicationHealthServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task One_cloud_account_that_does_not_answer_leaves_the_turns_of_another_alone()
+    {
+        for (var i = 0; i < ApplicationHealthService.Turns; i++) await DeployAsync(definition: Guid.NewGuid());
+        var answer = new TaskCompletionSource();
+        azure.Waits = (_, _) => answer.Task;
+        using var worker = Worker();
+        var busy = await worker.StartDueAsync(Stop);
+        await DeployAsync();
+        await workspace.WithAsync(db => db.CloudOperations.Where(row => row.Target.EndsWith(definition.ToString())).ExecuteUpdateAsync(set => set.SetProperty(row => row.ConnectionId, Guid.NewGuid()), Stop));
+        Assert.Single(await worker.StartDueAsync(Stop));
+        answer.SetResult();
+        await Task.WhenAll(busy);
+    }
+
+    [Fact]
+    public async Task The_application_that_waited_longest_goes_first()
+    {
+        for (var i = 0; i < ApplicationHealthService.Turns; i++) await DeployAsync(definition: Guid.NewGuid());
+        await CheckAsync();
+        await DeployAsync();
+        clock.Now += TimeSpan.FromMinutes(1);
+        var answer = new TaskCompletionSource();
+        List<Guid> seen = [];
+        azure.Waits = (release, _) =>
+        {
+            lock (seen) seen.Add(release.Version.Id);
+            return answer.Task;
+        };
+        using var worker = Worker();
+        var busy = await worker.StartDueAsync(Stop);
+        Assert.Equal(ApplicationHealthService.Turns, busy.Length);
+        answer.SetResult();
+        await Task.WhenAll(busy);
+        Assert.Contains(definition, seen);
+    }
+
+    [Fact]
+    public async Task The_history_tells_what_was_wrong_and_how_long()
+    {
+        var release = await DeployAsync();
+        await CheckAsync();
+        await CheckAsync(seconds: 60);
+        azure.Sees = _ => Broken;
+        // The first failed check is smoke, the second makes it fire from the first one on.
+        await CheckAsync(seconds: 60);
+        Assert.Equal([(HealthState.Ready, 0, 2), (HealthState.Degraded, 2, null)], await PeriodsAsync());
+        await CheckAsync(seconds: 60);
+        await CheckAsync(seconds: 60);
+        azure.Sees = _ => Ready;
+        await CheckAsync(seconds: 60);
+        Assert.Equal([(HealthState.Ready, 0, 2), (HealthState.Down, 2, 5), (HealthState.Ready, 5, null)], await PeriodsAsync());
+        // Nobody looked for ten minutes, so the history says nothing about them.
+        await CheckAsync(seconds: 600);
+        Assert.Equal([(HealthState.Ready, 5, 5), (HealthState.Ready, 15, null)], (await PeriodsAsync())[2..]);
+        clock.Now += TimeSpan.FromMinutes(1);
+        await DeployAsync(release);
+        await CheckAsync();
+        Assert.Equal([(HealthState.Ready, 15, 15), (HealthState.Ready, 16, null)], (await PeriodsAsync())[3..]);
+        // After a month only the present is left.
+        using var worker = Worker();
+        clock.Now += TimeSpan.FromDays(31);
+        await Task.WhenAll(await worker.StartDueAsync(Stop));
+        clock.Now += TimeSpan.FromMinutes(1);
+        await Task.WhenAll(await worker.StartDueAsync(Stop));
+        clock.Now += TimeSpan.FromMinutes(61);
+        await Task.WhenAll(await worker.StartDueAsync(Stop));
+        Assert.All(await PeriodsAsync(), period => Assert.True(period.Since > 31 * 24 * 60));
+    }
+
+    [Fact]
     public async Task An_answer_that_comes_late_does_not_replace_a_newer_one()
     {
         var release = await DeployAsync();
@@ -225,12 +296,21 @@ public sealed class ApplicationHealthServiceTests : IAsyncLifetime
         return ApplicationHealth.Read(row, release.Id, deployed!.Value, clock.Now.UtcDateTime).State;
     }
 
+    /// <summary>Every state in minutes since the first check.</summary>
+    private async Task<(HealthState State, double Since, double? Until)[]> PeriodsAsync()
+    {
+        var rows = await workspace.WithAsync(db => db.ApplicationHealthPeriods.AsNoTracking().OrderBy(row => row.SinceUtc).ToListAsync(Stop));
+        double Minutes(DateTime time) => (time - Clock.Start.UtcDateTime).TotalMinutes;
+        return [.. rows.Select(row => (row.State, Minutes(row.SinceUtc), row.UntilUtc is { } until ? Minutes(until) : (double?)null))];
+    }
+
     public async ValueTask InitializeAsync() => workspace = await CloudWorkspace.CreateAsync();
     public ValueTask DisposeAsync() => workspace.DisposeAsync();
 
     private sealed class Clock : TimeProvider
     {
-        public DateTimeOffset Now { get; set; } = new(2026, 12, 26, 12, 0, 0, TimeSpan.Zero);
+        public static readonly DateTimeOffset Start = new(2026, 12, 26, 12, 0, 0, TimeSpan.Zero);
+        public DateTimeOffset Now { get; set; } = Start;
         public override DateTimeOffset GetUtcNow() => Now;
     }
 }

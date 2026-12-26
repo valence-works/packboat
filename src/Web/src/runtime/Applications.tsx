@@ -16,8 +16,9 @@ import { VersionEditor } from './VersionEditor'
 import { EnvironmentSecrets } from './EnvironmentSecrets'
 import { EnvironmentSettings } from './EnvironmentSettings'
 import { azurePlace, azureStatus, azureVersion, useAzure } from './azurePlaces'
+import { AzureOperate } from './AzureOperate'
 import { EnvironmentValues } from './EnvironmentValues'
-import { azureRoute, deployRoute, versionPath, versionRoute, type Coverage, type SavedDefinition, type VersionRef, type VersionSummary } from './definitions'
+import { azureRoute, deployRoute, operateRoute, versionPath, versionRoute, type Coverage, type SavedDefinition, type VersionRef, type VersionSummary } from './definitions'
 import { accessLabel, MemberFacts } from './ApplicationComposer'
 import { Resources, BindingInspector } from './Resources'
 import { ServiceGraph, type Layout } from './ServiceGraph'
@@ -44,11 +45,11 @@ export default function Applications({ organization, route, token, navigate, web
   const [draft,setDraft] = useState(false)
   const [leaving,setLeaving] = useState<WorkspaceLocation>()
   // Older links name a list for each task. They all open the one list.
-  const id = ['design','deploy','operate'].includes(route.runtimeApplication ?? '') ? undefined : route.runtimeApplication
+  const id = ['design','deploy','operate','azure'].includes(route.runtimeApplication ?? '') ? undefined : route.runtimeApplication
   const library = route.view === 'applications' && !id
   const opened = /^(version|deploy)-([a-f0-9-]{36})-([1-9][0-9]*)$/.exec(id ?? '')
   const reference:VersionRef|undefined = opened ? {id:opened[2],version:Number(opened[3])} : undefined
-  const operating = /^operate-([a-f0-9-]{36})$/.exec(id ?? '')?.[1]
+  const [,operating,place] = /^operate-([a-f0-9-]{36})(?:-in-([a-f0-9-]{36}))?$/.exec(id ?? '') ?? []
   const items = all?.filter(o => !o.receipt.application.resourceOnly)
   const values = /^values-([a-f0-9-]{36})$/.exec(id ?? '')?.[1]
   const deploying = !!id?.startsWith('deploy-')
@@ -175,12 +176,13 @@ export default function Applications({ organization, route, token, navigate, web
     asked.current?.focus()
   },[draft])
 
-  const running = operating ? items?.filter(item => item.receipt.application.definition?.id === operating) : undefined
+  const running = operating && !place ? items?.filter(item => item.receipt.application.definition?.id === operating) : undefined
   const selected = running ? running[0] : id ? items?.find(item => item.receipt.application.id === (editing ?? id)) : undefined
   const definition = reference?.id ?? operating ?? values ?? selected?.receipt.application.definition?.id
   const history = versions?.filter(v=>v.id===definition).sort((a,b)=>b.version-a.version) ?? []
   const siblings = items?.filter(item => definition && item.receipt.application.definition?.id === definition) ?? []
   const inAzure = azure.applications.filter(row => row.definitionId === definition)
+  const operated = !operating || selected ? undefined : place ? inAzure.find(row => row.environmentId === place) : inAzure[0]
   const deployable = !!sources?.enabled || azure.environments.length > 0
   const connected = !!sources?.enabled || !!sources?.azure
   // This page can't see what a web server runs.
@@ -252,12 +254,12 @@ export default function Applications({ organization, route, token, navigate, web
           if (!here) setRefresh(x=>x+1)
         }} owner={organization.role==='Owner'} route={deploying ? id.replace(/^deploy-/,'version-') : id} deploymentOnly={deploying} location={location} navigate={navigate} targets={targets} items={all!} client={{root,token}} sources={sources} gallery={id==='gallery'} openResource={provider=>navigate({view:'resources',organization:organization.id,resourceProvider:provider})} quick={id === 'image'} base={editing ? selected?.receipt.application : undefined} select={select}/></>
       : <>
-        {siblings.length + inAzure.length > (selected ? 1 : 0) && <nav aria-label="Deployments of this application" className="pa-actions">
+        {siblings.length + inAzure.length > (selected || operated ? 1 : 0) && <nav aria-label="Deployments of this application" className="pa-actions">
           {siblings.map(({receipt:{application:app},status,target}) =>
             <WorkspaceLink key={app.id} route={location(app.id)} navigate={navigate} current={selected?.receipt.application.id === app.id} className="secondary">
               {target?.name ?? sources.target}{app.definition && ' · v'+app.definition.version}{' '}{badge(status)}
             </WorkspaceLink>)}
-          {inAzure.map(row => <WorkspaceLink key={row.environmentId} route={location(azureRoute())} navigate={navigate} className="secondary">
+          {inAzure.map(row => <WorkspaceLink key={row.environmentId} route={location(operateRoute(row.definitionId, row.environmentId))} navigate={navigate} current={operated === row} className="secondary">
             {azurePlace(row)}{azureVersion(row) && ' · v'+azureVersion(row)}{' '}{badge(azureStatus(row))}</WorkspaceLink>)}
         </nav>}
         {selected ? <ApplicationDetail key={selected.receipt.application.id + selected.receipt.application.revision} item={selected} items={items} web={web} history={history} place={selected.target?.name ?? sources.target} client={{root,token,target:selected.receipt.application.environment ? undefined : selected.target?.id,
@@ -266,8 +268,8 @@ export default function Applications({ organization, route, token, navigate, web
             if (phase === 'Removed') select()
             else { if (phase === 'Removing') setRemoving(selected.receipt.application.id); setRefresh(x => x+1) }
           }}/>
-          : inAzure.length ? <EmptyState title={inAzure.some(row=>row.current) ? 'Runs in Azure' : inAzure.some(row=>row.busy && row.operation.action==='Deploy') ? 'Deploying to Azure' : 'Not running in Azure'} icon="environment" action={<WorkspaceLink className="primary" route={location(azureRoute())} navigate={navigate}>Open in Azure</WorkspaceLink>}>
-            Progress, updates and going back to an earlier version are on its Azure page.</EmptyState>
+          : operated ? <AzureOperate key={operated.environmentId} row={operated} root={root} token={token} canManage={sources.canManage} history={history}
+              location={location} navigate={navigate} refresh={() => setRefresh(x => x+1)}/>
           : <EmptyState title="Application unavailable">Check the destination or return to the deployment list.</EmptyState>}
       </>}
   </section>

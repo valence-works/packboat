@@ -21,6 +21,7 @@ internal sealed class ApplicationHealthService(IServiceScopeFactory scopes, IEnu
     private readonly Dictionary<Guid, SemaphoreSlim> turns = new();
     private readonly Dictionary<string, Task> running = [];
     private readonly HashSet<string> unreadable = [];
+    private DateTime swept;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -49,6 +50,12 @@ internal sealed class ApplicationHealthService(IServiceScopeFactory scopes, IEnu
         var rows = await db.ApplicationHealth.AsNoTracking().ToDictionaryAsync(row => row.Target, ct);
         var operations = (await AzureApplicationState.Telling(db).ToListAsync(ct)).ToLookup(row => row.Target);
         var (now, started) = (clock.GetUtcNow().UtcDateTime, new List<Task>());
+        if (now - swept > TimeSpan.FromHours(1))
+        {
+            var old = now - ApplicationHealthPeriod.Kept;
+            await db.ApplicationHealthPeriods.Where(period => period.UntilUtc < old).ExecuteDeleteAsync(ct);
+            swept = now;
+        }
         // The one that waited longest goes first, because there may be more than there are turns.
         foreach (var application in operations.OrderBy(group => rows.GetValueOrDefault(group.Key)?.StartedUtc))
         {
@@ -56,7 +63,11 @@ internal sealed class ApplicationHealthService(IServiceScopeFactory scopes, IEnu
             var row = rows.GetValueOrDefault(application.Key);
             if (state.Current is null)
             {
-                if (row is not null) await db.ApplicationHealth.Where(saved => saved.Target == row.Target).ExecuteDeleteAsync(ct);
+                if (row is not null)
+                {
+                    await db.ApplicationHealthPeriods.Where(period => period.Target == row.Target).ExecuteDeleteAsync(ct);
+                    await db.ApplicationHealth.Where(saved => saved.Target == row.Target).ExecuteDeleteAsync(ct);
+                }
                 continue;
             }
             if (state.Busy || running.ContainsKey(application.Key) || row?.StartedUtc > now - pace.Every && row.StartedUtc >= Ended(state.Last!)) continue;
@@ -107,9 +118,14 @@ internal sealed class ApplicationHealthService(IServiceScopeFactory scopes, IEnu
         var seen = await provider.ObserveAsync(connection, place, release, limit.Token);
         // After a gap, or a change that failed, two failed checks aren't in a row.
         var before = ApplicationHealth.Read(row, release.Id, Ended(last), started).Report;
-        var report = PortalJson.Encode(ApplicationHealthReport.Next(before, release, seen, started));
-        await db.ApplicationHealth.Where(saved => saved.Target == last.Target && saved.StartedUtc == started).ExecuteUpdateAsync(set => set
-            .SetProperty(saved => saved.CheckedUtc, started).SetProperty(saved => saved.Report, report), ct);
+        var report = ApplicationHealthReport.Next(before, release, seen, started);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (await db.ApplicationHealth.Where(saved => saved.Target == last.Target && saved.StartedUtc == started).ExecuteUpdateAsync(set => set
+            .SetProperty(saved => saved.CheckedUtc, started).SetProperty(saved => saved.Report, PortalJson.Encode(report)), ct) == 0) return;
+        var open = await db.ApplicationHealthPeriods.Where(period => period.Target == last.Target && period.UntilUtc == null).ToListAsync(ct);
+        db.AddRange(ApplicationHealthPeriod.Follow(open, last, release, report, before is not null, row?.CheckedUtc));
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
     }
 
     private static async Task<bool> ClaimAsync(PortalDb db, CloudOperation last, ApplicationHealth? row, DateTime started, CancellationToken ct)
