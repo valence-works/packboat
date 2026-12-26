@@ -19,9 +19,7 @@ Each step ships as small pull requests. A later step can be designed while an ea
 **After step 4, in this order:**
 
 - **Packboat on one server.** Done on 26 December 2026, together with step 3. [What was proven](checkpoint.md#packboat-on-one-server) · [Decision 0023](decisions/0023-one-server.md). A simple installation for a team that runs its own Packboat. Someone installs it on one Linux server from one page, signs in with their own account, builds an image, deploys it to an Azure environment, and updates Packboat without losing data. A second server restored from the backup can then deploy a new version of the same application.
-- **A public API and a .NET SDK,** so that another application can do everything the portal can.
-
-Whether the API comes before or after the rest of step 5 is still open.
+- **A public API and a .NET SDK.** Being built since 26 December 2026, next to step 5. [Approved design](https://claude.ai/artifact/Myr3uKjdi9tRaA54wDgQ9Q). Packboat then works completely without its portal and without Keycloak. It is built in eight steps: [permissions](decisions/0025-permissions.md), keys, applications, builds with the SDK, other sign-in services, infrastructure, access, and the portal on the same API. Done when a script takes an empty server without portal and Keycloak to an application running in Azure, and a second script does the same with Microsoft Entra as the sign-in service.
 
 **The new menu and canvas** are approved and on `main`: the menu, the service icons and canvas, and the Deploy and Operate screens. Both build on [PR 129](https://github.com/valence-works/packboat/pull/129), merged on 25 December, which saves versions without the local runner.
 

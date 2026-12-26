@@ -12,9 +12,10 @@ internal sealed partial class LocalDockerTarget
         static LocalDockerTarget? Docker(HttpContext http) => http.Items[typeof(IApplicationTarget)] as LocalDockerTarget;
         operations.MapGet("/websites", (Guid org, HttpContext http, CancellationToken ct) =>
             Docker(http)?.WebsitesAsync(org, ct) ?? Task.FromResult(Results.NotFound()));
-        operations.MapPost("/websites/review", (Guid org, WebsiteEdit edit, HttpContext http, CancellationToken ct) =>
+        var changes = operations.MapGroup("/websites").RequirePermission(Permission.ApplicationsDeploy);
+        changes.MapPost("/review", (Guid org, WebsiteEdit edit, HttpContext http, CancellationToken ct) =>
             Docker(http)?.WebsiteAsync(org, edit, null, http, ct) ?? Task.FromResult(Results.NotFound()));
-        operations.MapPost("/websites", (Guid org, ApplyApplication input, HttpContext http, CancellationToken ct) =>
+        changes.MapPost("", (Guid org, ApplyApplication input, HttpContext http, CancellationToken ct) =>
             Docker(http)?.WebsiteAsync(org, null, input, http, ct) ?? Task.FromResult(Results.NotFound()));
     }
 

@@ -1,0 +1,187 @@
+POST   /api/invitations/preview [] every member
+POST   /api/invitations/redeem [] every member
+POST   /api/operator/organizations [] no member
+POST   /api/operator/organizations/{slug}/owner-invitations [] no member
+GET    /api/organizations [] every member
+GET    /api/orgs/{org:guid}/access [access:manage] owner
+DELETE /api/orgs/{org:guid}/access/invitations/{invitation:guid} [access:manage] owner
+POST   /api/orgs/{org:guid}/access/invitations/{invitation:guid}/resend [access:manage] owner
+DELETE /api/orgs/{org:guid}/access/members/{member:guid} [access:manage] owner
+PUT    /api/orgs/{org:guid}/access/members/{member:guid} [access:manage] owner
+POST   /api/orgs/{org:guid}/invitations [access:manage] owner
+GET    /api/orgs/{org:guid}/projects/{project:guid}/automatic-builds [projects:read] every member
+PUT    /api/orgs/{org:guid}/projects/{project:guid}/automatic-builds [projects:maintain] owner, maintainer
+GET    /api/orgs/{org:guid}/projects/{project:guid}/berth [projects:read] every member
+POST   /api/orgs/{org:guid}/projects/{project:guid}/berth [applications:deploy] owner, developer, builder
+GET    /api/orgs/{org:guid}/projects/{project:guid}/berth/{launch:guid}/logs [projects:read] every member
+POST   /api/orgs/{org:guid}/projects/{project:guid}/berth/{launch:guid}/remove [applications:deploy] owner, developer, builder
+POST   /api/orgs/{org:guid}/projects/{project:guid}/berth/{launch:guid}/restart [applications:deploy] owner, developer, builder
+POST   /api/orgs/{org:guid}/projects/{project:guid}/berth/{launch:guid}/stop [applications:deploy] owner, developer, builder
+GET    /api/orgs/{org:guid}/projects/{project:guid}/berth/launches [projects:read] every member
+GET    /api/orgs/{org:guid}/projects/{project:guid}/berth/launches/{launch:guid} [projects:read] every member
+POST   /api/orgs/{org:guid}/projects/{project:guid}/builds/{plan:guid} [images:build] owner, developer, builder
+GET    /api/orgs/{org:guid}/projects/{project:guid}/deployments [infrastructure:manage] owner
+POST   /api/orgs/{org:guid}/projects/{project:guid}/deployments [infrastructure:manage] owner
+POST   /api/orgs/{org:guid}/projects/{project:guid}/deployments/registration [infrastructure:manage] owner
+POST   /api/orgs/{org:guid}/projects/{project:guid}/deployments/registration/review [infrastructure:manage] owner
+POST   /api/orgs/{org:guid}/projects/{project:guid}/deployments/review [infrastructure:manage] owner
+GET    /api/orgs/{org:guid}/projects/{project:guid}/feed [projects:read] every member
+GET    /api/orgs/{org:guid}/projects/{project:guid}/feed/versions [projects:read] every member
+GET    /api/orgs/{org:guid}/projects/{project:guid}/feeds/search [projects:read] every member
+GET    /api/orgs/{org:guid}/projects/{project:guid}/operations/{id:guid} [projects:read] every member
+GET    /api/orgs/{org:guid}/projects/{project:guid}/operations/{id:guid}/inputs [projects:read] every member
+GET    /api/orgs/{org:guid}/projects/{project:guid}/operations/{id:guid}/logs [projects:read] every member
+GET    /api/orgs/{org:guid}/projects/{project:guid}/operations/live [projects:read] every member
+GET    /api/orgs/{org:guid}/projects/{project:guid}/packages [projects:read] every member
+POST   /api/orgs/{org:guid}/projects/{project:guid}/packages [images:build] owner, developer, builder
+GET    /api/orgs/{org:guid}/projects/{project:guid}/packages/{package:guid}/features [projects:read] every member
+POST   /api/orgs/{org:guid}/projects/{project:guid}/packages/from-feed [images:build] owner, developer, builder
+POST   /api/orgs/{org:guid}/projects/{project:guid}/plans/{package:guid} [images:build] owner, developer, builder
+GET    /api/orgs/{org:guid}/projects/{project:guid}/preset [images:build] owner, developer, builder
+POST   /api/orgs/{org:guid}/projects/{project:guid}/preset [images:build] owner, developer, builder
+GET    /api/orgs/{org:guid}/projects/{project:guid}/preset/{id:guid}/{artifact} [images:build] owner, developer, builder
+GET    /api/orgs/{org:guid}/projects/{project:guid}/preset/{id:guid}/deployment [images:build] owner, developer, builder
+POST   /api/orgs/{org:guid}/projects/{project:guid}/preset/{id:guid}/deployment [images:build] owner, developer, builder
+GET    /api/orgs/{org:guid}/projects/{project:guid}/preset/{id:guid}/release [images:build] owner, developer, builder
+POST   /api/orgs/{org:guid}/projects/{project:guid}/preset/{id:guid}/release [images:build + images:publish] owner, developer
+GET    /api/orgs/{org:guid}/projects/{project:guid}/preset/imports [images:build] owner, developer, builder
+GET    /api/orgs/{org:guid}/projects/{project:guid}/preset/releases [images:build] owner, developer, builder
+GET    /api/orgs/{org:guid}/projects/{project:guid}/profile [projects:read] every member
+GET    /api/orgs/{org:guid}/projects/{project:guid}/profile/feeds [projects:read] every member
+POST   /api/orgs/{org:guid}/projects/{project:guid}/profile/plans [images:build] owner, developer, builder
+GET    /api/orgs/{org:guid}/projects/{project:guid}/publication-review/{build:guid} [images:publish] owner, developer, publisher
+POST   /api/orgs/{org:guid}/projects/{project:guid}/publications/{build:guid} [images:publish] owner, developer, publisher
+GET    /api/orgs/{org:guid}/projects/{project:guid}/publications/{id:guid}/blueprint [projects:read] every member
+GET    /api/orgs/{org:guid}/projects/{project:guid}/releases [projects:read] every member
+GET    /api/orgs/{org:guid}/projects/{project:guid}/releases/candidates/{id:guid} [projects:read] every member
+GET    /api/orgs/{org:guid}/projects/{project:guid}/releases/candidates/{id:guid}/availability [projects:read] every member
+GET    /api/orgs/{org:guid}/projects/{project:guid}/releases/maintainers [projects:manage] owner
+PUT    /api/orgs/{org:guid}/projects/{project:guid}/releases/maintainers/{id:guid} [projects:manage] owner
+POST   /api/orgs/{org:guid}/projects/{project:guid}/releases/promotions [projects:maintain] owner, maintainer
+GET    /api/orgs/{org:guid}/runtime/applications [applications:read] every member
+POST   /api/orgs/{org:guid}/runtime/applications [applications:deploy] owner, developer, builder
+POST   /api/orgs/{org:guid}/runtime/applications/{id:guid}/binding [applications:deploy] owner, developer, builder
+POST   /api/orgs/{org:guid}/runtime/applications/{id:guid}/binding/review [applications:deploy] owner, developer, builder
+POST   /api/orgs/{org:guid}/runtime/applications/{id:guid}/recover [applications:deploy] owner, developer, builder
+POST   /api/orgs/{org:guid}/runtime/applications/{id:guid}/remove [applications:deploy] owner, developer, builder
+POST   /api/orgs/{org:guid}/runtime/applications/{id:guid}/ungroup [applications:deploy] owner, developer, builder
+GET    /api/orgs/{org:guid}/runtime/applications/builds [applications:edit] owner, developer, builder
+GET    /api/orgs/{org:guid}/runtime/applications/definitions [applications:edit] owner, developer, builder
+POST   /api/orgs/{org:guid}/runtime/applications/definitions [applications:edit] owner, developer, builder
+GET    /api/orgs/{org:guid}/runtime/applications/definitions/{id:guid}/{version:int} [applications:edit] owner, developer, builder
+GET    /api/orgs/{org:guid}/runtime/applications/definitions/{id:guid}/{version:int}/grants [applications:deploy] owner, developer, builder
+PUT    /api/orgs/{org:guid}/runtime/applications/definitions/{id:guid}/{version:int}/layout [applications:edit] owner, developer, builder
+POST   /api/orgs/{org:guid}/runtime/applications/definitions/{id:guid}/{version:int}/review [applications:deploy] owner, developer, builder
+GET    /api/orgs/{org:guid}/runtime/applications/definitions/{id:guid}/settings [settings:edit] owner, developer, builder
+POST   /api/orgs/{org:guid}/runtime/applications/definitions/{id:guid}/settings/{environment:guid} [settings:edit] owner, developer, builder
+POST   /api/orgs/{org:guid}/runtime/applications/definitions/{id:guid}/settings/{environment:guid}/file/read [settings:edit] owner, developer, builder
+POST   /api/orgs/{org:guid}/runtime/applications/definitions/{id:guid}/settings/{environment:guid}/file/write [settings:edit] owner, developer, builder
+POST   /api/orgs/{org:guid}/runtime/applications/definitions/file/read [applications:edit] owner, developer, builder
+POST   /api/orgs/{org:guid}/runtime/applications/definitions/file/write [applications:edit] owner, developer, builder
+POST   /api/orgs/{org:guid}/runtime/applications/descriptors [infrastructure:manage] owner
+GET    /api/orgs/{org:guid}/runtime/applications/grants [applications:deploy] owner, developer, builder
+POST   /api/orgs/{org:guid}/runtime/applications/grants [infrastructure:manage] owner
+POST   /api/orgs/{org:guid}/runtime/applications/grants/revoke [infrastructure:manage] owner
+POST   /api/orgs/{org:guid}/runtime/applications/inspect [applications:edit] owner, developer, builder
+POST   /api/orgs/{org:guid}/runtime/applications/requirements [applications:edit] owner, developer, builder
+POST   /api/orgs/{org:guid}/runtime/applications/review [applications:deploy] owner, developer, builder
+GET    /api/orgs/{org:guid}/runtime/applications/secrets [infrastructure:manage] owner
+POST   /api/orgs/{org:guid}/runtime/applications/secrets [infrastructure:manage] owner
+POST   /api/orgs/{org:guid}/runtime/applications/secrets/apply [infrastructure:manage] owner
+GET    /api/orgs/{org:guid}/runtime/applications/secrets/available/{id:guid}/{version:int} [applications:deploy] owner, developer, builder
+POST   /api/orgs/{org:guid}/runtime/applications/secrets/review [infrastructure:manage] owner
+GET    /api/orgs/{org:guid}/runtime/applications/settings [infrastructure:manage] owner
+POST   /api/orgs/{org:guid}/runtime/applications/settings/apply [infrastructure:manage] owner
+POST   /api/orgs/{org:guid}/runtime/applications/settings/recover [infrastructure:manage] owner
+POST   /api/orgs/{org:guid}/runtime/applications/settings/review [infrastructure:manage] owner
+POST   /api/orgs/{org:guid}/runtime/applications/settings/review-recovery [infrastructure:manage] owner
+GET    /api/orgs/{org:guid}/runtime/applications/targets [applications:read] every member
+GET    /api/orgs/{org:guid}/runtime/applications/websites [applications:read] every member
+POST   /api/orgs/{org:guid}/runtime/applications/websites [applications:deploy] owner, developer, builder
+POST   /api/orgs/{org:guid}/runtime/applications/websites/review [applications:deploy] owner, developer, builder
+GET    /api/orgs/{org:guid}/runtime/azure-applications [applications:read] every member
+POST   /api/orgs/{org:guid}/runtime/azure-applications [applications:deploy] owner, developer, builder
+GET    /api/orgs/{org:guid}/runtime/azure-applications/{environment:guid}/{definition:guid} [applications:read] every member
+POST   /api/orgs/{org:guid}/runtime/azure-applications/{environment:guid}/{definition:guid}/remove [applications:deploy] owner, developer, builder
+POST   /api/orgs/{org:guid}/runtime/azure-applications/{environment:guid}/{definition:guid}/rollback [applications:deploy] owner, developer, builder
+POST   /api/orgs/{org:guid}/runtime/azure-applications/review [applications:deploy] owner, developer, builder
+GET    /api/orgs/{org:guid}/runtime/berth [applications:read] every member
+POST   /api/orgs/{org:guid}/runtime/berth [applications:deploy] owner, developer, builder
+GET    /api/orgs/{org:guid}/runtime/berth/{id:guid}/logs [applications:read] every member
+POST   /api/orgs/{org:guid}/runtime/berth/{id:guid}/remove [applications:deploy] owner, developer, builder
+POST   /api/orgs/{org:guid}/runtime/berth/{id:guid}/restart [applications:deploy] owner, developer, builder
+POST   /api/orgs/{org:guid}/runtime/berth/{id:guid}/stop [applications:deploy] owner, developer, builder
+GET    /api/orgs/{org:guid}/runtime/berth/launches [applications:read] every member
+GET    /api/orgs/{org:guid}/runtime/berth/launches/{id:guid} [applications:read] every member
+GET    /api/orgs/{org:guid}/runtime/placements/{placement:guid}/berth [applications:read] every member
+POST   /api/orgs/{org:guid}/runtime/placements/{placement:guid}/berth [applications:deploy] owner, developer, builder
+GET    /api/orgs/{org:guid}/runtime/placements/{placement:guid}/berth/{id:guid}/logs [applications:read] every member
+POST   /api/orgs/{org:guid}/runtime/placements/{placement:guid}/berth/{id:guid}/remove [applications:deploy] owner, developer, builder
+POST   /api/orgs/{org:guid}/runtime/placements/{placement:guid}/berth/{id:guid}/restart [applications:deploy] owner, developer, builder
+POST   /api/orgs/{org:guid}/runtime/placements/{placement:guid}/berth/{id:guid}/stop [applications:deploy] owner, developer, builder
+GET    /api/orgs/{org:guid}/runtime/placements/{placement:guid}/berth/launches [applications:read] every member
+GET    /api/orgs/{org:guid}/runtime/placements/{placement:guid}/berth/launches/{id:guid} [applications:read] every member
+GET    /api/orgs/{org:guid}/runtime/placements/{placement:guid}/connection-change [applications:read] every member
+POST   /api/orgs/{org:guid}/runtime/placements/{placement:guid}/connection-change/apply [infrastructure:manage] owner
+POST   /api/orgs/{org:guid}/runtime/placements/{placement:guid}/connection-change/review [infrastructure:manage] owner
+GET    /api/orgs/{org:guid}/runtime/placements/{placement:guid}/templates/{templateId} [applications:read] every member
+POST   /api/orgs/{org:guid}/runtime/placements/{placement:guid}/templates/{templateId}/review [applications:deploy] owner, developer, builder
+POST   /api/orgs/{org:guid}/runtime/review [applications:deploy] owner, developer, builder
+GET    /api/orgs/{org:guid}/runtime/server [infrastructure:read] every member
+POST   /api/orgs/{org:guid}/runtime/server/{revision:guid}/forget [infrastructure:manage] owner
+POST   /api/orgs/{org:guid}/runtime/server/apply [infrastructure:manage] owner
+GET    /api/orgs/{org:guid}/runtime/server/installer [infrastructure:read] every member
+POST   /api/orgs/{org:guid}/runtime/server/register [infrastructure:manage] owner
+POST   /api/orgs/{org:guid}/runtime/server/review [infrastructure:manage] owner
+GET    /api/orgs/{org:guid}/runtime/services [applications:read] every member
+GET    /api/orgs/{org:guid}/runtime/services/{serviceName}/berth [applications:read] every member
+GET    /api/orgs/{org:guid}/runtime/services/{serviceName}/berth/{id:guid}/logs [applications:read] every member
+POST   /api/orgs/{org:guid}/runtime/services/{serviceName}/berth/{id:guid}/remove [applications:deploy] owner, developer, builder
+POST   /api/orgs/{org:guid}/runtime/services/{serviceName}/berth/{id:guid}/restart [applications:deploy] owner, developer, builder
+POST   /api/orgs/{org:guid}/runtime/services/{serviceName}/berth/{id:guid}/stop [applications:deploy] owner, developer, builder
+GET    /api/orgs/{org:guid}/runtime/services/{serviceName}/berth/launches [applications:read] every member
+GET    /api/orgs/{org:guid}/runtime/services/{serviceName}/berth/launches/{id:guid} [applications:read] every member
+GET    /api/orgs/{org:guid}/runtime/sources [applications:read] every member
+GET    /api/orgs/{org:guid}/runtime/templates [applications:read] every member
+GET    /api/orgs/{org:guid}/runtime/templates/{templateId} [applications:read] every member
+POST   /api/orgs/{org:guid}/runtime/templates/{templateId}/review [applications:read] every member
+GET    /api/orgs/{org:guid}/runtime/templates/{templateId}/versions/{version} [applications:read] every member
+GET    /api/orgs/{org:guid}/system [infrastructure:read] every member
+GET    /api/orgs/{org:guid}/system/connected-service-runs [infrastructure:read] every member
+POST   /api/orgs/{org:guid}/system/connected-service-runs [infrastructure:manage] owner
+GET    /api/orgs/{org:guid}/system/connected-service-runs/{runId:guid} [infrastructure:read] every member
+GET    /api/orgs/{org:guid}/system/connected-service-runs/{runId:guid}/impact [infrastructure:read] every member
+GET    /api/orgs/{org:guid}/system/deployment-previews/http-monitor/v1 [infrastructure:read] every member
+GET    /api/orgs/{org:guid}/system/direct-source [infrastructure:read] every member
+PUT    /api/orgs/{org:guid}/system/environments/{id:guid} [infrastructure:manage] owner
+GET    /api/orgs/{org:guid}/system/monitoring/environments/{environment:guid}/observations/{monitor:guid} [infrastructure:read] every member
+GET    /api/orgs/{org:guid}/system/monitoring/executions/{id:guid} [infrastructure:read] every member
+POST   /api/orgs/{org:guid}/system/monitoring/executions/{id:guid}/approval-review [infrastructure:manage] owner
+POST   /api/orgs/{org:guid}/system/monitoring/executions/{id:guid}/approve [infrastructure:manage] owner
+POST   /api/orgs/{org:guid}/system/monitoring/executions/{id:guid}/resume [infrastructure:manage] owner
+GET    /api/orgs/{org:guid}/system/monitoring/executions/open [infrastructure:read] every member
+GET    /api/orgs/{org:guid}/system/monitoring/options [infrastructure:read] every member
+PUT    /api/orgs/{org:guid}/system/monitoring/placements/{application:guid}/binding [infrastructure:manage] owner
+POST   /api/orgs/{org:guid}/system/monitoring/reviews [infrastructure:manage] owner
+DELETE /api/orgs/{org:guid}/system/placements/{id:guid} [infrastructure:manage] owner
+PUT    /api/orgs/{org:guid}/system/placements/{id:guid} [infrastructure:manage] owner
+PUT    /api/orgs/{org:guid}/system/services/{id:guid} [infrastructure:manage] owner
+GET    /api/orgs/{org:guid}/workspace [infrastructure:manage] owner
+GET    /api/orgs/{org:guid}/workspace/environment-provisioning [infrastructure:manage] owner
+POST   /api/orgs/{org:guid}/workspace/environment-provisioning [infrastructure:manage] owner
+POST   /api/orgs/{org:guid}/workspace/environment-provisioning/{id:guid}/abandon [infrastructure:manage] owner
+POST   /api/orgs/{org:guid}/workspace/environment-provisioning/{id:guid}/apply [infrastructure:manage] owner
+POST   /api/orgs/{org:guid}/workspace/environment-provisioning/{id:guid}/discard [infrastructure:manage] owner
+POST   /api/orgs/{org:guid}/workspace/environment-provisioning/{id:guid}/postgres [infrastructure:manage] owner
+POST   /api/orgs/{org:guid}/workspace/environment-provisioning/{id:guid}/retry [infrastructure:manage] owner
+POST   /api/orgs/{org:guid}/workspace/projects [projects:manage] owner
+PUT    /api/orgs/{org:guid}/workspace/projects/{project:guid} [projects:manage] owner
+GET    /api/orgs/{org:guid}/workspace/registry-facilities [infrastructure:read] every member
+GET    /api/orgs/{org:guid}/workspace/registry-provisioning [infrastructure:manage] owner
+POST   /api/orgs/{org:guid}/workspace/registry-provisioning [infrastructure:manage] owner
+POST   /api/orgs/{org:guid}/workspace/registry-provisioning/{id:guid}/apply [infrastructure:manage] owner
+POST   /api/orgs/{org:guid}/workspace/registry-provisioning/{id:guid}/discard [infrastructure:manage] owner
+GET    /api/orgs/{org:guid}/workspace/resources [infrastructure:read] every member
+POST   /api/orgs/{org:guid}/workspace/resources [infrastructure:manage] owner
+GET    /api/projects [] every member
+GET    /api/session [] every member

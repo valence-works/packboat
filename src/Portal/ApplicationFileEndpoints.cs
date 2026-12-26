@@ -19,7 +19,7 @@ internal static partial class OciRuntimeEndpoints
         library.MapPost("/{id:guid}/settings/{environment:guid}/file/write", async (Guid org, Guid id, Guid environment, SaveSettings input,
             PortalDb db, CancellationToken ct) => await PlaceAsync(org, id, environment, db, ct) is not { } place ? Results.NotFound() :
             new ApplicationSettings(input.Values, input.Scales).Validate(place.Definition, place.Settings) is { } error ? Results.BadRequest(new { error })
-                : Results.Ok(new { text = ApplicationFile.WriteSettings(place.Definition, place.Name, new(input.Values, input.Scales)) }));
+                : Results.Ok(new { text = ApplicationFile.WriteSettings(place.Definition, place.Name, new(input.Values, input.Scales)) })).RequirePermission(Permission.SettingsEdit);
         library.MapPost("/{id:guid}/settings/{environment:guid}/file/read", async (Guid org, Guid id, Guid environment, ReadFile input,
             PortalDb db, CancellationToken ct) =>
         {
@@ -31,7 +31,7 @@ internal static partial class OciRuntimeEndpoints
                     : Results.Ok(new { place.Reference, place.Definition, settings.Values, settings.Scales });
             }
             catch (ApplicationFileException problem) { return Results.BadRequest(new { error = problem.Message }); }
-        });
+        }).RequirePermission(Permission.SettingsEdit);
     }
 
     private sealed record EnvironmentPlace(DefinitionReference Reference, ApplicationDefinition Definition, string Name, ApplicationSettings Settings);

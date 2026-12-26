@@ -12,7 +12,7 @@ internal static class AutomaticBuildEndpoints
     internal static void MapAutomaticBuilds(this RouteGroupBuilder project)
     {
         project.MapGet("/automatic-builds", ReadAsync);
-        project.MapPut("/automatic-builds", SaveAsync);
+        project.MapPut("/automatic-builds", SaveAsync).RequirePermission(Permission.ProjectsMaintain);
     }
 
     private static async Task<IResult> ReadAsync(HttpContext http, PortalDb db, CancellationToken ct)
@@ -25,7 +25,7 @@ internal static class AutomaticBuildEndpoints
         {
             Watch = watch is null ? null : new { watch.Enabled, watch.PackageId, watch.VersionRange, watch.IncludePrerelease, watch.Revision },
             HasAssignedFeed = project.FeedId is not null,
-            CanConfigure = await CanConfigureAsync(http, db, project, ct),
+            CanConfigure = http.Can(Permission.ProjectsMaintain),
             Baseline = snapshot is null ? null : new
             {
                 BuildId = baseline!.Id, PackageId = snapshot.NuGetId, snapshot.Version,
@@ -37,7 +37,6 @@ internal static class AutomaticBuildEndpoints
     private static async Task<IResult> SaveAsync(WatchChange request, HttpContext http, PortalDb db, CancellationToken ct)
     {
         var project = BuildEndpoints.Project(http);
-        if (!await CanConfigureAsync(http, db, project, ct)) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var id = request.PackageId?.Trim().ToLowerInvariant();
         var range = request.VersionRange?.Trim();
         if (id is null || !PackageIdentity.IsId(id) || range is not { Length: > 0 and <= 240 } ||
@@ -73,13 +72,6 @@ internal static class AutomaticBuildEndpoints
     }
 
     private static IResult Changed() => Results.Conflict(new { error = "The package watch changed. Refresh and retry." });
-
-    private static async Task<bool> CanConfigureAsync(HttpContext http, PortalDb db, ImageProject project, CancellationToken ct)
-    {
-        var member = (Membership)http.Items[typeof(Membership)]!;
-        return member.Role == MembershipRole.Owner || await db.ProjectMaintainers.AnyAsync(row =>
-            row.OrganizationId == project.OrganizationId && row.ProjectId == project.Id && row.MemberId == member.Id, ct);
-    }
 
     private sealed record WatchChange(bool Enabled, string? PackageId, string? VersionRange, bool IncludePrerelease, int Revision);
 }

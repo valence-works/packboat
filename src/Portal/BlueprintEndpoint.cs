@@ -38,7 +38,7 @@ internal static class BlueprintEndpoint
         DeploymentReceipt? receipt = null;
         if (deployment is { } operationId)
         {
-            if (((Membership)http.Items[typeof(Membership)]!).Role != MembershipRole.Owner) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (!http.Can(Permission.InfrastructureManage)) return Access.Forbidden();
             var row = await db.CloudOperations.AsNoTracking().SingleOrDefaultAsync(op => op.OrganizationId == project.OrganizationId &&
                 op.Id == operationId && op.Kind == CloudOperationKind.Deployment, ct);
             if (row is null) return Results.NotFound();

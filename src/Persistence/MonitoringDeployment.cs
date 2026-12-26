@@ -103,7 +103,7 @@ public static class MonitoringContract
     public static IQueryable<Membership> Approvers(PortalDb db, MonitoringPlan plan, Guid owner)
     {
         var placement = CurrentPlacement(db, plan);
-        return db.Memberships.Where(m => m.OrganizationId == plan.Organization && m.Id == owner && m.Role == MembershipRole.Owner && placement.Any());
+        return db.Memberships.Allowed(Permission.InfrastructureManage).Where(m => m.OrganizationId == plan.Organization && m.Id == owner && placement.Any());
     }
 
     public static IQueryable<Membership> AuthorizedOwners(PortalDb db, MonitoringPlan plan, MonitoringExecution execution) =>

@@ -11,22 +11,20 @@ internal static class WorkspaceEndpoints
 {
     public static void MapWorkspace(this RouteGroupBuilder api)
     {
-        api.MapGet("/orgs/{org:guid}/workspace/resources", ReadAssignedResourcesAsync);
-        api.MapGet("/orgs/{org:guid}/workspace/registry-facilities", ReadRegistryFacilitiesAsync);
-        var workspace = api.MapGroup("/orgs/{org:guid}/workspace").AddEndpointFilter(RequireOwnerAsync);
+        var workspace = api.MapOrganization("/workspace").RequirePermission(Permission.InfrastructureManage);
+        workspace.MapGet("/resources", ReadAssignedResourcesAsync).RequirePermission(Permission.InfrastructureRead);
+        workspace.MapGet("/registry-facilities", ReadRegistryFacilitiesAsync).RequirePermission(Permission.InfrastructureRead);
         workspace.MapGet("", ReadAsync);
         workspace.MapCloudRegistries();
         workspace.MapCloudEnvironments();
         workspace.MapPost("/resources", RegisterAsync);
-        workspace.MapPost("/projects", CreateProjectAsync);
-        workspace.MapPut("/projects/{project:guid}", UpdateProjectAsync);
+        workspace.MapPost("/projects", CreateProjectAsync).RequirePermission(Permission.ProjectsManage);
+        workspace.MapPut("/projects/{project:guid}", UpdateProjectAsync).RequirePermission(Permission.ProjectsManage);
     }
 
     private static async Task<IResult> ReadAssignedResourcesAsync(Guid org, PortalDb db, HttpContext http, CancellationToken ct)
     {
         var projects = PortalFeature.VisibleProjects(db, http.User).Where(project => project.OrganizationId == org);
-        if (!await OnboardingEndpoints.MembershipsFor(db, http.User).AnyAsync(row => row.OrganizationId == org, ct))
-            return Results.NotFound();
         var resources = await db.Resources.AsNoTracking().Where(resource => resource.OrganizationId == org &&
             projects.Any(project => project.BaseImageId == resource.Id || project.FeedId == resource.Id || project.RegistryId == resource.Id))
             .OrderBy(resource => resource.Name).ToListAsync(ct);
@@ -35,34 +33,18 @@ internal static class WorkspaceEndpoints
 
     private static async Task<IResult> ReadRegistryFacilitiesAsync(Guid org, PortalDb db, HttpContext http, CancellationToken ct)
     {
-        http.Response.Headers.CacheControl = "no-store";
-        var membership = await OnboardingEndpoints.MembershipsFor(db, http.User).AsNoTracking()
-            .SingleOrDefaultAsync(row => row.OrganizationId == org, ct);
-        if (membership is null) return Results.NotFound();
         var consumers = await PortalFeature.VisibleProjects(db, http.User)
             .Where(project => project.OrganizationId == org && project.RegistryId != null)
             .Select(project => new { project.Id, project.Name, project.RegistryId, project.Repository })
             .OrderBy(project => project.Name).ToListAsync(ct);
         var assigned = consumers.Select(project => project.RegistryId!.Value).Distinct().ToArray();
         var registries = db.Resources.AsNoTracking().Where(resource => resource.OrganizationId == org && resource.Kind == ResourceKind.Registry);
-        if (membership.Role != MembershipRole.Owner) registries = registries.Where(resource => assigned.Contains(resource.Id));
+        if (!http.Can(Permission.InfrastructureManage)) registries = registries.Where(resource => assigned.Contains(resource.Id));
         var entries = await registries.OrderBy(resource => resource.Name)
             .Select(resource => new { resource.Id, resource.Name, resource.Address, Managed = resource.CloudConnectionId != null }).ToListAsync(ct);
         var uses = consumers.ToLookup(project => project.RegistryId);
         return Results.Ok(entries.Select(resource => new { resource.Id, resource.Name, resource.Address, resource.Managed,
             Consumers = uses[resource.Id].Select(project => new { project.Id, project.Name, project.Repository }) }));
-    }
-
-    private static async ValueTask<object?> RequireOwnerAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
-    {
-        var http = context.HttpContext;
-        var db = http.RequestServices.GetRequiredService<PortalDb>();
-        var org = Guid.Parse((string)http.Request.RouteValues["org"]!);
-        var membership = await OnboardingEndpoints.MembershipsFor(db, http.User).AsNoTracking()
-            .SingleOrDefaultAsync(row => row.OrganizationId == org, http.RequestAborted);
-        if (membership is null) return Results.NotFound();
-        if (membership.Role != MembershipRole.Owner) return Results.StatusCode(StatusCodes.Status403Forbidden);
-        return HttpMethods.IsGet(http.Request.Method) ? await next(context) : await OnboardingEndpoints.ValidateRequestAsync(context, next);
     }
 
     private static async Task<IResult> ReadAsync(Guid org, PortalDb db, IConfiguration configuration, IHostEnvironment environment, LocalBerthClient runner, CancellationToken ct)

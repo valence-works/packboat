@@ -13,19 +13,16 @@ internal static partial class OciRuntimeEndpoints
     private static void MapDatabaseGrants(RouteGroupBuilder operations)
     {
         static LocalDockerTarget Target(HttpContext http) => (LocalDockerTarget)http.Items[typeof(IApplicationTarget)]!;
-        var access = operations.MapGroup("/grants").WithMetadata(new SupportsEnvironment()).AddEndpointFilter((context, next) =>
+        var access = operations.MapGroup("/grants").RequirePermission(Permission.InfrastructureManage).WithMetadata(new SupportsEnvironment()).AddEndpointFilter((context, next) =>
         {
             var http = context.HttpContext;
             if (http.Items[typeof(IApplicationTarget)] is not LocalDockerTarget { FirstUse:false })
                 return ValueTask.FromResult<object?>(Results.NotFound());
-            if (!BerthEndpoints.CanManage(http) || (!HttpMethods.IsGet(http.Request.Method) &&
-                http.Items[typeof(Membership)] is not Membership { Role:MembershipRole.Owner }))
-                return ValueTask.FromResult<object?>(Results.StatusCode(403));
             return next(context);
         });
         access.MapGet("/", async (Guid org, PortalDb db, HttpContext http, LocalBerthClient runner, CancellationToken ct) =>
         {
-            var owner = http.Items[typeof(Membership)] is Membership { Role:MembershipRole.Owner };
+            var owner = http.Can(Permission.InfrastructureManage);
             var grants = await runner.ReadAsync<DatabaseGrant[]>(org, Slot, Target(http).Prefix + "applications/grants", ct);
             if (grants is null) return Results.NotFound();
             var recipients = new List<GrantRecipient>();
@@ -37,7 +34,7 @@ internal static partial class OciRuntimeEndpoints
                     recipients.AddRange(GrantRecipient.From(new(new(v.DefinitionId, v.Version), PortalJson.Decode<ApplicationDefinition>(v.Document))));
             }
             return Results.Ok(new { owner, grants, recipients });
-        });
+        }).RequirePermission(Permission.ApplicationsDeploy);
         access.MapPost("/", async (Guid org, GrantSelection input, HttpContext http, PortalDb db, LocalBerthClient runner, CancellationToken ct) =>
         {
             if (input.Version is not { } version || await LoadDefinition(org, version.Id, version.Version, db, ct) is not { } saved)
@@ -47,10 +44,10 @@ internal static partial class OciRuntimeEndpoints
             var target = Target(http);
             return await target.AdmitAsync(org, http, () => runner.ForwardAsync<DatabaseGrant>(org, Slot, HttpMethod.Post,
                 target.Prefix + "applications/grants", new IssueDatabaseGrant(input.Writer, input.Revision, input.Allocation, recipient),
-                Results.Ok, ct), ct, requireOwner:true);
+                Results.Ok, ct), ct, approval:true);
         });
         access.MapPost("/revoke", (Guid org, RevokeDatabaseGrant input, HttpContext http, LocalBerthClient runner, CancellationToken ct) =>
             Target(http).AdmitAsync(org, http, () => runner.ForwardAsync<DatabaseGrant>(org, Slot, HttpMethod.Post,
-                Target(http).Prefix + "applications/grants/revoke", input, Results.Ok, ct), ct, requireOwner:true));
+                Target(http).Prefix + "applications/grants/revoke", input, Results.Ok, ct), ct, approval:true));
     }
 }

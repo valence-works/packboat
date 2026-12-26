@@ -9,7 +9,7 @@ internal static partial class CloudEndpoints
 {
     public static void MapCloudRegistries(this RouteGroupBuilder workspace)
     {
-        var cloud = workspace.MapGroup("/registry-provisioning").AddEndpointFilter(NoStoreAsync);
+        var cloud = workspace.MapGroup("/registry-provisioning");
         cloud.MapGet("", ReadRegistriesAsync);
         cloud.MapPost("", RequestRegistryAsync);
         cloud.MapPost("/{id:guid}/apply", ApplyRegistryAsync);
@@ -18,7 +18,7 @@ internal static partial class CloudEndpoints
 
     public static void MapDeployments(this RouteGroupBuilder project)
     {
-        var deployments = project.MapGroup("/deployments").AddEndpointFilter(NoStoreAsync);
+        var deployments = project.MapGroup("/deployments").RequirePermission(Permission.InfrastructureManage);
         deployments.MapGet("", ReadDeploymentsAsync);
         deployments.MapPost("/review", ReviewDeploymentAsync);
         deployments.MapPost("", RequestDeploymentAsync);
@@ -126,13 +126,6 @@ internal static partial class CloudEndpoints
     private static IQueryable<CloudOperation> Operations(PortalDb db, Guid org, CloudOperationKind kind) =>
         db.CloudOperations.AsNoTracking().Where(row => row.OrganizationId == org && row.Kind == kind).OrderByDescending(row => row.RequestedUtc);
 
-    private static ValueTask<object?> NoStoreAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
-    {
-        context.HttpContext.Response.Headers.CacheControl = "no-store";
-        return next(context);
-    }
-
-    private static bool IsOwner(HttpContext http) => ((Membership)http.Items[typeof(Membership)]!).Role == MembershipRole.Owner;
     private static IResult Conflict(string message) => Results.Conflict(new { error = message });
     private sealed record RegistryRequest(Guid ConnectionId, string? Name, string? RegistryName);
     private sealed record DeployRequest(Guid ConnectionId, Guid PublicationId, string? Image);

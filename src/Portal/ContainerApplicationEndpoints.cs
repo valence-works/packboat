@@ -38,8 +38,6 @@ internal static partial class OciRuntimeEndpoints
         var operations = group.MapGroup("").AddEndpointFilter(async (context, next) =>
         {
             var http = context.HttpContext;
-            if (!HttpMethods.IsGet(http.Request.Method) && !BerthEndpoints.CanManage(http))
-                return Results.StatusCode(403);
             var requested = http.Request.Query["target"];
             if (http.Request.Query.ContainsKey("environment"))
                 return Results.BadRequest(new { error = "Choose one environment by ID." });
@@ -60,6 +58,7 @@ internal static partial class OciRuntimeEndpoints
             http.Items[typeof(IApplicationTarget)] = target;
             return await next(context);
         });
+        var changes = operations.MapGroup("").RequirePermission(Permission.ApplicationsDeploy);
         MapDefinitions(group, operations);
         MapDatabaseGrants(operations);
         LocalDockerTarget.MapSettings(operations);
@@ -67,24 +66,24 @@ internal static partial class OciRuntimeEndpoints
         LocalDockerTarget.MapSecrets(operations);
         static IApplicationTarget Target(HttpContext http) => (IApplicationTarget)http.Items[typeof(IApplicationTarget)]!;
         operations.MapGet("/", (Guid org, HttpContext http, CancellationToken ct) => Target(http).ListAsync(org, ct)).WithMetadata(new SupportsEnvironment());
-        operations.MapPost("/descriptors", SaveDescriptorAsync).WithMetadata(new WorksWithoutTarget());
+        operations.MapPost("/descriptors", SaveDescriptorAsync).RequirePermission(Permission.InfrastructureManage).WithMetadata(new WorksWithoutTarget());
         operations.MapPost("/inspect", (Guid org, SelectImage image, HttpContext http, LocalBerthClient runner, OciRegistry registries, PortalDb db,
             IConfiguration config, CancellationToken ct) => http.Items[typeof(IApplicationTarget)] is IApplicationTarget target
                 ? target.InspectAsync(org, image, http, ct) : InspectForDesignAsync(org, image, http, runner, registries, db, config, ct))
-            .WithMetadata(new WorksWithoutTarget());
-        operations.MapPost("/review", (Guid org, ApplicationDraft draft, HttpContext http, CancellationToken ct) =>
+            .RequirePermission(Permission.ApplicationsEdit).WithMetadata(new WorksWithoutTarget());
+        changes.MapPost("/review", (Guid org, ApplicationDraft draft, HttpContext http, CancellationToken ct) =>
             Target(http).ReviewAsync(org, draft, http, ct)).WithMetadata(new SupportsEnvironment());
-        operations.MapPost("/", (Guid org, ApplyApplication input, HttpContext http, CancellationToken ct) =>
+        changes.MapPost("/", (Guid org, ApplyApplication input, HttpContext http, CancellationToken ct) =>
             Target(http).ApplyAsync(org, input, http, ct)).WithMetadata(new SupportsEnvironment());
-        operations.MapPost("/{id:guid}/binding/review", (Guid org, Guid id, ReviewBinding input, HttpContext http, CancellationToken ct) =>
+        changes.MapPost("/{id:guid}/binding/review", (Guid org, Guid id, ReviewBinding input, HttpContext http, CancellationToken ct) =>
             Target(http).ReviewBindingAsync(org, id, input, http, ct));
-        operations.MapPost("/{id:guid}/binding", (Guid org, Guid id, ApplyApplication input, HttpContext http, CancellationToken ct) =>
+        changes.MapPost("/{id:guid}/binding", (Guid org, Guid id, ApplyApplication input, HttpContext http, CancellationToken ct) =>
             Target(http).ApplyBindingAsync(org, id, input, http, ct));
-        operations.MapPost("/{id:guid}/recover", (Guid org, Guid id, HttpContext http, CancellationToken ct) =>
+        changes.MapPost("/{id:guid}/recover", (Guid org, Guid id, HttpContext http, CancellationToken ct) =>
             Target(http).RecoverBindingAsync(org, id, ct));
-        operations.MapPost("/{id:guid}/remove", (Guid org, Guid id, HttpContext http, CancellationToken ct) =>
+        changes.MapPost("/{id:guid}/remove", (Guid org, Guid id, HttpContext http, CancellationToken ct) =>
             Target(http).RemoveAsync(org, id, false, ct)).WithMetadata(new SupportsEnvironment());
-        operations.MapPost("/{id:guid}/ungroup", (Guid org, Guid id, HttpContext http, CancellationToken ct) =>
+        changes.MapPost("/{id:guid}/ungroup", (Guid org, Guid id, HttpContext http, CancellationToken ct) =>
             Target(http).RemoveAsync(org, id, true, ct));
     }
 }

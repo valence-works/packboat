@@ -15,26 +15,21 @@ internal sealed partial class LocalDockerTarget
     internal static void MapSecrets(RouteGroupBuilder operations)
     {
         static LocalDockerTarget Target(HttpContext http) => (LocalDockerTarget)http.Items[typeof(IApplicationTarget)]!;
-        var group = operations.MapGroup("/secrets").WithMetadata(new SupportsEnvironment()).AddEndpointFilter(async (context, next) =>
+        var group = operations.MapGroup("/secrets").RequirePermission(Permission.InfrastructureManage).WithMetadata(new SupportsEnvironment()).AddEndpointFilter(async (context, next) =>
         {
             var http = context.HttpContext;
-            http.Response.Headers.CacheControl = "no-store";
-            if (!BerthEndpoints.CanManage(http)) return Results.StatusCode(403);
             if (http.Items[typeof(IApplicationTarget)] is not LocalDockerTarget { placement.FirstUse:false })
                 return Results.BadRequest(new { error = "Choose a connected Docker environment." });
             return await next(context);
         });
         group.MapGet("/available/{id:guid}/{version:int}", (Guid org, Guid id, int version, HttpContext http, CancellationToken ct) =>
-            Target(http).AvailableSecretsAsync(org, new(id, version), ct));
-        var manage = group.MapGroup("").AddEndpointFilter((context, next) =>
-            context.HttpContext.Items[typeof(Membership)] is Membership { Role:MembershipRole.Owner } ?
-                next(context) : ValueTask.FromResult<object?>(Results.StatusCode(403)));
-        manage.MapGet("/", (Guid org, HttpContext http, CancellationToken ct) => Target(http).SecretLibraryAsync(org, ct));
-        manage.MapPost("/", (Guid org, HttpContext http, SecretCommand command, CancellationToken ct) =>
+            Target(http).AvailableSecretsAsync(org, new(id, version), ct)).RequirePermission(Permission.ApplicationsDeploy);
+        group.MapGet("/", (Guid org, HttpContext http, CancellationToken ct) => Target(http).SecretLibraryAsync(org, ct));
+        group.MapPost("/", (Guid org, HttpContext http, SecretCommand command, CancellationToken ct) =>
             Target(http).ManageSecretAsync(org, http, command, ct));
-        manage.MapPost("/review", (Guid org, HttpContext http, ReviewSecret review, CancellationToken ct) =>
+        group.MapPost("/review", (Guid org, HttpContext http, ReviewSecret review, CancellationToken ct) =>
             Target(http).ReleaseAsync(org, http, review, null, ct));
-        manage.MapPost("/apply", (Guid org, HttpContext http, ApplyApplication input, CancellationToken ct) =>
+        group.MapPost("/apply", (Guid org, HttpContext http, ApplyApplication input, CancellationToken ct) =>
             Target(http).ReleaseAsync(org, http, null, input, ct));
     }
 
@@ -79,12 +74,12 @@ internal sealed partial class LocalDockerTarget
                 return Invalid("Select an exact saved application version and declared secret input.");
         }
         return await AdmitAsync(org, http, () => runner.ForwardAsync<SharedSecret>(org, Slot, HttpMethod.Post,
-            Prefix + "secrets", cmd, Results.Ok, ct), ct, requireOwner:true);
+            Prefix + "secrets", cmd, Results.Ok, ct), ct, approval:true);
     }
 
     private async Task<IResult> ReleaseAsync(Guid org, HttpContext http, ReviewSecret? request, ApplyApplication? apply, CancellationToken ct)
     {
-        var actor = (Membership)http.Items[typeof(Membership)]!;
+        var actor = http.Member();
         var protector = Tickets(org, http, protection).CreateProtector(
             $"secret-release.v1.{actor.Id:N}.{actor.OwnerGeneration}.{actor.Revision}").ToTimeLimitedDataProtector();
         var snapshot = await runner.ReadAsync<SecretSnapshot>(org, Slot, Prefix + "secrets", ct);

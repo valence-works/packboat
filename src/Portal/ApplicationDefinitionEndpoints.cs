@@ -23,9 +23,7 @@ internal static partial class OciRuntimeEndpoints
     private static void MapDefinitions(RouteGroupBuilder applications, RouteGroupBuilder operations)
     {
         // Definitions belong to the organization. Reading or saving one does not select a target.
-        var library = applications.MapGroup("/definitions").AddEndpointFilter((context, next) =>
-            BerthEndpoints.CanManage(context.HttpContext) ? next(context) :
-                ValueTask.FromResult<object?>(Results.StatusCode(403)));
+        var library = applications.MapGroup("/definitions").RequirePermission(Permission.ApplicationsEdit);
         library.MapGet("/", async (Guid org, PortalDb db, CancellationToken ct) =>
             await db.ApplicationVersions.AsNoTracking().Where(v => v.OrganizationId == org)
                 .OrderByDescending(v => v.CreatedUtc).ThenByDescending(v => v.Version)
@@ -35,23 +33,20 @@ internal static partial class OciRuntimeEndpoints
         library.MapPost("/", SaveVersionAsync);
         MapFiles(library);
         library.MapPut("/{id:guid}/{version:int}/layout", SaveLayoutAsync);
-        applications.MapGet("/builds", PublishedBuildsAsync).AddEndpointFilter((context, next) =>
-            BerthEndpoints.CanManage(context.HttpContext) ? next(context) :
-                ValueTask.FromResult<object?>(Results.StatusCode(403)));
-        library.MapGet("/{id:guid}/settings", ReadSettingsAsync);
-        library.MapPost("/{id:guid}/settings/{environment:guid}", SaveSettingsAsync);
+        applications.MapGet("/builds", PublishedBuildsAsync).RequirePermission(Permission.ApplicationsEdit);
+        library.MapGet("/{id:guid}/settings", ReadSettingsAsync).RequirePermission(Permission.SettingsEdit);
+        library.MapPost("/{id:guid}/settings/{environment:guid}", SaveSettingsAsync).RequirePermission(Permission.SettingsEdit);
         // Reading a declaration does not authorize an image, a placement or a connection.
         applications.MapPost("/requirements", async (Guid org, HttpContext http, InspectRequirements input,
             LocalBerthClient runner, IConfiguration config, PortalDb db, CancellationToken ct) =>
         {
-            if (!BerthEndpoints.CanManage(http)) return Results.StatusCode(403);
             if (input.Manifest is not { Length: > 0 and <= 16384 })
                 return Results.BadRequest(new { error = "Choose a requirements file up to 16 KiB." });
             ServiceMetadata metadata;
             try { metadata = ApplicationRequirements.Import(System.Text.Encoding.UTF8.GetBytes(input.Manifest)); }
             catch (InvalidDataException ex) { return Results.BadRequest(new { error = ex.Message }); }
             var placements = new List<Guid>();
-            if (http.Items[typeof(Membership)] is Membership { Role: MembershipRole.Owner } &&
+            if (http.Can(Permission.InfrastructureManage) &&
                 runner.Enabled && config.GetValue<bool>("Berth:RequirementsPilot"))
             {
                 var path = "connection-placements?image=" + Uri.EscapeDataString(metadata.ImageDigest);
@@ -60,15 +55,14 @@ internal static partial class OciRuntimeEndpoints
                         placements.Add(id);
             }
             return Results.Ok(new { metadata, placements });
-        });
+        }).RequirePermission(Permission.ApplicationsEdit);
         operations.MapGet("/definitions/{id:guid}/{version:int}/grants", async (Guid org, Guid id, int version,
             PortalDb db, HttpContext http, CancellationToken ct) =>
         {
-            if (!BerthEndpoints.CanManage(http)) return Results.StatusCode(403);
             if (http.Items[typeof(IApplicationTarget)] is not KubernetesTarget target ||
                 await LoadDefinition(org, id, version, db, ct) is not { } saved) return Results.NotFound();
             return Results.Ok(await target.GrantsAsync(org, saved, ct));
-        });
+        }).RequirePermission(Permission.ApplicationsDeploy);
         operations.MapPost("/definitions/{id:guid}/{version:int}/review", async (Guid org, Guid id, int version,
             DeploymentInputs input, PortalDb db, HttpContext http, CancellationToken ct) =>
         {
@@ -86,7 +80,7 @@ internal static partial class OciRuntimeEndpoints
             var target = (IApplicationTarget)http.Items[typeof(IApplicationTarget)]!;
             return await target.ReviewDefinitionAsync(org,
                 new(saved with { Definition = resolved.Definition }, resolved.Values, settings?.Version), input, http, ct);
-        }).WithMetadata(new SupportsEnvironment());
+        }).RequirePermission(Permission.ApplicationsDeploy).WithMetadata(new SupportsEnvironment());
     }
 
     internal static async Task<SavedDefinition?> LoadDefinition(Guid org, Guid id, int version, PortalDb db, CancellationToken ct)

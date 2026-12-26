@@ -12,10 +12,9 @@ internal sealed partial class LocalDockerTarget
     internal static void MapSettings(RouteGroupBuilder operations)
     {
         static LocalDockerTarget Target(HttpContext http) => (LocalDockerTarget)http.Items[typeof(IApplicationTarget)]!;
-        var group = operations.MapGroup("/settings").WithMetadata(new SupportsEnvironment()).AddEndpointFilter(async (context, next) =>
+        var group = operations.MapGroup("/settings").RequirePermission(Permission.InfrastructureManage).WithMetadata(new SupportsEnvironment()).AddEndpointFilter(async (context, next) =>
         {
             var http = context.HttpContext;
-            if (http.Items[typeof(Membership)] is not Membership { Role:MembershipRole.Owner }) return Results.StatusCode(403);
             if (http.Items[typeof(IApplicationTarget)] is not LocalDockerTarget { placement.FirstUse:false })
                 return Results.BadRequest(new { error = "Choose a named environment with a Docker deployment." });
             return await next(context);
@@ -40,7 +39,7 @@ internal sealed partial class LocalDockerTarget
 
     private RolloutApproval Approval(HttpContext http)
     {
-        var actor = (Membership)http.Items[typeof(Membership)]!;
+        var actor = http.Member();
         return new(actor.Id, actor.OwnerGeneration, actor.Revision, placement!);
     }
 
@@ -67,13 +66,13 @@ internal sealed partial class LocalDockerTarget
     private Task<IResult> SendSettingsAsync(Guid org, HttpContext http, string path, object change, CancellationToken ct) =>
         AdmitAsync(org, http, () => runner.ForwardAsync<SettingOutcome>(org, Slot, HttpMethod.Post, Prefix + path,
             change is SettingChange plan ? plan with { Approval = Approval(http) } : change,
-            outcome => Results.Accepted(value:outcome), ct), ct, requireOwner:true);
+            outcome => Results.Accepted(value:outcome), ct), ct, approval:true);
 
     private async Task<IResult> SettingsAsync(Guid org, HttpContext http, SettingEdit? edit, ApplyApplication? apply,
         CancellationToken ct, Guid? server = null)
     {
         SettingReview? review = null;
-        var actor = (Membership)http.Items[typeof(Membership)]!;
+        var actor = http.Member();
         var descriptions = ComposerCatalog.Read(config, org);
         var protector = Tickets(org, http, protection).CreateProtector(
             $"environment-settings.v2.{actor.Id:N}.{actor.OwnerGeneration}.{actor.Revision}.{descriptions.Revision}").ToTimeLimitedDataProtector();
