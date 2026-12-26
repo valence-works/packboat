@@ -65,8 +65,8 @@ Somebody who may deploy can switch on an e-mail for an application with a public
 - While somebody's own copy of Packboat is off, nobody checks. The page says Unknown when it is on again, until the first check. The e-mail still works.
 - The e-mail only knows whether the public address answers. A service inside that fails, or a page that fails while `/` works, sends nothing.
 - A deployment that changes what `/` answers, such as from a page to a sign-in, can cause an e-mail in the seconds before the test follows. A site that changes it without a deployment keeps failing the test until somebody deploys, or switches the e-mail off and on.
-- Each environment gets one Application Insights resource for the results. It stays when the last e-mail is switched off, and somebody deletes it together with the environment in the Azure portal. Azure can add its own rule and receiver for "Failure Anomalies" to it. They have nothing to look at, because the applications don't send it anything.
-- After a restore from a backup, `packboat` lists the tests in Azure that the backup doesn't know, because they still cost money and send e-mails.
+- Each environment gets one Application Insights resource for the results. It stays when the last e-mail is switched off, and somebody deletes it together with the environment in the Azure portal. Azure adds its own rule "Failure Anomalies" to it, with the receiver "Application Insights Smart Detection" of the subscription, which can be in another resource group. That rule looks at requests and dependencies, and the applications don't send any, so it has nothing to report. Azure keeps the rule when the resource goes, so delete both.
+- After a restore from a backup, `packboat` lists the tests and action groups in Azure that the backup doesn't know, because they can still cost money, send e-mails and hold an address.
 
 ## Evidence
 
