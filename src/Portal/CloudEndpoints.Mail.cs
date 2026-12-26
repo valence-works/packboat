@@ -8,7 +8,8 @@ namespace Nuplane.Portal;
 internal static partial class CloudEndpoints
 {
     /// <param name="Email">Empty to switch it off.</param>
-    private sealed record MailChoice(string? Email);
+    /// <param name="Again">Only asks for a new code. It must not bring back an address that somebody else just changed.</param>
+    private sealed record MailChoice(string? Email, bool Again = false);
 
     private static async Task<IResult> ReadMailAsync(Guid org, Guid environment, Guid definition, PortalDb db, HttpContext http, CancellationToken ct)
     {
@@ -25,6 +26,7 @@ internal static partial class CloudEndpoints
             !parsed.Host.Contains('.') || Uri.CheckHostName(parsed.Host) != UriHostNameType.Dns))
             return Results.BadRequest(new { error = "Enter one e-mail address." });
         var row = await db.ApplicationMails.SingleOrDefaultAsync(row => row.Target == target, ct);
+        if (choice.Again && (email is null || row?.Email != email)) return Conflict("The e-mail setting changed. Refresh and try again.");
         if (row is null && email is null) return Results.Ok(DescribeMail(null));
         var state = await StateAsync(db, org, environment, definition, ct);
         if (state.Current is null) return Results.NotFound();

@@ -120,10 +120,6 @@ public sealed class ApplicationMailServiceTests : IAsyncLifetime
         await Task.WhenAll(await worker.SettleAsync(Stop));
         await Task.WhenAll(await worker.SettleAsync(Stop));
         Assert.Equal((1, false), (azure.Runs, (await RowAsync())!.Confirmed));
-        azure.Confirmed = null;
-        clock.Now += TimeSpan.FromMinutes(1);
-        await Task.WhenAll(await worker.SettleAsync(Stop));
-        Assert.Equal((2, false), (azure.Runs, (await RowAsync())!.Confirmed));
         azure.Confirmed = true;
         clock.Now += TimeSpan.FromMinutes(1);
         // The panel keeps saying what it waits for meanwhile.
@@ -131,7 +127,25 @@ public sealed class ApplicationMailServiceTests : IAsyncLifetime
         await Task.WhenAll(await worker.SettleAsync(Stop));
         clock.Now += TimeSpan.FromMinutes(1);
         await Task.WhenAll(await worker.SettleAsync(Stop));
-        Assert.Equal((3, true, null), (azure.Runs, (await RowAsync())!.Confirmed, (await RowAsync())!.Error));
+        Assert.Equal((2, true, null), (azure.Runs, (await RowAsync())!.Confirmed, (await RowAsync())!.Error));
+    }
+
+    /// <summary>Somebody may have confirmed the address meanwhile, so "nothing is sent" can be wrong.</summary>
+    [Fact]
+    public async Task When_Azure_stops_telling_the_worker_does_not_keep_the_old_answer()
+    {
+        await DeployAsync(null);
+        await ChooseAsync("ops@example.com");
+        azure.Confirmed = false;
+        var worker = Worker();
+        await Task.WhenAll(await worker.SettleAsync(Stop));
+        azure.Confirmed = null;
+        foreach (var (minutes, runs) in new[] { (1, 2), (1, 2), (9, 3) })
+        {
+            clock.Now += TimeSpan.FromMinutes(minutes);
+            await Task.WhenAll(await worker.SettleAsync(Stop));
+            Assert.Equal((runs, null), (azure.Runs, (await RowAsync())!.Confirmed));
+        }
     }
 
     [Fact]

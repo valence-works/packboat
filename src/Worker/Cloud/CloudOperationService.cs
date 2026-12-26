@@ -127,6 +127,10 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
             return;
         // EF tracks the claimed row. The provider result and workspace registration commit together.
         await db.SaveChangesAsync(ct);
+        // Somebody can deploy it again before the worker takes the rule away, and must not get the choice from before.
+        if (job is { Kind: CloudOperationKind.Application, Status: CloudOperationStatus.Succeeded } && PortalJson.Decode<AzureApplicationInput>(job.Input).Release is null)
+            await db.ApplicationMails.Where(row => row.Target == job.Target).ExecuteUpdateAsync(set => set
+                .SetProperty(row => row.Email, (string?)null).SetProperty(row => row.ChangedUtc, now), ct);
         await transaction.CommitAsync(ct);
     }
 

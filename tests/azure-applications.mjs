@@ -283,6 +283,7 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   const choose = (path, email) => post(owner, path + '/mail', { email })
   for (const email of ['', 'ops', 'ops@example', 'ops@example.com, more@example.com', 'Ops <ops@example.com>'])
     assert.equal((await choose(change, email)).status(), 400, email)
+  assert.equal((await post(owner, change + '/mail', { email: 'old@example.com', again: true })).status(), 409, 'A new code goes to the address of now')
   assert.equal((await choose(`${azure}/${production}/${production}`, 'ops@example.com')).status(), 404)
   const drawn = await body(await reader.context.request.get(change))
   assert.deepEqual(drawn.connections, [{ consumer: 'web', provider: 'cache', variable: null }])

@@ -32,11 +32,11 @@ export function AzureMail({ row, root, token }: { row: Application; root: string
     // The button that had the focus is gone.
     if (!open) requestAnimationFrame(() => said.current?.focus())
   }
-  async function change(email: string | null) {
+  async function change(email: string | null, again = false) {
     setPending(true)
     setError('')
     try {
-      setMail(await postAzure<Mail>(root, token, path, { email }))
+      setMail(await postAzure<Mail>(root, token, path, { email, again }))
       ask(false)
     } catch (reason) { setError(text(reason)) }
     finally { setPending(false) }
@@ -48,7 +48,7 @@ export function AzureMail({ row, root, token }: { row: Application; root: string
       case undefined: return 'Reading…'
       case 'Off': return 'Off.'
       case 'TurningOff': return 'Turning off…'
-      case 'Failed': return `Not changed in Azure yet. ${mail!.error} Trying again…`
+      case 'Failed': return `Not finished in Azure yet. ${mail!.error} Trying again…`
     }
     const email = mail!.email
     if (!row.address) return `Waits until this application has a public address. It then goes to ${email}.`
@@ -68,7 +68,7 @@ export function AzureMail({ row, root, token }: { row: Application; root: string
     </form> : <>
       <p role="status" tabIndex={-1} ref={said}>{describe()}</p>
       {mail && !unread && <div className="pa-actions">
-        {(mail.state === 'Unconfirmed' || mail.state === 'Unsure') && <button className="secondary" disabled={pending} onClick={() => void change(mail.email!)}>Send a new code</button>}
+        {(mail.state === 'Unconfirmed' || mail.state === 'Unsure') && <button className="secondary" disabled={pending} onClick={() => void change(mail.email!, true)}>Send a new code</button>}
         {row.address && mail.state !== 'TurningOff' && <button className="secondary" disabled={pending} onClick={() => ask(true)}>{mail.email ? 'Change…' : 'Turn on…'}</button>}
         {!!mail.email && <button className="secondary" disabled={pending} onClick={() => void change(null)}>Turn off</button>}
       </div>}

@@ -381,8 +381,12 @@ public sealed class AzureMailProof(ITestOutputHelper output) : AzureProof
         {
             // Also when somebody stops this test.
             using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(10));
-            await Provider.MailAsync(Connection, environment, Input.EnvironmentId, name, null, limit.Token);
-            await RunAsync(AzureApplicationAction.Remove, null, release, limit.Token);
+            try { await RunAsync(AzureApplicationAction.Remove, null, release, limit.Token); }
+            finally
+            {
+                using var last = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+                await Provider.MailAsync(Connection, environment, Input.EnvironmentId, name, null, last.Token);
+            }
         }
         Assert.Null(await azure.ReadAsync(rule, "2018-03-01", Stop));
 

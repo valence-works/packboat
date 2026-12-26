@@ -2,6 +2,7 @@ using System.Buffers.Text;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Nuplane.Portal.Persistence;
 using Packboat.Cli;
@@ -124,7 +125,8 @@ public sealed class AzureTests : IDisposable
     {
         AzureResource Resource(string name, string type, params string[] tags) => new(name, type, tags.Select(tag => tag.Split('=')).ToDictionary(tag => tag[0], tag => tag[1]));
         Assert.Equal(["PostgreSQL server pb-later", "application service shop-web", "container registry newer",
-            "e-mail when a site is down shop-down (a test, an alert rule and an action group with this name)", "environment pb-new"], AzureCommand.Unknown([
+            "e-mail when a site is down half-down (a test, an alert rule and an action group can have this name)",
+            "e-mail when a site is down shop-down (a test, an alert rule and an action group can have this name)", "environment pb-new"], AzureCommand.Unknown([
             Resource("pb-old", "Microsoft.App/managedEnvironments", "packboat-environment=e1"),
             Resource("pb-new", "Microsoft.App/managedEnvironments", "packboat-environment=e2"),
             Resource("pb-new-vault", "Microsoft.KeyVault/vaults", "packboat-environment=e2"),
@@ -136,9 +138,20 @@ public sealed class AzureTests : IDisposable
             Resource("newer", "Microsoft.ContainerRegistry/registries", "managed-by=packboat"),
             Resource("blog-down", "microsoft.insights/webtests", "managed-by=packboat"),
             Resource("shop-down", "microsoft.insights/webtests", "managed-by=packboat"),
+            Resource("blog-down", "microsoft.insights/actiongroups", "managed-by=packboat"),
+            Resource("shop-down", "microsoft.insights/actiongroups", "managed-by=packboat"),
+            // A worker that stopped halfway made only this, and it holds an address.
+            Resource("half-down", "microsoft.insights/actionGroups", "managed-by=packboat"),
             Resource("their-test", "microsoft.insights/webtests"),
             Resource("theirs", "Microsoft.ContainerRegistry/registries"),
             new("untagged", "Microsoft.App/containerApps", null)], new(["e1", "e3"], ["e1"], ["e1/a1"], ["known"], ["blog-down"])));
+    }
+
+    [Fact]
+    public void A_version_from_before_the_e_mail_does_not_know_any()
+    {
+        var known = JsonSerializer.Deserialize<KnownInAzure>("""{"environments":[],"databases":[],"applications":[],"registries":[]}""", JsonSerializerOptions.Web)!;
+        Assert.Single(AzureCommand.Unknown([new("shop-down", "microsoft.insights/webtests", new() { ["managed-by"] = "packboat" })], known));
     }
 
     [Fact]

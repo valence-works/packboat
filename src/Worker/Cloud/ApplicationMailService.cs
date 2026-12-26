@@ -124,8 +124,6 @@ internal sealed class ApplicationMailService(IServiceScopeFactory scopes, IEnume
             await mine.ExecuteUpdateAsync(set => set.SetProperty(saved => saved.Error, reason), ct);
             return;
         }
-        // One question without an answer doesn't change what is known about the same address.
-        if (before is not null) confirmed ??= row.Confirmed;
         asked[row.Target] = started;
         // Somebody may have switched it on again meanwhile.
         if (done && await mine.Where(saved => saved.ChangedUtc == row.ChangedUtc).ExecuteDeleteAsync(ct) > 0) return;
