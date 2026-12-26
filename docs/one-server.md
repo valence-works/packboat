@@ -50,6 +50,7 @@ The installation puts the command in `/usr/local/bin`, so from then on it works 
 | `sudo packboat backup` | Makes a backup now. `--to <place>` changes the place, `--sheet` shows the recovery sheet again, and `--notify <address>` calls a web address after every good backup. |
 | `sudo packboat restore` | Brings Packboat back on an empty server. |
 | `sudo packboat address <name>` | Moves Packboat to another name. Everyone keeps their account and their role. |
+| `packboat licenses` | Shows the licenses of the software in the command itself. Each image has its own in `/app/THIRD-PARTY-NOTICES.txt` and `/usr/share/doc`. |
 
 The command manages the installation only. Applications are managed in the browser.
 
