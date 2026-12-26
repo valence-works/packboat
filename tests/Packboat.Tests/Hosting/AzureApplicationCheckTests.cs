@@ -44,14 +44,48 @@ public sealed class AzureApplicationCheckTests
         Assert.Equal((0, "It runs, but its check on /health fails."), (web.Ready, web.Reason));
     }
 
+    [Fact]
+    public async Task A_public_address_must_still_lead_to_this_version()
+    {
+        await StartAsync();
+        var ingress = azure.Apps["orders-web"]["properties"]!["configuration"]!["ingress"]!;
+        ingress["traffic"] = JsonNode.Parse("""[{"revisionName":"orders-web--0000001","weight":100},{"revisionName":"REVISION","weight":0}]""".Replace("REVISION", release.Revision(release.Services[1])));
+        Assert.Equal("Somebody sent the visitors to another version in Azure.", await SiteAsync());
+        ingress["traffic"] = JsonNode.Parse("""[{"latestRevision":true,"weight":100}]""");
+        Assert.Null(await SiteAsync());
+        ingress["external"] = false;
+        Assert.Equal("Somebody closed the public address in Azure.", await SiteAsync());
+
+        async Task<string?> SiteAsync() => (await Check().RunAsync(release, Stop)).Single(row => row.Service == "web").Site;
+    }
+
     // Copied from a real environment, where services were broken on purpose.
     [Theory]
     [InlineData("""{"ready":false,"started":false,"restartCount":1,"runningState":"Waiting","runningStateDetails":"Container is waiting with reason: CrashLoopBackOff on legion."}""", "It crashed, and Azure is starting it again.")]
     [InlineData("""{"ready":false,"started":false,"restartCount":2,"runningState":"Waiting","runningStateDetails":"Container is waiting with reason: PullingImage on legion."}""", "Azure is pulling its image to start it.")]
-    [InlineData("""{"ready":true,"started":true,"restartCount":2,"runningState":"Running","runningStateDetails":"Container started at: 12/26/2026 10:17:40 AM."}""", null)]
-    [InlineData("""{"ready":false,"runningState":"Waiting","runningStateDetails":"Something new."}""", "Something new.")]
-    public void Azures_words_become_plain_ones(string container, string? expected) =>
-        Assert.Equal(expected, ContainerAppCopy.From(new() { ["properties"] = new JsonObject { ["containers"] = new JsonArray(JsonNode.Parse(container)) } }).Problem);
+    [InlineData("""{"ready":false,"started":false,"restartCount":1,"runningState":"Running","runningStateDetails":"Container started at: 12/26/2026 10:17:00 AM."}""", "It is starting.")]
+    [InlineData("""{"ready":false,"runningState":"Waiting","runningStateDetails":"Something new"}""", "Something new.")]
+    public void Azures_words_become_plain_ones(string container, string expected) =>
+        Assert.Equal(expected, AzureApplicationCheck.Reason(release.Services[1],
+            ContainerAppCopy.From(new() { ["properties"] = new JsonObject { ["containers"] = new JsonArray(JsonNode.Parse(container)) } })));
+
+    [Fact]
+    public async Task One_sign_in_serves_many_checks()
+    {
+        var (made, expires) = (0, DateTimeOffset.UtcNow.AddHours(1));
+        var credential = new CachedCredential(() =>
+        {
+            made++;
+            return new SimulatedCredential(expires);
+        });
+        var arm = new Azure.Core.TokenRequestContext(["https://management.azure.com/.default"]);
+        await Task.WhenAll(Enumerable.Range(0, 5).Select(async _ => await credential.GetTokenAsync(arm, Stop)));
+        Assert.Equal(1, made);
+        (credential, expires) = (new(() => { made++; return new SimulatedCredential(expires); }), DateTimeOffset.UtcNow.AddMinutes(4));
+        await credential.GetTokenAsync(arm, Stop);
+        await credential.GetTokenAsync(arm, Stop);
+        Assert.Equal(3, made);
+    }
 
     [Fact]
     public async Task A_service_that_was_stopped_or_deleted_in_Azure_has_no_copies()

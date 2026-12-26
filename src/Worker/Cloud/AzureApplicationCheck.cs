@@ -19,13 +19,35 @@ internal sealed class AzureApplicationCheck(ContainerApps apps, HttpClient http,
         // Azure lists the copies of a stopped revision for another half minute, and answers its visitors with "not found".
         if ((bool?)state["active"] != true) return new(service.Name, 0, [], "Somebody stopped it in Azure.");
         var copies = await apps.CopiesAsync(service.App, revision, ct);
-        var site = service.Public ? await VisitAsync($"https://{service.App}.{environment.Domain}/", ct) : null;
+        var site = service.Public ? await ClosedAsync(service.App, revision, ct) ?? await VisitAsync($"https://{service.App}.{environment.Domain}/", ct) : null;
         return new(service.Name, copies.Count(copy => copy.Ready), copies.ToDictionary(copy => copy.Name, copy => copy.Restarts),
-            copies.Where(copy => !copy.Ready).Select(copy => copy.Problem ?? (copy.Started ? Silent(service) : "It is starting.")).FirstOrDefault(), site);
+            copies.Where(copy => !copy.Ready).Select(copy => Reason(service, copy)).FirstOrDefault(), site);
     }
 
-    private static string Silent(AzureService service) =>
-        service.Readiness is { } path ? $"It runs, but its check on {path} fails." : $"It runs, but doesn’t answer on port {service.Port}.";
+    /// <summary>Why a copy isn't ready. Azure never tells why a program stopped: running out of memory looks the same as any other crash.</summary>
+    internal static string Reason(AzureService service, ContainerAppCopy copy) => copy.Problem switch
+    {
+        { } text when text.Contains("CrashLoopBackOff", StringComparison.Ordinal) => "It crashed, and Azure is starting it again.",
+        { } text when text.Contains("PullingImage", StringComparison.Ordinal) => "Azure is pulling its image to start it.",
+        { } text => text.TrimEnd('.') + ".",
+        null when !copy.Started => "It is starting.",
+        null => (service.Readiness, service.Port) switch
+        {
+            ({ } path, _) => $"It runs, but its check on {path} fails.",
+            (_, { } port) => $"It runs, but doesn’t answer on port {port}.",
+            _ => "It runs, but isn’t ready."
+        }
+    };
+
+    /// <summary>Azure also answers for an address that leads nowhere, so a visit alone doesn't show this.</summary>
+    private async Task<string?> ClosedAsync(string app, string revision, CancellationToken ct)
+    {
+        var properties = (await apps.FindAsync(app, ct))?["properties"];
+        var ingress = properties?["configuration"]?["ingress"];
+        if ((bool?)ingress?["external"] != true) return "Somebody closed the public address in Azure.";
+        return ingress["traffic"]?.AsArray().Any(route => (int?)route?["weight"] > 0 && ((string?)route["revisionName"] == revision ||
+            (bool?)route["latestRevision"] == true && (string?)properties?["latestRevisionName"] == revision)) == true ? null : "Somebody sent the visitors to another version in Azure.";
+    }
 
     /// <returns>What is wrong, or null. An answer such as "not found" or "sign in first" also shows that the program works.</returns>
     private async Task<string?> VisitAsync(string address, CancellationToken ct)

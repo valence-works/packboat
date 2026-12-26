@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { request, type Organization } from '../api'
+import { HttpError, request, type Organization } from '../api'
 import { EmptyState, EntityIcon, Panel, StatusBadge } from '../design/Primitives'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
@@ -43,7 +43,7 @@ const time = (utc: string) => {
   const at = new Date(utc)
   return at.toDateString() === new Date().toDateString() ? at.toLocaleTimeString([], { timeStyle: 'short' }) : at.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
 }
-const text = (reason: unknown) => reason instanceof Error ? reason.message : 'Could not reach Packboat.'
+const text = (reason: unknown) => reason instanceof HttpError ? reason.message : 'Could not reach Packboat.'
 
 /** Deploys saved versions to an Azure environment, and updates, rolls back or removes what runs there. */
 export default function AzureApplications({ organization, token, route, navigate }: {
@@ -71,7 +71,8 @@ export default function AzureApplications({ organization, token, route, navigate
     async function read() {
       let wait = 15000
       try {
-        const value = await request<Directory>(url, { signal: abort.signal })
+        // An answer that never comes would leave an old status on the page.
+        const value = await request<Directory>(url, { signal: AbortSignal.any([abort.signal, AbortSignal.timeout(10000)]) })
         if (abort.signal.aborted) return
         setData(value)
         setReadError('')
@@ -243,7 +244,7 @@ function Deployed({ row, canManage, pending, update, confirm, ask, change }: {
       {row.address && <div><a className="pc-text" target="_blank" rel="noreferrer" href={row.address}>{row.address} ↗</a></div>}
       {!!trouble.length && <ul className="ws-services" aria-label="Services with a problem">{trouble.map(service => <li key={service.service} className="pa-row">
         <div><strong>{service.service}</strong> <small>{service.reason} Since {time(service.sinceUtc)}.</small></div>{badge(service.state)}</li>)}</ul>}
-      {row.health?.state === 'Unknown' && <p>Packboat has no recent check of this application. {row.health.checkedUtc ? `The last one was at ${time(row.health.checkedUtc)}. ` : ''}It may still work: open its address to see.</p>}
+      {row.health?.state === 'Unknown' && <p>There is no recent check of this application. {row.health.checkedUtc ? `The last one was at ${time(row.health.checkedUtc)}. ` : ''}{row.address ? 'It may still work: open its address to see.' : 'It may still work.'}</p>}
       {operation.status === 'Failed' && <p className="notice">{failed[operation.action]}. {operation.error}</p>}
       {row.busy && <p>This usually takes a few minutes. You can leave this page.</p>}
       {details && <ul className="ws-services" aria-label="Services">{operation.services.map(service => <li key={service.service} className="pa-row">

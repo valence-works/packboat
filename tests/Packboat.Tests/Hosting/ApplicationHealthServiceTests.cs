@@ -36,7 +36,7 @@ public sealed class ApplicationHealthServiceTests : IAsyncLifetime
         await DeployAsync();
         for (var round = 1; round <= 3; round++)
         {
-            await Task.WhenAll(Worker().CheckAsync(Stop), Worker().CheckAsync(Stop));
+            await Task.WhenAll(CheckAsync(), CheckAsync());
             Assert.Equal(round, azure.Checks);
             clock.Now += TimeSpan.FromMinutes(1);
         }
@@ -105,12 +105,83 @@ public sealed class ApplicationHealthServiceTests : IAsyncLifetime
         Assert.Equal(0, azure.Checks);
     }
 
-    private ApplicationHealthService Worker() => new(workspace.Scopes, [azure], workspace.Connections, HealthPace.Default, clock, NullLogger<ApplicationHealthService>.Instance);
+    [Fact]
+    public async Task Two_hiccups_with_hours_in_between_are_not_an_outage()
+    {
+        var release = await DeployAsync();
+        azure.Sees = _ => Broken;
+        await CheckAsync();
+        // Somebody closed the laptop that Packboat runs on.
+        await CheckAsync(seconds: 14 * 3600);
+        Assert.Equal(HealthReading.Degraded, await ReadAsync(release));
+        await CheckAsync(seconds: 60);
+        Assert.Equal(HealthReading.Down, await ReadAsync(release));
+    }
 
-    private Task CheckAsync(int seconds = 0)
+    [Fact]
+    public async Task An_operation_that_can_not_be_read_only_stops_its_own_checks()
+    {
+        var release = await DeployAsync();
+        await CheckAsync();
+        var other = Guid.NewGuid();
+        await DeployAsync(definition: other);
+        await workspace.WithAsync(db => db.Database.ExecuteSqlRawAsync("UPDATE CloudOperations SET Input = 'damaged' WHERE Target LIKE {0}", [$"%{other:D}"], Stop));
+        await CheckAsync(seconds: 60);
+        Assert.Equal((2, HealthReading.Ready), (azure.Checks, await ReadAsync(release)));
+    }
+
+    [Fact]
+    public async Task A_slow_application_does_not_hold_up_a_new_one()
+    {
+        var slow = await DeployAsync(definition: Guid.NewGuid());
+        azure.Waits = (seen, ct) => seen.Id == slow.Id ? Task.Delay(Timeout.Infinite, ct) : Task.CompletedTask;
+        using var worker = Worker(HealthPace.Default with { Limit = TimeSpan.FromSeconds(1) });
+        var waiting = Assert.Single(await worker.StartDueAsync(Stop));
+        var release = await DeployAsync();
+        clock.Now += TimeSpan.FromMinutes(2);
+        // The slow one is still busy, so it doesn't start again.
+        await Assert.Single(await worker.StartDueAsync(Stop));
+        Assert.Equal(HealthReading.Ready, await ReadAsync(release));
+        // It gives up by itself.
+        await waiting.WaitAsync(TimeSpan.FromSeconds(20), Stop);
+    }
+
+    [Fact]
+    public async Task An_answer_that_comes_late_does_not_replace_a_newer_one()
+    {
+        var release = await DeployAsync();
+        var answer = new TaskCompletionSource();
+        azure.Waits = (_, _) => answer.Task;
+        var late = await Worker().StartDueAsync(Stop);
+        while (azure.Checks == 0) await Task.Delay(10, Stop);
+        azure.Waits = null;
+        await CheckAsync(seconds: 60);
+        azure.Sees = _ => Broken;
+        answer.SetResult();
+        await Task.WhenAll(late);
+        Assert.Equal((2, HealthReading.Ready), (azure.Checks, await ReadAsync(release)));
+    }
+
+    [Fact]
+    public async Task Only_the_approved_connection_and_the_newest_state_of_the_environment_are_used()
+    {
+        var release = await DeployAsync();
+        await workspace.AddEnvironmentAsync("newer.example", clock.Now.UtcDateTime.AddDays(1));
+        await CheckAsync();
+        Assert.Equal("newer.example", azure.Place?.Domain);
+        await workspace.WithAsync(db => db.CloudOperations.Where(row => row.Kind == CloudOperationKind.Application).ExecuteUpdateAsync(set => set.SetProperty(row => row.ScopeHash, "another"), Stop));
+        for (var minute = 0; minute < 4; minute++) await CheckAsync(seconds: 60);
+        Assert.Equal((1, HealthReading.Unknown), (azure.Checks, await ReadAsync(release)));
+    }
+
+    private ApplicationHealthService Worker(HealthPace? pace = null) =>
+        new(workspace.Scopes, [azure], workspace.Connections, pace ?? HealthPace.Default, clock, NullLogger<ApplicationHealthService>.Instance);
+
+    private async Task CheckAsync(int seconds = 0)
     {
         clock.Now += TimeSpan.FromSeconds(seconds);
-        return Worker().CheckAsync(Stop);
+        using var worker = Worker();
+        await Task.WhenAll(await worker.StartDueAsync(Stop));
     }
 
     private async Task<AzureRelease> DeployAsync(AzureRelease? current = null, CloudOperationStatus status = CloudOperationStatus.Succeeded, Guid? definition = null)

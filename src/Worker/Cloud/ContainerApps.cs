@@ -76,11 +76,6 @@ internal sealed record ContainerAppCopy(string Name, bool Ready, bool Started, i
         bool All(string property) => containers.Count > 0 && containers.All(container => (bool?)container?[property] == true);
         return new((string?)replica["name"] ?? "", All("ready"), All("started"), containers.Max(container => (int?)container?["restartCount"]) ?? 0,
             containers.Where(container => (string?)container?["runningState"] != "Running").Select(container => (string?)container?["runningStateDetails"])
-                .FirstOrDefault(text => !string.IsNullOrWhiteSpace(text)) is { } details ? Plain(details) : null);
+                .FirstOrDefault(text => !string.IsNullOrWhiteSpace(text)));
     }
-
-    // Azure never tells why a program stopped. Running out of memory looks the same as any other crash.
-    private static string Plain(string details) =>
-        details.Contains("CrashLoopBackOff", StringComparison.Ordinal) ? "It crashed, and Azure is starting it again."
-        : details.Contains("PullingImage", StringComparison.Ordinal) ? "Azure is pulling its image to start it." : details;
 }

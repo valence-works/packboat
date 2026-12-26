@@ -13,7 +13,8 @@ export function useAzure(root:string, active:boolean, refresh:number) {
     async function read() {
       let wait = 15000
       try {
-        const value = await request<Directory>(root+'/azure-applications',{signal:controller.signal})
+        // An answer that never comes would leave an old status on the page.
+        const value = await request<Directory>(root+'/azure-applications',{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(10000)])})
         if (controller.signal.aborted) return
         setDirectory(value);setFailed(false)
         if (!value.environments.length && !value.applications.length) return

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 
 using System.Text.Json.Nodes;
 using Nuplane.Portal.Persistence;
@@ -13,6 +14,8 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
     private const string WriterRole = "2a1e307c-b015-4ebd-883e-5b7698a07328";
     private const string ReaderRole = "b93aa761-3e63-49ed-ac28-beffa264f7ac";
     private readonly AzureContainerApp app = new(http);
+    // A check runs every minute, so it can't sign in each time.
+    private readonly ConcurrentDictionary<string, CachedCredential> observers = new();
     private readonly AzureEnvironmentState environments = new(http, TimeSpan.FromSeconds(10));
 
     public async Task<(string Plan, CloudPreview Summary)> PreviewRegistryAsync(CloudConnection connection, RegistryProvisionInput input, CancellationToken ct)
@@ -113,7 +116,7 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
     }
 
     public Task<ServiceObservation[]> ObserveAsync(CloudConnection connection, AzureEnvironment environment, AzureRelease release, CancellationToken ct) =>
-        new AzureApplicationCheck(new(new(http, authentication.Credential(connection), TimeSpan.FromSeconds(2)), connection.AzureScope()), http, environment).RunAsync(release, ct);
+        new AzureApplicationCheck(new(new(http, observers.GetOrAdd($"{connection.Id:N}/{connection.ScopeHash}", _ => new(() => authentication.Credential(connection))), TimeSpan.FromSeconds(2)), connection.AzureScope()), http, environment).RunAsync(release, ct);
 
     public async Task<DeploymentResult> DeployAsync(CloudConnection connection, DeploymentInput input, Guid operation, CancellationToken ct)
     {

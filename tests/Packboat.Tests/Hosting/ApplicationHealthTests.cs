@@ -82,6 +82,23 @@ public sealed class ApplicationHealthReportTests
     }
 
     [Fact]
+    public void A_new_copy_that_restarted_since_the_last_check_counts()
+    {
+        Check(Cache(), Web());
+        Check(new ServiceObservation("cache", 1, new() { ["new"] = 2 }), Web());
+        Assert.Equal(HealthState.Degraded, report!.State);
+    }
+
+    [Theory]
+    [InlineData("not json")]
+    [InlineData("{}")]
+    public void A_report_that_can_not_be_read_is_no_report(string saved)
+    {
+        var row = new ApplicationHealth { Target = "shop", CheckedUtc = Minute(1), Report = saved };
+        Assert.Equal((HealthReading.Checking, null), ApplicationHealth.Read(row, Release.Id, Minute(0), Minute(1)));
+    }
+
+    [Fact]
     public void Another_release_starts_with_a_clean_slate()
     {
         Check(Cache(ready: 0), Web());

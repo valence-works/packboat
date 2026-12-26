@@ -129,6 +129,14 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   await open('azure')
   await card('Production').getByText('Ready', { exact: true }).waitFor()
   assert.equal(await list.count(), 0)
+  // An answer from before Packboat was unreachable never stays green.
+  await page.route('**/runtime/azure-applications', route => route.fulfill({ status: 503, json: { error: 'Unavailable' } }))
+  await card('Production').getByText('Unknown', { exact: true }).waitFor()
+  await card('Production').getByText('There is no recent check of this application.', { exact: false }).waitFor()
+  assert.equal(await card('Production').getByText('Ready', { exact: true }).count(), 0)
+  await screen('unknown')
+  await page.unroute('**/runtime/azure-applications')
+  await card('Production').getByText('Ready', { exact: true }).waitFor()
   // The list of applications and Operate name the place, its version and status.
   await open('')
   await page.getByRole('link', { name: /Shop on Production · Azure · v1\s*Ready/ }).waitFor()

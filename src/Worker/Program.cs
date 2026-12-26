@@ -75,6 +75,8 @@ if (builder.Configuration["Cloud:PulumiBackend"] is { Length: > 0 })
         .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
     builder.Services.AddSingleton<ICloudProvider>(sp => sp.GetRequiredService<AzureCloudProvider>());
     builder.Services.AddHostedService<CloudOperationService>();
+    // The health checks call Azure all day, and the log has four lines for every call.
+    builder.Logging.AddFilter($"System.Net.Http.HttpClient.{nameof(AzureCloudProvider)}", LogLevel.Warning);
     builder.Services.AddSingleton(HealthPace.Default);
     builder.Services.AddHostedService<ApplicationHealthService>();
 }

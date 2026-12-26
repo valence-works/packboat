@@ -27,8 +27,9 @@ public sealed record AzureApplicationState(AzureRelease? Current, AzureRelease? 
     {
         var all = db.CloudOperations.Where(row => row.Kind == CloudOperationKind.Application);
         if (organization is { } org) all = all.Where(row => row.OrganizationId == org);
+        // An index starts with the organization, so naming it keeps this fast.
         return all.AsNoTracking().OrderByDescending(row => row.RequestedUtc).Where(row =>
-            !all.Any(later => later.Target == row.Target && later.RequestedUtc > row.RequestedUtc) || row.Status == CloudOperationStatus.Succeeded &&
-            !all.Any(later => later.Target == row.Target && later.Status == CloudOperationStatus.Succeeded && later.RequestedUtc > row.RequestedUtc));
+            !all.Any(later => later.OrganizationId == row.OrganizationId && later.Target == row.Target && later.RequestedUtc > row.RequestedUtc) || row.Status == CloudOperationStatus.Succeeded &&
+            !all.Any(later => later.OrganizationId == row.OrganizationId && later.Target == row.Target && later.Status == CloudOperationStatus.Succeeded && later.RequestedUtc > row.RequestedUtc));
     }
 }

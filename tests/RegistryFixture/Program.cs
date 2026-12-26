@@ -37,7 +37,7 @@ builder.Services.AddSingleton<IHostedBerthObserver>(services => services.GetRequ
 builder.Services.AddSingleton<ICloudProvider, FixtureRegistryProvider>();
 builder.Services.AddHostedService<CloudOperationService>();
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddSingleton(new HealthPace(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(1)));
+builder.Services.AddSingleton(new HealthPace(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(10)));
 builder.Services.AddHostedService<ApplicationHealthService>();
 var app = builder.Build();
 app.MapGet("/health", (PortalDb db, CancellationToken ct) => db.Database.CanConnectAsync(ct));

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Nuplane.Portal.Persistence;
 
@@ -5,57 +6,89 @@ namespace Nuplane.Portal.Worker;
 
 /// <param name="Every">The time between two checks of one application.</param>
 /// <param name="Look">How often the worker looks for a check to do. A new version doesn't wait for the next minute.</param>
-internal sealed record HealthPace(TimeSpan Every, TimeSpan Look)
+/// <param name="Limit">How long a check may take. It must end before its answer is too old to show.</param>
+internal sealed record HealthPace(TimeSpan Every, TimeSpan Look, TimeSpan Limit)
 {
-    public static readonly HealthPace Default = new(TimeSpan.FromMinutes(1), TimeSpan.FromSeconds(5));
+    public static readonly HealthPace Default = new(TimeSpan.FromMinutes(1), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(45));
 }
 
 /// <summary>Checks what runs in the cloud, because an application can break long after its deployment succeeded.</summary>
 internal sealed class ApplicationHealthService(IServiceScopeFactory scopes, IEnumerable<ICloudProvider> providers, CloudConnections connections,
     HealthPace pace, TimeProvider clock, ILogger<ApplicationHealthService> logger) : BackgroundService
 {
-    // A check must end before its answer is too old to show.
-    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(45);
     private readonly Dictionary<string, ICloudProvider> implementations = providers.ToDictionary(provider => provider.Name);
+    // One cloud account that doesn't answer must not take the turns of the others.
+    private readonly ConcurrentDictionary<Guid, SemaphoreSlim> turns = new();
+    private readonly Dictionary<string, Task> running = [];
+    private readonly HashSet<string> unreadable = [];
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(pace.Look);
-        while (await timer.WaitForNextTickAsync(stoppingToken))
+        try
         {
-            try { await CheckAsync(stoppingToken); }
-            catch (Exception error) when (!stoppingToken.IsCancellationRequested)
+            while (await timer.WaitForNextTickAsync(stoppingToken))
             {
-                logger.LogWarning("The health checks are waiting to retry ({ErrorType}).", error.GetType().Name);
+                try { await StartDueAsync(stoppingToken); }
+                catch (Exception error) when (!stoppingToken.IsCancellationRequested)
+                {
+                    logger.LogWarning("The health checks are waiting to retry ({ErrorType}).", error.GetType().Name);
+                }
             }
+        }
+        finally { await Task.WhenAll(running.Values).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing); }
+    }
+
+    /// <summary>Starts every check that is due now, without waiting for the slow ones.</summary>
+    internal async Task<Task[]> StartDueAsync(CancellationToken ct)
+    {
+        foreach (var (target, check) in running.ToArray())
+            if (check.IsCompleted) running.Remove(target);
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PortalDb>();
+        var rows = await db.ApplicationHealth.AsNoTracking().ToDictionaryAsync(row => row.Target, ct);
+        var operations = (await AzureApplicationState.Telling(db).ToListAsync(ct)).ToLookup(row => row.Target);
+        var (now, started) = (clock.GetUtcNow().UtcDateTime, new List<Task>());
+        foreach (var application in operations)
+        {
+            if (Read(application) is not { } state) continue;
+            var row = rows.GetValueOrDefault(application.Key);
+            if (state.Current is null)
+            {
+                if (row is not null) await db.ApplicationHealth.Where(saved => saved.Target == row.Target).ExecuteDeleteAsync(ct);
+                continue;
+            }
+            if (state.Busy || running.ContainsKey(application.Key) || row?.StartedUtc > now - pace.Every && row.StartedUtc >= Ended(state.Last!)) continue;
+            started.Add(running[application.Key] = RunAsync(state, row, ct));
+        }
+        return [.. started];
+    }
+
+    /// <summary>Something that can't be read must not stop the checks of every other application.</summary>
+    private AzureApplicationState? Read(IGrouping<string, CloudOperation> application)
+    {
+        try { return AzureApplicationState.From(application); }
+        catch (Exception error)
+        {
+            if (unreadable.Add(application.Key)) logger.LogError("The operations of {Target} can't be read, so it isn't checked ({ErrorType}).", application.Key, error.GetType().Name);
+            return null;
         }
     }
 
-    /// <summary>Does every check that is due now.</summary>
-    internal async Task CheckAsync(CancellationToken ct)
+    private async Task RunAsync(AzureApplicationState state, ApplicationHealth? row, CancellationToken ct)
     {
-        List<(AzureApplicationState State, ApplicationHealth? Row)> due;
-        await using (var scope = scopes.CreateAsyncScope())
+        var turn = turns.GetOrAdd(state.Last!.ConnectionId, _ => new(8));
+        await turn.WaitAsync(ct);
+        try { await CheckAsync(state, row, ct); }
+        // The answer stays behind, so the page says that the state is unknown.
+        catch (Exception error) when (!ct.IsCancellationRequested)
         {
-            var db = scope.ServiceProvider.GetRequiredService<PortalDb>();
-            var rows = await db.ApplicationHealth.AsNoTracking().ToDictionaryAsync(row => row.Target, ct);
-            var states = (await AzureApplicationState.Telling(db).ToListAsync(ct)).GroupBy(row => row.Target).Select(AzureApplicationState.From).ToList();
-            var removed = rows.Keys.Except(states.Where(state => state.Current is not null).Select(state => state.Last!.Target)).ToArray();
-            if (removed.Length > 0) await db.ApplicationHealth.Where(row => removed.Contains(row.Target)).ExecuteDeleteAsync(ct);
-            var now = clock.GetUtcNow().UtcDateTime;
-            due = [.. states.Where(state => state.Current is not null && !state.Busy).Select(state => (state, rows.GetValueOrDefault(state.Last!.Target)))
-                .Where(item => item.Item2 is not { } row || row.StartedUtc <= now - pace.Every || row.StartedUtc < item.state.Last!.CompletedUtc)];
+            logger.LogWarning("Could not check {Target} ({ErrorType}). {Reason}", state.Last!.Target, error.GetType().Name, (error as CloudOperationException)?.Message);
         }
-        await Parallel.ForEachAsync(due, new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = ct }, async (item, _) =>
-        {
-            try { await CheckAsync(item.State, item.Row, ct); }
-            // The answer stays behind, so the page says that the state is unknown.
-            catch (Exception error) when (!ct.IsCancellationRequested)
-            {
-                logger.LogWarning("Could not check {Target} ({ErrorType}). {Reason}", item.State.Last!.Target, error.GetType().Name, (error as CloudOperationException)?.Message);
-            }
-        });
+        finally { turn.Release(); }
     }
+
+    private static DateTime Ended(CloudOperation last) => last.CompletedUtc ?? last.RequestedUtc;
 
     private async Task CheckAsync(AzureApplicationState state, ApplicationHealth? row, CancellationToken ct)
     {
@@ -70,9 +103,11 @@ internal sealed class ApplicationHealthService(IServiceScopeFactory scopes, IEnu
             throw new CloudOperationException("The approved cloud connection changed or is unavailable.");
 
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(Limit);
+        limit.CancelAfter(pace.Limit);
         var seen = await provider.ObserveAsync(connection, place, release, limit.Token);
-        var report = PortalJson.Encode(ApplicationHealthReport.Next(row?.Report is { } before ? PortalJson.Decode<ApplicationHealthReport>(before) : null, release, seen, started));
+        // After a gap, or a change that failed, two failed checks aren't in a row.
+        var before = ApplicationHealth.Read(row, release.Id, Ended(last), started).Report;
+        var report = PortalJson.Encode(ApplicationHealthReport.Next(before, release, seen, started));
         await db.ApplicationHealth.Where(saved => saved.Target == last.Target && saved.StartedUtc == started).ExecuteUpdateAsync(set => set
             .SetProperty(saved => saved.CheckedUtc, started).SetProperty(saved => saved.Report, report), ct);
     }

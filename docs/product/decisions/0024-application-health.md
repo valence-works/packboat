@@ -10,7 +10,7 @@ The worker checks every application in Azure once a minute, and right after each
 | --- | --- |
 | **Ready** | Every copy is ready and the public address answers. |
 | **Degraded** | Some copies aren't ready, Azure restarted one in the last 15 minutes, or one check failed. |
-| **Down** | Two checks in a row found no ready copy, or a public address that gives no answer or a server error. |
+| **Down** | Two checks in a row, at most three minutes apart, found no ready copy, or a public address that gives no answer or a server error. |
 | **Checking** | There was no check since the last deployment. |
 | **Unknown** | The last check is more than three minutes old, for example because the worker stopped or Azure doesn't answer. An old answer is never shown as the current one. |
 
@@ -20,16 +20,16 @@ A change that runs is shown first, then Degraded or Down, then a change that fai
 
 - **The worker does the checks,** because a hosted portal may not read Container Apps.
 - **The worker looks at every copy, not at Azure's own health value.** Azure calls a service healthy that hangs, fails its readiness check or answers every request with an error, and calls one unhealthy whose other copy still serves everybody.
-- **The public address is visited like a visitor would,** at `/`, without following redirects. Any answer below 500 counts, because a page that isn't found or needs a sign-in also shows that the program works.
+- **The public address is visited like a visitor would,** at `/`, without following redirects, after the worker made sure that Azure still sends visitors to this version. Any answer below 500 counts, because a page that isn't found or needs a sign-in also shows that the program works.
 - **A check never changes anything.** Packboat doesn't restart, roll back or repair by itself.
-- **Several workers share the work.** A check starts with a claim in the database, so two workers never count one failure twice.
+- **Several workers share the work.** A check starts with a claim in the database, so two workers never count one failure twice. One application that is slow or can't be read doesn't hold up the others.
 - **One row per application.** It holds the last check and disappears with the application. There are no measurements to keep.
 
 ## Consequences
 
 - A service that stops shows as Degraded within about a minute, and as Down a minute later.
 - Azure doesn't say why a program stopped. Running out of memory looks the same as any other crash. The last lines of the log would tell, and are the first thing to add later.
-- A check costs two reads per service. Azure allows 25 reads a second for each login.
+- A check costs two reads per service, and one more and a visit for the public one. Azure allows 25 reads a second for each login.
 - A service without a public address and without its own readiness check counts as ready when its port is open.
 - While somebody's own copy of Packboat is off, nobody checks. The page says Unknown when it is on again, until the first check.
 

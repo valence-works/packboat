@@ -31,17 +31,23 @@ internal sealed class CloudWorkspace : IAsyncDisposable
     public static async Task<CloudWorkspace> CreateAsync(params IInterceptor[] interceptors)
     {
         var workspace = new CloudWorkspace(interceptors);
-        var place = workspace.Operation(CloudOperationKind.Environment, CloudOperationStatus.Succeeded, $"{workspace.Organization:N}/{AzureEnvironment.TargetId(workspace.Environment)}",
-            new EnvironmentProvisionInput("Staging", workspace.Environment), DateTime.UtcNow);
-        place.Result = PortalJson.Encode(new AzureEnvironment("/environments/staging", "calm-sea.example", "/network", "/logs", "https://vault.example", "/identity", Guid.NewGuid()));
         await workspace.WithAsync(async db =>
         {
             await db.Database.EnsureCreatedAsync(Stop);
             db.Organizations.Add(new Organization { Id = workspace.Organization, Name = "Fixture", Slug = "fixture" });
-            db.CloudOperations.Add(place);
             return await db.SaveChangesAsync(Stop);
         });
+        await workspace.AddEnvironmentAsync("calm-sea.example", DateTime.UtcNow);
         return workspace;
+    }
+
+    /// <summary>The same environment again, for example after it got a database.</summary>
+    public Task AddEnvironmentAsync(string domain, DateTime requested)
+    {
+        var place = Operation(CloudOperationKind.Environment, CloudOperationStatus.Succeeded, $"{Organization:N}/{AzureEnvironment.TargetId(Environment)}",
+            new EnvironmentProvisionInput("Staging", Environment), requested);
+        place.Result = PortalJson.Encode(new AzureEnvironment("/environments/staging", domain, "/network", "/logs", "https://vault.example", "/identity", Guid.NewGuid()));
+        return SaveAsync(place);
     }
 
     /// <summary>An operation on an application in this environment.</summary>
@@ -91,6 +97,8 @@ internal sealed class FakeCloudProvider : ICloudProvider
     public int Runs { get; private set; }
     public int Checks;
     public Func<AzureRelease, ServiceObservation[]>? Sees { get; set; }
+    public Func<AzureRelease, CancellationToken, Task>? Waits { get; set; }
+    public AzureEnvironment? Place { get; private set; }
     public string Name => "azure";
 
     public Task<AzureApplicationProgress> RollOutAsync(CloudConnection connection, AzureEnvironment environment, AzureApplicationInput input,
@@ -100,10 +108,13 @@ internal sealed class FakeCloudProvider : ICloudProvider
         return Task.FromResult(new AzureApplicationProgress([]));
     }
 
-    public Task<ServiceObservation[]> ObserveAsync(CloudConnection connection, AzureEnvironment environment, AzureRelease release, CancellationToken ct)
+    public async Task<ServiceObservation[]> ObserveAsync(CloudConnection connection, AzureEnvironment environment, AzureRelease release, CancellationToken ct)
     {
+        Place = environment;
+        var wait = Waits;
         Interlocked.Increment(ref Checks);
-        return Task.FromResult(Sees!(release));
+        if (wait is not null) await wait(release, ct);
+        return Sees!(release);
     }
 
     public Task<(string Plan, CloudPreview Summary)> PreviewRegistryAsync(CloudConnection connection, RegistryProvisionInput input, CancellationToken ct) => throw new NotSupportedException();

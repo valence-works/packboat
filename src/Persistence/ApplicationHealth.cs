@@ -19,7 +19,7 @@ public sealed class ApplicationHealth
     /// <param name="deployed">When the last change of the application ended.</param>
     public static (HealthReading State, ApplicationHealthReport? Report) Read(ApplicationHealth? row, Guid release, DateTime deployed, DateTime now)
     {
-        var report = row is { CheckedUtc: { } at, Report: { } saved } && at >= deployed ? PortalJson.Decode<ApplicationHealthReport>(saved) : null;
+        var report = row is { CheckedUtc: { } at, Report: { } saved } && at >= deployed ? ApplicationHealthReport.Parse(saved) : null;
         if (report?.Release != release) report = null;
         if (now - (report is null ? deployed : row!.CheckedUtc!.Value) > Fresh) return (HealthReading.Unknown, null);
         return report is null ? (HealthReading.Checking, null) : ((HealthReading)report.State, report);
@@ -53,7 +53,14 @@ public sealed record ApplicationHealthReport(Guid Release, ServiceHealth[] Servi
     [System.Text.Json.Serialization.JsonIgnore]
     public HealthState State => Services.Select(service => service.State).DefaultIfEmpty().Max();
 
-    /// <param name="before">The check before this one. It doesn't count when it was about another release.</param>
+    /// <returns>Null when another version of Packboat wrote something else. The next check then starts again.</returns>
+    public static ApplicationHealthReport? Parse(string saved)
+    {
+        try { return PortalJson.Decode<ApplicationHealthReport>(saved) is { Services: not null } report ? report : null; }
+        catch (System.Text.Json.JsonException) { return null; }
+    }
+
+    /// <param name="before">The check before this one, if it is recent. It doesn't count when it was about another release.</param>
     public static ApplicationHealthReport Next(ApplicationHealthReport? before, AzureRelease release, IReadOnlyCollection<ServiceObservation> seen, DateTime now) =>
         new(release.Id, [.. release.Services.Select(service => Next(
             before?.Release == release.Id ? before.Services.FirstOrDefault(old => old.Service == service.Name) : null,
@@ -63,7 +70,8 @@ public sealed record ApplicationHealthReport(Guid Release, ServiceHealth[] Servi
     {
         var failure = seen.Ready == 0 ? seen.Reason ?? "No copy is ready." : seen.Site;
         DateTime? failed = failure is null ? null : before?.FailedUtc ?? now;
-        var restarted = before is not null && seen.Restarts.Any(copy => before.Restarts.TryGetValue(copy.Key, out var known) && copy.Value > known)
+        // The first check can't tell when the restarts were.
+        var restarted = before is not null && seen.Restarts.Any(copy => copy.Value > before.Restarts.GetValueOrDefault(copy.Key))
             ? now : before?.RestartedUtc;
         var (state, reason) = (failure, seen.Ready < service.Copies, now - restarted < Remembered) switch
         {
