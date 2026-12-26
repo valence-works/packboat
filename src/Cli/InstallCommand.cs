@@ -22,12 +22,11 @@ internal static class InstallCommand
         var name = Questions.Ask(given.Name, "--name", "Your name:", Questions.Text);
         var email = Questions.Ask(given.Email, "--email", "Your email address:", SignIn.Email);
 
-        await BackupCommand.AskPlaceAsync(installation, given.Backup, ct);
-
         // After an attempt that didn't finish, Packboat itself can use the ports.
         await RequireMachineAsync([.. address.Ports.Except(installation.Started ? PublicAddress.From(installation.Settings).Ports : [])], installation, ct);
 
         if (installation.Started && File.Exists(Path.Combine(installation.Data("database"), "portal.db"))) await RequireUnusedAsync(installation, ct);
+        await BackupCommand.AskPlaceAsync(installation, given.Backup, ct);
         if (installation.Started) await StartOverAsync(installation, ct);
 
         Console.WriteLine($"\nInstalling Packboat {Installation.Version} in {installation.Folder}");
@@ -47,8 +46,7 @@ internal static class InstallCommand
         installation.Settings["PACKBOAT_INSTALLED"] = "yes";
         installation.Save();
         await BackupCommand.PrepareAsync(installation, ct);
-        try { await Front.ReportAsync(address, ct); }
-        catch (OperationCanceledException) { throw new CommandException("Packboat is installed. To check its address again, run: sudo packboat status"); }
+        await Front.ReportAsync(address, ct);
         await BackupCommand.FirstAsync(installation, ct);
     }
 

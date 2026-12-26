@@ -29,9 +29,13 @@ internal static class BackupCommand
             await backup.UseAsync(BackupPlace.Ask(given.To, given.User), ct);
             Console.WriteLine(backup.RecoverySheet);
         }
-        // Every time, so running it by hand also repairs a schedule that is missing.
-        if (backup.Place is not null) await ScheduleAsync(ct);
+        // Every time, so running it by hand also repairs what is missing. The backup itself matters more than that.
+        Exception? problem = null;
+        if (backup.Place is not null)
+            try { await SetUpAsync(installation, ct); }
+            catch (Exception error) when (IsProblem(error)) { problem = error; }
         await backup.RunAsync(ct);
+        if (problem is not null) throw new CommandException($"This backup worked, but the hourly ones are not set up. {problem.Message}");
     }
 
     /// <summary>Asks at the start of an installation, so a mistake shows before anything is installed.</summary>
@@ -40,7 +44,12 @@ internal static class BackupCommand
         while (true)
         {
             var address = Questions.Ask(given.To, "--backup-to", $"Where do backups go? {BackupPlace.Forms}, or none:", Questions.Text);
-            if (address == "none") return;
+            if (address == "none")
+            {
+                // An attempt that didn't finish can have chosen a place.
+                if (new Backup(installation) is { Place: not null } earlier) earlier.Forget();
+                return;
+            }
             try
             {
                 await new Backup(installation).UseAsync(BackupPlace.Ask(address, given.User), ct);
@@ -53,14 +62,19 @@ internal static class BackupCommand
     /// <summary>What has to be there from the start: the command under its own name, the hourly backup and the recovery sheet.</summary>
     public static async Task PrepareAsync(Installation installation, CancellationToken ct)
     {
-        await Machine.InstallCommandAsync(ct);
         var backup = new Backup(installation);
+        try { await SetUpAsync(installation, ct); }
+        catch (Exception error) when (IsProblem(error) || error is OperationCanceledException)
+        {
+            // Packboat itself is ready by now, and starting over would throw away what someone already did in it.
+            Console.WriteLine($"\nWarning: Packboat works, but {(backup.Place is null ? "its command is" : "the hourly backups are")} not set up. {error.Message}\nTo repair that, run: " +
+                (backup.Place is null ? "sudo install packboat /usr/local/bin/" : "sudo ./packboat backup"));
+        }
         if (backup.Place is null)
         {
             Console.WriteLine("\nWarning: there are no backups. If this server breaks, everything in Packboat is gone. Choose a place with: sudo packboat backup --to <place>");
             return;
         }
-        await ScheduleAsync(ct);
         Console.WriteLine(backup.RecoverySheet);
     }
 
@@ -73,9 +87,18 @@ internal static class BackupCommand
         try { await backup.RunAsync(ct); }
         catch (Exception error) when (error is CommandException or OperationCanceledException)
         {
-            Console.WriteLine($"Warning: there is no backup yet. {error.Message}\nPackboat works, and tries again every hour. To try it now, run: sudo packboat backup");
+            Console.WriteLine($"Warning: there is no backup yet. {error.Message}\nPackboat works. To try that again now, run: sudo ./packboat backup");
         }
     }
+
+    private static async Task SetUpAsync(Installation installation, CancellationToken ct)
+    {
+        // Another release doesn't replace the command of this installation.
+        if (installation.Settings["PACKBOAT_VERSION"] == Installation.Version) await Machine.InstallCommandAsync(ct);
+        if (new Backup(installation).Place is not null) await ScheduleAsync(ct);
+    }
+
+    private static bool IsProblem(Exception error) => error is CommandException or IOException or UnauthorizedAccessException;
 
     private static async Task ScheduleAsync(CancellationToken ct)
     {

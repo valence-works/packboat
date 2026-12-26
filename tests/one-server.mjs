@@ -231,8 +231,11 @@ try {
   }
 
   // A backup that is killed halfway leaves the worker off, and the next one repairs everything.
-  const killed = spawn([...sudo, command][0], [...sudo, command, 'backup'].slice(1), { stdio: 'ignore' })
-  while (compose('ps', 'worker', '--quiet').trim()) await setTimeout(200)
+  const killed = spawn([...sudo, command][0], [...sudo, command, 'backup'].slice(1), { stdio: ['ignore', 'inherit', 'inherit'] })
+  while (compose('ps', 'worker', '--quiet').trim()) {
+    assert.equal(killed.exitCode, null, 'The backup ended before it could be killed.')
+    await setTimeout(200)
+  }
   root('pkill', '-KILL', '-x', 'packboat')
   await new Promise(resolve => killed.exitCode === null && killed.signalCode === null ? killed.on('exit', resolve) : resolve())
   packboat('backup')
