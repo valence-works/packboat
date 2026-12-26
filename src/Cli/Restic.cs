@@ -52,6 +52,7 @@ internal sealed class Restic(string folder, BackupPlace place, string recoveryKe
     /// <summary>Backs up folders, each under its own name. It only counts as a backup when everything is in it.</summary>
     public async Task SaveAsync(string version, IReadOnlyDictionary<string, string> folders, CancellationToken ct)
     {
+        var started = DateTimeOffset.UtcNow;
         // Only this command writes here, one at a time, so every lock is one that an interrupted run left behind.
         await RequireAsync(["unlock", "--remove-all"], ct);
         await RequireAsync(["forget", "--quiet", "--host", Host, "--tag", Unfinished, "--unsafe-allow-remove-all"], ct);
@@ -60,6 +61,9 @@ internal sealed class Restic(string folder, BackupPlace place, string recoveryKe
             .. new[] { "verified-image.tar", "checked-image.tar", "*.tmp", "dependency-cache", "prepare-" + new string('?', 32) }.SelectMany(name => new[] { "--exclude", name }),
             "/source"], ct, folders.SelectMany(row => new[] { "--volume", $"{row.Value}:/source/{row.Key}:ro" }).ToArray());
         await RequireAsync(["tag", "--quiet", "--host", Host, "--tag", Unfinished, "--set", "packboat-" + version, "latest"], ct);
+        // When restic can't write that last step, it only gives a warning. Nobody could restore the backup then.
+        if ((await ListAsync(ct)).LastOrDefault() is not { } newest || newest.Time < started)
+            throw new CommandException($"The backup at {place.Address} was not finished, because its last step could not be saved. Run this again.");
     }
 
     public Task ForgetOldAsync(CancellationToken ct) => RequireAsync(Forget, ct);

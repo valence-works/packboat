@@ -58,6 +58,7 @@ internal sealed partial record BackupPlace(string Address, string User, string S
         """ + (IsSftp ? "" : IsAzure ? $"  Access key:     {Secret}\n" : $"  Access key ID:  {User}\n  Secret key:     {Secret}\n") + $"  Recovery key:   {recoveryKey}\n";
 
     [GeneratedRegex(@"\Aazure:(?<account>[a-z0-9]{3,24})/(?<container>[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9]))\z")] private static partial Regex Azure();
-    [GeneratedRegex(@"\As3:https?://[A-Za-z0-9.-]+(?::\d+)?(?:/[A-Za-z0-9._-]+)+\z")] private static partial Regex S3();
+    // Plain HTTP only works on this server itself, for testing.
+    [GeneratedRegex(@"\As3:(?:https://[A-Za-z0-9.-]+|http://127\.0\.0\.1)(?::\d+)?(?:/[A-Za-z0-9._-]+)+\z")] private static partial Regex S3();
     [GeneratedRegex(@"\Asftp:(?://)?[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9.-]*(?::\d+/)?:?/[A-Za-z0-9._/-]*\z")] private static partial Regex Sftp();
 }

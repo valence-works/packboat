@@ -46,13 +46,19 @@ internal static class RestoreCommand
         await new SignIn(compose).MoveAsync(address, ct);
         await compose.ChangeDatabaseAsync("move-members", null, ct);
         await compose.ChangeDatabaseAsync("stop-unfinished-work", null, ct);
-        await compose.StartAsync(ct);
+        // Caddy comes last. Until then nobody can save something that a repeated restore would throw away.
+        await compose.StartAsync(ct, "runner", "portal", "worker");
         Directory.Delete(Fetched(target), recursive: true);
 
         installation.Settings.Remove(Installation.Restoring);
         installation.Settings["PACKBOAT_INSTALLED"] = "yes";
         installation.Save();
         await BackupCommand.PrepareAsync(installation, ct);
+        try { await compose.StartAsync(ct); }
+        catch (CommandException error)
+        {
+            throw new CommandException($"{error.Message}\nEverything is restored, so don't restore again. Solve this, and then run: sudo docker compose --project-directory {installation.Folder} up --detach");
+        }
         await Front.ReportAsync(address, ct);
         Console.WriteLine($"\nPackboat is back at {address.Url}. Everyone signs in with the same password and authenticator app.");
         Console.WriteLine("Images that were built but not published are not in a backup. Build those again.");
