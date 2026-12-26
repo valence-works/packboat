@@ -10,7 +10,7 @@ For a team that runs its own Packboat. It takes one Linux server that is always 
   - **Open to the internet.** Point the name to the server, and open ports 80 and 443. Packboat gets its own certificate.
   - **Private.** Something in front of the server supplies HTTPS. With Tailscale, that is `sudo tailscale serve --bg 8080`, and the name is the one that Tailscale gives your server.
 - An authenticator app on your phone.
-- A place for backups outside this server, in one of these forms:
+- A place for backups outside this server, in one of these forms. Make the container, bucket or folder first.
 
   | Place | What you enter |
   | --- | --- |
@@ -29,7 +29,7 @@ chmod +x packboat &&
 sudo ./packboat install
 ```
 
-It asks for the name of your Packboat, your organization, your name, your email address and where backups go. When it's ready, it prints two things:
+It asks for the name of your Packboat, your organization, your name, your email address and where backups go. It takes about three minutes. At the end it prints two things:
 
 - **A one-time password.** Open the address, sign in, choose a password and add the authenticator app.
 - **The recovery sheet.** Keep it outside the server, such as in a password manager. Without it, nobody can restore a backup.
@@ -41,7 +41,7 @@ If the installation stops halfway, run `sudo ./packboat install` again. It conti
 Applications run in your Azure subscription. Packboat gets a login of its own, which can only work in one resource group.
 
 1. Run `sudo packboat azure connect`. It shows a short script.
-2. Open [Azure Cloud Shell](https://shell.azure.com) as someone who may create logins and give access in the subscription, which is usually an owner. Paste the script. You can change the resource group and the region in its first two lines.
+2. Open [Azure Cloud Shell](https://shell.azure.com) as someone who may create logins and give access in the subscription, which is usually an owner. Paste the script. You can change the resource group and the region in its first two lines. A resource group that already exists keeps its own region, and Packboat creates everything there.
 3. Enter the login and the secret that the script shows at the end.
 
 Packboat tries the login before it saves it. Then create a container registry under **Settings** and an environment under **Environments**, both in the browser. An environment costs money, also without applications. The plan shows what Azure gets before anything is created.
@@ -50,6 +50,8 @@ Packboat tries the login before it saves it. Then create a container registry un
 - **Where it is.** In `/opt/packboat/azure.env`, which only root can read. The website and the worker get it. The program that builds images doesn't.
 - **Every year** the secret expires. Applications keep running, but Packboat can't change them until you run `sudo packboat azure connect` again. `packboat status` checks the login.
 - **More resource groups.** Run the command again with another login. You choose between them when you create something.
+
+Then build an image under **Build**, publish it to the registry, and put it in an application under **Applications**. An application can use the images in the registries under **Settings**, and public images from Docker Hub.
 
 An environment gets pull access to the registries in its own resource group. For another Azure registry, [give it that access yourself](../deploy/azure/README.md#create-environments-for-composed-applications).
 

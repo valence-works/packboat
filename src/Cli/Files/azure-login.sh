@@ -1,5 +1,5 @@
 group=packboat
-region=northeurope
+region=northeurope # only for a new group
 
 set +H
 (

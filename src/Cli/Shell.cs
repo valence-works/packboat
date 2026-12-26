@@ -31,6 +31,9 @@ internal static class Shell
 
     public static bool HasTerminal { get; set; } = true;
 
+    /// <summary>Docker redraws the progress of a download in a terminal. In a file it writes thousands of lines, and what people need is below them.</summary>
+    public static string[] Quiet(string option) => Console.IsErrorRedirected ? [option] : [];
+
     /// <summary>Runs a program that reports its progress on the screen.</summary>
     /// <param name="alone">Whether Ctrl+C in the terminal passes this program by. That is the case for everything that can't be cancelled.</param>
     public static async Task<bool> ShowAsync(string program, string[] arguments, string folder, CancellationToken ct, bool? alone = null)

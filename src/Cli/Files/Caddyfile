@@ -24,6 +24,12 @@
 		respond 404
 	}
 	handle {
+		# Browsers only use HTTPS from now on, and no other website can show Packboat inside its own pages.
+		header {
+			Strict-Transport-Security max-age=31536000
+			Content-Security-Policy "frame-ancestors 'self'"
+			X-Content-Type-Options nosniff
+		}
 		reverse_proxy portal:8080 {
 			import public
 		}

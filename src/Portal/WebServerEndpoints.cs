@@ -34,13 +34,13 @@ internal static partial class OciRuntimeEndpoints
             "application/octet-stream", "packboat-server.py"));
         group.MapPost("/register", (Guid org, HttpContext http, WebServers.Register input) => ServerHost(http).Begin(org,input));
         group.MapPost("/{revision:guid}/forget", (Guid org, Guid revision, HttpContext http) => ServerHost(http).Forget(org,revision));
-        group.MapPost("/review", (Guid org, HttpContext http, WebServers.Edit edit, PortalDb db, IDataProtectionProvider protection,
-            IConfiguration config, CancellationToken ct) => ReviewServerAsync(org,http,edit,null,db,protection,config,ct));
-        group.MapPost("/apply", (Guid org, HttpContext http, ApplyApplication input, PortalDb db, IDataProtectionProvider protection,
-            IConfiguration config, CancellationToken ct) => ReviewServerAsync(org,http,null,input,db,protection,config,ct));
+        group.MapPost("/review", (Guid org, HttpContext http, WebServers.Edit edit, LocalBerthClient runner, PortalDb db, IDataProtectionProvider protection,
+            IConfiguration config, CancellationToken ct) => ReviewServerAsync(org,http,runner,edit,null,db,protection,config,ct));
+        group.MapPost("/apply", (Guid org, HttpContext http, ApplyApplication input, LocalBerthClient runner, PortalDb db, IDataProtectionProvider protection,
+            IConfiguration config, CancellationToken ct) => ReviewServerAsync(org,http,runner,null,input,db,protection,config,ct));
     }
 
-    static async Task<IResult> ReviewServerAsync(Guid org, HttpContext http, WebServers.Edit? edit, ApplyApplication? apply,
+    static async Task<IResult> ReviewServerAsync(Guid org, HttpContext http, LocalBerthClient runner, WebServers.Edit? edit, ApplyApplication? apply,
         PortalDb db, IDataProtectionProvider protection, IConfiguration config, CancellationToken ct)
     {
         static IResult Invalid(string error) => Results.BadRequest(new {error});
@@ -58,7 +58,7 @@ internal static partial class OciRuntimeEndpoints
         {
             saved = await LoadDefinition(org,v.Id,v.Version,db,ct);
             if (saved is null) return Results.NotFound();
-            var grants = await GrantedSourcesAsync(org,db,config,ct);
+            var grants = await GrantedSourcesAsync(org,runner.Enabled,db,config,ct);
             if (saved.Definition.Services.Any(w => !grants.Any(g => g.Registry == w.Image.Registry && g.Contains(w.Image.Repository))))
                 return Results.Conflict(new {error="The workspace no longer has access to this image."});
         }

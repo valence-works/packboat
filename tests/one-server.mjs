@@ -144,6 +144,19 @@ async function buildImage(page, organization) {
   } finally { await rm(folder, { recursive: true, force: true }) }
 }
 
+/** Nobody has to change a setting on the server before an application can use an image. */
+async function composeApplication(page, organization) {
+  const { csrfToken } = await get(page, '/session')
+  const service = { name: 'web', image: { registry: 'docker.io', repository: 'library/nginx', digest: 'sha256:' + 'a'.repeat(64) }, settings: [], port: 80, path: '/' }
+  const saved = await call(page, `/orgs/${organization}/runtime/applications/definitions`, { method: 'POST', headers: { 'X-CSRF': csrfToken },
+    json: { definition: { name: 'Website', services: [service], resources: [], connections: [] } } })
+  assert.equal(saved.status, 200, saved.text)
+  // The registry doesn't exist. A refusal of every registry would say something else.
+  const registry = await call(page, `/orgs/${organization}/workspace/resources`, { method: 'POST', headers: { 'X-CSRF': csrfToken },
+    json: { kind: 'Registry', name: 'Team', address: 'packboattestmissing.azurecr.io', username: 'pull', password: 'wrong' } })
+  assert.match(registry.text, /Could not authenticate to the registry/)
+}
+
 // Another server that keeps the backups, once as S3 storage and once over SFTP.
 const storage = await mkdtemp(join(tmpdir(), 'packboat-backups-'))
 await mkdir(join(storage, 'data', 'packboat'), { recursive: true })
@@ -163,6 +176,7 @@ try {
   root('sed', '-i', '/^PACKBOAT_INSTALLED=/d', base + '/.env')
   const password = oneTime(packboat('install', ...answers))
   assert.match(refused('install', ...answers), /already installed/)
+  assert.match(spawnSync(strictly[0], [...strictly, 'azure', 'connect'].slice(1), { encoding: 'utf8' }).stdout, /az ad sp create-for-rbac/)
 
   let organization
   await visit(address, async page => {
@@ -178,6 +192,8 @@ try {
         '-w', '%{http_code}', address + path]), '404', path)
     await page.goto(`${address}/?view=environments&organization=${organization}`)
     await page.getByText('sudo packboat azure connect').waitFor()
+    assert.match(run('curl', ['-skI', '--noproxy', '*', '--resolve', 'packboat.localhost:443:127.0.0.1', address]), /strict-transport-security: max-age=\d+/i)
+    await composeApplication(page, organization)
     if (building) await buildImage(page, organization)
   })
   console.log('The owner signed in with an authenticator app' + (building ? ' and built an image.' : '.'))

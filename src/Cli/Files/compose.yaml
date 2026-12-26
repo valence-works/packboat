@@ -68,6 +68,9 @@ services:
       Identity__ClientId: packboat
       Identity__ClientSecret: ${PACKBOAT_CLIENT_SECRET}
       Portal__BackupStatus: /data/backup/status.json
+      # Images for an application come from Docker Hub and from the registries under Settings.
+      Oci__PublicDockerHub: "true"
+      Workspace__AzureRegistries: "true"
     volumes:
       - ./backup/status:/data/backup:ro
       - ./data/database:/data/database

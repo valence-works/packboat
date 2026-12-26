@@ -16,7 +16,7 @@ internal sealed class Compose(Installation installation)
     /// <summary>Starts the services and waits until they work. It leaves a service alone that already runs with the same settings.</summary>
     public async Task StartAsync(CancellationToken ct, params string[] services)
     {
-        if (await Shell.ShowAsync("docker", ["compose", "up", "--detach", "--wait", "--wait-timeout", "300", "--remove-orphans", .. services], installation.Folder, ct)) return;
+        if (await Shell.ShowAsync("docker", ["compose", "up", .. Shell.Quiet("--quiet-pull"), "--detach", "--wait", "--wait-timeout", "300", "--remove-orphans", .. services], installation.Folder, ct)) return;
         var broken = (await StateAsync(ct)).FirstOrDefault(service => !service.Works)?.Name;
         throw new CommandException($"Packboat didn't start. To see why, run: sudo docker compose --project-directory {installation.Folder} logs {broken}");
     }

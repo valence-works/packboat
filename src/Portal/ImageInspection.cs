@@ -32,23 +32,26 @@ internal static partial class OciRuntimeEndpoints
     // Marks work on a design that needs a registry but no deployment target.
     internal sealed class WorksWithoutTarget;
 
-    private static Task<IResult> InspectForDesignAsync(Guid org, SelectImage image, HttpContext http, OciRegistry registries,
+    private static Task<IResult> InspectForDesignAsync(Guid org, SelectImage image, HttpContext http, LocalBerthClient runner, OciRegistry registries,
         PortalDb db, IConfiguration config, CancellationToken ct) =>
-        ResolveForDesignAsync(org, image, http, registries, db, config, ct,
+        ResolveForDesignAsync(org, image, http, runner, registries, db, config, ct,
             (source, facts) => Results.Ok(new { source, facts.Variables, facts.Ports, facts.Volumes }));
 
-    private static async Task<IResult> ResolveForDesignAsync(Guid org, SelectImage draft, HttpContext http, OciRegistry registries,
+    private static async Task<IResult> ResolveForDesignAsync(Guid org, SelectImage draft, HttpContext http, LocalBerthClient runner, OciRegistry registries,
         PortalDb db, IConfiguration config, CancellationToken ct, Func<OciArtifact, ImageFacts, IResult> resolved)
     {
-        var source = (await GrantedSourcesAsync(org, db, config, ct)).FirstOrDefault(s => s.Id == draft.SourceId);
+        var sources = await GrantedSourcesAsync(org, runner.Enabled, db, config, ct);
+        var source = sources.FirstOrDefault(s => s.Id == draft.SourceId);
         if (source is null) return Results.NotFound();
         draft = WithOfficialNamespace(source, draft);
         if (!Selects(source, draft)) return InvalidSelection();
         var facts = ImageFacts.None;
         // Prefer the platform this workspace deploys to. A version pins the whole image index, so describing another
         // platform's build still saves the same reference.
-        var artifact = await registries.ReviewAnyAsync(org, source, draft.Repository, draft.Reference,
-            ServerHost(http).Platform(org), ct, config => facts = ImageFacts.Read(config));
+        // A described image doesn't remember which token read it, so another one of the same registry may be needed.
+        OciSource[] fitting = [source, .. sources.Where(s => s != source && s.Registry == source.Registry && s.Contains(draft.Repository))];
+        var artifact = await OciRegistry.FromFirstAsync(fitting, s => registries.ReviewAnyAsync(org, s, draft.Repository, draft.Reference,
+            ServerHost(http).Platform(org), ct, config => facts = ImageFacts.Read(config)));
         return artifact is null ? Results.NotFound(new { error = "The registry has no manifest at this reference." })
             : resolved(artifact, facts);
     }

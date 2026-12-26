@@ -10,6 +10,7 @@ A team installs its own Packboat on one Linux server (Ubuntu 24.04, x64) with a 
 - **SQLite** for Packboat, shared by the portal and the worker. Keycloak has its own PostgreSQL.
 - **The runner only builds.** Outside Development it plans and builds images. It has no registry, no registry credentials and no routes that run an application.
 - **The worker publishes** to every registry that Packboat supports, both the ones it made and the ones registered with a token. It holds the credentials.
+- **An application can use every registry of its workspace.** An owner added it, so nobody has to allow it again on the server. In a registry that Packboat made, that is only the folder that Packboat may read. An operator who names it under `Oci:Sources` still decides which part is open. That needs `OrganizationId`, `Registry`, `RegistryId` and `Namespace`, and an invalid entry closes the registry. Only people who can change applications see these registries there. A development machine with a local runner keeps using the settings only, because that runner can't read the workspace. Public images come from Docker Hub.
 - **An encrypted backup elsewhere**, every hour and before every update.
 
 It is built in six pull requests: production mode, the first release, backup and restore, Azure, updates, then the installation page with the final proof.
