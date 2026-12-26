@@ -167,7 +167,7 @@ qualification: try {
   const realm = resolve(directory, 'realm.json')
   await writeFile(realm, JSON.stringify(keycloakSource))
   const keycloak = container('-p', '127.0.0.1::8080', '-v', realm + ':/opt/keycloak/data/import/nuplane-realm.json:ro',
-    'quay.io/keycloak/keycloak:26.5.6', 'start-dev', '--import-realm')
+    'quay.io/keycloak/keycloak:26.8.4', 'start-dev', '--import-realm')
   const registry = container('-p', '127.0.0.1::5000', ...((connectionChange || guidedPilot || hostingPilot || serverPilot) && !managedPilot ? ['--tmpfs', '/var/lib/registry'] : []), 'registry:2')
   const issuer = `http://127.0.0.1:${publishedPort(keycloak, 8080)}/realms/nuplane`
   const repositoryHost = `127.0.0.1:${publishedPort(registry, 5000)}`

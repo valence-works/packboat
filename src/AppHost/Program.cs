@@ -16,7 +16,7 @@ if (!File.Exists(keyPath))
 }
 var workspaceKey = File.ReadAllText(keyPath);
 
-var keycloak = app.AddContainer("keycloak", "quay.io/keycloak/keycloak", "26.5.6")
+var keycloak = app.AddContainer("keycloak", "quay.io/keycloak/keycloak", "26.8.4")
     .WithBindMount(Path.Combine(app.AppHostDirectory, "Realms"), "/opt/keycloak/data/import", isReadOnly: true)
     .WithArgs("start-dev", "--import-realm")
     .WithHttpEndpoint(port: 5319, targetPort: 8080, isProxied: false)

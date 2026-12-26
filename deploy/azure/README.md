@@ -29,6 +29,12 @@ Staging keeps one worker replica warm at 0.75 vCPU and 1.5 GiB and uses S0 for t
 
 The worker also moves the `stable` tag. The portal serializes promotions per repository and checks the current digest against the reviewed digest before writing. Use the portal as the writer of that tag to coordinate concurrent promotions.
 
+## Update Keycloak
+
+`identity-host.bicep` names the Keycloak release. Deploying a newer one upgrades the `keycloak` database at its first start, and the older release can't use that database any more. Make sure that you can restore the database first. Nobody can sign in during the upgrade.
+
+From a release before 26.8.2, do this right after the upgrade when you use invitation emails: in the customer realm, open the client `nuplane-invitations`, choose **Client scopes** and add `kc-admin-api` as a default scope. Until then Keycloak answers its requests with 401 and Packboat can't send invitations. Do the same for every other client of your own that uses the Admin REST API. The scope doesn't exist before the upgrade. [Keycloak upgrading guide](https://www.keycloak.org/docs/26.8.4/upgrading/)
+
 ## Deliver organization invitations
 
 Deploy `invitation-email.bicep` to create Azure Communication Services Email with an Azure-managed sender domain. Create an SMTP username linked to a dedicated Microsoft Entra application and scope its email role to the Communication Services resource. Both Packboat and Keycloak use `smtp.azurecomm.net` on port 587 with STARTTLS. Use the return value `sender` as the From address. [Azure SMTP authentication](https://learn.microsoft.com/azure/communication-services/quickstarts/email/send-email-smtp/smtp-authentication)
@@ -36,6 +42,8 @@ Deploy `invitation-email.bicep` to create Azure Communication Services Email wit
 Configure the shared customer realm's SMTP settings. Create a confidential `nuplane-invitations` client with service accounts enabled and interactive flows disabled. Give its service account the realm-management `manage-users` role in the customer realm. Allow the portal's HTTPS origin followed by `/invite/return/*` as the redirect URI. Keycloak emails password setup to new users and confirms ownership of the address. The portal sends the organization link directly to existing users.
 
 Add `nuplane-invite-provisioned` under the realm's user profile attributes. Give only administrators permission to view and edit it. Packboat uses the attribute to restrict password setup to accounts created by its invitation service.
+
+Assign the client scope `kc-admin-api` to `nuplane-invitations` as a default scope. Keycloak 26.8.2 and later refuse its requests without that scope.
 
 Pass `invitationSmtpSender`, `invitationSmtpUsername`, and the secure `invitationSmtpPassword` and `invitationKeycloakSecret` to `portal-host.bicep`. Update the SMTP secret in both services when rotating it. Organization owners can send or resend from **Organization access**. Resending replaces the previous link. The app records submission to the mail provider, and owners can retry if the submission fails. Keycloak password-setup links expire after 30 minutes at most, while portal invitations expire after seven days.
 
@@ -120,7 +128,7 @@ An administrator registers these resource providers in the subscription once, be
 
 A portal with its own identity (`Azure:ReaderClientId` and `Azure:ReaderPrincipalId`) gets **Key Vault Secrets Officer** on each environment's Key Vault, because it writes the secret values that people type. [Decision 0021](../../docs/product/decisions/0021-azure-rollout.md) explains the rollout.
 
-Applications can use public images, and images from a private Azure container registry in the connection's resource group. A deployment gives the environment pull access to that one. For an Azure registry somewhere else, or when the connection's identity may not give access, give the environment's identity (its name ends in `-apps`) pull access on that registry: **Container Registry Repository Reader** for a registry that Packboat created or that uses repository permissions, and **AcrPull** for any other. Azure ignores AcrPull on the first kind.
+Applications can use public images, and images from a private Azure container registry in the connection's resource group. A deployment gives the environment pull access to that one, and Packboat takes it back when no application there needs it any more. For an Azure registry somewhere else, or when the connection's identity may not give access, give the environment's identity (its name ends in `-apps`) pull access on that registry: **Container Registry Repository Reader** for a registry that Packboat created or that uses repository permissions, and **AcrPull** for any other. Azure ignores AcrPull on the first kind.
 
 An environment costs money without any app: Azure bills a load balancer and at least one public IP address. A PostgreSQL server is billed for as long as it exists. Packboat doesn't remove environments yet. To remove one by hand, delete only the resources whose tag `packboat-environment` has its ID. Other environments and registries of the same connection share the resource group, so don't delete the group while they are in use. Azure keeps the name of a deleted Key Vault reserved until its retention period ends.
 
