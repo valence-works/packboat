@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Nuplane.Portal.Persistence;
 using Packboat.Client;
@@ -6,7 +5,7 @@ using Packboat.Client;
 namespace Nuplane.Portal.Api;
 
 /// <summary>Makes, lists and revokes keys, for the API and for the packboat command.</summary>
-internal static partial class Keys
+internal static class Keys
 {
     private static readonly TimeSpan Normal = TimeSpan.FromDays(365), Powerful = TimeSpan.FromDays(90);
     private static readonly string[] PowerfulPermissions = [Permission.AccessManage, Permission.InstallationManage];
@@ -52,7 +51,7 @@ internal static partial class Keys
     public static async Task<(CreatedKey? Created, Refusal? Refusal)> CreateAsync(PortalDb db, Guid organization, NewKey input, string[] own, string maker,
         DateTime now, CancellationToken ct)
     {
-        if (input.Name is not { Length: <= 60 } || !NamePattern().IsMatch(input.Name))
+        if (input.Name is null || !ShortName.IsValid(input.Name))
             return Invalid("invalid-name", "Name the key with lowercase letters, digits and hyphens, at most 60 characters.");
         string[] permissions = [.. (input.Permissions ?? []).Distinct().OrderBy(permission => Array.IndexOf(Permission.All, permission))];
         if (permissions.Length == 0) return Invalid("no-permissions", "Give the key at least one permission.");
@@ -120,7 +119,4 @@ internal static partial class Keys
         async Task<List<Named>> ReadAsync(NamedKind kind, bool needed) => needed ? await Names.ReadAsync(db, organization, kind, ct) : [];
         static string[]? Named(List<Named> names, Guid[]? limit) => limit is null ? null : [.. names.Where(row => limit.Contains(row.Id)).Select(row => row.Name)];
     }
-
-    [GeneratedRegex(@"\A[a-z0-9]+(?:-[a-z0-9]+)*\z")]
-    private static partial Regex NamePattern();
 }

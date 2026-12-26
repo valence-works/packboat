@@ -53,6 +53,7 @@ internal static class PublicApi
         api.AddEndpointFilter(Names.ResolveAsync);
         api.MapKeys();
         api.MapReading();
+        api.MapDefining();
     }
 
     /// <summary>The key that sent this request.</summary>

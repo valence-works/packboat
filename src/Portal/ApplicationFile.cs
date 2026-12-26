@@ -137,12 +137,14 @@ internal static class ApplicationFile
         service.Name == value.Service && service.Settings.Any(setting => setting.Secret && setting.Name == value.Name));
 
     /// <param name="previous">What this environment has now. It may keep names that the newest version dropped.</param>
-    public static ApplicationSettings ReadSettings(string? text, ApplicationDefinition definition, string environment, ApplicationSettings previous)
+    /// <param name="names">The short names of the application and the environment, which a program may write instead of the titles.</param>
+    public static ApplicationSettings ReadSettings(string? text, ApplicationDefinition definition, string environment, ApplicationSettings previous,
+        (string Application, string Environment)? names = null)
     {
         var file = Open(text, "app", "environment", "services");
         // Values of Staging in Production would be an expensive mistake, so the file has to say where it belongs.
-        Expect(file.Required("app"), definition.Name);
-        Expect(file.Required("environment"), environment);
+        Expect(file.Required("app"), definition.Name, names?.Application);
+        Expect(file.Required("environment"), environment, names?.Environment);
         var services = file.Optional("services")?.Map().All().ToArray() ?? [];
         var values = new List<SettingValue>();
         var scales = new List<ServiceScale>();
@@ -238,9 +240,9 @@ internal static class ApplicationFile
         return new(Read(cpu, cpu.Value()), Read(memory, memory.Value() is var text && text.EndsWith(Gigabytes, StringComparison.Ordinal) ? text[..^2] : ""));
     }
 
-    private static void Expect(Field field, string expected)
+    private static void Expect(Field field, string expected, string? shortName)
     {
-        if (field.Value() != expected) throw new ApplicationFileException($"This file is for {field.Value()}, not for {expected}.", field.Line);
+        if (field.Value() is var value && value != expected && value != shortName) throw new ApplicationFileException($"This file is for {value}, not for {expected}.", field.Line);
     }
 
     private static int? PortOf(ApplicationDefinition definition, string service) => definition.Services.FirstOrDefault(other => other.Name == service)?.Port;
@@ -282,7 +284,11 @@ internal static class ApplicationFile
             CheckShape(text, ref line);
             var stream = new YamlStream();
             stream.Load(new StringReader(text));
-            var file = new Field(stream.Documents[0].RootNode, 1).Map(["packboat", .. names]);
+            var root = stream.Documents[0].RootNode;
+            // JSON is YAML too, and there null is the only way to write nothing.
+            if (root is YamlMappingNode { Style: MappingStyle.Flow })
+                foreach (var nothing in root.AllNodes.OfType<YamlScalarNode>().Where(node => node is { Style: ScalarStyle.Plain, Value: "null" })) nothing.Value = "";
+            var file = new Field(root, 1).Map(["packboat", .. names]);
             if (file.Required("packboat") is var version && version.Value() != Format) throw new ApplicationFileException($"This Packboat reads “packboat: {Format}”.", version.Line);
             return file;
         }

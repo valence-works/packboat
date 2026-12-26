@@ -1,14 +1,7 @@
 using Microsoft.AspNetCore.Diagnostics;
-using Microsoft.AspNetCore.WebUtilities;
 using Packboat.Client;
 
 namespace Nuplane.Portal.Api;
-
-/// <summary>Why something wasn't done. Programs look at the code, people read the message.</summary>
-internal sealed record Refusal(int Status, string Code, string Message)
-{
-    public IResult AsResult() => Results.Json(new Problem(ReasonPhrases.GetReasonPhrase(Status), Status, Message, Code), contentType: Problems.ContentType, statusCode: Status);
-}
 
 internal static class Problems
 {

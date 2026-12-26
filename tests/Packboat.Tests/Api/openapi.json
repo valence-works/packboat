@@ -337,6 +337,94 @@
             }
           }
         }
+      },
+      "post": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Makes an application, or adds a version to it when something changed",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveApplication"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedApplication"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedApplication"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/applications/{application}": {
@@ -520,6 +608,170 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/applications/{application}/environments/{environment}/settings": {
+      "get": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Shows what an environment fills in for an application",
+        "parameters": [
+          {
+            "name": "application",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentSettings"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Replaces what an environment fills in for an application",
+        "parameters": [
+          {
+            "name": "application",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveEnvironmentSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -855,6 +1107,25 @@
         },
         "description": "A place where applications run, such as Demo or Production."
       },
+      "EnvironmentSettings": {
+        "required": [
+          "version",
+          "file"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "description": "Counted from 1. It is 0 when nothing was filled in yet.",
+            "format": "int32"
+          },
+          "file": {
+            "type": "string",
+            "description": "The file of the environment, in YAML. It never has secrets."
+          }
+        },
+        "description": "What an environment fills in for an application: values, copies and sizes."
+      },
       "Health": {
         "type": "string",
         "description": "One of unknown, ready, degraded, down, checking. A newer version can add words."
@@ -1081,6 +1352,103 @@
           }
         },
         "description": "Turns NuGet packages into an image."
+      },
+      "SaveApplication": {
+        "required": [
+          "file"
+        ],
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "The application file, in YAML or in JSON."
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The short name. Without one it comes from the name in the file, such as my-shop for My Shop."
+          },
+          "basedOn": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The version that you edited. Packboat then refuses when somebody saved a newer one. 0 means that the application must not exist yet.",
+            "format": "int32"
+          }
+        },
+        "description": "An application to save. That makes it, or adds a version. When nothing changed, nothing is saved."
+      },
+      "SavedApplication": {
+        "required": [
+          "name",
+          "title",
+          "version",
+          "changed"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The short name."
+          },
+          "title": {
+            "type": "string",
+            "description": "The name as people read it."
+          },
+          "version": {
+            "type": "integer",
+            "description": "The newest version, which is what you sent.",
+            "format": "int32"
+          },
+          "changed": {
+            "type": "boolean",
+            "description": "False when the newest version already was the same."
+          }
+        },
+        "description": "What saving did."
+      },
+      "SavedSettings": {
+        "required": [
+          "version",
+          "changed"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "description": "The newest version, which is what you sent.",
+            "format": "int32"
+          },
+          "changed": {
+            "type": "boolean",
+            "description": "False when the newest version already was the same."
+          }
+        },
+        "description": "What saving settings did."
+      },
+      "SaveEnvironmentSettings": {
+        "required": [
+          "file"
+        ],
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "The complete file of the environment, in YAML or in JSON. What it leaves out uses the default."
+          },
+          "basedOn": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The version that you edited. Packboat then refuses when somebody saved a newer one.",
+            "format": "int32"
+          }
+        },
+        "description": "What an environment should fill in from now on. It takes effect with the next deployment."
       }
     },
     "securitySchemes": {

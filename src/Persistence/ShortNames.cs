@@ -6,7 +6,7 @@ namespace Nuplane.Portal.Persistence;
 public enum NamedKind { Application, Project, Environment }
 
 /// <summary>What programs call an application, a project or an environment. It stays the same when somebody changes the title.</summary>
-public sealed class ShortName
+public sealed partial class ShortName
 {
     public const int MaxLength = 60;
 
@@ -15,6 +15,11 @@ public sealed class ShortName
     /// <summary>For an application, the ID that its versions share.</summary>
     public Guid TargetId { get; init; }
     public required string Name { get; init; }
+
+    public static bool IsValid(string name) => name.Length <= MaxLength && Pattern().IsMatch(name);
+
+    [GeneratedRegex(@"\A[a-z0-9]+(?:-[a-z0-9]+)*\z")]
+    private static partial Regex Pattern();
 
     /// <summary>The short form of a title, such as my-shop for My Shop.</summary>
     /// <param name="taken">Names that already belong to something else.</param>

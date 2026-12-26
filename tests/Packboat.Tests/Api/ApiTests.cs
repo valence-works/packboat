@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Nuplane.Portal.Api;
 using Nuplane.Portal.Persistence;
@@ -16,6 +17,7 @@ public abstract class ApiTests(PortalHost portal) : IClassFixture<PortalHost>, I
     // The tests of a class share one portal, because starting it takes seconds. Each has its own organizations.
     protected Organization Acme { get; } = new() { Id = Guid.NewGuid(), Name = "Acme Ltd", Slug = $"acme-{Guid.NewGuid():N}" };
     protected Organization Contoso { get; } = new() { Id = Guid.NewGuid(), Name = "Contoso", Slug = $"contoso-{Guid.NewGuid():N}" };
+    protected static readonly DateTime Noon = new(2026, 12, 26, 12, 0, 0, DateTimeKind.Utc);
     protected static CancellationToken Stop => TestContext.Current.CancellationToken;
 
     public async ValueTask InitializeAsync() => await Portal.SaveAsync(Acme, Contoso);
@@ -32,6 +34,27 @@ public abstract class ApiTests(PortalHost portal) : IClassFixture<PortalHost>, I
         var (created, refusal) = await InDatabaseAsync(db => Keys.CreateAsync(db, (organization ?? Acme).Id, new(name, permissions, null, projects, environments), Permission.All, "the server", now ?? DateTime.UtcNow, Stop));
         Assert.Null(refusal);
         return Client(created!.Secret);
+    }
+
+    protected async Task<Guid> EnvironmentAsync(string name, bool connected = true, Organization? organization = null)
+    {
+        var (id, owner) = (Guid.NewGuid(), (organization ?? Acme).Id);
+        await Portal.SaveAsync(new ServiceEnvironment { OrganizationId = owner, Id = id, Name = name, NameKey = name.ToUpperInvariant(), ExecutionTargetId = AzureEnvironment.TargetId(id) });
+        if (!connected) return id;
+        var configuration = Portal.Services.GetRequiredService<IConfiguration>();
+        foreach (var (key, value) in new[]
+        {
+            ("OrganizationId", owner.ToString()), ("Name", "Test"), ("Provider", "azure"), ("Azure:SubscriptionId", Guid.NewGuid().ToString()), ("Azure:TenantId", Guid.NewGuid().ToString()),
+            ("Azure:PublisherPrincipalId", Guid.NewGuid().ToString()), ("Azure:Location", "westeurope"), ("Azure:ResourceGroup", "test")
+        }) configuration[$"Cloud:Connections:{id}:{key}"] = value;
+        var connection = Portal.Services.GetRequiredService<CloudConnections>().Find(owner, id)!;
+        await Portal.SaveAsync(new CloudOperation
+        {
+            Id = Guid.NewGuid(), OrganizationId = owner, ConnectionId = id, ScopeHash = connection.ScopeHash, Kind = CloudOperationKind.Environment, Status = CloudOperationStatus.Succeeded,
+            Target = $"{owner:N}/{AzureEnvironment.TargetId(id)}", Input = PortalJson.Encode(new EnvironmentProvisionInput(name, id)), Actor = "admin", RequestedUtc = Noon,
+            Result = PortalJson.Encode(new AzureEnvironment("/environments/" + name, "calm-sea.example", "/network", "/logs", "https://vault.example", "/identity", Guid.NewGuid()))
+        });
+        return id;
     }
 
     protected HttpClient Client(string secret)

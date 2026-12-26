@@ -96,3 +96,31 @@ public enum Health
     /// <summary>It was just changed, and the first check isn't done.</summary>
     Checking
 }
+
+/// <summary>An application to save. That makes it, or adds a version. When nothing changed, nothing is saved.</summary>
+/// <param name="File">The application file, in YAML or in JSON.</param>
+/// <param name="Name">The short name. Without one it comes from the name in the file, such as my-shop for My Shop.</param>
+/// <param name="BasedOn">The version that you edited. Packboat then refuses when somebody saved a newer one. 0 means that the application must not exist yet.</param>
+public sealed record SaveApplication(string File, string? Name = null, int? BasedOn = null);
+
+/// <summary>What saving did.</summary>
+/// <param name="Name">The short name.</param>
+/// <param name="Title">The name as people read it.</param>
+/// <param name="Version">The newest version, which is what you sent.</param>
+/// <param name="Changed">False when the newest version already was the same.</param>
+public sealed record SavedApplication(string Name, string Title, int Version, bool Changed);
+
+/// <summary>What an environment fills in for an application: values, copies and sizes.</summary>
+/// <param name="Version">Counted from 1. It is 0 when nothing was filled in yet.</param>
+/// <param name="File">The file of the environment, in YAML. It never has secrets.</param>
+public sealed record EnvironmentSettings(int Version, string File);
+
+/// <summary>What an environment should fill in from now on. It takes effect with the next deployment.</summary>
+/// <param name="File">The complete file of the environment, in YAML or in JSON. What it leaves out uses the default.</param>
+/// <param name="BasedOn">The version that you edited. Packboat then refuses when somebody saved a newer one.</param>
+public sealed record SaveEnvironmentSettings(string File, int? BasedOn = null);
+
+/// <summary>What saving settings did.</summary>
+/// <param name="Version">The newest version, which is what you sent.</param>
+/// <param name="Changed">False when the newest version already was the same.</param>
+public sealed record SavedSettings(int Version, bool Changed);

@@ -1,0 +1,89 @@
+using Nuplane.Portal.Persistence;
+using Packboat.Client;
+using ApplicationDefinition = Nuplane.Portal.Persistence.ApplicationDefinition;
+
+namespace Nuplane.Portal.Api;
+
+/// <summary>Saves applications and what environments fill in. A script can send the same thing again, because that changes nothing.</summary>
+internal static class Defining
+{
+    // Somebody else can save at the same moment. A sender that doesn't mind just comes after them.
+    private const int Attempts = 3;
+
+    public static void MapDefining(this IEndpointRouteBuilder api)
+    {
+        var applications = api.MapGroup("/applications").WithTags("Applications");
+        applications.MapPost("", SaveAsync).RequirePermission(Permission.ApplicationsEdit)
+            .WithSummary("Makes an application, or adds a version to it when something changed").Produces<SavedApplication>().Produces<SavedApplication>(StatusCodes.Status201Created)
+            .Refuses(StatusCodes.Status400BadRequest, StatusCodes.Status404NotFound, StatusCodes.Status409Conflict);
+        var settings = applications.MapGroup("/{application}/environments/{environment}/settings").RequirePermission(Permission.SettingsEdit);
+        settings.MapGet("", ReadSettingsAsync).WithSummary("Shows what an environment fills in for an application").Produces<EnvironmentSettings>().Refuses(StatusCodes.Status404NotFound);
+        settings.MapPut("", SaveSettingsAsync).WithSummary("Replaces what an environment fills in for an application").Produces<SavedSettings>()
+            .Refuses(StatusCodes.Status400BadRequest, StatusCodes.Status404NotFound, StatusCodes.Status409Conflict);
+    }
+
+    private static async Task<IResult> SaveAsync(SaveApplication input, HttpContext http, PortalDb db, LocalBerthClient runner, IConfiguration config, OciRegistry registries, CancellationToken ct)
+    {
+        var organization = http.Key().OrganizationId;
+        if (input.Name is not null && !ShortName.IsValid(input.Name))
+            return Refusal.Invalid("invalid-name", $"Name the application with lowercase letters, digits and hyphens, at most {ShortName.MaxLength} characters.").AsResult();
+        string title;
+        // The title says which application this is, and the images are looked up after that.
+        try { title = ApplicationFile.Read(input.File).Definition.Name; }
+        catch (ApplicationFileException problem) { return Refusal.Invalid("invalid-file", problem.Message).AsResult(); }
+        var name = input.Name ?? ShortName.From(title, NamedKind.Application, new HashSet<string>());
+
+        for (var attempt = 1; ; attempt++)
+        {
+            var known = (await http.NamesAsync(NamedKind.Application)).Find(row => row.Name == name);
+            // Two titles can have the same short form. Without a word from the sender, that must not turn one application into the other.
+            if (known is not null && input.Name is null && !known.Title.Equals(title, StringComparison.OrdinalIgnoreCase))
+                return Refusal.Conflict("name-taken", $"The name {name} belongs to {known.Title}. Send the name {name} to rename that application, or another name to make a new one.").AsResult();
+            if (known is null && input.BasedOn > 0)
+                return new Refusal(StatusCodes.Status404NotFound, "unknown-application", $"There is no application {name}.").AsResult();
+
+            var latest = known is null ? null : await OciRuntimeEndpoints.LatestDefinition(organization, known.Id, db, ct);
+            var (definition, error) = await OciRuntimeEndpoints.ReadDefinitionAsync(organization, input.File, latest?.Reference, runner, db, config, registries, ct);
+            if (definition is null) return Refusal.Invalid("invalid-file", error!).AsResult();
+            if (latest is not null && PortalJson.Encode(definition) == PortalJson.Encode(latest.Definition))
+                return Results.Ok(new SavedApplication(name, definition.Name, latest.Reference.Version, Changed: false));
+            if (input.BasedOn is { } edited && edited != (latest?.Reference.Version ?? 0)) return Newer(name, latest?.Reference.Version ?? 0);
+
+            var (saved, refusal) = await OciRuntimeEndpoints.StoreVersionAsync(organization, definition, latest?.Reference, null, latest is null ? name : null, runner, db, config, ct);
+            if (saved is not null)
+                return Results.Json(new SavedApplication(name, definition.Name, saved.Reference.Version, Changed: true), statusCode: latest is null ? StatusCodes.Status201Created : StatusCodes.Status200OK);
+            if (refusal!.Code != OciRuntimeEndpoints.NewerVersion || attempt == Attempts) return refusal.AsResult();
+        }
+    }
+
+    private static async Task<IResult> ReadSettingsAsync(string application, string environment, HttpContext http, PortalDb db, CancellationToken ct)
+    {
+        var (organization, id, place) = (http.Key().OrganizationId, http.Named(NamedKind.Application).Id, http.Named(NamedKind.Environment));
+        var saved = (await OciRuntimeEndpoints.LatestDefinition(organization, id, db, ct))!;
+        var settings = await OciRuntimeEndpoints.LoadSettings(organization, id, place.Id, null, db, ct);
+        return Results.Ok(new EnvironmentSettings(settings?.Version ?? 0, ApplicationFile.WriteSettings(saved.Definition, place.Title, settings?.Settings ?? ApplicationSettings.Empty)));
+    }
+
+    private static async Task<IResult> SaveSettingsAsync(string application, string environment, SaveEnvironmentSettings input, HttpContext http, PortalDb db, IConfiguration config, CancellationToken ct)
+    {
+        var (organization, app, place) = (http.Key().OrganizationId, http.Named(NamedKind.Application), http.Named(NamedKind.Environment));
+        for (var attempt = 1; ; attempt++)
+        {
+            var saved = (await OciRuntimeEndpoints.LatestDefinition(organization, app.Id, db, ct))!;
+            var latest = await OciRuntimeEndpoints.LoadSettings(organization, app.Id, place.Id, null, db, ct);
+            var (version, before) = (latest?.Version ?? 0, latest?.Settings ?? ApplicationSettings.Empty);
+            ApplicationSettings settings;
+            try { settings = ApplicationFile.ReadSettings(input.File, saved.Definition, place.Title, before, (app.Name, place.Name)); }
+            catch (ApplicationFileException problem) { return Refusal.Invalid("invalid-file", problem.Message).AsResult(); }
+            if (PortalJson.Encode(settings) == PortalJson.Encode(before)) return Results.Ok(new SavedSettings(version, Changed: false));
+            if (input.BasedOn is { } edited && edited != version) return Newer($"{app.Name} in {place.Name}", version);
+
+            var (stored, refusal) = await OciRuntimeEndpoints.StoreSettingsAsync(organization, saved, place.Id, version, settings.Values, settings.Scales, db, config, ct);
+            if (stored is not null) return Results.Ok(new SavedSettings(stored.Version, Changed: true));
+            if (refusal!.Code != OciRuntimeEndpoints.NewerVersion || attempt == Attempts) return refusal.AsResult();
+        }
+    }
+
+    private static IResult Newer(string what, int version) =>
+        Refusal.Conflict(OciRuntimeEndpoints.NewerVersion, $"The newest version of {what} is {version}. Read it, and make your change again.").AsResult();
+}
