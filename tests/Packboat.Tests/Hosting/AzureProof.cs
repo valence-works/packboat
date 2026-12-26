@@ -91,16 +91,17 @@ public sealed class AzureDatabaseServerProof(ITestOutputHelper output) : AzurePr
         finally
         {
             // Also when somebody stops this test. Azure only starts a server once it has stopped completely, and may not answer meanwhile.
+            // Right after a stop it can still say "Ready", so only a server that keeps saying it really runs.
             using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(30));
-            while (sent)
+            for (var ready = 0; sent && ready < 24; await Task.Delay(5000, limit.Token))
             {
                 try
                 {
-                    if (await StateAsync(limit.Token) == "Stopped") await ChangeAsync("start", limit.Token);
-                    if (await StateAsync(limit.Token) == "Ready") break;
+                    var state = await StateAsync(limit.Token);
+                    ready = state == "Ready" ? ready + 1 : 0;
+                    if (state == "Stopped") await ChangeAsync("start", limit.Token);
                 }
                 catch (Exception error) when (!limit.IsCancellationRequested) { output.WriteLine(error.Message); }
-                await Task.Delay(5000, limit.Token);
             }
         }
         await UntilAsync(problem => problem is null);
@@ -111,7 +112,6 @@ public sealed class AzureDatabaseServerProof(ITestOutputHelper output) : AzurePr
         {
             sent |= action == "stop";
             using var response = await azure.SendAsync(HttpMethod.Post, AzureManagement.Url($"{server}/{action}", "2025-08-01"), null, ct);
-            if (action == "stop") sent = response.IsSuccessStatusCode;
             await AzureManagement.RequireAsync(response, $"{action} the database server", ct);
             output.WriteLine($"{TimeProvider.System.GetElapsedTime(started).TotalSeconds,5:0}s {action}");
             var change = azure.FinishAsync(response, action, ct);

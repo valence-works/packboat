@@ -57,7 +57,7 @@ internal sealed class ContainerApps(AzureManagement azure, AzureCloudScope scope
         var (total, failed) = (0L, 0L);
         var metric = (await response.Content.ReadFromJsonAsync<JsonObject>(ct))?["value"]?.AsArray().FirstOrDefault();
         // A failed measurement also comes with HTTP 200, and without numbers.
-        if ((string?)metric?["errorCode"] is { } error and not "Success") throw new CloudOperationException($"Azure Monitor could not count the requests ({error}).");
+        if ((string?)metric?["errorCode"] is { } error and not "Success") throw new CloudOperationException($"Azure Monitor could not count the requests ({error}). {(string?)metric["errorMessage"]}");
         foreach (var series in metric?["timeseries"]?.AsArray().OfType<JsonObject>() ?? [])
         {
             var count = (long)(series["data"]?.AsArray().Sum(minute => (double?)minute?["total"]) ?? 0);
