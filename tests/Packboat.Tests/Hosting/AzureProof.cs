@@ -81,6 +81,7 @@ public sealed class AzureDatabaseServerProof(ITestOutputHelper output) : AzurePr
         var databases = new AzureDatabases(azure, scope, new("", "", "", "", "", "", Guid.Empty, Databases: new(name + ".postgres.database.azure.com", "", Guid.Empty, "")));
         var server = $"{scope.SubscriptionPath}/resourceGroups/{scope.ResourceGroup}/providers/Microsoft.DBforPostgreSQL/flexibleServers/{name}";
         var started = TimeProvider.System.GetTimestamp();
+        var sent = false;
         Assert.Null(await databases.ProblemAsync(Stop));
         try
         {
@@ -91,8 +92,8 @@ public sealed class AzureDatabaseServerProof(ITestOutputHelper output) : AzurePr
         {
             // Also when somebody stops this test. Azure only starts a server once it has stopped completely.
             using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(20));
-            while (await StateAsync(limit.Token) != "Stopped") await Task.Delay(5000, limit.Token);
-            await ChangeAsync("start", limit.Token);
+            while (sent && await StateAsync(limit.Token) != "Stopped") await Task.Delay(5000, limit.Token);
+            if (sent) await ChangeAsync("start", limit.Token);
         }
         await UntilAsync(problem => problem is null);
 
@@ -100,7 +101,9 @@ public sealed class AzureDatabaseServerProof(ITestOutputHelper output) : AzurePr
 
         async Task ChangeAsync(string action, CancellationToken ct)
         {
+            sent = true;
             using var response = await azure.SendAsync(HttpMethod.Post, AzureManagement.Url($"{server}/{action}", "2025-08-01"), null, ct);
+            sent = response.IsSuccessStatusCode;
             await AzureManagement.RequireAsync(response, $"{action} the database server", ct);
             output.WriteLine($"{TimeProvider.System.GetElapsedTime(started).TotalSeconds,5:0}s {action}");
             var change = azure.FinishAsync(response, action, ct);
