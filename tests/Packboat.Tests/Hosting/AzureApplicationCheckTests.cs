@@ -45,18 +45,19 @@ public sealed class AzureApplicationCheckTests
     }
 
     [Fact]
-    public async Task A_public_address_must_still_lead_to_this_version()
+    public async Task A_public_address_that_was_closed_or_leads_to_another_version_is_noticed()
     {
         await StartAsync();
         var ingress = azure.Apps["orders-web"]["properties"]!["configuration"]!["ingress"]!;
         ingress["traffic"] = JsonNode.Parse("""[{"revisionName":"orders-web--0000001","weight":100},{"revisionName":"REVISION","weight":0}]""".Replace("REVISION", release.Revision(release.Services[1])));
-        Assert.Equal("Somebody sent the visitors to another version in Azure.", await SiteAsync());
+        Assert.Equal((null, "Azure sends 100% of the visitors to another version."), await SiteAsync());
+        Assert.Single(visits);
         ingress["traffic"] = JsonNode.Parse("""[{"latestRevision":true,"weight":100}]""");
-        Assert.Null(await SiteAsync());
+        Assert.Equal((null, null), await SiteAsync());
         ingress["external"] = false;
-        Assert.Equal("Somebody closed the public address in Azure.", await SiteAsync());
+        Assert.Equal(("Somebody closed the public address in Azure.", null), await SiteAsync());
 
-        async Task<string?> SiteAsync() => (await Check().RunAsync(release, Stop)).Single(row => row.Service == "web").Site;
+        async Task<(string?, string?)> SiteAsync() => (await Check().RunAsync(release, Stop)).Where(row => row.Service == "web").Select(row => (row.Site, row.Detour)).Single();
     }
 
     // Copied from a real environment, where services were broken on purpose.

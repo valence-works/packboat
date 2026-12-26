@@ -34,9 +34,15 @@ public sealed class ApplicationHealthServiceTests : IAsyncLifetime
     public async Task Two_workers_share_the_work()
     {
         await DeployAsync();
-        for (var round = 1; round <= 3; round++)
+        // Both read before either claims. SQLite would otherwise finish the first one before the second starts.
+        using var together = new Barrier(2);
+        for (var round = 1; round <= 5; round++)
         {
-            await Task.WhenAll(CheckAsync(), CheckAsync());
+            await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => Task.Run(() =>
+            {
+                together.SignalAndWait(Stop);
+                return CheckAsync();
+            }, Stop)));
             Assert.Equal(round, azure.Checks);
             clock.Now += TimeSpan.FromMinutes(1);
         }
@@ -135,7 +141,7 @@ public sealed class ApplicationHealthServiceTests : IAsyncLifetime
     {
         var slow = await DeployAsync(definition: Guid.NewGuid());
         azure.Waits = (seen, ct) => seen.Id == slow.Id ? Task.Delay(Timeout.Infinite, ct) : Task.CompletedTask;
-        using var worker = Worker(HealthPace.Default with { Limit = TimeSpan.FromSeconds(1) });
+        using var worker = Worker(HealthPace.Default with { Limit = TimeSpan.FromSeconds(4) });
         var waiting = Assert.Single(await worker.StartDueAsync(Stop));
         var release = await DeployAsync();
         clock.Now += TimeSpan.FromMinutes(2);
@@ -144,6 +150,25 @@ public sealed class ApplicationHealthServiceTests : IAsyncLifetime
         Assert.Equal(HealthReading.Ready, await ReadAsync(release));
         // It gives up by itself.
         await waiting.WaitAsync(TimeSpan.FromSeconds(20), Stop);
+    }
+
+    [Fact]
+    public async Task When_every_turn_is_taken_the_next_one_starts_later_with_what_runs_then()
+    {
+        for (var i = 0; i < ApplicationHealthService.Turns; i++) await DeployAsync(definition: Guid.NewGuid());
+        var answer = new TaskCompletionSource();
+        azure.Waits = (_, _) => answer.Task;
+        using var worker = Worker();
+        var busy = await worker.StartDueAsync(Stop);
+        Assert.Equal(ApplicationHealthService.Turns, busy.Length);
+        var old = await DeployAsync();
+        Assert.Empty(await worker.StartDueAsync(Stop));
+        clock.Now += TimeSpan.FromSeconds(5);
+        var release = await DeployAsync(old);
+        answer.SetResult();
+        await Task.WhenAll(busy);
+        await Task.WhenAll(await worker.StartDueAsync(Stop));
+        Assert.Equal(HealthReading.Ready, await ReadAsync(release));
     }
 
     [Fact]

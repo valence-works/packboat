@@ -137,6 +137,17 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   await screen('unknown')
   await page.unroute('**/runtime/azure-applications')
   await card('Production').getByText('Ready', { exact: true }).waitFor()
+  // A laptop that wakes up doesn't show the status from before its sleep while it waits for a new one.
+  await page.route('**/runtime/azure-applications', () => {})
+  await page.evaluate(() => {
+    const now = Date.now
+    Date.now = () => now() + 60000
+    document.dispatchEvent(new Event('visibilitychange'))
+    Date.now = now
+  })
+  await card('Production').getByText('Unknown', { exact: true }).waitFor({ timeout: 3000 })
+  await page.unroute('**/runtime/azure-applications')
+  await card('Production').getByText('Ready', { exact: true }).waitFor()
   // The list of applications and Operate name the place, its version and status.
   await open('')
   await page.getByRole('link', { name: /Shop on Production · Azure · v1\s*Ready/ }).waitFor()

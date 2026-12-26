@@ -19,9 +19,9 @@ internal sealed class AzureApplicationCheck(ContainerApps apps, HttpClient http,
         // Azure lists the copies of a stopped revision for another half minute, and answers its visitors with "not found".
         if ((bool?)state["active"] != true) return new(service.Name, 0, [], "Somebody stopped it in Azure.");
         var copies = await apps.CopiesAsync(service.App, revision, ct);
-        var site = service.Public ? await ClosedAsync(service.App, revision, ct) ?? await VisitAsync($"https://{service.App}.{environment.Domain}/", ct) : null;
+        var (site, detour) = service.Public ? await SiteAsync(service.App, revision, ct) : (null, null);
         return new(service.Name, copies.Count(copy => copy.Ready), copies.ToDictionary(copy => copy.Name, copy => copy.Restarts),
-            copies.Where(copy => !copy.Ready).Select(copy => Reason(service, copy)).FirstOrDefault(), site);
+            copies.Where(copy => !copy.Ready).Select(copy => Reason(service, copy)).FirstOrDefault(), site, detour);
     }
 
     /// <summary>Why a copy isn't ready. Azure never tells why a program stopped: running out of memory looks the same as any other crash.</summary>
@@ -39,14 +39,15 @@ internal sealed class AzureApplicationCheck(ContainerApps apps, HttpClient http,
         }
     };
 
-    /// <summary>Azure also answers for an address that leads nowhere, so a visit alone doesn't show this.</summary>
-    private async Task<string?> ClosedAsync(string app, string revision, CancellationToken ct)
+    /// <summary>Azure also answers for an address that leads nowhere, so a visit alone doesn't tell everything.</summary>
+    private async Task<(string? Problem, string? Detour)> SiteAsync(string app, string revision, CancellationToken ct)
     {
         var properties = (await apps.FindAsync(app, ct))?["properties"];
         var ingress = properties?["configuration"]?["ingress"];
-        if ((bool?)ingress?["external"] != true) return "Somebody closed the public address in Azure.";
-        return ingress["traffic"]?.AsArray().Any(route => (int?)route?["weight"] > 0 && ((string?)route["revisionName"] == revision ||
-            (bool?)route["latestRevision"] == true && (string?)properties?["latestRevisionName"] == revision)) == true ? null : "Somebody sent the visitors to another version in Azure.";
+        if ((bool?)ingress?["external"] != true) return ("Somebody closed the public address in Azure.", null);
+        var elsewhere = ingress["traffic"]?.AsArray().Where(route => (int?)route?["weight"] > 0 && (string?)route["revisionName"] != revision &&
+            ((bool?)route["latestRevision"] != true || (string?)properties?["latestRevisionName"] != revision)).Sum(route => (int?)route?["weight"]) ?? 0;
+        return (await VisitAsync($"https://{app}.{environment.Domain}/", ct), elsewhere == 0 ? null : $"Azure sends {elsewhere}% of the visitors to another version.");
     }
 
     /// <returns>What is wrong, or null. An answer such as "not found" or "sign in first" also shows that the program works.</returns>

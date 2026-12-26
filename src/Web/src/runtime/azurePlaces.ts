@@ -2,32 +2,57 @@ import { useEffect, useState } from 'react'
 import { request } from '../api'
 import type { Directory } from './AzureApplications'
 
+const Fresh = 30000
+/** Keeps reading the applications in Azure until the returned function is called. It stops by itself after an answer for which `once` holds. */
+export function followAzure(url:string, seen:(value:Directory)=>void, lost:(reason:unknown)=>void, once = (_:Directory)=>false) {
+  let stopped = false, current:AbortController|undefined, timer:ReturnType<typeof setTimeout>|undefined, answered = 0, last:Directory|undefined
+  async function read() {
+    clearTimeout(timer)
+    const controller = current = new AbortController()
+    // An answer that never comes would leave an old status on the page.
+    const limit = setTimeout(()=>controller.abort(),10000)
+    // A rollout continues on the server, so keep following it through a short interruption.
+    let wait = 5000
+    try {
+      const value = await request<Directory>(url,{signal:controller.signal})
+      if (current!==controller) return
+      answered = Date.now()
+      seen(last = value)
+      if (once(value)) return stop()
+      wait = value.applications.some(row=>row.busy) ? 2000 : value.applications.some(row=>row.health?.state==='Checking') ? 5000 : 15000
+    } catch (reason) {
+      if (current!==controller) return
+      lost(reason)
+    } finally { clearTimeout(limit) }
+    timer = setTimeout(()=>void read(),wait)
+  }
+  // A laptop that wakes up still shows what it read before it went to sleep.
+  function wake() {
+    if (stopped || document.hidden || !last || Date.now()-answered<Fresh) return
+    seen({...last,applications:last.applications.map(unread)})
+    current?.abort()
+    void read()
+  }
+  function stop() {
+    stopped = true
+    document.removeEventListener('visibilitychange',wake)
+    clearTimeout(timer)
+    current?.abort()
+    current = undefined
+  }
+  document.addEventListener('visibilitychange',wake)
+  void read()
+  return stop
+}
+
 // Azure answers separately from the local runner, so neither waits for the other.
 export function useAzure(root:string, active:boolean, refresh:number) {
   const [directory,setDirectory] = useState<Directory>()
   const [failed,setFailed] = useState(false)
   useEffect(() => {
     if (!active) return
-    const controller = new AbortController()
-    let timer:ReturnType<typeof setTimeout>
-    async function read() {
-      let wait = 15000
-      try {
-        // An answer that never comes would leave an old status on the page.
-        const value = await request<Directory>(root+'/azure-applications',{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(10000)])})
-        if (controller.signal.aborted) return
-        setDirectory(value);setFailed(false)
-        if (!value.environments.length && !value.applications.length) return
-        if (value.applications.some(row=>row.busy)) wait = 2000
-        else if (value.applications.some(row=>row.health?.state==='Checking')) wait = 5000
-      } catch {
-        if (controller.signal.aborted) return
-        setFailed(true)
-      }
-      timer = setTimeout(()=>void read(),wait)
-    }
-    void read()
-    return () => {controller.abort();clearTimeout(timer)}
+    return followAzure(root+'/azure-applications',value=>{setDirectory(value);setFailed(false)},()=>setFailed(true),
+      value=>!value.environments.length && !value.applications.length)
   },[root,active,refresh])
   return {
     applications:(directory?.applications ?? []).map(row=>failed ? unread(row) : row),

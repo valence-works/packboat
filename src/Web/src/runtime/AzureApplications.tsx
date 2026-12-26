@@ -4,7 +4,7 @@ import { EmptyState, EntityIcon, Panel, StatusBadge } from '../design/Primitives
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
 import { badge } from './ApplicationList'
-import { azureStatus, unread } from './azurePlaces'
+import { azureStatus, followAzure, unread } from './azurePlaces'
 import { azureRoute, copiesText, sizeText, type VersionRef } from './definitions'
 import './applications.css'
 import './webServer.css'
@@ -65,30 +65,7 @@ export default function AzureApplications({ organization, token, route, navigate
   const focus = useRef<HTMLHeadingElement>(null)
   const location = (runtimeApplication?: string): WorkspaceLocation => ({ view: 'applications', organization: organization.id, runtimeApplication })
 
-  useEffect(() => {
-    const abort = new AbortController()
-    let timer: ReturnType<typeof setTimeout> | undefined
-    async function read() {
-      let wait = 15000
-      try {
-        // An answer that never comes would leave an old status on the page.
-        const value = await request<Directory>(url, { signal: AbortSignal.any([abort.signal, AbortSignal.timeout(10000)]) })
-        if (abort.signal.aborted) return
-        setData(value)
-        setReadError('')
-        if (value.applications.some(row => row.busy)) wait = 2000
-        else if (value.applications.some(row => row.health?.state === 'Checking')) wait = 5000
-      } catch (reason) {
-        if (abort.signal.aborted) return
-        // A rollout continues on the server, so keep following it through a short interruption.
-        setReadError(text(reason))
-        wait = 5000
-      }
-      timer = setTimeout(() => void read(), wait)
-    }
-    void read()
-    return () => { abort.abort(); clearTimeout(timer) }
-  }, [url, refresh])
+  useEffect(() => followAzure(url, value => { setData(value); setReadError('') }, reason => setReadError(text(reason))), [url, refresh])
   // Only people who may deploy can read the saved versions.
   const canManage = data?.canManage
   useEffect(() => {

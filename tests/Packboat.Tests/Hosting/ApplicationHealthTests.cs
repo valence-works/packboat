@@ -59,6 +59,13 @@ public sealed class ApplicationHealthReportTests
     }
 
     [Fact]
+    public void Visitors_on_another_version_are_smoke_while_the_address_works()
+    {
+        for (var i = 0; i < 3; i++) Check(Cache(), Web() with { Detour = "Azure sends 100% of the visitors to another version." });
+        Assert.Equal((HealthState.Degraded, "Azure sends 100% of the visitors to another version."), (Of("web").State, Of("web").Reason));
+    }
+
+    [Fact]
     public void A_restart_is_smoke_for_a_quarter_of_an_hour()
     {
         // Restarts from before the first check belong to the start of this version.

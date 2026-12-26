@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Nuplane.Portal.Persistence;
 
@@ -17,8 +16,9 @@ internal sealed class ApplicationHealthService(IServiceScopeFactory scopes, IEnu
     HealthPace pace, TimeProvider clock, ILogger<ApplicationHealthService> logger) : BackgroundService
 {
     private readonly Dictionary<string, ICloudProvider> implementations = providers.ToDictionary(provider => provider.Name);
+    internal const int Turns = 8;
     // One cloud account that doesn't answer must not take the turns of the others.
-    private readonly ConcurrentDictionary<Guid, SemaphoreSlim> turns = new();
+    private readonly Dictionary<Guid, SemaphoreSlim> turns = new();
     private readonly Dictionary<string, Task> running = [];
     private readonly HashSet<string> unreadable = [];
 
@@ -49,7 +49,8 @@ internal sealed class ApplicationHealthService(IServiceScopeFactory scopes, IEnu
         var rows = await db.ApplicationHealth.AsNoTracking().ToDictionaryAsync(row => row.Target, ct);
         var operations = (await AzureApplicationState.Telling(db).ToListAsync(ct)).ToLookup(row => row.Target);
         var (now, started) = (clock.GetUtcNow().UtcDateTime, new List<Task>());
-        foreach (var application in operations)
+        // The one that waited longest goes first, because there may be more than there are turns.
+        foreach (var application in operations.OrderBy(group => rows.GetValueOrDefault(group.Key)?.StartedUtc))
         {
             if (Read(application) is not { } state) continue;
             var row = rows.GetValueOrDefault(application.Key);
@@ -59,7 +60,8 @@ internal sealed class ApplicationHealthService(IServiceScopeFactory scopes, IEnu
                 continue;
             }
             if (state.Busy || running.ContainsKey(application.Key) || row?.StartedUtc > now - pace.Every && row.StartedUtc >= Ended(state.Last!)) continue;
-            started.Add(running[application.Key] = RunAsync(state, row, ct));
+            if (!turns.TryGetValue(state.Last!.ConnectionId, out var turn)) turns[state.Last.ConnectionId] = turn = new(Turns);
+            if (turn.Wait(0, ct)) started.Add(running[application.Key] = RunAsync(state, row, turn, ct));
         }
         return [.. started];
     }
@@ -75,10 +77,8 @@ internal sealed class ApplicationHealthService(IServiceScopeFactory scopes, IEnu
         }
     }
 
-    private async Task RunAsync(AzureApplicationState state, ApplicationHealth? row, CancellationToken ct)
+    private async Task RunAsync(AzureApplicationState state, ApplicationHealth? row, SemaphoreSlim turn, CancellationToken ct)
     {
-        var turn = turns.GetOrAdd(state.Last!.ConnectionId, _ => new(8));
-        await turn.WaitAsync(ct);
         try { await CheckAsync(state, row, ct); }
         // The answer stays behind, so the page says that the state is unknown.
         catch (Exception error) when (!ct.IsCancellationRequested)
