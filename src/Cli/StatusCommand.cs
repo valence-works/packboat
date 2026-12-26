@@ -13,7 +13,10 @@ internal static class StatusCommand
         var newest = NewestAsync(ct);
         var azure = AzureCommand.StateAsync(installation, ct);
         var problem = await address.ProblemAsync(ct);
+        // A backup can begin or end while Docker answers.
+        var busy = installation.Busy;
         var services = await new Compose(installation).StateAsync(ct);
+        busy |= installation.Busy;
 
         Console.WriteLine($"Packboat {installation.Settings["PACKBOAT_VERSION"]}");
         if (installation.Updating) Console.WriteLine("  An update didn't finish. Run: sudo packboat update");
@@ -24,7 +27,7 @@ internal static class StatusCommand
             _ => $"  {address.Url} doesn't work: {problem}"
         });
         foreach (var service in services)
-            Console.WriteLine($"  {service.Name,-18} {(service.Works ? "running" : service.Health is "" ? service.State : service.Health)}");
+            Console.WriteLine($"  {service.Name,-18} {(service.Works ? "running" : Fine(service, busy) ? "off for a moment, because a backup or another packboat command is busy" : service.Health is "" ? service.State : service.Health)}");
         var backups = new Backup(installation);
         var backup = backups.Status;
         Console.WriteLine($"  {"last backup",-18} {(backup?.LastUtc is { } last ? $"{last:yyyy-MM-dd HH:mm} UTC at {backup.Place}" : "never")}{(backup?.Late ?? true ? ". Run: sudo packboat backup" : "")}");
@@ -38,8 +41,11 @@ internal static class StatusCommand
             { } version when Newer(version, installation.Settings["PACKBOAT_VERSION"]) => $"  Packboat {version} is available. To install it, run: sudo packboat update",
             _ => "  This is the newest release."
         });
-        return !installation.Updating && problem is null && services.All(service => service.Works) && backups.Works && (await azure).All(login => login.Problem is null);
+        return !installation.Updating && problem is null && services.All(service => Fine(service, busy)) && backups.Works && (await azure).All(login => login.Problem is null);
     }
+
+    /// <summary>A backup turns the worker off while it copies the databases. Everyone can keep using the website then, so nobody needs a warning.</summary>
+    internal static bool Fine(Service service, bool busy) => service.Works || busy && service is { Name: "worker", State: "exited" or "created" } or { Name: "worker", Health: "starting" };
 
     internal static bool Newer(string available, string installed) => Machine.ParseVersion(available) > Machine.ParseVersion(installed);
 

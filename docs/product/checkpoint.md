@@ -20,7 +20,7 @@ Environments → Databases now talks about database servers, because Packboat ha
 
 The .NET tests cover the database check. `--design-only` covers the height of the canvas and a refused database, and the composer journeys cover the rest.
 
-## Packboat on one server · step 5 of 6
+## Packboat on one server
 
 Packboat now runs in production mode outside Azure. The runner then only plans and builds images, the worker publishes to every registry that Packboat supports, and the programs reach each other by container name inside the server. A new installation can use Packboat instead of Nuplane in registry paths, Azure access rules and Pulumi state. Existing installations keep their names. [Decision 0023](decisions/0023-one-server.md)
 
@@ -28,7 +28,18 @@ The `packboat` command installs it: `install`, `status`, `user add`, `user reset
 
 A workflow installs Packboat with the real command for every pull request, signs in with an authenticator app, builds an image, adds a person, moves to another name, deletes the installation and restores it from the backup. It also undoes an update that fails and finishes one that was interrupted.
 
-Releases are [on GitHub](https://github.com/valence-works/packboat/releases), and their images are public. The proof on real servers started on 26 December 2026 with release 0.1.0 on a new Azure VM, by following the page. Installing took 2.5 minutes, including the first backup to Azure Blob Storage. Signing in, the certificate, the connection to Azure, a new registry, a new environment and publishing an image worked. Saving an application didn't: outside a development machine no registry was allowed as the source of an image, so every image was refused. The registries of a workspace are now allowed by themselves, and one server also allows Docker Hub. Not proven yet: deploying from such a server, and restoring it on another one.
+Releases are [on GitHub](https://github.com/valence-works/packboat/releases), and their images are public. On 26 December 2026 this was proven on new Azure VMs, by following the page:
+
+| Step | Result |
+| --- | --- |
+| Install 0.1.0 | 2.5 minutes, including the first backup to Azure Blob Storage. The certificate came from Let's Encrypt. |
+| Connect Azure, make a registry and an environment, build and publish an image | Worked. The registry took 1.5 minutes, the environment 4, the image 1.3. |
+| Update to 0.1.1 and to 0.1.2 | 78 and 76 seconds. The website was away for about 25 seconds, and everything was kept. |
+| Deploy the image to Azure | 73 seconds, after a fix. Release 0.1.0 refused every image, because outside a development machine no registry was allowed as a source. |
+| Delete the server, restore on another one with only the recovery sheet | The restore took about 140 seconds. Accounts, projects, history, the registry and the environment were the same. |
+| Deploy a new version from the restored server | 80 seconds. The application answered all 237 visits between the deletion and this version. |
+
+Not tried on a real server: S3 and SFTP storage from a real provider, Tailscale, and an update that fails. The workflow covers the last one.
 
 ## Third-party licenses in the published images
 
