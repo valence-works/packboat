@@ -30,7 +30,7 @@ A workflow installs Packboat with the real command for every pull request, signs
 
 ## Third-party licenses in the published images
 
-Each image now carries the licenses of the software in it. `/app/THIRD-PARTY-NOTICES.txt` covers the .NET and web packages, and `/usr/share/doc` covers Pulumi, its plugins, Docker and Buildx with the open source code inside them. A Microsoft library that may not be redistributed is no longer part of the programs. The .NET tests refuse a package with a license that nobody checked. The `packboat` command still needs its own notices.
+Each image now carries the licenses of the software in it. `/app/THIRD-PARTY-NOTICES.txt` covers the .NET and web packages, and `/usr/share/doc` covers Pulumi, its plugins, Docker and Buildx with the open source code inside them. A Microsoft library that may not be redistributed is no longer part of the programs. The .NET tests refuse a package with a license that nobody checked. `packboat licenses` shows those of the command.
 
 ## The application file
 

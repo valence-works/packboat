@@ -23,6 +23,9 @@ internal sealed class Backup(Installation installation)
     public string RecoverySheet => Place!.RecoverySheet(installation.Settings["PACKBOAT_BACKUP_KEY"]);
     public BackupStatus? Status => File.Exists(StatusFile) ? JsonSerializer.Deserialize<BackupStatus>(File.ReadAllText(StatusFile), JsonSerializerOptions.Web) : null;
 
+    /// <summary>Whether there is a recent backup. Someone who chose to have none got a warning, and is not reminded by a failing status.</summary>
+    public bool Works => Place is null || Status is { Late: false, Damaged: false };
+
     public static string FolderIn(string installation) => Path.Combine(installation, "backup");
 
     public static void CreateFolders(string installation)

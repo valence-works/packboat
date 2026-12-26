@@ -55,8 +55,17 @@ update.Add(goBack);
 update.Add(yes);
 update.SetAction((input, ct) => UpdateCommand.RunAsync(input.GetValue(goBack), input.GetValue(yes), ct));
 
+var licenses = new Command("licenses", "Show the licenses of the software in this command");
+licenses.SetAction(_ =>
+{
+    using var notices = typeof(CommandException).Assembly.GetManifestResourceStream("THIRD-PARTY-NOTICES.txt")
+        ?? throw new CommandException("This is a development build. Only the published command has the licenses.");
+    using var reader = new StreamReader(notices);
+    Console.Write(reader.ReadToEnd());
+});
+
 var root = new RootCommand("Installs and maintains Packboat on one server. Applications are managed in Packboat itself.")
-    { install, new Command("azure", "Manage the access to Azure") { connect }, status, new Command("user", "Manage who can sign in") { add, reset }, move, backup, restore, update };
+    { install, new Command("azure", "Manage the access to Azure") { connect }, status, new Command("user", "Manage who can sign in") { add, reset }, move, backup, restore, update, licenses };
 // A terminal that closes stops the command like Ctrl+C does. Stopping takes a moment, because what was off has to be on again.
 using var closed = new CancellationTokenSource();
 using var hangup = PosixSignalRegistration.Create(PosixSignal.SIGHUP, signal =>
