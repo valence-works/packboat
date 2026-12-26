@@ -139,7 +139,7 @@ internal static partial class CloudEndpoints
             Target(connection.OrganizationId, input.EnvironmentId), input, http, clock, ct);
 
     // Environment IDs are only unique within an organization.
-    private static string Target(Guid org, Guid environment) => $"{org:N}/{AzureEnvironment.TargetId(environment)}";
+    internal static string Target(Guid org, Guid environment) => $"{org:N}/{AzureEnvironment.TargetId(environment)}";
 
     // Derived from the name, so trying again after a failure continues with what Azure already created.
     // An environment that was renamed keeps its ID. Skip it when someone reuses the old name.

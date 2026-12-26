@@ -1,0 +1,232 @@
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.EntityFrameworkCore;
+using Nuplane.Portal.Persistence;
+using Packboat.Client;
+using Packboat.Tests.Support;
+
+namespace Packboat.Tests.Api;
+
+/// <summary>The worker doesn't run here, so a test says itself how a change ends.</summary>
+public sealed class DeployingTests(PortalHost portal) : ApiTests(portal)
+{
+    private const string Demo = "/api/v1/applications/shop/environments/demo";
+    private const string Shop = """
+        packboat: 1
+        name: Shop
+        services:
+          web:
+            image: acme/web:1
+            port: 80
+            path: /
+            settings:
+              Color: blue
+            secrets: [ApiKey]
+          jobs:
+            image: acme/jobs:1
+        """;
+
+    [Fact]
+    public async Task A_check_shows_what_a_deployment_would_do_and_changes_nothing()
+    {
+        using var http = await PipelineAsync();
+        await SaveAsync(http, Shop);
+        var first = await CheckAsync(http, new());
+        Assert.Equal((1, null, "web"), (first.Version, first.CurrentVersion, first.PublicService));
+        Assert.Matches(@"^https://shop-web-[0-9a-f]{6}\.calm-sea\.example/$", first.Address);
+        Assert.Equal(["web"], first.PublicServices);
+        Assert.Equal([new("web", "ApiKey", false)], first.Secrets);
+        Assert.All(first.Services, service => Assert.True(service.New));
+        Assert.Contains($"docker.io/acme/web@{Portal.Images.Digest("acme/web", "1")}", first.Services.Select(service => service.Image));
+        Assert.Equal((null, null), await CheckAsync(http, new(Private: true)) is var hidden ? (hidden.PublicService, hidden.Address) : default);
+        Assert.Equal("[]", await http.GetStringAsync(Demo + "/changes", Stop));
+
+        await FinishAsync(await DeployAsync(http, new(Secrets: Key("one"))));
+        await SaveAsync(http, Shop.Replace("blue", "red")[..Shop.IndexOf("  jobs:", StringComparison.Ordinal)]);
+        var second = await CheckAsync(http, new());
+        Assert.Equal((2, 1), (second.Version, second.CurrentVersion));
+        Assert.Equal(["settings"], Assert.Single(second.Services).Changes);
+        Assert.Equal(["jobs"], second.Stops);
+        Assert.Equal([new("web", "ApiKey", true)], second.Secrets);
+    }
+
+    [Fact]
+    public async Task A_program_can_deploy_and_follow_that_and_go_back()
+    {
+        using var http = await PipelineAsync();
+        await SaveAsync(http, Shop);
+        await RefusedAsync(await http.GetAsync(Demo, Stop), HttpStatusCode.NotFound, "not-deployed");
+
+        var answer = await http.PostAsJsonAsync(Demo + "/deploy", new DeployApplication(Secrets: Key("one")), Stop);
+        Assert.Equal(HttpStatusCode.Accepted, answer.StatusCode);
+        var change = (await answer.Content.ReadFromJsonAsync<DeploymentChange>(Stop))!;
+        Assert.Equal((ChangeKind.Deploy, 1, ChangeStatus.Running, "pipeline (key)"), (change.Kind, change.Version, change.Status, change.RequestedBy));
+        var address = answer.Headers.Location!.ToString();
+        Assert.Equal($"{Demo}/changes/{change.Id}", address);
+        // One change at a time, whatever it is.
+        foreach (var next in new[] { "check", "deploy", "rollback", "remove" }) await RefusedAsync(await SendAsync(http, "POST", $"{Demo}/{next}"), HttpStatusCode.Conflict, "busy");
+
+        await FinishAsync(change, new([new("web", AzureServiceState.Serving), new("jobs", AzureServiceState.Healthy, "1 of 1 copies is ready.")], "https://shop.example/"));
+        var done = (await http.GetFromJsonAsync<DeploymentChange>(address, Stop))!;
+        Assert.Equal(ChangeStatus.Succeeded, done.Status);
+        Assert.Equal([new("web", ServiceState.Serving, null), new("jobs", ServiceState.Healthy, "1 of 1 copies is ready.")], done.Services);
+
+        await SaveAsync(http, Shop.Replace("blue", "red"));
+        // The value of the secret is known by now, and the older version can also be chosen.
+        await FinishAsync(await DeployAsync(http, new(Version: 2)));
+        await RefusedAsync(await http.PostAsJsonAsync(Demo + "/rollback", new RollBackApplication(From: 1), Stop), HttpStatusCode.Conflict, "changed");
+        var back = await ChangeAsync(http, "rollback", new RollBackApplication(From: 2));
+        Assert.Equal((ChangeKind.Rollback, 1), (back.Kind, back.Version));
+        await FinishAsync(back);
+        await RefusedAsync(await http.PostAsJsonAsync(Demo + "/rollback", new RollBackApplication(From: 2), Stop), HttpStatusCode.Conflict, "changed");
+        Assert.Equal((1, 2), await http.GetFromJsonAsync<Deployment>(Demo, Stop) is { } runs ? (runs.Version, runs.PreviousVersion) : default);
+
+        var gone = await ChangeAsync(http, "remove", null);
+        Assert.Equal((ChangeKind.Remove, null), (gone.Kind, gone.Version));
+        await FinishAsync(gone);
+        await RefusedAsync(await http.GetAsync(Demo, Stop), HttpStatusCode.NotFound, "not-deployed");
+        await RefusedAsync(await SendAsync(http, "POST", Demo + "/remove"), HttpStatusCode.Conflict, "not-deployed");
+        Assert.Equal([ChangeKind.Remove, ChangeKind.Rollback, ChangeKind.Deploy, ChangeKind.Deploy], (await http.GetFromJsonAsync<DeploymentChange[]>(Demo + "/changes", Stop))!.Select(row => row.Kind));
+        await RefusedAsync(await http.GetAsync($"{Demo}/changes/{Guid.NewGuid()}", Stop), HttpStatusCode.NotFound, "unknown-change");
+    }
+
+    [Fact]
+    public async Task A_secret_goes_to_the_Key_Vault_and_never_comes_out()
+    {
+        using var http = await PipelineAsync();
+        await SaveAsync(http, Shop);
+        async Task WrongAsync(string code, Dictionary<string, Dictionary<string, string>>? secrets, HttpStatusCode status = HttpStatusCode.BadRequest) =>
+            await RefusedAsync(await http.PostAsJsonAsync(Demo + "/deploy", new DeployApplication(Secrets: secrets), Stop), status, code);
+        await WrongAsync("missing-secret", null);
+        await WrongAsync("missing-secret", new() { ["web"] = null! });
+        await WrongAsync("invalid-secret", Key(""));
+        await WrongAsync("invalid-secret", Key(null!));
+        await WrongAsync("unknown-secret", new() { ["web"] = new() { ["ApiKey"] = "one", ["Other"] = "two" } });
+        await WrongAsync("cannot-store-secret", Key("refused"), HttpStatusCode.Conflict);
+
+        var value = $"value-{Guid.NewGuid()}";
+        await FinishAsync(await DeployAsync(http, new(Secrets: Key(value))));
+        var stored = Assert.Single(Portal.Vault.Values, row => row.Value == value).Key;
+        var input = await InDatabaseAsync(db => db.CloudOperations.Where(row => row.OrganizationId == Acme.Id && row.Kind == CloudOperationKind.Application).Select(row => row.Input).SingleAsync(Stop));
+        Assert.Contains(stored, input);
+        Assert.DoesNotContain(value, input);
+        foreach (var page in new[] { Demo, Demo + "/changes", "/api/v1/applications/shop" })
+        {
+            var text = await http.GetStringAsync(page, Stop);
+            Assert.DoesNotContain(value, text);
+            Assert.DoesNotContain(stored, text);
+        }
+    }
+
+    [Fact]
+    public async Task A_change_that_somebody_made_in_Azure_is_only_replaced_on_request()
+    {
+        using var http = await PipelineAsync();
+        await SaveAsync(http, Shop);
+        await FinishAsync(await DeployAsync(http, new(Secrets: Key("one"))));
+        await FinishAsync(await DeployAsync(http, new()), new([], Changed: ["web"]), "Somebody changed web in Azure.");
+        Assert.Equal(["web"], (await http.GetFromJsonAsync<Deployment>(Demo, Stop))!.LastChange.ChangedOutside);
+        Assert.Equal(["web"], (await CheckAsync(http, new())).ChangedOutside);
+
+        async Task<bool> ReplacesAsync(DeploymentChange change)
+        {
+            var input = await InDatabaseAsync(db => db.CloudOperations.Where(row => row.Id == change.Id).Select(row => row.Input).SingleAsync(Stop));
+            await FinishAsync(change);
+            return PortalJson.Decode<AzureApplicationInput>(input).Replace;
+        }
+        Assert.False(await ReplacesAsync(await DeployAsync(http, new())));
+        Assert.True(await ReplacesAsync(await DeployAsync(http, new(Replace: true))));
+        Assert.True(await ReplacesAsync(await ChangeAsync(http, "rollback", new RollBackApplication(Replace: true))));
+        Assert.True(await ReplacesAsync(await ChangeAsync(http, "remove", new RemoveApplication(Replace: true))));
+    }
+
+    [Fact]
+    public async Task What_cannot_be_deployed_is_refused_with_a_reason()
+    {
+        using var http = await PipelineAsync();
+        await SaveAsync(http, Shop);
+        async Task WrongAsync(string code, DeployApplication input, HttpStatusCode status = HttpStatusCode.BadRequest)
+        {
+            foreach (var address in new[] { "check", "deploy" }) await RefusedAsync(await http.PostAsJsonAsync($"{Demo}/{address}", input, Stop), status, code);
+        }
+        await WrongAsync("unknown-version", new(Version: 2), HttpStatusCode.NotFound);
+        await WrongAsync("invalid-public-service", new(PublicService: "jobs"));
+        await WrongAsync("invalid-public-service", new(PublicService: "web", Private: true));
+        await RefusedAsync(await SendAsync(http, "POST", Demo + "/rollback"), HttpStatusCode.Conflict, "not-deployed");
+        await SaveAsync(http, Shop.Replace("Color: blue", "Color:"));
+        await WrongAsync("missing-setting", new());
+
+        await EnvironmentAsync("Old place", connected: false);
+        await RefusedAsync(await SendAsync(http, "POST", Demo.Replace("demo", "old-place") + "/deploy"), HttpStatusCode.Conflict, "not-connected");
+    }
+
+    [Fact]
+    public async Task What_a_failed_first_deployment_left_behind_can_be_removed()
+    {
+        using var http = await PipelineAsync();
+        await SaveAsync(http, Shop);
+        await FinishAsync(await DeployAsync(http, new(Secrets: Key("one"))), error: "web didn't start.");
+        var runs = (await http.GetFromJsonAsync<Deployment>(Demo, Stop))!;
+        Assert.Equal((null, ChangeStatus.Failed, "web didn't start."), (runs.Version, runs.LastChange.Status, runs.LastChange.Error));
+        await RefusedAsync(await SendAsync(http, "POST", Demo + "/rollback"), HttpStatusCode.Conflict, "not-deployed");
+        await FinishAsync(await ChangeAsync(http, "remove", new RemoveApplication()));
+        await RefusedAsync(await http.GetAsync(Demo, Stop), HttpStatusCode.NotFound, "not-deployed");
+    }
+
+    [Fact]
+    public async Task A_key_only_deploys_where_it_may()
+    {
+        using var http = await PipelineAsync();
+        await SaveAsync(http, Shop);
+        await EnvironmentAsync("Production");
+        using var limited = await KeyAsync("limited", [Permission.ApplicationsRead, Permission.ApplicationsDeploy], environments: ["demo"]);
+        using var reader = await KeyAsync("reader", [Permission.ApplicationsRead]);
+        var production = Demo.Replace("demo", "production");
+        foreach (var address in new[] { "check", "deploy", "rollback", "remove" })
+        {
+            await RefusedAsync(await SendAsync(limited, "POST", $"{production}/{address}"), HttpStatusCode.NotFound, "unknown-environment");
+            await RefusedAsync(await SendAsync(reader, "POST", $"{Demo}/{address}"), HttpStatusCode.Forbidden, "missing-permission");
+        }
+        await RefusedAsync(await limited.GetAsync(production + "/changes", Stop), HttpStatusCode.NotFound, "unknown-environment");
+        Assert.Equal(ChangeStatus.Running, (await DeployAsync(limited, new(Secrets: Key("one")))).Status);
+
+        // The number of a change opens nothing under another address.
+        var change = Assert.Single((await http.GetFromJsonAsync<DeploymentChange[]>(Demo + "/changes", Stop))!);
+        await RefusedAsync(await http.GetAsync($"{production}/changes/{change.Id}", Stop), HttpStatusCode.NotFound, "unknown-change");
+    }
+
+    private async Task<HttpClient> PipelineAsync()
+    {
+        await EnvironmentAsync("Demo");
+        return await KeyAsync("pipeline", [Permission.ApplicationsRead, Permission.ApplicationsEdit, Permission.ApplicationsDeploy]);
+    }
+
+    private static Dictionary<string, Dictionary<string, string>> Key(string value) => new() { ["web"] = new() { ["ApiKey"] = value } };
+
+    private static async Task SaveAsync(HttpClient http, string file) => (await http.PostAsJsonAsync("/api/v1/applications", new SaveApplication(file), Stop)).EnsureSuccessStatusCode();
+
+    private static async Task<PlannedDeployment> CheckAsync(HttpClient http, DeployApplication input)
+    {
+        var answer = await http.PostAsJsonAsync(Demo + "/check", input, Stop);
+        Assert.True(answer.IsSuccessStatusCode, await answer.Content.ReadAsStringAsync(Stop));
+        return (await answer.Content.ReadFromJsonAsync<PlannedDeployment>(Stop))!;
+    }
+
+    private static Task<DeploymentChange> DeployAsync(HttpClient http, DeployApplication input) => ChangeAsync(http, "deploy", input);
+
+    /// <param name="input">Null sends no body at all.</param>
+    private static async Task<DeploymentChange> ChangeAsync(HttpClient http, string what, object? input)
+    {
+        var answer = await http.PostAsync($"{Demo}/{what}", input is null ? null : JsonContent.Create(input), Stop);
+        Assert.True(answer.StatusCode == HttpStatusCode.Accepted, await answer.Content.ReadAsStringAsync(Stop));
+        return (await answer.Content.ReadFromJsonAsync<DeploymentChange>(Stop))!;
+    }
+
+    private Task FinishAsync(DeploymentChange change, AzureApplicationProgress? progress = null, string? error = null) => InDatabaseAsync(async db =>
+    {
+        var row = await db.CloudOperations.SingleAsync(row => row.Id == change.Id, Stop);
+        (row.Status, row.ActiveTarget, row.CompletedUtc) = (error is null ? CloudOperationStatus.Succeeded : CloudOperationStatus.Failed, null, DateTime.UtcNow);
+        (row.Error, row.Result) = (error, PortalJson.Encode(progress ?? new([])));
+        return await db.SaveChangesAsync(Stop);
+    });
+}

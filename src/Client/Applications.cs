@@ -42,6 +42,7 @@ public sealed record Deployment(string Environment, int? Version, int? PreviousV
 public sealed record DeployedService(string Name, string Image, int Copies, Health? Health, string? Problem);
 
 /// <summary>A change of what runs in an environment.</summary>
+/// <param name="Id">Follow the change with this.</param>
 /// <param name="Kind">What was asked for.</param>
 /// <param name="Version">The version it brings. Empty for a removal.</param>
 /// <param name="Status">How far it is.</param>
@@ -49,9 +50,16 @@ public sealed record DeployedService(string Name, string Image, int Copies, Heal
 /// <param name="RequestedAt">When it was asked for.</param>
 /// <param name="CompletedAt">When it ended, also when it failed.</param>
 /// <param name="Error">Why it failed.</param>
-/// <param name="ChangedOutside">Services that somebody changed in Azure, outside Packboat. The change then stopped before it did anything.</param>
-public sealed record DeploymentChange(ChangeKind Kind, int? Version, ChangeStatus Status, string RequestedBy, DateTimeOffset RequestedAt, DateTimeOffset? CompletedAt,
-    string? Error, string[] ChangedOutside);
+/// <param name="ChangedOutside">Services that somebody changed in Azure, outside Packboat. The change then stopped before it did anything. Ask again with Replace to overwrite them.</param>
+/// <param name="Services">How far each service is. Empty until the change starts.</param>
+public sealed record DeploymentChange(Guid Id, ChangeKind Kind, int? Version, ChangeStatus Status, string RequestedBy, DateTimeOffset RequestedAt, DateTimeOffset? CompletedAt,
+    string? Error, string[] ChangedOutside, ServiceProgress[] Services);
+
+/// <summary>How far a change is with one service.</summary>
+/// <param name="Name">The name in the application file.</param>
+/// <param name="State">What happens with it.</param>
+/// <param name="Detail">What Azure says about it, if it says something.</param>
+public sealed record ServiceProgress(string Name, ServiceState State, string? Detail);
 
 /// <summary>What a change does.</summary>
 [JsonConverter(typeof(JsonText<ChangeKind>))]
@@ -78,6 +86,26 @@ public enum ChangeStatus
     /// <summary>It is done.</summary>
     Succeeded,
     /// <summary>It stopped before it was done.</summary>
+    Failed
+}
+
+/// <summary>What a change does with a service.</summary>
+[JsonConverter(typeof(JsonText<ServiceState>))]
+public enum ServiceState
+{
+    /// <summary>Something that this version of the client doesn't know yet.</summary>
+    Unknown,
+    /// <summary>Its turn comes later.</summary>
+    Waiting,
+    /// <summary>The new version starts.</summary>
+    Starting,
+    /// <summary>The new version works, but the old one still gets the visitors.</summary>
+    Healthy,
+    /// <summary>The new version gets the visitors.</summary>
+    Serving,
+    /// <summary>It was taken away.</summary>
+    Stopped,
+    /// <summary>It didn't start.</summary>
     Failed
 }
 
@@ -124,3 +152,48 @@ public sealed record SaveEnvironmentSettings(string File, int? BasedOn = null);
 /// <param name="Version">The newest version, which is what you sent.</param>
 /// <param name="Changed">False when the newest version already was the same.</param>
 public sealed record SavedSettings(int Version, bool Changed);
+
+/// <summary>A version to bring to an environment. Checking it takes the same.</summary>
+/// <param name="Version">The saved version. Without one, it is the newest.</param>
+/// <param name="PublicService">The service that gets the public address. Without one, the address stays where it is. For a first deployment, Packboat then takes the only HTTP service that no other service calls.</param>
+/// <param name="Private">Gives no service a public address.</param>
+/// <param name="Secrets">Values by service and then by name. They go to the Key Vault of the environment, and nothing shows them again. A secret that already has a value there can be left out.</param>
+/// <param name="Replace">Overwrites what somebody changed in Azure, outside Packboat.</param>
+public sealed record DeployApplication(int? Version = null, string? PublicService = null, bool Private = false,
+    Dictionary<string, Dictionary<string, string>>? Secrets = null, bool Replace = false);
+
+/// <summary>Goes back to the version before.</summary>
+/// <param name="From">The version that you want to leave. Packboat then refuses when another one runs, so sending it twice is safe. Without it, a second rollback goes forward again.</param>
+/// <param name="Replace">Overwrites what somebody changed in Azure, outside Packboat.</param>
+public sealed record RollBackApplication(int? From = null, bool Replace = false);
+
+/// <summary>Takes an application away from an environment. Its saved versions stay, and so do its database and its kept folders.</summary>
+/// <param name="Replace">Goes on when somebody changed the application in Azure, outside Packboat.</param>
+public sealed record RemoveApplication(bool Replace = false);
+
+/// <summary>What a deployment would do.</summary>
+/// <param name="Version">The version that it brings.</param>
+/// <param name="CurrentVersion">The version that runs now, if one does.</param>
+/// <param name="PublicService">The service with the public address, if there is one.</param>
+/// <param name="PublicServices">The services that could have the public address.</param>
+/// <param name="Address">The public address, if there is one.</param>
+/// <param name="Services">The services that run afterwards.</param>
+/// <param name="Stops">The services that run now and won't afterwards.</param>
+/// <param name="Secrets">The secrets that this version needs.</param>
+/// <param name="ChangedOutside">Services that somebody changed in Azure, as far as the last change noticed. Deploying needs Replace to overwrite them.</param>
+public sealed record PlannedDeployment(int Version, int? CurrentVersion, string? PublicService, string[] PublicServices, string? Address, PlannedService[] Services,
+    string[] Stops, NeededSecret[] Secrets, string[] ChangedOutside);
+
+/// <summary>A service that a deployment would bring.</summary>
+/// <param name="Name">The name in the application file.</param>
+/// <param name="Image">The exact image, with its digest.</param>
+/// <param name="Copies">How many copies would run.</param>
+/// <param name="New">Whether it doesn't run yet.</param>
+/// <param name="Changes">What would be different, in words, such as image or settings. Empty for a new service.</param>
+public sealed record PlannedService(string Name, string Image, int Copies, bool New, string[] Changes);
+
+/// <summary>A secret that a version needs.</summary>
+/// <param name="Service">The service that gets it.</param>
+/// <param name="Name">The name of the setting.</param>
+/// <param name="Saved">Whether the environment already has a value. If not, send one with the deployment.</param>
+public sealed record NeededSecret(string Service, string Name, bool Saved);

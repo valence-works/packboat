@@ -54,6 +54,7 @@ internal static class PublicApi
         api.MapKeys();
         api.MapReading();
         api.MapDefining();
+        api.MapDeploying();
     }
 
     /// <summary>The key that sent this request.</summary>

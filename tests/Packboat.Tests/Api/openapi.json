@@ -782,6 +782,638 @@
           }
         }
       }
+    },
+    "/api/v1/applications/{application}/environments/{environment}": {
+      "get": {
+        "tags": [
+          "Deployments"
+        ],
+        "summary": "Shows what runs of an application in an environment",
+        "parameters": [
+          {
+            "name": "application",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Deployment"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/applications/{application}/environments/{environment}/changes": {
+      "get": {
+        "tags": [
+          "Deployments"
+        ],
+        "summary": "Lists the last 100 deployments, rollbacks and removals, newest first",
+        "parameters": [
+          {
+            "name": "application",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DeploymentChange"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/applications/{application}/environments/{environment}/changes/{change}": {
+      "get": {
+        "tags": [
+          "Deployments"
+        ],
+        "summary": "Shows how far a change is",
+        "parameters": [
+          {
+            "name": "application",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "change",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentChange"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/applications/{application}/environments/{environment}/check": {
+      "post": {
+        "tags": [
+          "Deployments"
+        ],
+        "summary": "Shows what a deployment would do, and changes nothing",
+        "parameters": [
+          {
+            "name": "application",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DeployApplication"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlannedDeployment"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/applications/{application}/environments/{environment}/deploy": {
+      "post": {
+        "tags": [
+          "Deployments"
+        ],
+        "summary": "Brings a version to an environment",
+        "parameters": [
+          {
+            "name": "application",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DeployApplication"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentChange"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/applications/{application}/environments/{environment}/rollback": {
+      "post": {
+        "tags": [
+          "Deployments"
+        ],
+        "summary": "Goes back to the version before",
+        "parameters": [
+          {
+            "name": "application",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RollBackApplication"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentChange"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/applications/{application}/environments/{environment}/remove": {
+      "post": {
+        "tags": [
+          "Deployments"
+        ],
+        "summary": "Takes an application away from an environment",
+        "parameters": [
+          {
+            "name": "application",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RemoveApplication"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentChange"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -905,6 +1537,50 @@
         },
         "description": "A key that was just made."
       },
+      "DeployApplication": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The saved version. Without one, it is the newest.",
+            "format": "int32"
+          },
+          "publicService": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The service that gets the public address. Without one, the address stays where it is. For a first deployment, Packboat then takes the only HTTP service that no other service calls."
+          },
+          "private": {
+            "type": "boolean",
+            "description": "Gives no service a public address.",
+            "default": false
+          },
+          "secrets": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "description": "Values by service and then by name. They go to the Key Vault of the environment, and nothing shows them again. A secret that already has a value there can be left out."
+          },
+          "replace": {
+            "type": "boolean",
+            "description": "Overwrites what somebody changed in Azure, outside Packboat.",
+            "default": false
+          }
+        },
+        "description": "A version to bring to an environment. Checking it takes the same."
+      },
       "DeployedService": {
         "required": [
           "name",
@@ -1015,6 +1691,7 @@
       },
       "DeploymentChange": {
         "required": [
+          "id",
           "kind",
           "version",
           "status",
@@ -1022,10 +1699,16 @@
           "requestedAt",
           "completedAt",
           "error",
-          "changedOutside"
+          "changedOutside",
+          "services"
         ],
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string",
+            "description": "Follow the change with this.",
+            "format": "uuid"
+          },
           "kind": {
             "description": "What was asked for.",
             "$ref": "#/components/schemas/ChangeKind"
@@ -1071,7 +1754,14 @@
             "items": {
               "type": "string"
             },
-            "description": "Services that somebody changed in Azure, outside Packboat. The change then stopped before it did anything."
+            "description": "Services that somebody changed in Azure, outside Packboat. The change then stopped before it did anything. Ask again with Replace to overwrite them."
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServiceProgress"
+            },
+            "description": "How far each service is. Empty until the change starts."
           }
         },
         "description": "A change of what runs in an environment."
@@ -1222,6 +1912,29 @@
         },
         "description": "The sender of a request, as Packboat sees it."
       },
+      "NeededSecret": {
+        "required": [
+          "service",
+          "name",
+          "saved"
+        ],
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string",
+            "description": "The service that gets it."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name of the setting."
+          },
+          "saved": {
+            "type": "boolean",
+            "description": "Whether the environment already has a value. If not, send one with the deployment."
+          }
+        },
+        "description": "A secret that a version needs."
+      },
       "NewKey": {
         "required": [
           "name",
@@ -1289,6 +2002,122 @@
         },
         "description": "An organization."
       },
+      "PlannedDeployment": {
+        "required": [
+          "version",
+          "currentVersion",
+          "publicService",
+          "publicServices",
+          "address",
+          "services",
+          "stops",
+          "secrets",
+          "changedOutside"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "description": "The version that it brings.",
+            "format": "int32"
+          },
+          "currentVersion": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The version that runs now, if one does.",
+            "format": "int32"
+          },
+          "publicService": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The service with the public address, if there is one."
+          },
+          "publicServices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The services that could have the public address."
+          },
+          "address": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The public address, if there is one."
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlannedService"
+            },
+            "description": "The services that run afterwards."
+          },
+          "stops": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The services that run now and won't afterwards."
+          },
+          "secrets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NeededSecret"
+            },
+            "description": "The secrets that this version needs."
+          },
+          "changedOutside": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Services that somebody changed in Azure, as far as the last change noticed. Deploying needs Replace to overwrite them."
+          }
+        },
+        "description": "What a deployment would do."
+      },
+      "PlannedService": {
+        "required": [
+          "name",
+          "image",
+          "copies",
+          "new",
+          "changes"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The name in the application file."
+          },
+          "image": {
+            "type": "string",
+            "description": "The exact image, with its digest."
+          },
+          "copies": {
+            "type": "integer",
+            "description": "How many copies would run.",
+            "format": "int32"
+          },
+          "new": {
+            "type": "boolean",
+            "description": "Whether it doesn't run yet."
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What would be different, in words, such as image or settings. Empty for a new service."
+          }
+        },
+        "description": "A service that a deployment would bring."
+      },
       "Problem": {
         "required": [
           "title",
@@ -1352,6 +2181,36 @@
           }
         },
         "description": "Turns NuGet packages into an image."
+      },
+      "RemoveApplication": {
+        "type": "object",
+        "properties": {
+          "replace": {
+            "type": "boolean",
+            "description": "Goes on when somebody changed the application in Azure, outside Packboat.",
+            "default": false
+          }
+        },
+        "description": "Takes an application away from an environment. Its saved versions stay, and so do its database and its kept folders."
+      },
+      "RollBackApplication": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The version that you want to leave. Packboat then refuses when another one runs, so sending it twice is safe. Without it, a second rollback goes forward again.",
+            "format": "int32"
+          },
+          "replace": {
+            "type": "boolean",
+            "description": "Overwrites what somebody changed in Azure, outside Packboat.",
+            "default": false
+          }
+        },
+        "description": "Goes back to the version before."
       },
       "SaveApplication": {
         "required": [
@@ -1449,6 +2308,36 @@
           }
         },
         "description": "What an environment should fill in from now on. It takes effect with the next deployment."
+      },
+      "ServiceProgress": {
+        "required": [
+          "name",
+          "state",
+          "detail"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The name in the application file."
+          },
+          "state": {
+            "description": "What happens with it.",
+            "$ref": "#/components/schemas/ServiceState"
+          },
+          "detail": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "What Azure says about it, if it says something."
+          }
+        },
+        "description": "How far a change is with one service."
+      },
+      "ServiceState": {
+        "type": "string",
+        "description": "One of unknown, waiting, starting, healthy, serving, stopped, failed. A newer version can add words."
       }
     },
     "securitySchemes": {
@@ -1476,6 +2365,9 @@
     },
     {
       "name": "Applications"
+    },
+    {
+      "name": "Deployments"
     }
   ]
 }

@@ -34,8 +34,55 @@ curl https://packboat.example.com/api/v1/me --header "Authorization: Bearer pack
 | `/applications/webshop/versions/3` | One version as an [application file](application-file.md) | `applications:edit` |
 | `/environments` | The environments in Azure | `infrastructure:read` |
 | `/projects` | The projects, with the newest published image of each | `projects:read` |
+| `/applications/webshop/environments/demo` | What runs in Demo, how it runs, and the last change | `applications:read` |
+| `/applications/webshop/environments/demo/changes` | The last 100 deployments, rollbacks and removals | `applications:read` |
 
 **Applications, projects and environments have a short name**, such as `webshop`. Packboat makes it from the title, the first time that a program asks. It is unique in the organization, and stays the same when somebody changes the title. A second "Webshop" becomes `webshop-2`.
+
+## Save an application
+
+Send the complete [application file](application-file.md) to `/applications`, in YAML or in JSON. This takes `applications:edit`.
+
+```sh
+jq --null-input --rawfile file webshop.yaml '{ file: $file }' |
+  curl https://packboat.example.com/api/v1/applications --header "Authorization: Bearer $KEY" --json @-
+```
+
+```json
+{ "name": "webshop", "title": "Webshop", "version": 3, "changed": true }
+```
+
+- **The first time makes the application, and later ones add a version.** When nothing changed, `changed` is `false` and there is no new version. So a pipeline can always send the file.
+- **The short name comes from the title.** Send `name` as well to choose it yourself, or to change the title of an application.
+- **Send `basedOn` with the version that you edited**, and Packboat refuses with `newer-version` when somebody saved another one in the meantime. Without it, yours becomes the newest.
+
+What an environment fills in itself, such as values and copies, is at `/applications/webshop/environments/demo/settings`. Read it with `GET` and replace it with `PUT`. Both take `settings:edit`. It takes effect with the next deployment.
+
+## Deploy an application
+
+These four are under `/applications/webshop/environments/demo` and take `applications:deploy`. Send them with `POST`. Every field is optional.
+
+| Address | What it does | Fields |
+| --- | --- | --- |
+| `/check` | Shows what a deployment would do, and changes nothing | The same as `/deploy` |
+| `/deploy` | Brings a version to the environment | `version`, `publicService`, `private`, `secrets`, `replace` |
+| `/rollback` | Goes back to the version before | `from`, `replace` |
+| `/remove` | Takes the application away. Its versions, secrets and files stay. | `replace` |
+
+```sh
+curl https://packboat.example.com/api/v1/applications/webshop/environments/demo/deploy \
+  --header "Authorization: Bearer $KEY" --json '{ "version": 3, "secrets": { "api": { "ApiKey": "..." } } }'
+```
+
+**A change takes minutes, so the answer comes before it is done.** It is `202` with the change, and `Location` has its address. Ask that address every few seconds until `status` is no longer `running`. If it is `failed`, `error` says why, and the old version keeps serving.
+
+- **Without `version`, you deploy the newest.**
+- **A secret goes to the Key Vault of the environment and never comes out.** Send it the first time, or when it changes. `/check` shows which ones still need a value.
+- **The public address stays where it is.** The first time, Packboat gives it to the only HTTP service that no other service calls. If there are more, the application gets none until you send `publicService`.
+- **Send `from` with a rollback, and sending it twice is safe.** Without it, a second rollback goes forward again.
+- **One change at a time.** Until it is done, others are refused with `busy`.
+- **Packboat doesn't overwrite what somebody changed in Azure.** The change then fails, and `changedOutside` names the services. Send `replace` to overwrite them.
+- **The history shows the name of the key** with `(key)` after it.
 
 ## Limit a key
 
