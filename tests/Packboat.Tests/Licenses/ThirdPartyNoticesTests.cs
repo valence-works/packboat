@@ -8,7 +8,7 @@ public sealed class ThirdPartyNoticesTests : IDisposable
 
     public void Dispose() => Directory.Delete(folder, true);
 
-    // These two fail when a pull request adds a package whose license nobody checked.
+    // These fail when a pull request adds a package whose license nobody checked.
     [Theory]
     [InlineData("Nuplane.Portal", "CShells.AspNetCore")]
     [InlineData("Nuplane.Portal.Worker", "Pulumi.Automation")]
@@ -20,6 +20,10 @@ public sealed class ThirdPartyNoticesTests : IDisposable
         Assert.Contains(packages, found => found.Name == package);
         Assert.Contains(packages, found => found.Name == "SourceGear.sqlite3");
     }
+
+    [Fact]
+    public void Packboat_may_publish_every_package_in_the_command() =>
+        Assert.Contains(NuGetPackages.Read(Path.Combine(AppContext.BaseDirectory, "packboat.deps.json"), NuGetPackages.DefaultFolder), package => package.Name == "System.CommandLine");
 
     [Fact]
     public void Packboat_may_publish_every_package_in_the_web_app() =>

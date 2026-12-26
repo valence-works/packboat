@@ -24,7 +24,8 @@ internal static class StatusCommand
         });
         foreach (var service in services)
             Console.WriteLine($"  {service.Name,-18} {(service.Works ? "running" : service.Health is "" ? service.State : service.Health)}");
-        var backup = new Backup(installation).Status;
+        var backups = new Backup(installation);
+        var backup = backups.Status;
         Console.WriteLine($"  {"last backup",-18} {(backup?.LastUtc is { } last ? $"{last:yyyy-MM-dd HH:mm} UTC at {backup.Place}" : "never")}{(backup?.Late ?? true ? ". Run: sudo packboat backup" : "")}");
         if (backup?.Damaged == true) Console.WriteLine($"  {"",-18} The check of the backups failed. To see why, run: sudo packboat backup");
         foreach (var (group, trouble) in await azure)
@@ -36,7 +37,7 @@ internal static class StatusCommand
             { } version when Newer(version, installation.Settings["PACKBOAT_VERSION"]) => $"  Packboat {version} is available: https://github.com/valence-works/packboat/releases",
             _ => "  This is the newest release."
         });
-        return problem is null && services.All(service => service.Works) && backup is not { Late: true } and not { Damaged: true } && (await azure).All(login => login.Problem is null);
+        return problem is null && services.All(service => service.Works) && backups.Works && (await azure).All(login => login.Problem is null);
     }
 
     internal static bool Newer(string available, string installed) => Machine.ParseVersion(available) > Machine.ParseVersion(installed);

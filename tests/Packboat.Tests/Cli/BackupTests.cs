@@ -22,10 +22,13 @@ public sealed class BackupTests
     [InlineData("/mnt/backups")]
     [InlineData("azure:shopbackups")]
     [InlineData("s3:bucket")]
+    [InlineData("s3:http://storage.example.com/packboat")]
+    [InlineData("s3:http://localhost.example.com/packboat")]
     [InlineData("sftp:nas.example.com")]
     [InlineData("sftp:-Fconfig@nas:/backups")]
     [InlineData("")]
-    public void Anything_else_is_not_a_place(string address) => Assert.Throws<CommandException>(() => BackupPlace.Ask(address, "user"));
+    public void Anything_else_is_not_a_place(string address) =>
+        Assert.Contains("is not a place for backups", Assert.Throws<CommandException>(() => BackupPlace.Ask(address, "user")).Message, StringComparison.Ordinal);
 
     [Fact]
     public void A_place_survives_a_round_trip_through_the_settings()
@@ -80,6 +83,29 @@ public sealed class BackupTests
             Assert.Null(new Backup(installation).Place);
             Assert.Equal(key, installation.Settings["PACKBOAT_BACKUP_KEY"]);
             Assert.DoesNotContain("key-secret", File.ReadAllText(Path.Combine(folder.FullName, Packboat.Cli.Installation.SettingsFile)), StringComparison.Ordinal);
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public void A_place_without_a_recent_backup_is_a_problem()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var installation = new Packboat.Cli.Installation(folder.FullName, new());
+            var backup = new Backup(installation);
+            Assert.True(backup.Works, "Someone who chose to have no backups already got a warning.");
+
+            new BackupPlace("s3:https://storage.example.com/packboat", "key-id", "key-secret").Save(installation.Settings);
+            Assert.False(backup.Works);
+
+            Backup.CreateFolders(folder.FullName);
+            foreach (var (status, works) in new[] { (new BackupStatus("", DateTime.UtcNow, null), true), (new("", DateTime.UtcNow.AddDays(-2), null), false), (new("", DateTime.UtcNow, null, Damaged: true), false) })
+            {
+                File.WriteAllText(Path.Combine(Backup.FolderIn(folder.FullName), "status", "status.json"), JsonSerializer.Serialize(status, JsonSerializerOptions.Web));
+                Assert.Equal(works, backup.Works);
+            }
         }
         finally { folder.Delete(recursive: true); }
     }

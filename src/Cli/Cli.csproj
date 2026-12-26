@@ -19,6 +19,8 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Packboat.Tests" />
     <EmbeddedResource Include="Files/*" LogicalName="%(Filename)%(Extension)" />
+    <!-- deploy/one-server/build.sh writes this file. -->
+    <EmbeddedResource Include="$(ThirdPartyNotices)" LogicalName="THIRD-PARTY-NOTICES.txt" Condition="'$(ThirdPartyNotices)' != ''" />
     <PackageReference Include="System.CommandLine" />
   </ItemGroup>
 </Project>
