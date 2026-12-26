@@ -171,6 +171,11 @@ public sealed class ReadingTests(PortalHost portal) : ApiTests(portal)
             await admin.PostAsJsonAsync("/api/v1/keys", new NewKey("key", [permission], null, projects, environments), Stop), HttpStatusCode.BadRequest, code);
 
         await RefusedKeyAsync("unknown-environment", Permission.ApplicationsDeploy, null, ["demo", "secret"]);
+        // Only a maker that may read the environments hears which ones exist.
+        using var keeper = await KeyAsync("keeper", [Permission.AccessManage, Permission.ApplicationsDeploy]);
+        async Task<string> TellsAsync(HttpClient maker) => (await (await maker.PostAsJsonAsync("/api/v1/keys",
+            new NewKey("key", [Permission.ApplicationsDeploy], null, null, ["other"]), Stop)).Content.ReadFromJsonAsync<Problem>(Stop))!.Detail;
+        Assert.Equal(("There is no environment other. These exist: demo.", "There is no environment other."), (await TellsAsync(admin), await TellsAsync(keeper)));
         await RefusedKeyAsync("unknown-project", Permission.ApplicationsDeploy, ["demo"], null);
         await RefusedKeyAsync("unknown-environment", Permission.ApplicationsDeploy, null, [null!]);
         await RefusedKeyAsync("invalid-limit", Permission.ApplicationsDeploy, null, []);
