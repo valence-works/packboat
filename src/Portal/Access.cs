@@ -18,8 +18,8 @@ internal static class Access
     public static TBuilder RequirePermission<TBuilder>(this TBuilder endpoints, params string[] permissions) where TBuilder : IEndpointConventionBuilder =>
         endpoints.WithMetadata(new Required(permissions));
 
-    /// <summary>The permissions that an address asks for.</summary>
-    public static string[] RequiredBy(Endpoint endpoint) => endpoint.Metadata.GetMetadata<Required>()?.Permissions ?? [];
+    /// <summary>The permissions that an address asks for. Nothing when it forgot to ask.</summary>
+    public static string[]? RequiredBy(Endpoint endpoint) => endpoint.Metadata.GetMetadata<Required>()?.Permissions;
 
     /// <summary>Whether the sender has a permission, for what an address shows or does only for some.</summary>
     public static bool Can(this HttpContext http, string permission) => ((Granted)http.Items[typeof(Granted)]!).Permissions.Contains(permission);
@@ -46,7 +46,7 @@ internal static class Access
         var granted = new Granted(Rights.Of(sender.Member, sender.Maintains));
         var required = RequiredBy(http.GetEndpoint()!);
         // An address that forgot to ask for a permission stays closed.
-        if (required.Length == 0 || !required.All(granted.Permissions.Contains)) return Forbidden();
+        if (required is not { Length: > 0 } || !required.All(granted.Permissions.Contains)) return Forbidden();
         if (!HttpMethods.IsGet(http.Request.Method) && !await http.RequestServices.GetRequiredService<IAntiforgery>().IsRequestValidAsync(http))
             return Results.BadRequest(new { error = "Invalid request verification token." });
 

@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using MinimalEndpoints;
 using Nuplane.Portal;
+using Nuplane.Portal.Api;
 using Nuplane.Portal.Persistence;
 
 if (args is ["--installation", var command])
@@ -118,8 +119,11 @@ builder.Services.AddAuthorization(options => options.AddPolicy(Permission.Instal
     .RequireAuthenticatedUser()
     .RequireAssertion(context => operatorSubjects.Contains(context.User.FindFirstValue("sub"), StringComparer.Ordinal))));
 
+builder.Services.AddPublicApi();
+
 var app = builder.Build();
 await app.InitializePortalDatabaseAsync(authority.TrimEnd('/'), local && builder.Configuration.GetValue<bool>("Portal:Seed"));
+app.UsePublicApi();
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseRouting();
@@ -133,6 +137,7 @@ app.MapGet(InvitationEmail.ReturnPath, (HttpContext http) =>
     // The browser carries the invitation fragment to the redirect destination.
     return Results.LocalRedirect("/");
 });
+app.MapPublicApi();
 app.MapRunnerFeed();
 app.MapWebServerAgent();
 app.MapGet("/auth/login", (string? returnQuery) =>

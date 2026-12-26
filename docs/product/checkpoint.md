@@ -6,9 +6,11 @@ The [roadmap](roadmap.md) decides what comes next. A next step named in a sectio
 
 Keep only the current work here. When a delivery is no longer current, move its section to the top of the [delivery history](history.md).
 
-## The public API · step 1 of 8
+## The public API · step 2 of 8
 
-Packboat now decides with permissions such as `applications:deploy` instead of roles, with one check for every address. Nobody's rights changed. A test calls every address as every kind of member and compares the answers with a recorded list. Next are keys and reading through the API. [Decision 0025](decisions/0025-permissions.md)
+Packboat now decides with permissions such as `applications:deploy` instead of roles, with one check for every address. Nobody's rights changed. A test calls every address as every kind of member and compares the answers with a recorded list. [Decision 0025](decisions/0025-permissions.md)
+
+A program can use `/api/v1` with a key. `sudo packboat key create` makes the first one, and that key can make others. The API only has keys so far. Reading applications, environments and projects comes next, and then limits per project and environment. [How to use it](../public-api.md) · [Decision 0026](decisions/0026-api-keys.md)
 
 ## The real status of applications in Azure · step 3 of 4
 

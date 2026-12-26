@@ -1,0 +1,399 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "Packboat",
+    "description": "Everything that Packboat can do, for programs. Errors are problem details (RFC 9457) with a fixed code.",
+    "version": "v1"
+  },
+  "paths": {
+    "/api/v1/me": {
+      "get": {
+        "tags": [
+          "Keys"
+        ],
+        "summary": "Shows which key you use and what it may do",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/keys": {
+      "get": {
+        "tags": [
+          "Keys"
+        ],
+        "summary": "Lists the keys of the organization that aren't revoked",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Key"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Keys"
+        ],
+        "summary": "Makes a key",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewKey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedKey"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/keys/{name}": {
+      "delete": {
+        "tags": [
+          "Keys"
+        ],
+        "summary": "Revokes a key at once",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "CreatedKey": {
+        "required": [
+          "key",
+          "secret"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "description": "The key.",
+            "$ref": "#/components/schemas/Key"
+          },
+          "secret": {
+            "type": "string",
+            "description": "What to send with every request. Packboat shows it only this once."
+          }
+        },
+        "description": "A key that was just made."
+      },
+      "Key": {
+        "required": [
+          "name",
+          "start",
+          "permissions",
+          "createdBy",
+          "createdAt",
+          "expiresAt",
+          "lastUsedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The name, unique among the keys that aren't revoked."
+          },
+          "start": {
+            "type": "string",
+            "description": "The first characters of the secret, to recognize it by."
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What the key may do, such as applications:read."
+          },
+          "createdBy": {
+            "type": "string",
+            "description": "Who made the key: another key, or the server itself."
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "When it was made.",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "description": "From this moment on, the key is refused.",
+            "format": "date-time"
+          },
+          "lastUsedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When it was last used, to the minute. Empty when it never was.",
+            "format": "date-time"
+          }
+        },
+        "description": "A key for the API, without its secret."
+      },
+      "Me": {
+        "required": [
+          "organization",
+          "key"
+        ],
+        "type": "object",
+        "properties": {
+          "organization": {
+            "description": "The organization that the key belongs to. The key can't reach another one.",
+            "$ref": "#/components/schemas/Organization"
+          },
+          "key": {
+            "description": "The key that was sent.",
+            "$ref": "#/components/schemas/Key"
+          }
+        },
+        "description": "The sender of a request, as Packboat sees it."
+      },
+      "NewKey": {
+        "required": [
+          "name",
+          "permissions"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Lowercase letters, digits and hyphens, at most 60 characters."
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What the key may do. You can only give permissions that you have yourself."
+          },
+          "expiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "One year from now when empty. A key with access:manage or installation:manage lasts 90 days at most.",
+            "format": "date-time"
+          }
+        },
+        "description": "A key to make."
+      },
+      "Organization": {
+        "required": [
+          "name",
+          "title"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The short name, such as acme."
+          },
+          "title": {
+            "type": "string",
+            "description": "The name as people read it, such as Acme Ltd."
+          }
+        },
+        "description": "An organization."
+      },
+      "Problem": {
+        "required": [
+          "title",
+          "status",
+          "detail",
+          "code"
+        ],
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "The kind of answer, such as Conflict."
+          },
+          "status": {
+            "type": "integer",
+            "description": "The HTTP status code.",
+            "format": "int32"
+          },
+          "detail": {
+            "type": "string",
+            "description": "What is wrong, for people. The wording can change."
+          },
+          "code": {
+            "type": "string",
+            "description": "What is wrong, for programs, such as name-taken. It never changes."
+          }
+        },
+        "description": "Why a request was refused, in the format of RFC 9457."
+      }
+    },
+    "securitySchemes": {
+      "Key": {
+        "type": "http",
+        "description": "A key from sudo packboat key create, or from this API.",
+        "scheme": "bearer"
+      }
+    }
+  },
+  "security": [
+    {
+      "Key": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Keys"
+    }
+  ]
+}

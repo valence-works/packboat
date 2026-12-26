@@ -29,6 +29,9 @@ public static class Permission
     public const string AccessManage = "access:manage";
     /// <summary>Create organizations. This belongs to the installation, not to one organization.</summary>
     public const string InstallationManage = "installation:manage";
+
+    public static readonly string[] All = [ApplicationsRead, ApplicationsEdit, ApplicationsDeploy, SettingsEdit, ProjectsRead, ProjectsManage, ProjectsMaintain,
+        ImagesBuild, ImagesPublish, InfrastructureRead, InfrastructureManage, AccessManage, InstallationManage];
 }
 
 /// <summary>What the roles of an organization allow. This is the only place that knows.</summary>

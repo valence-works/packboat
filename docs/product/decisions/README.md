@@ -27,6 +27,7 @@
 | [0023 · Packboat on one server](0023-one-server.md) | Owner approved, being built | One command installs and maintains Packboat, with an encrypted backup elsewhere |
 | [0024 · Health of applications in Azure](0024-application-health.md) | Owner approved | A check every minute, the rules for each status, and never an old answer as the current one |
 | [0025 · Permissions](0025-permissions.md) | Owner approved | One check on every address, for people now and for keys later |
+| [0026 · Keys and the API for programs](0026-api-keys.md) | Owner approved | `/api/v1`, keys, their limits and how errors look |
 
 The [typed relationship API](../../api/connected-system.md) implements decision 0002. The [versioned deployment template contract](../../deployment-template-contract.md) and [protected distribution proof](../../protected-distribution.md) describe the two other executable foundations.
 

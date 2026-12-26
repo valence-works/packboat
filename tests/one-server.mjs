@@ -233,6 +233,21 @@ try {
   await visit(address, page => firstVisit(page, 'bo@example.com', again, 'a-third-long-password'))
   console.log('A second person got an account, and a new one-time password that ended the open session.')
 
+  // A program uses the API through the public address, without a browser.
+  const me = (key, at) => {
+    const [status, body] = run('curl', ['--silent', '--insecure', '--noproxy', '*', '--write-out', '\\n%{http_code}', '--header', '@-', at + '/api/v1/me'],
+      { input: 'Authorization: Bearer ' + key, stdio: ['pipe', 'pipe', 'inherit'] }).trim().split('\n').reverse()
+    return { status: Number(status), ...JSON.parse(body) }
+  }
+  const key = packboat('key', 'create', '--name', 'pipeline', '--permission', 'applications:read').trim()
+  assert.match(key, /^packboat_[\w-]{64}$/, 'Only the key is on the standard output, so a script can catch it.')
+  const revoked = packboat('key', 'create', '--name', 'old').trim()
+  assert.deepEqual(me(key, address).key.permissions, ['applications:read'])
+  assert.ok(me(revoked, address).key.permissions.includes('installation:manage'))
+  assert.match(refused('key', 'create', '--name', 'old'), /already is a key old/)
+  assert.match(packboat('key', 'list'), /^old +until .+, last used .+\npipeline +until .+: applications:read$/m)
+  console.log('A program can use the API with a key from the server.')
+
   packboat('address', 'ship.localhost')
   address = 'https://ship.localhost'
   await visit(address, async page => {
@@ -351,6 +366,8 @@ try {
   // The server is lost, and an empty one gets the backup.
   packboat('backup')
   const recoveryKey = /Recovery key: +(\S+)/.exec(packboat('backup', '--sheet'))[1]
+  packboat('key', 'revoke', 'old')
+  assert.deepEqual([me(revoked, address).status, me(revoked, address).code], [401, 'key-revoked'])
   const lose = () => {
     compose('down')
     root('rm', '-rf', base)
@@ -380,7 +397,10 @@ try {
   assert.ok(compose('ps', 'caddy', '--quiet').trim())
   lose()
 
-  assert.match(packboat(...restore), /couldn't compare Packboat with the resource group test-group/)
+  const restored = packboat(...restore)
+  assert.match(restored, /couldn't compare Packboat with the resource group test-group/)
+  assert.match(restored, /These keys work again[^]*\n +old +until[^]*\n +pipeline +until[^]*packboat key revoke <name>/)
+  assert.equal(me(key, address).status, 200)
   await visit(address, async page => {
     await returnVisit(page, owner.email, owner.password, owner.secret)
     assert.deepEqual((await get(page, '/organizations')).map(row => [row.id, row.role]), [[organization, 'Owner']])

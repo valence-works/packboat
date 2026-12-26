@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Packboat.Client</AssemblyName>
+    <RootNamespace>Packboat.Client</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- It becomes the package ValenceWorks.Packboat.Client once it can also send requests. -->
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+</Project>
