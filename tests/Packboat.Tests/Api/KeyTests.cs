@@ -37,7 +37,7 @@ public sealed class KeyTests(PortalHost portal) : ApiTests(portal)
     {
         using var http = await KeyAsync("reader", [Permission.ApplicationsRead]);
         var row = await InDatabaseAsync(db => db.ApiKeys.AsNoTracking().SingleAsync(row => row.OrganizationId == Acme.Id, Stop));
-        var secret = System.Buffers.Text.Base64Url.DecodeFromChars(http.DefaultRequestHeaders.Authorization!.Parameter!["packboat_".Length..])[16..];
+        var secret = System.Buffers.Text.Base64Url.DecodeFromChars(http.DefaultRequestHeaders.Authorization!.Parameter!.AsSpan("packboat_".Length))[16..];
         Assert.Equal(32, secret.Length);
         Assert.Equal(System.Security.Cryptography.SHA256.HashData(secret), row.SecretHash);
     }
