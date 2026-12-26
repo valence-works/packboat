@@ -75,6 +75,8 @@ if (builder.Configuration["Cloud:PulumiBackend"] is { Length: > 0 })
         .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
     builder.Services.AddSingleton<ICloudProvider>(sp => sp.GetRequiredService<AzureCloudProvider>());
     builder.Services.AddHostedService<CloudOperationService>();
+    builder.Services.AddSingleton(HealthPace.Default);
+    builder.Services.AddHostedService<ApplicationHealthService>();
 }
 
 var app = builder.Build();

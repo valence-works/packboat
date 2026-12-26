@@ -112,6 +112,9 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
             new(azure, connection.AzureScope(), environment, pace.Clock), connection.AzureScope(), environment, input, report, pace).RunAsync(ct);
     }
 
+    public Task<ServiceObservation[]> ObserveAsync(CloudConnection connection, AzureEnvironment environment, AzureRelease release, CancellationToken ct) =>
+        new AzureApplicationCheck(new(new(http, authentication.Credential(connection), TimeSpan.FromSeconds(2)), connection.AzureScope()), http, environment).RunAsync(release, ct);
+
     public async Task<DeploymentResult> DeployAsync(CloudConnection connection, DeploymentInput input, Guid operation, CancellationToken ct)
     {
         var target = connection.AzureScope().ContainerApp ?? throw new CloudOperationException("The Container App connection is unavailable.");

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
 /** Deploys, updates, rolls back and removes an application in Azure. The provider is a fixture; tests/Packboat.Tests runs the real rollout. */
@@ -108,25 +108,42 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   await card('Production').getByText('Starting', { exact: true }).first().waitFor()
   assert.equal((await review(v1)).status(), 409, 'One change at a time')
   await screen('progress')
-  await card('Production').getByText('Deployed', { exact: true }).waitFor()
+  await card('Production').getByText('Ready', { exact: true }).waitFor()
   const address = await card('Production').getByRole('link').getAttribute('href')
   assert.match(address, /^https:\/\/shop-web-[a-z0-9-]+\.fixture\.westus\.azurecontainerapps\.io\/$/)
   await screen('deployed')
+  // A service that breaks later shows up by itself: first smoke, then fire with the reason, and green again after a repair.
+  const health = fixture.callsFile + '.health'
+  const list = page.getByRole('list', { name: 'Services with a problem' })
+  await writeFile(health, JSON.stringify([{ service: 'web', ready: 0, restarts: {}, reason: 'Exit code 1.' }]))
+  await card('Production').getByText('Down', { exact: true }).first().waitFor()
+  await list.getByText(/web Exit code 1\. Since .+\.\s*Down/).waitFor()
+  assert.equal(await list.getByRole('listitem').count(), 1, 'The cache has no problem')
+  await screen('down')
+  await open('')
+  await page.getByRole('link', { name: /Shop on Production · Azure · v1\s*Down/ }).waitFor()
+  await screen('list-down')
+  await writeFile(health, JSON.stringify([{ service: 'web', ready: 1, restarts: {}, site: 'The public address answers with HTTP 500.' }]))
+  await until(async () => (await deployed()).health.services.find(service => service.service === 'web').reason.includes('HTTP 500'), 'The address was not checked')
+  await rm(health)
+  await open('azure')
+  await card('Production').getByText('Ready', { exact: true }).waitFor()
+  assert.equal(await list.count(), 0)
   // The list of applications and Operate name the place, its version and status.
   await open('')
-  await page.getByRole('link', { name: /Shop on Production · Azure · v1\s*Deployed/ }).waitFor()
+  await page.getByRole('link', { name: /Shop on Production · Azure · v1\s*Ready/ }).waitFor()
   assert.equal(await page.getByText('different Docker engine').count(), 0, 'Azure is no Docker environment')
   await screen('list')
   // The environment says what runs there, instead of counting placements that Azure doesn't use.
   await page.goto(`${portalUrl}/?view=environments&organization=${org}`)
   const place = page.getByRole('list', { name: 'Configured environments' }).getByRole('listitem').filter({ hasText: 'Production' })
-  await place.getByText('Deployed', { exact: true }).waitFor()
+  await place.locator('.env-azure').getByText('Ready', { exact: true }).waitFor()
   assert.equal(await place.getByText('Service placements', { exact: true }).count(), 0)
   await screen('environment')
   await page.getByRole('combobox', { name: 'Applications and services' }).selectOption('with')
   await page.getByRole('button', { name: 'Table', exact: true }).click()
   const line = page.getByRole('table', { name: 'Configured environments' }).getByRole('row').filter({ hasText: 'Production' })
-  await line.getByText('Deployed', { exact: true }).locator('visible=true').waitFor()
+  await line.locator('.env-azure').getByText('Ready', { exact: true }).locator('visible=true').waitFor()
   assert.equal(await line.getByText('Unavailable', { exact: true }).count(), 0)
   assert.equal(await page.getByRole('row').filter({ hasText: 'Acceptance' }).count(), 0, 'Nothing runs there')
   await screen('environment-table')
@@ -134,7 +151,7 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   await page.getByRole('complementary', { name: 'Dependency inspector' }).getByRole('link', { name: 'Shop · v1', exact: true }).waitFor()
   await page.goto(`${portalUrl}/?view=environments&organization=${org}`)
   await place.getByRole('link', { name: 'Shop · v1', exact: true }).click()
-  await card('Production').getByText('Deployed', { exact: true }).waitFor()
+  await card('Production').getByText('Ready', { exact: true }).waitFor()
   await open(`operate-${v1.id}`)
   await page.getByRole('heading', { name: 'Runs in Azure', exact: true }).waitFor()
   await page.getByRole('link', { name: 'Open in Azure', exact: true }).click()
@@ -172,7 +189,7 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   // Somebody who may not deploy still sees Azure while the local runner is down.
   await intercept(reader, '/applications')
   await reader.page.goto(`${portalUrl}/?view=applications&organization=${org}`)
-  await reader.page.getByRole('link', { name: /Production · Azure · v1\s*Deployed/ }).waitFor()
+  await reader.page.getByRole('link', { name: /Production · Azure · v1\s*Ready/ }).waitFor()
   await reader.page.goto(`${portalUrl}/?view=applications&organization=${org}&application=operate-${v1.id}`)
   await reader.page.getByRole('heading', { name: 'Shop', exact: true }).waitFor()
   await reader.page.goto(`${portalUrl}/?view=environments&organization=${org}`)

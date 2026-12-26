@@ -3,6 +3,8 @@ import { request, type Organization } from '../api'
 import { EmptyState, EntityIcon, Panel, StatusBadge } from '../design/Primitives'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
+import { badge } from './ApplicationList'
+import { azureStatus, unread } from './azurePlaces'
 import { azureRoute, copiesText, sizeText, type VersionRef } from './definitions'
 import './applications.css'
 import './webServer.css'
@@ -14,9 +16,13 @@ type Operation = {
   id: string; action: 'Deploy' | 'Rollback' | 'Remove'; version?: VersionRef; actor: string; requestedUtc: string; completedUtc?: string
   status: 'Running' | 'Succeeded' | 'Failed'; error?: string; services: { service: string; state: State; detail?: string }[]; changed?: string[]
 }
+type Health = {
+  state: 'Ready' | 'Degraded' | 'Down' | 'Checking' | 'Unknown'; checkedUtc?: string
+  services: { service: string; state: 'Ready' | 'Degraded' | 'Down'; reason?: string; sinceUtc: string }[]
+}
 type Application = {
   definitionId: string; environmentId: string; name: string; environment?: string; address?: string; busy: boolean
-  release: string; current?: Release; previous?: Release; operation: Operation
+  release: string; current?: Release; previous?: Release; operation: Operation; health?: Health
 }
 export type Directory = { canManage: boolean; environments: { id: string; name: string; domain: string }[]; applications: Application[] }
 type Review = {
@@ -30,9 +36,13 @@ const versionKey = (version: VersionRef) => version.id + '-' + version.version
 const rowKey = (row: Application) => row.environmentId + '/' + row.definitionId
 const secretKey = (secret: { service: string; name: string }) => secret.service + '/' + secret.name
 const sum = (review: Review, part: 'cpu' | 'memory') => review.services.reduce((total, service) => total + service.copies * service[part], 0)
-const running = { Deploy: 'Deploying', Rollback: 'Rolling back', Remove: 'Removing' } as const
 const failed = { Deploy: 'The deployment failed', Rollback: 'The rollback failed', Remove: 'The removal failed' } as const
 const tones = { Waiting: 'neutral', Starting: 'neutral', Healthy: 'success', Serving: 'success', Stopped: 'neutral', Failed: 'error' } as const
+// A state can last for days, so the day is there when it isn't today.
+const time = (utc: string) => {
+  const at = new Date(utc)
+  return at.toDateString() === new Date().toDateString() ? at.toLocaleTimeString([], { timeStyle: 'short' }) : at.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
+}
 const text = (reason: unknown) => reason instanceof Error ? reason.message : 'Could not reach Packboat.'
 
 /** Deploys saved versions to an Azure environment, and updates, rolls back or removes what runs there. */
@@ -66,6 +76,7 @@ export default function AzureApplications({ organization, token, route, navigate
         setData(value)
         setReadError('')
         if (value.applications.some(row => row.busy)) wait = 2000
+        else if (value.applications.some(row => row.health?.state === 'Checking')) wait = 5000
       } catch (reason) {
         if (abort.signal.aborted) return
         // A rollout continues on the server, so keep following it through a short interruption.
@@ -205,7 +216,7 @@ export default function AzureApplications({ organization, token, route, navigate
       : <>
         <h2 tabIndex={-1} ref={focus} className="sr-only">Deployed applications</h2>
         {!data.applications.length && <EmptyState title="Nothing deployed yet" icon="deployment">Deploy a saved version to give it an address in Azure.</EmptyState>}
-        {data.applications.map(row => <Deployed key={rowKey(row)} row={row} canManage={data.canManage} pending={pending}
+        {(readError ? data.applications.map(unread) : data.applications).map(row => <Deployed key={rowKey(row)} row={row} canManage={data.canManage} pending={pending}
           update={() => { setError(''); setChoice({ version: row.current ? versionKey(row.current.version) : row.operation.version ? versionKey(row.operation.version) : '', environment: row.environmentId }) }}
           confirm={confirm?.row === rowKey(row) ? confirm.action : undefined} ask={action => { setError(''); setConfirm(action && { row: rowKey(row), action }) }}
           change={(action, replace) => change(row, action, replace)}/>)}
@@ -222,20 +233,24 @@ function Deployed({ row, canManage, pending, update, confirm, ask, change }: {
   const kept = [current?.services.some(service => service.folder) && 'files', current?.services.some(service => service.database) && 'databases'].filter(Boolean)
   // After a success the services all serve, so only a running or failed change needs the details.
   const details = operation.status !== 'Succeeded' && operation.services.length > 0
+  const trouble = row.health?.services.filter(service => service.state !== 'Ready') ?? []
   return <Panel className="pa-detail">
     <article className="pa-detail" aria-label={`${row.name} in ${row.environment ?? 'a removed environment'}`}>
       <div className="pa-row">
         <h3><EntityIcon kind="deployment" size={32}/> {row.name}{current && ` · v${current.version.version}`} <small>in {row.environment ?? 'a removed environment'}</small></h3>
-        <span role="status"><StatusBadge tone={operation.status === 'Failed' ? 'error' : row.busy ? 'neutral' : 'success'}>
-          {row.busy ? running[operation.action] + (operation.action === 'Deploy' && operation.version ? ` v${operation.version.version}` : '') : operation.status === 'Failed' ? 'Last change failed' : 'Deployed'}</StatusBadge></span>
+        <span role="status">{badge(azureStatus(row) + (row.busy && operation.action === 'Deploy' && operation.version ? ` v${operation.version.version}` : ''))}</span>
       </div>
       {row.address && <div><a className="pc-text" target="_blank" rel="noreferrer" href={row.address}>{row.address} ↗</a></div>}
+      {!!trouble.length && <ul className="ws-services" aria-label="Services with a problem">{trouble.map(service => <li key={service.service} className="pa-row">
+        <div><strong>{service.service}</strong> <small>{service.reason} Since {time(service.sinceUtc)}.</small></div>{badge(service.state)}</li>)}</ul>}
+      {row.health?.state === 'Unknown' && <p>Packboat has no recent check of this application. {row.health.checkedUtc ? `The last one was at ${time(row.health.checkedUtc)}. ` : ''}It may still work: open its address to see.</p>}
       {operation.status === 'Failed' && <p className="notice">{failed[operation.action]}. {operation.error}</p>}
       {row.busy && <p>This usually takes a few minutes. You can leave this page.</p>}
       {details && <ul className="ws-services" aria-label="Services">{operation.services.map(service => <li key={service.service} className="pa-row">
         <div><strong>{service.service}</strong>{service.detail && <> <small>{service.detail}</small></>}</div>
         <StatusBadge tone={tones[service.state]}>{service.state}</StatusBadge></li>)}</ul>}
       <details><summary>Details</summary>
+        {row.health?.checkedUtc && <p>Checked every minute. Last check {time(row.health.checkedUtc)}.</p>}
         <p>{operation.actor} · {new Date(operation.requestedUtc).toLocaleString()} · Request ID <code>{operation.id}</code></p>
         {(current?.services ?? []).map(service => <p key={service.name}>{service.name} · Container App <code>{service.app}</code></p>)}</details>
       {canManage && !row.busy && row.environment && (confirm ? <div className="pa-detail">

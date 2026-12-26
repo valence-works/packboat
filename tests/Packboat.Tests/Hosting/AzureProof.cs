@@ -130,6 +130,10 @@ public sealed class AzureApplicationProof(ITestOutputHelper output) : AzureProof
             write.EnsureSuccessStatusCode();
             Assert.Equal("cached", await Http.GetStringAsync(address + "cache/packboat", Stop));
 
+            // The check of a running application sees every copy and the public address.
+            Assert.All((await Provider.ObserveAsync(Connection, environment, first, Stop)).Zip(first.Services),
+                row => Assert.Equal((row.Second.Name, row.Second.Copies, null, null), (row.First.Service, row.First.Ready, row.First.Reason, row.First.Site)));
+
             // The site runs as a user without rights, and its files must outlive every version.
             using var stored = await Http.PostAsync(address + "store", new StringContent("kept"), Stop);
             stored.EnsureSuccessStatusCode();

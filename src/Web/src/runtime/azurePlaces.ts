@@ -18,6 +18,7 @@ export function useAzure(root:string, active:boolean, refresh:number) {
         setDirectory(value);setFailed(false)
         if (!value.environments.length && !value.applications.length) return
         if (value.applications.some(row=>row.busy)) wait = 2000
+        else if (value.applications.some(row=>row.health?.state==='Checking')) wait = 5000
       } catch {
         if (controller.signal.aborted) return
         setFailed(true)
@@ -28,18 +29,24 @@ export function useAzure(root:string, active:boolean, refresh:number) {
     return () => {controller.abort();clearTimeout(timer)}
   },[root,active,refresh])
   return {
-    applications:directory?.applications ?? [],
+    applications:(directory?.applications ?? []).map(row=>failed ? unread(row) : row),
     environments:directory?.canManage ? directory.environments : [],
     loading:active && !directory && !failed, failed:active && failed
   }
 }
 export type AzurePlaces = ReturnType<typeof useAzure>
 
-export function azureStatus(row:Directory['applications'][number]) {
-  return row.busy ? {Deploy:'Deploying',Rollback:'Rolling back',Remove:'Removing'}[row.operation.action]
-    : row.operation.status==='Failed' ? 'Last change failed' : 'Deployed'
+type Row = Directory['applications'][number]
+// What was read earlier says nothing about now, so it never stays green.
+export const unread = (row:Row):Row => row.health ? {...row,health:{...row.health,state:'Unknown',services:[]}} : row
+
+/** What somebody has to know first: a change that runs, then trouble, then a change that failed. */
+export function azureStatus(row:Row) {
+  if (row.busy) return {Deploy:'Deploying',Rollback:'Rolling back',Remove:'Removing'}[row.operation.action]
+  const health = row.health?.state ?? 'Unknown'
+  return health==='Down' || health==='Degraded' || row.operation.status!=='Failed' ? health : 'Last change failed'
 }
 // During a deployment, the status is about the version that is on its way.
-export const azureVersion = (row:Directory['applications'][number]) =>
+export const azureVersion = (row:Row) =>
   (row.busy && row.operation.action==='Deploy' ? row.operation.version : row.current?.version ?? row.operation.version)?.version
 export const azurePlace = (row:{environment?:string}) => (row.environment ?? 'Removed environment')+' · Azure'

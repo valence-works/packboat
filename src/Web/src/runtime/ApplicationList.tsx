@@ -8,7 +8,7 @@ import { azureRoute, deployRoute, versionRoute, type VersionSummary } from './de
 import type { RuntimeSources } from './registryImage'
 
 export function badge(status: string) {
-  const tone = ['Ready', 'Running', 'Deployed'].includes(status) ? 'success' : ['Failed', 'Last change failed'].includes(status) ? 'error'
+  const tone = ['Ready', 'Running'].includes(status) ? 'success' : ['Down', 'Failed', 'Last change failed'].includes(status) ? 'error'
     : ['Degraded', 'Stopped', 'Missing', 'Replaced', 'Exited', 'Access changed', 'Recovery', 'Needs review'].includes(status) ? 'warning' : 'neutral'
   return <StatusBadge tone={tone}>{status}</StatusBadge>
 }

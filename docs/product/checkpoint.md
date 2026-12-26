@@ -6,6 +6,12 @@ The [roadmap](roadmap.md) decides what comes next. A next step named in a sectio
 
 Keep only the current work here. When a delivery is no longer current, move its section to the top of the [delivery history](history.md).
 
+## The real status of applications in Azure · step 1 of 4
+
+The worker checks every application in Azure once a minute: its copies, their restarts and the public address. **Applications** and **Environments** show Ready, Degraded, Down or Unknown instead of "Deployed", and the Azure page names the failing service, the reason and since when. [Decision 0024](decisions/0024-application-health.md)
+
+The .NET tests cover the rules, the timing and several workers. `--azure-environment` breaks and repairs a service in the browser. Next are the same status on the Operate canvas with a way back to the previous version, failed requests and the database server, and an optional e-mail.
+
 ## One menu on the left
 
 The header and the row of pages below it became one vertical menu, approved by the owner on 25 December 2026. Applications, Build, Environments and Settings each list their pages; an opened service lists its own under Build. The menu can shrink to icons that show their pages on hover or focus, which this browser remembers, and it opens from a button on narrow screens. It replaces the four areas in the header. [Design and evidence](../reviews/vertical-menu/README.md)

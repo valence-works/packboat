@@ -37,8 +37,9 @@ internal sealed class ContainerApps(AzureManagement azure, AzureCloudScope scope
 
     public Task<IReadOnlyList<JsonObject>> RevisionsAsync(string app, CancellationToken ct) => azure.PagesAsync($"{Apps}/{app}/revisions", Version, ct);
 
-    public async Task<IReadOnlyList<JsonObject>> ReplicasAsync(string app, string revision, CancellationToken ct) =>
-        [.. (await azure.ReadAsync($"{Apps}/{app}/revisions/{revision}/replicas", Version, ct))?["value"]?.AsArray().OfType<JsonObject>() ?? []];
+    /// <summary>The copies of a revision. A crashing container shows only here: Azure keeps the revision in "Processing" meanwhile.</summary>
+    public async Task<ContainerAppCopy[]> CopiesAsync(string app, string revision, CancellationToken ct) =>
+        [.. ((await azure.ReadAsync($"{Apps}/{app}/revisions/{revision}/replicas", Version, ct))?["value"]?.AsArray().OfType<JsonObject>() ?? []).Select(ContainerAppCopy.From)];
 
     public async Task SetActiveAsync(string app, string revision, bool active, CancellationToken ct)
     {
@@ -62,4 +63,24 @@ internal sealed class ContainerApps(AzureManagement azure, AzureCloudScope scope
             await Task.Delay(azure.Interval, ct);
         }
     }
+}
+
+/// <param name="Started">Its program runs, whether it accepts visitors or not.</param>
+/// <param name="Restarts">Azure forgets these when it replaces the copy.</param>
+/// <param name="Problem">Why a container doesn't run. The details of one that runs only say when it started.</param>
+internal sealed record ContainerAppCopy(string Name, bool Ready, bool Started, int Restarts, string? Problem)
+{
+    public static ContainerAppCopy From(JsonObject replica)
+    {
+        var containers = replica["properties"]?["containers"]?.AsArray() ?? [];
+        bool All(string property) => containers.Count > 0 && containers.All(container => (bool?)container?[property] == true);
+        return new((string?)replica["name"] ?? "", All("ready"), All("started"), containers.Max(container => (int?)container?["restartCount"]) ?? 0,
+            containers.Where(container => (string?)container?["runningState"] != "Running").Select(container => (string?)container?["runningStateDetails"])
+                .FirstOrDefault(text => !string.IsNullOrWhiteSpace(text)) is { } details ? Plain(details) : null);
+    }
+
+    // Azure never tells why a program stopped. Running out of memory looks the same as any other crash.
+    private static string Plain(string details) =>
+        details.Contains("CrashLoopBackOff", StringComparison.Ordinal) ? "It crashed, and Azure is starting it again."
+        : details.Contains("PullingImage", StringComparison.Ordinal) ? "Azure is pulling its image to start it." : details;
 }

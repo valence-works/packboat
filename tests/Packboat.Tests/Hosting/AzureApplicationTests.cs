@@ -1,5 +1,4 @@
 using System.Text.Json.Nodes;
-using Azure.Core;
 using Nuplane.Portal.Persistence;
 using Nuplane.Portal.Worker;
 using Packboat.Tests.Support;
@@ -51,7 +50,7 @@ public sealed class AzureApplicationRolloutTests
     private static readonly AzureCloudScope Scope = new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.Empty, "packboat-test", "westeurope", null, false, null, null);
     private static readonly AzureEnvironment Place = new("/environments/staging", "calm-sea.example", "/network", "/logs", "https://vault.example", "/identity", Guid.NewGuid(), "pbstaging",
         new("staging.postgres.example", "/setup-identity", Guid.NewGuid(), "pb-staging-databases"));
-    private AzureManagement Management => new(new(azure), new Credential(), TimeSpan.Zero);
+    private AzureManagement Management => new(new(azure), new SimulatedCredential(), TimeSpan.Zero);
     private readonly SimulatedContainerApps azure = new();
     private readonly Guid definition = Guid.NewGuid(), environment = Guid.NewGuid();
     private readonly List<AzureApplicationProgress> reports = [];
@@ -837,7 +836,7 @@ public sealed class AzureApplicationRolloutTests
                     ["authConfig"] = new JsonObject { ["passwordAuth"] = bodies.Count > 0 && outcome == "Succeeded" ? "Enabled" : "Disabled" } } });
             bodies.Add(request.Content!.ReadAsStringAsync().Result);
             return new(System.Net.HttpStatusCode.Accepted) { Headers = { { "Azure-AsyncOperation", "https://management.azure.com/operation" } } };
-        })), new Credential(), TimeSpan.Zero);
+        })), new SimulatedCredential(), TimeSpan.Zero);
         await new AzureDatabases(Server("Succeeded"), Scope, Place).AllowPasswordsAsync(Stop);
         await new AzureDatabases(Server("Succeeded"), Scope, Place).AllowPasswordsAsync(Stop);
         var properties = JsonNode.Parse(Assert.Single(bodies))!["properties"]!;
@@ -878,10 +877,4 @@ public sealed class AzureApplicationRolloutTests
             new(definition, environment, "Orders", action, release, current, replace, failed),
             progress => { reports.Add(progress); return Task.CompletedTask; },
             pace).RunAsync(ct ?? Stop);
-
-    private sealed class Credential : TokenCredential
-    {
-        public override AccessToken GetToken(TokenRequestContext context, CancellationToken ct) => new("simulated", DateTimeOffset.MaxValue);
-        public override ValueTask<AccessToken> GetTokenAsync(TokenRequestContext context, CancellationToken ct) => new(GetToken(context, ct));
-    }
 }

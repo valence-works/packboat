@@ -17,6 +17,32 @@ namespace Persistence.Migrations.Sqlite
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.15");
 
+            modelBuilder.Entity("Nuplane.Portal.Persistence.ApplicationHealth", b =>
+                {
+                    b.Property<string>("Target")
+                        .HasMaxLength(320)
+                        .IsUnicode(false)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("CheckedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Report")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("StartedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Target");
+
+                    b.HasIndex("OrganizationId");
+
+                    b.ToTable("ApplicationHealth");
+                });
+
             modelBuilder.Entity("Nuplane.Portal.Persistence.ApplicationSettingsVersion", b =>
                 {
                     b.Property<Guid>("OrganizationId")
@@ -990,6 +1016,15 @@ namespace Persistence.Migrations.Sqlite
                         .IsUnique();
 
                     b.ToTable("Resources");
+                });
+
+            modelBuilder.Entity("Nuplane.Portal.Persistence.ApplicationHealth", b =>
+                {
+                    b.HasOne("Nuplane.Portal.Persistence.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Nuplane.Portal.Persistence.ApplicationSettingsVersion", b =>
