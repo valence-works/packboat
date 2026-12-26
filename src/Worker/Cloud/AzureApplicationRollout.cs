@@ -177,7 +177,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
         if (app is not null)
         {
             var change = new JsonObject { ["configuration"] = configuration, ["template"] = template };
-            refusal = await WhenPullWorksAsync(() => apps.PatchAsync(service.App, change, ct), ct);
+            refusal = await WhenPullWorksAsync(service.Image, () => apps.PatchAsync(service.App, change, ct), ct);
         }
         else
         {
@@ -194,7 +194,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
                     ["configuration"] = configuration, ["template"] = template
                 }
             };
-            refusal = await WhenPullWorksAsync(() => apps.PutAsync(service.App, created, ct), ct);
+            refusal = await WhenPullWorksAsync(service.Image, () => apps.PutAsync(service.App, created, ct), ct);
         }
         // The replicas often tell more than Azure's own message, so the health check decides.
         if (refusal is not null) refusals[service.Name] = refusal;
@@ -202,7 +202,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
 
     /// <summary>Azure pulls the image before it accepts an app, and new access to a registry takes a moment to work.</summary>
     /// <param name="change">Returns why Azure could not finish what it had accepted, or null.</param>
-    private async Task<string?> WhenPullWorksAsync(Func<Task<string?>> change, CancellationToken ct)
+    private async Task<string?> WhenPullWorksAsync(string image, Func<Task<string?>> change, CancellationToken ct)
     {
         while (true)
         {
@@ -211,9 +211,9 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
             try { refusal = await change(); }
             catch (CloudOperationException caught) { (error, refusal) = (caught, caught.Message); }
             var pull = refusal?.Contains("UNAUTHORIZED", StringComparison.OrdinalIgnoreCase) == true || refusal?.Contains("unable to pull", StringComparison.OrdinalIgnoreCase) == true;
-            if (pull && registries.Refused is { } name)
+            if (pull && registries.Refused(image) is { } name)
                 throw new CloudOperationException($"This environment has no pull access to {name}, and Packboat’s Azure login may not give it. Give the login the role for that, or give the access in Azure.", error);
-            if (!pull || registries.Since is not { } since || pace.Clock.GetUtcNow() > since + pace.Patience) return error is null ? refusal : throw error;
+            if (!pull || registries.Since(image) is not { } since || pace.Clock.GetUtcNow() > since + pace.Patience) return error is null ? refusal : throw error;
             await Task.Delay(pace.Interval, ct);
         }
     }

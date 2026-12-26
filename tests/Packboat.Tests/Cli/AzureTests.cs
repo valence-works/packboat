@@ -64,9 +64,31 @@ public sealed class AzureTests : IDisposable
     [Fact]
     public async Task A_login_with_both_roles_works()
     {
-        var account = Account(Contributor, """{"actions":["Microsoft.Authorization/roleAssignments/write"],"notActions":[]}""");
+        var account = Account(Contributor, AccessAdministrator);
         Assert.Equal(Principal, await account.SignInAsync(Stop));
         Assert.Equal("northeurope", await account.CheckAsync(Stop));
+    }
+
+    [Fact]
+    public async Task A_role_on_the_second_page_also_counts()
+    {
+        var account = new AzureAccount(new(new RoutingHandler(request => request.RequestUri! switch
+        {
+            { AbsolutePath: var path } when path.EndsWith("/token", StringComparison.Ordinal) => Token(),
+            { Query: "?page=2" } => Json(HttpStatusCode.OK, $$"""{"value":[{{AccessAdministrator}}]}"""),
+            { AbsolutePath: var path } when path.EndsWith("/permissions", StringComparison.Ordinal) =>
+                Json(HttpStatusCode.OK, $$"""{"value":[{{Contributor}}],"nextLink":"https://management.azure.com/permissions?page=2"}"""),
+            _ => Json(HttpStatusCode.OK, """{"location":"northeurope"}""")
+        })), Login, "secret");
+        await account.SignInAsync(Stop);
+        Assert.Equal("northeurope", await account.CheckAsync(Stop));
+    }
+
+    [Fact]
+    public void A_renewal_keeps_the_old_secret_working_until_Packboat_has_the_new_one()
+    {
+        var text = AzureCommand.Instructions("packboat.example.org", [new("one", Login, "old")]);
+        Assert.Contains($"az ad app credential reset --id {Login.Client} --append ", text);
     }
 
     [Fact]
@@ -118,15 +140,18 @@ public sealed class AzureTests : IDisposable
     private AzureConnections Connections() => new(new Packboat.Cli.Installation(folder));
 
     private const string Contributor = """{"actions":["*"],"notActions":["Microsoft.Authorization/*/Delete","Microsoft.Authorization/*/Write"]}""";
+    private const string AccessAdministrator = """{"actions":["Microsoft.Authorization/roleAssignments/write"],"notActions":[]}""";
 
     private static AzureAccount Account(params string[] permissions) => new(new(new RoutingHandler(request => request.RequestUri!.AbsolutePath switch
     {
-        var path when path.EndsWith("/token", StringComparison.Ordinal) => Json(HttpStatusCode.OK,
-            $$"""{"access_token":"header.{{Base64Url.EncodeToString(Encoding.UTF8.GetBytes($$"""{"oid":"{{Principal}}"}"""))}}.signature"}"""),
+        var path when path.EndsWith("/token", StringComparison.Ordinal) => Token(),
         var path when path.EndsWith("/permissions", StringComparison.Ordinal) => Json(HttpStatusCode.OK, $$"""{"value":[{{string.Join(',', permissions)}}]}"""),
         var path when path.EndsWith("/resources", StringComparison.Ordinal) => Json(HttpStatusCode.OK, """{"value":[],"nextLink":"https://management.azure.com.example.org/next"}"""),
         _ => Json(HttpStatusCode.OK, """{"location":"northeurope"}""")
     })), Login, "secret");
+
+    private static HttpResponseMessage Token() => Json(HttpStatusCode.OK,
+        $$"""{"access_token":"header.{{Base64Url.EncodeToString(Encoding.UTF8.GetBytes($$"""{"oid":"{{Principal}}"}"""))}}.signature"}""");
 
     private static HttpResponseMessage Json(HttpStatusCode status, string body) => new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
 }

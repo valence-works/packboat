@@ -45,7 +45,13 @@ internal static class AzureCommand
         }
         Console.WriteLine(existing is null
             ? $"\nPackboat can now work in the resource group {login.Group} ({region}). Create a registry under Settings and an environment under Environments."
-            : $"\nPackboat now uses the new secret for the resource group {login.Group}.");
+            : $"""
+
+                Packboat now uses the new secret for the resource group {login.Group}. The old one works until it expires.
+                To end it now, look up its keyId and delete it:
+                az ad app credential list --id {login.Client} --output table
+                az ad app credential delete --id {login.Client} --key-id <keyId of the old one>
+                """);
         await ReportUnknownAsync(installation, ct);
     }
 
@@ -122,7 +128,7 @@ internal static class AzureCommand
 
     private static HttpClient Http() => new() { Timeout = TimeSpan.FromSeconds(30) };
 
-    private static string Instructions(string address, AzureConnection[] connections) => $"""
+    internal static string Instructions(string address, AzureConnection[] connections) => $"""
         Packboat needs a login of its own for Azure, which can only work in one resource group.
         Open https://shell.azure.com as someone who may create logins, choose Bash, change the first two lines if you like, and paste this:
 
@@ -133,7 +139,7 @@ internal static class AzureCommand
         """ + string.Concat(connections.Select(connection => $"""
 
         To get a new secret for the resource group {connection.Login.Group}, paste this instead:
-        az ad app credential reset --id {connection.Login.Client} --years 1 --query password --output tsv
+        az ad app credential reset --id {connection.Login.Client} --append --years 1 --query password --output tsv
         Its login is {connection.Login}
 
         """));

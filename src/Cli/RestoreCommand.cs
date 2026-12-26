@@ -90,7 +90,7 @@ internal static class RestoreCommand
         {
             if (File.Exists(Path.Combine(target.Folder, "compose.yaml"))) await new Compose(target).RunAsync(ct, null, "down", "--remove-orphans");
             if (Directory.Exists(target.Data(""))) Directory.Delete(target.Data(""), recursive: true);
-            File.Delete(Path.Combine(target.Folder, Installation.OverrideFile));
+            foreach (var name in new[] { Installation.OverrideFile, AzureConnections.FileName }) File.Delete(Path.Combine(target.Folder, name));
         }
         var settings = Settings.Parse(await File.ReadAllTextAsync(Path.Combine(copy, Installation.SettingsFile), ct));
         settings.Remove("PACKBOAT_INSTALLED");

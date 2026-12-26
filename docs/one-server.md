@@ -110,7 +110,7 @@ Everyone signs in with the same password and authenticator app. What happened af
 
 - A deployment that was going on is marked as failed. Check it, and start it again.
 - An application that was updated after the backup asks for a new review, and you choose **Replace** there. Packboat doesn't overwrite it by itself.
-- What was made in Azure after the backup keeps running, and costs money, but Packboat doesn't know about it. The command shows a list. Delete in Azure what you don't need.
+- What was made in Azure after the backup keeps running, and costs money, but Packboat doesn't know about it. The command shows a list, for the resource groups that Packboat was connected to when the backup was made. Delete in Azure what you don't need.
 
 If a restore stops halfway, run it again. It starts over. When only its very end was cut short, it says so instead, with the command that opens Packboat.
 

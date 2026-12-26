@@ -11,16 +11,19 @@ internal static class AddressCommand
         await address.RequireNameAsync(ct);
         var compose = new Compose(installation);
         var worker = new Worker(compose);
-        try { await worker.StopAsync(ct); }
+        try
+        {
+            await worker.StopAsync(ct);
+            address.Save(installation.Settings);
+            installation.Save();
+        }
         catch
         {
             await worker.ResumeAsync();
             throw;
         }
-        // From here on it can only go forward.
-        address.Save(installation.Settings);
-        installation.Save();
 
+        // From here on it can only go forward.
         Console.WriteLine($"Moving Packboat to {address.Url}");
         try
         {
