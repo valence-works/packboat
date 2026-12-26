@@ -43,14 +43,14 @@ public sealed partial class EndpointAccessTests
         {
             var allowed = new List<string>();
             foreach (var (name, client) in people)
-                if (await SendAsync(client, method, route) != HttpStatusCode.Forbidden) allowed.Add(name);
+                if ((await SendAsync(client, method, route)).Status != HttpStatusCode.Forbidden) allowed.Add(name);
             if (route.Contains("{org"))
             {
                 Assert.True(permissions.Length > 0, $"{method} {route} doesn't ask for a permission.");
-                var answer = await SendAsync(stranger, method, route);
+                var (answer, _) = await SendAsync(stranger, method, route);
                 Assert.True(answer == HttpStatusCode.NotFound, $"{method} {route} answers {answer} to someone from outside the organization.");
                 if (method != "GET")
-                    Assert.True(await SendAsync(forged, method, route) == HttpStatusCode.BadRequest, $"{method} {route} accepts a change without a verification token.");
+                    Assert.True((await SendAsync(forged, method, route)).Error.Contains("Invalid request verification token."), $"{method} {route} accepts a change without a verification token.");
             }
             lines.Add($"{method,-6} {route} [{string.Join(" + ", permissions)}] {(allowed.Count == people.Length ? "every member" : allowed.Count == 0 ? "no member" : string.Join(", ", allowed))}");
         }
@@ -70,7 +70,7 @@ public sealed partial class EndpointAccessTests
         orderby route, method
         select (method, route, Access.RequiredBy(endpoint));
 
-    private static async Task<HttpStatusCode> SendAsync(HttpClient client, string method, string route)
+    private static async Task<(HttpStatusCode Status, string Error)> SendAsync(HttpClient client, string method, string route)
     {
         var address = Parameter().Replace(route, match => match.Groups[1].Value switch
         {
@@ -85,7 +85,8 @@ public sealed partial class EndpointAccessTests
             request.Content = JsonContent.Create<object>(route.EndsWith("/system/placements/{id:guid}") ? new { projectId = (Guid?)null, hostedDeploymentId = (Guid?)null } : new { });
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, TestContext.Current.CancellationToken);
         if (route.Contains("{org")) Assert.True(response.Headers.CacheControl?.NoStore, $"{method} {route} may be stored by a cache.");
-        return response.StatusCode;
+        return (response.StatusCode, response.StatusCode == HttpStatusCode.BadRequest
+            ? await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken) : "");
     }
 
     private static Membership Member(string name, MembershipRole role, bool build, bool publish) =>
