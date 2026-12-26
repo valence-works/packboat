@@ -22,6 +22,7 @@ namespace Persistence.Migrations.SqlServer
                     Actor = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
                     ChangedUtc = table.Column<DateTime>(type: "datetime2", nullable: false),
                     Applied = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    Confirmed = table.Column<bool>(type: "bit", nullable: true),
                     Error = table.Column<string>(type: "nvarchar(max)", nullable: true),
                     StartedUtc = table.Column<DateTime>(type: "datetime2", nullable: true)
                 },

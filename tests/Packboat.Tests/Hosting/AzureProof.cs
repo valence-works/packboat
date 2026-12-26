@@ -359,16 +359,19 @@ public sealed class AzureMailProof(ITestOutputHelper output) : AzureProof
         try
         {
             var address = (await RunAsync(AzureApplicationAction.Deploy, release, null)).Address!;
-            var mail = new MailRule(Email, address, "Proof", release.Id);
+            var mail = new MailRule(Email, DateTime.UtcNow, address, "Proof", release.Id);
             // The second time changes nothing.
-            for (var i = 0; i < 2; i++) await Provider.MailAsync(Connection, environment, Input.EnvironmentId, name, mail, Stop);
+            for (var i = 0; i < 2; i++) output.WriteLine($"Confirmed: {await Provider.MailAsync(Connection, environment, Input.EnvironmentId, name, mail, Stop)}");
             await UntilAsync("Healthy", TimeSpan.FromMinutes(30));
             // One round of tests that pass, so the rule has something to compare with.
             await Task.Delay(TimeSpan.FromMinutes(16), Stop);
             Assert.Equal("Healthy", await StatusAsync());
             await RunAsync(AzureApplicationAction.Remove, null, release);
             await UntilAsync("Unhealthy", TimeSpan.FromMinutes(45));
-            Assert.Equal(address, (await RunAsync(AzureApplicationAction.Deploy, release with { Id = Guid.NewGuid() }, null)).Address);
+            var again = release with { Id = Guid.NewGuid() };
+            Assert.Equal(address, (await RunAsync(AzureApplicationAction.Deploy, again, null)).Address);
+            // A rollback also changes the test while the alert is active.
+            await Provider.MailAsync(Connection, environment, Input.EnvironmentId, name, mail with { Release = again.Id }, Stop);
             await UntilAsync("Healthy", TimeSpan.FromMinutes(45));
         }
         finally

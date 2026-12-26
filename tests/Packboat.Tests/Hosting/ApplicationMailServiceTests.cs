@@ -23,13 +23,13 @@ public sealed class ApplicationMailServiceTests : IAsyncLifetime
         var first = await DeployAsync(null);
         await ChooseAsync("ops@example.com");
         await SettleAsync();
-        Assert.Equal(new("ops@example.com", Address, "Shop", first.Id), azure.Mails[Name]);
+        Assert.Equal(("ops@example.com", Address, "Shop in Staging", first.Id), Rule());
         await SettleAsync();
         Assert.Equal(1, azure.Runs);
         var second = await DeployAsync(first);
         await ChooseAsync("team@example.com");
         await SettleAsync();
-        Assert.Equal(new("team@example.com", Address, "Shop", second.Id), azure.Mails[Name]);
+        Assert.Equal(("team@example.com", Address, "Shop in Staging", second.Id), Rule());
         await ChooseAsync(null);
         await SettleAsync();
         Assert.Empty(azure.Mails);
@@ -109,13 +109,71 @@ public sealed class ApplicationMailServiceTests : IAsyncLifetime
         Assert.Single(azure.Mails);
     }
 
-    private Task SettleAsync() => new ApplicationMailService(workspace.Scopes, [azure], workspace.Connections, clock, NullLogger<ApplicationMailService>.Instance).SettleAsync(Stop);
+    /// <summary>Azure sends nothing until somebody enters the code that it sent to a new address.</summary>
+    [Fact]
+    public async Task The_worker_asks_every_minute_until_the_address_is_confirmed()
+    {
+        await DeployAsync(null);
+        await ChooseAsync("ops@example.com");
+        azure.Confirmed = false;
+        var worker = Worker();
+        await Task.WhenAll(await worker.SettleAsync(Stop));
+        await Task.WhenAll(await worker.SettleAsync(Stop));
+        Assert.Equal((1, false), (azure.Runs, (await RowAsync())!.Confirmed));
+        azure.Confirmed = true;
+        clock.Now += TimeSpan.FromMinutes(1);
+        // The panel keeps saying what it waits for meanwhile.
+        azure.Mailing = async () => Assert.Equal((false, true), ((await RowAsync())!.Confirmed, (await RowAsync())!.Rule is not null));
+        await Task.WhenAll(await worker.SettleAsync(Stop));
+        clock.Now += TimeSpan.FromMinutes(1);
+        await Task.WhenAll(await worker.SettleAsync(Stop));
+        Assert.Equal((2, true, null), (azure.Runs, (await RowAsync())!.Confirmed, (await RowAsync())!.Error));
+    }
+
+    [Fact]
+    public async Task Switching_off_does_not_wait_for_a_deployment()
+    {
+        var release = await DeployAsync(null);
+        await ChooseAsync("ops@example.com");
+        await SettleAsync();
+        var next = workspace.Rollout(CloudOperationStatus.DeployQueued, new(definition, workspace.Environment, "Shop", AzureApplicationAction.Deploy, release with { Id = Guid.NewGuid() }, release), clock.Now.UtcDateTime);
+        await workspace.SaveAsync(next);
+        await ChooseAsync("team@example.com");
+        await SettleAsync();
+        Assert.Equal("ops@example.com", azure.Mails[Name].Email);
+        await ChooseAsync(null);
+        await SettleAsync();
+        Assert.Empty(azure.Mails);
+    }
+
+    [Fact]
+    public async Task An_application_that_can_not_be_read_does_not_stop_the_others()
+    {
+        await workspace.WithAsync(db =>
+        {
+            var target = AzureApplication.Target(workspace.Organization, workspace.Environment, Guid.Empty);
+            db.Add(new ApplicationMail { OrganizationId = workspace.Organization, Target = target, Name = "a-down", Actor = "owner", Email = "ops@example.com" });
+            var broken = workspace.Rollout(CloudOperationStatus.Succeeded, new(Guid.Empty, workspace.Environment, "Broken", AzureApplicationAction.Deploy,
+                new(Guid.NewGuid(), new(Guid.Empty, 1), "Broken", null, []), null), clock.Now.UtcDateTime);
+            broken.Result = "{";
+            db.Add(broken);
+            return db.SaveChangesAsync(Stop);
+        });
+        await DeployAsync(null);
+        await ChooseAsync("ops@example.com");
+        await SettleAsync();
+        Assert.Equal([Name], azure.Mails.Keys);
+    }
+
+    private (string, string, string, Guid) Rule() => (azure.Mails[Name].Email, azure.Mails[Name].Address, azure.Mails[Name].Application, azure.Mails[Name].Release);
+    private ApplicationMailService Worker() => new(workspace.Scopes, [azure], workspace.Connections, clock, NullLogger<ApplicationMailService>.Instance);
+    private async Task SettleAsync() => await Task.WhenAll(await Worker().SettleAsync(Stop));
     private Task<ApplicationMail?> RowAsync() => workspace.WithAsync(db => db.ApplicationMails.AsNoTracking().SingleOrDefaultAsync(Stop));
 
     private Task ChooseAsync(string? email) => workspace.WithAsync(async db =>
     {
         clock.Now += TimeSpan.FromSeconds(1);
-        if (await db.ApplicationMails.SingleOrDefaultAsync(Stop) is not { } row) db.Add(row = new() { OrganizationId = workspace.Organization, Target = Target, Name = Name, Actor = "owner" });
+        if (await db.ApplicationMails.SingleOrDefaultAsync(row => row.Target == Target, Stop) is not { } row) db.Add(row = new() { OrganizationId = workspace.Organization, Target = Target, Name = Name, Actor = "owner" });
         (row.Email, row.ChangedUtc) = (email, clock.Now.UtcDateTime);
         return await db.SaveChangesAsync(Stop);
     });
@@ -135,6 +193,14 @@ public sealed class ApplicationMailServiceTests : IAsyncLifetime
         return workspace.SaveAsync(row);
     }
 
-    public async ValueTask InitializeAsync() => workspace = await CloudWorkspace.CreateAsync();
+    public async ValueTask InitializeAsync()
+    {
+        workspace = await CloudWorkspace.CreateAsync();
+        await workspace.WithAsync(db =>
+        {
+            db.Add(new ServiceEnvironment { Id = workspace.Environment, OrganizationId = workspace.Organization, Name = "Staging", NameKey = "staging", ExecutionTargetId = AzureEnvironment.TargetId(workspace.Environment) });
+            return db.SaveChangesAsync(Stop);
+        });
+    }
     public ValueTask DisposeAsync() => workspace.DisposeAsync();
 }

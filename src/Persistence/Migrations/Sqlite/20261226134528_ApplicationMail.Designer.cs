@@ -11,7 +11,7 @@ using Nuplane.Portal.Persistence;
 namespace Persistence.Migrations.Sqlite
 {
     [DbContext(typeof(SqlitePortalDb))]
-    [Migration("20261226130856_ApplicationMail")]
+    [Migration("20261226134528_ApplicationMail")]
     partial class ApplicationMail
     {
         /// <inheritdoc />
@@ -112,6 +112,9 @@ namespace Persistence.Migrations.Sqlite
 
                     b.Property<DateTime>("ChangedUtc")
                         .HasColumnType("TEXT");
+
+                    b.Property<bool?>("Confirmed")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("Email")
                         .HasMaxLength(254)

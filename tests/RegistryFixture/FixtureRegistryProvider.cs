@@ -88,10 +88,12 @@ internal sealed class FixtureRegistryProvider(IConfiguration configuration, Fixt
         return [.. seen.Select(service => broken.FirstOrDefault(row => row.Service == service.Service) ?? service)];
     }
 
-    public async Task MailAsync(CloudConnection connection, AzureEnvironment environment, Guid environmentId, string name, MailRule? rule, CancellationToken ct)
+    public async Task<bool?> MailAsync(CloudConnection connection, AzureEnvironment environment, Guid environmentId, string name, MailRule? rule, CancellationToken ct)
     {
         if (rule?.Email.StartsWith("refused@", StringComparison.Ordinal) == true) throw new CloudOperationException("Fixture refused this address.");
         await RecordAsync(rule is null ? "mail off" : "mail on", rule is null ? name : PortalJson.Encode(rule), ct);
+        // Somebody must enter the code that Azure sent there.
+        return rule is null ? null : !rule.Email.StartsWith("new@", StringComparison.Ordinal) || File.Exists(calls + ".confirmed");
     }
 
     private static string Plan<T>(CloudConnection connection, T input) => PortalJson.Encode(new { connection.Id, connection.ScopeHash, input });

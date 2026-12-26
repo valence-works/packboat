@@ -12,7 +12,7 @@ using Nuplane.Portal.Persistence;
 namespace Persistence.Migrations.SqlServer
 {
     [DbContext(typeof(SqlServerPortalDb))]
-    [Migration("20261226130905_ApplicationMail")]
+    [Migration("20261226134538_ApplicationMail")]
     partial class ApplicationMail
     {
         /// <inheritdoc />
@@ -117,6 +117,9 @@ namespace Persistence.Migrations.SqlServer
 
                     b.Property<DateTime>("ChangedUtc")
                         .HasColumnType("datetime2");
+
+                    b.Property<bool?>("Confirmed")
+                        .HasColumnType("bit");
 
                     b.Property<string>("Email")
                         .HasMaxLength(254)

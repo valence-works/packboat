@@ -18,6 +18,10 @@ public sealed class ApplicationMail
 
     /// <summary>The <see cref="MailRule"/> that the cloud has now. Empty when it has none, and while a worker changes it.</summary>
     public string? Applied { get; set; }
+    /// <summary>
+    /// The cloud sends nothing until somebody enters a code that it sent to the address. False while it waits for that, and empty when it doesn't say.
+    /// </summary>
+    public bool? Confirmed { get; set; }
     /// <summary>Why the last try failed.</summary>
     public string? Error { get; set; }
     /// <summary>When a worker started to change the rule. Empty when that worked. Until then it keeps other workers away and delays the next try.</summary>
@@ -26,6 +30,7 @@ public sealed class ApplicationMail
     public MailRule? Rule => Applied is null ? null : PortalJson.Decode<MailRule>(Applied);
 }
 
+/// <param name="AskedUtc">When somebody chose this address. Choosing the same one again asks for a new code when the last one wasn't used.</param>
 /// <param name="Application">The application and its environment, for the text of the e-mail.</param>
 /// <param name="Release">Another version can answer differently, so the rule is made again after every deployment.</param>
-public sealed record MailRule(string Email, string Address, string Application, Guid Release);
+public sealed record MailRule(string Email, DateTime AskedUtc, string Address, string Application, Guid Release);

@@ -123,7 +123,8 @@ public sealed class AzureTests : IDisposable
     public void After_a_restore_only_what_the_backup_does_not_know_is_reported()
     {
         AzureResource Resource(string name, string type, params string[] tags) => new(name, type, tags.Select(tag => tag.Split('=')).ToDictionary(tag => tag[0], tag => tag[1]));
-        Assert.Equal(["PostgreSQL server pb-later", "application service shop-web", "container registry newer", "environment pb-new"], AzureCommand.Unknown([
+        Assert.Equal(["PostgreSQL server pb-later", "application service shop-web", "container registry newer",
+            "e-mail when a site is down shop-down (a test, an alert rule and an action group with this name)", "environment pb-new"], AzureCommand.Unknown([
             Resource("pb-old", "Microsoft.App/managedEnvironments", "packboat-environment=e1"),
             Resource("pb-new", "Microsoft.App/managedEnvironments", "packboat-environment=e2"),
             Resource("pb-new-vault", "Microsoft.KeyVault/vaults", "packboat-environment=e2"),
@@ -133,8 +134,11 @@ public sealed class AzureTests : IDisposable
             Resource("pb-later", "Microsoft.DBforPostgreSQL/flexibleServers", "packboat-environment=e3"),
             Resource("known", "Microsoft.ContainerRegistry/registries", "managed-by=packboat"),
             Resource("newer", "Microsoft.ContainerRegistry/registries", "managed-by=packboat"),
+            Resource("blog-down", "microsoft.insights/webtests", "managed-by=packboat"),
+            Resource("shop-down", "microsoft.insights/webtests", "managed-by=packboat"),
+            Resource("their-test", "microsoft.insights/webtests"),
             Resource("theirs", "Microsoft.ContainerRegistry/registries"),
-            new("untagged", "Microsoft.App/containerApps", null)], new(["e1", "e3"], ["e1"], ["e1/a1"], ["known"])));
+            new("untagged", "Microsoft.App/containerApps", null)], new(["e1", "e3"], ["e1"], ["e1/a1"], ["known"], ["blog-down"])));
     }
 
     [Fact]

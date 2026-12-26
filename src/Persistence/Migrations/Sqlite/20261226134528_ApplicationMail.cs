@@ -22,6 +22,7 @@ namespace Persistence.Migrations.Sqlite
                     Actor = table.Column<string>(type: "TEXT", maxLength: 200, nullable: false),
                     ChangedUtc = table.Column<DateTime>(type: "TEXT", nullable: false),
                     Applied = table.Column<string>(type: "TEXT", nullable: true),
+                    Confirmed = table.Column<bool>(type: "INTEGER", nullable: true),
                     Error = table.Column<string>(type: "TEXT", nullable: true),
                     StartedUtc = table.Column<DateTime>(type: "TEXT", nullable: true)
                 },

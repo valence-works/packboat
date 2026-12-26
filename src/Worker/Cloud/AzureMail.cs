@@ -1,4 +1,7 @@
 using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Nodes;
 using Nuplane.Portal.Persistence;
 
@@ -12,29 +15,27 @@ internal sealed class AzureMail(AzureManagement azure, AzureCloudScope scope, Ht
 {
     // Two of these must fail, so trouble at one place sends nothing.
     private static readonly string[] Places = ["emea-nl-ams-azr", "emea-gb-db3-azr", "us-va-ash-azr"];
-    private const int Every = 15 * 60;
+    private const int Every = 15 * 60, Usual = 200;
+    private const string MadeFrom = "packboat-made-from";
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
     private string Insights => $"{scope.SubscriptionPath}/resourceGroups/{scope.ResourceGroup}/providers/Microsoft.Insights";
     private string Results => $"{Insights}/components/{environment.EnvironmentId.Split('/')[^1]}-tests";
 
-    /// <summary>Makes or changes everything. Repeating it changes nothing.</summary>
-    public async Task ApplyAsync(string name, MailRule rule, CancellationToken ct)
+    /// <summary>
+    /// Makes or changes what isn't right yet. The rule stays as it is after a rollback, so an alert that is active then still ends with an
+    /// e-mail that the site is back.
+    /// </summary>
+    /// <returns>Whether Azure sends e-mails to this address, or null when it doesn't say.</returns>
+    public async Task<bool?> ApplyAsync(string name, MailRule rule, CancellationToken ct)
     {
         var (test, group) = ($"{Insights}/webtests/{name}", $"{Insights}/actionGroups/{name}");
         if (await azure.ReadAsync(Results, "2020-02-02", ct) is null)
-            await PutAsync(Results, "2020-02-02", scope.Location, new() { ["Application_Type"] = "web", ["WorkspaceResourceId"] = environment.LogWorkspaceId }, ct, kind: "web");
-        await PutAsync(group, "2023-01-01", "global", new()
-        {
-            ["groupShortName"] = "Packboat", ["enabled"] = true,
-            ["emailReceivers"] = new JsonArray(new JsonObject { ["name"] = "email", ["emailAddress"] = rule.Email, ["useCommonAlertSchema"] = true })
-        }, ct);
-        await PutAsync(test, "2022-06-15", scope.Location, new()
-        {
-            ["SyntheticMonitorId"] = name, ["Name"] = name, ["Kind"] = "standard", ["Enabled"] = true, ["Frequency"] = Every, ["Timeout"] = 30, ["RetryEnabled"] = true,
-            ["Locations"] = new JsonArray([.. Places.Select(place => new JsonObject { ["Id"] = place })]),
-            ["Request"] = new JsonObject { ["RequestUrl"] = rule.Address, ["HttpVerb"] = "GET", ["FollowRedirects"] = true, ["ParseDependentRequests"] = false },
-            ["ValidationRules"] = new JsonObject { ["ExpectedHttpStatusCode"] = await ExpectedAsync(new(rule.Address), ct), ["IgnoreHttpStatusCode"] = false }
-        }, ct, kind: "standard", linked: true);
-        await PutAsync($"{Insights}/metricAlerts/{name}", "2018-03-01", "global", new()
+            await PutAsync(Results, "2020-02-02", scope.Location, new() { ["Application_Type"] = "web", ["WorkspaceResourceId"] = environment.LogWorkspaceId }, "", ct, kind: "web");
+        var confirmed = await ReceiveAsync(group, rule, ct);
+        await TestAsync(test, name, rule, ct);
+        var (alert, made) = ($"{Insights}/metricAlerts/{name}", $"{rule.Application} {rule.Address}");
+        if (Is(await azure.ReadAsync(alert, "2018-03-01", ct), made)) return confirmed;
+        await PutAsync(alert, "2018-03-01", "global", new()
         {
             ["description"] = $"{rule.Application} does not answer at {rule.Address}. Open it in Packboat to see what is wrong.",
             ["severity"] = 1, ["enabled"] = true, ["autoMitigate"] = true, ["scopes"] = new JsonArray(test, Results),
@@ -45,7 +46,54 @@ internal sealed class AzureMail(AzureManagement azure, AzureCloudScope scope, Ht
                 ["webTestId"] = test, ["componentId"] = Results, ["failedLocationCount"] = 2
             },
             ["actions"] = new JsonArray(new JsonObject { ["actionGroupId"] = group })
-        }, ct, linked: true);
+        }, made, ct, linked: true);
+        return confirmed;
+    }
+
+    /// <summary>
+    /// Azure sends a code to a new address, and nothing else until somebody enters it. The code works for 30 minutes. There is no request
+    /// for a new one, but an address that is taken away and added again gets one.
+    /// </summary>
+    private async Task<bool?> ReceiveAsync(string group, MailRule rule, CancellationToken ct)
+    {
+        var made = $"{rule.Email} {rule.AskedUtc.Ticks}";
+        var before = await azure.ReadAsync(group, "2023-01-01", ct);
+        if (!Is(before, made))
+        {
+            if (Receiver(before) is { } old && rule.Email.Equals((string?)old["emailAddress"], StringComparison.OrdinalIgnoreCase) && await ConfirmedAsync(group, ct) == false)
+                await PutAsync(group, "2023-01-01", "global", Receivers([]), "", ct);
+            await PutAsync(group, "2023-01-01", "global", Receivers([new() { ["name"] = "email", ["emailAddress"] = rule.Email, ["useCommonAlertSchema"] = true }]), made, ct);
+        }
+        return await ConfirmedAsync(group, ct);
+
+        static JsonObject Receivers(JsonObject[] receivers) => new() { ["groupShortName"] = "Packboat", ["enabled"] = true, ["emailReceivers"] = new JsonArray([.. receivers]) };
+    }
+
+    private static JsonNode? Receiver(JsonObject? group) => group?["properties"]?["emailReceivers"]?.AsArray().FirstOrDefault();
+
+    /// <summary>Only a preview of Azure's API tells this. The others call every address "Enabled".</summary>
+    private async Task<bool?> ConfirmedAsync(string group, CancellationToken ct)
+    {
+        using var response = await azure.SendAsync(HttpMethod.Get, AzureManagement.Url(group, "2026-03-01-preview"), null, ct);
+        // Azure may end a preview.
+        if (response.StatusCode == HttpStatusCode.BadRequest) return null;
+        await AzureManagement.RequireAsync(response, "read whether the e-mail address is confirmed", ct);
+        return (string?)Receiver(await response.Content.ReadFromJsonAsync<JsonObject>(ct))?["verificationStatus"] is { } status ? status != "VerificationPending" : null;
+    }
+
+    private async Task TestAsync(string test, string name, MailRule rule, CancellationToken ct)
+    {
+        var made = $"{rule.Address} {rule.Release}";
+        var before = await azure.ReadAsync(test, "2022-06-15", ct);
+        if (Is(before, made)) return;
+        var expected = await ExpectedAsync(new(rule.Address), ct) ?? (int?)before?["properties"]?["ValidationRules"]?["ExpectedHttpStatusCode"] ?? Usual;
+        await PutAsync(test, "2022-06-15", scope.Location, new()
+        {
+            ["SyntheticMonitorId"] = name, ["Name"] = name, ["Kind"] = "standard", ["Enabled"] = true, ["Frequency"] = Every, ["Timeout"] = 30, ["RetryEnabled"] = true,
+            ["Locations"] = new JsonArray([.. Places.Select(place => new JsonObject { ["Id"] = place })]),
+            ["Request"] = new JsonObject { ["RequestUrl"] = rule.Address, ["HttpVerb"] = "GET", ["FollowRedirects"] = true, ["ParseDependentRequests"] = false },
+            ["ValidationRules"] = new JsonObject { ["ExpectedHttpStatusCode"] = expected, ["IgnoreHttpStatusCode"] = false }
+        }, made, ct, kind: "standard", linked: true);
     }
 
     /// <summary>The rule goes first, because each of the others is used by the one before it.</summary>
@@ -58,12 +106,13 @@ internal sealed class AzureMail(AzureManagement azure, AzureCloudScope scope, Ht
         }
     }
 
-    private async Task PutAsync(string path, string version, string location, JsonObject properties, CancellationToken ct, string? kind = null, bool linked = false)
+    /// <param name="made">What it is made from, for <see cref="Is"/>.</param>
+    private async Task PutAsync(string path, string version, string location, JsonObject properties, string made, CancellationToken ct, string? kind = null, bool linked = false)
     {
         var body = new JsonObject
         {
             ["location"] = location, ["properties"] = properties,
-            ["tags"] = new JsonObject { ["managed-by"] = "packboat", ["packboat-environment"] = environmentId.ToString("D") }
+            ["tags"] = new JsonObject { ["managed-by"] = "packboat", ["packboat-environment"] = environmentId.ToString("D"), [MadeFrom] = Mark(made) }
         };
         if (kind is not null) body["kind"] = kind;
         // Azure finds the results of a test through this tag.
@@ -72,28 +121,34 @@ internal sealed class AzureMail(AzureManagement azure, AzureCloudScope scope, Ht
         await AzureManagement.RequireAsync(response, "switch the e-mail on", ct);
     }
 
+    /// <summary>Whether it was made from this before, so it can stay.</summary>
+    private static bool Is(JsonObject? resource, string made) => (string?)resource?["tags"]?[MadeFrom] == Mark(made);
+    private static string Mark(string made) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(made)))[..32];
+
     /// <summary>
     /// Azure's test accepts exactly one status. Most sites answer 200, but an API can answer "not found" at its address and work well.
-    /// So it expects what the application answers now, unless that is an error.
+    /// So it expects what the application answers now.
     /// </summary>
-    private async Task<int> ExpectedAsync(Uri address, CancellationToken ct)
+    /// <returns>Null when this visit doesn't tell, because the application fails or is too busy.</returns>
+    private async Task<int?> ExpectedAsync(Uri address, CancellationToken ct)
     {
-        const int Usual = 200;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(Patience);
         var next = address;
         for (var steps = 0; steps < 10; steps++)
         {
             HttpResponseMessage response;
-            try { response = await http.GetAsync(next, HttpCompletionOption.ResponseHeadersRead, ct); }
-            catch (Exception error) when (error is HttpRequestException or OperationCanceledException && !ct.IsCancellationRequested) { return Usual; }
+            try { response = await http.GetAsync(next, HttpCompletionOption.ResponseHeadersRead, limit.Token); }
+            catch (Exception error) when (error is HttpRequestException or OperationCanceledException && !ct.IsCancellationRequested) { return null; }
             using (response)
             {
                 var status = (int)response.StatusCode;
-                if (status is < 300 or >= 400) return status >= 500 ? Usual : status;
+                if (status is < 300 or >= 400) return status is >= 500 or 408 or 425 or 429 ? null : status;
                 // The worker only visits the application itself.
                 if (response.Headers.Location is not { } location || new Uri(next, location) is var found && found.Host != address.Host) return Usual;
                 next = found;
             }
         }
-        return Usual;
+        return null;
     }
 }

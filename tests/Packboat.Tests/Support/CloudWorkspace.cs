@@ -120,13 +120,16 @@ internal sealed class FakeCloudProvider : ICloudProvider
     /// <summary>The rules that this cloud has, and what stops a change.</summary>
     public Dictionary<string, MailRule> Mails { get; } = [];
     public Func<Task>? Mailing { get; set; }
+    /// <summary>Whether the receiver of the e-mails entered the code.</summary>
+    public bool? Confirmed { get; set; } = true;
 
-    public async Task MailAsync(CloudConnection connection, AzureEnvironment environment, Guid environmentId, string name, MailRule? rule, CancellationToken ct)
+    public async Task<bool?> MailAsync(CloudConnection connection, AzureEnvironment environment, Guid environmentId, string name, MailRule? rule, CancellationToken ct)
     {
         Runs++;
         if (Mailing is { } mailing) await mailing();
         if (rule is null) Mails.Remove(name);
         else Mails[name] = rule;
+        return Confirmed;
     }
 
     public Task<(string Plan, CloudPreview Summary)> PreviewRegistryAsync(CloudConnection connection, RegistryProvisionInput input, CancellationToken ct) => throw new NotSupportedException();

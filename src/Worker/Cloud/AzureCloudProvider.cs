@@ -122,10 +122,12 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
         return new AzureApplicationCheck(new(azure, connection.AzureScope()), new(azure, connection.AzureScope(), environment), http, environment, TimeProvider.System, logger).RunAsync(release, ct);
     }
 
-    public Task MailAsync(CloudConnection connection, AzureEnvironment environment, Guid environmentId, string name, MailRule? rule, CancellationToken ct)
+    public async Task<bool?> MailAsync(CloudConnection connection, AzureEnvironment environment, Guid environmentId, string name, MailRule? rule, CancellationToken ct)
     {
         var mail = new AzureMail(new(http, authentication.Credential(connection), TimeSpan.FromSeconds(3)), connection.AzureScope(), http, environment, environmentId);
-        return rule is null ? mail.RemoveAsync(name, ct) : mail.ApplyAsync(name, rule, ct);
+        if (rule is not null) return await mail.ApplyAsync(name, rule, ct);
+        await mail.RemoveAsync(name, ct);
+        return null;
     }
 
     public async Task<DeploymentResult> DeployAsync(CloudConnection connection, DeploymentInput input, Guid operation, CancellationToken ct)

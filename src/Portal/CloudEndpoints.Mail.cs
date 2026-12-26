@@ -21,7 +21,8 @@ internal static partial class CloudEndpoints
     private static async Task<IResult> ChangeMailAsync(Guid org, Guid environment, Guid definition, MailChoice choice, PortalDb db, HttpContext http, TimeProvider clock, CancellationToken ct)
     {
         var (email, target) = (choice.Email?.Trim(), AzureApplication.Target(org, environment, definition));
-        if (email is not null && (email.Length > 254 || !MailAddress.TryCreate(email, out var parsed) || parsed.Address != email))
+        if (email is not null && (email.Length > 254 || email.Contains('"') || !MailAddress.TryCreate(email, out var parsed) || parsed.Address != email ||
+            !parsed.Host.Contains('.') || Uri.CheckHostName(parsed.Host) != UriHostNameType.Dns))
             return Results.BadRequest(new { error = "Enter one e-mail address." });
         var row = await db.ApplicationMails.SingleOrDefaultAsync(row => row.Target == target, ct);
         if (row is null && email is null) return Results.Ok(DescribeMail(null));
@@ -42,6 +43,6 @@ internal static partial class CloudEndpoints
     private static object DescribeMail(ApplicationMail? row) => new
     {
         row?.Email, row?.Error,
-        State = row switch { null => "Off", { Error: not null } => "Failed", { Email: null } => "TurningOff", _ => row.Rule?.Email == row.Email ? "On" : "TurningOn" }
+        State = row switch { null => "Off", { Error: not null } => "Failed", { Email: null } => "TurningOff", { Rule: { } rule } when rule.Email == row.Email && rule.AskedUtc == row.ChangedUtc => row.Confirmed == false ? "Unconfirmed" : "On", _ => "TurningOn" }
     };
 }

@@ -43,9 +43,11 @@ A change that runs is shown first, then Degraded or Down, then a change that fai
 Somebody who may deploy can switch on an e-mail for an application with a public address, on its panel in **Operate**. It is off until then, because Azure charges about $4.40 a month for it.
 
 - **Azure tests the address and sends the e-mail,** so it also works while Packboat is off. Packboat only makes the test and the rule.
-- **Azure opens the address from Amsterdam, Dublin and Virginia every 15 minutes.** The e-mail goes out when two of the three fail, and another one when the address works again. More often costs more: every 5 minutes is about three times the price.
-- **The test expects the status that the site answers when the rule is made,** because Azure accepts only one. When the site is broken at that moment, it expects 200.
-- **The worker keeps the rule the same as the choice.** It makes the rule again after every deployment and removes it with the application. While an application has no public address, the choice stays and there is no rule. When Azure refuses, the panel says why and the worker tries again every minute.
+- **Azure opens the address from Amsterdam, Dublin and Virginia every 15 minutes.** The e-mail goes out when two of the three fail, and another one when the address works again. Microsoft recommends five places or more, which costs more. More often costs more: every 5 minutes is about three times the price.
+- **Azure sends nothing to a new address until somebody confirms it.** It sends a code, which works for 30 minutes, and counts a confirmed address for everything in the same Microsoft tenant. The panel says when Azure still waits, and can ask for a new code. Only a preview of Azure's API tells this. If Azure ends that preview, the panel no longer shows it.
+- **The test expects the status that the site answered when this version was deployed,** because Azure accepts only one. When the site fails or is too busy at that moment, it expects what it did before, or else 200.
+- **A deployment only changes the test.** The rule stays the same, so an alert that is active during a rollback still ends with the second e-mail.
+- **The worker keeps the rule the same as the choice.** It follows every deployment, and removes everything with the application. While an application has no public address, the choice stays and there is no rule. When Azure refuses, the panel says why and the worker tries again every minute.
 - **One address for each application.** A mailing list reaches more people. Only somebody who may deploy sees the address.
 
 ## Consequences
@@ -62,8 +64,9 @@ Somebody who may deploy can switch on an e-mail for an application with a public
 - A service without a public address and without its own readiness check counts as ready when its port is open.
 - While somebody's own copy of Packboat is off, nobody checks. The page says Unknown when it is on again, until the first check. The e-mail still works.
 - The e-mail only knows whether the public address answers. A service inside that fails, or a page that fails while `/` works, sends nothing.
-- A deployment that changes what `/` answers, such as from a page to a sign-in, can cause an e-mail in the seconds before the rule is made again. A site that changes it without a deployment keeps failing the test until somebody deploys, or switches the e-mail off and on.
-- Each environment gets one Application Insights resource for the results. It stays until the environment is deleted.
+- A deployment that changes what `/` answers, such as from a page to a sign-in, can cause an e-mail in the seconds before the test follows. A site that changes it without a deployment keeps failing the test until somebody deploys, or switches the e-mail off and on.
+- Each environment gets one Application Insights resource for the results. It stays when the last e-mail is switched off, and somebody deletes it together with the environment in the Azure portal. Azure can add its own rule and receiver for "Failure Anomalies" to it. They have nothing to look at, because the applications don't send it anything.
+- After a restore from a backup, `packboat` lists the tests in Azure that the backup doesn't know, because they still cost money and send e-mails.
 
 ## Evidence
 
