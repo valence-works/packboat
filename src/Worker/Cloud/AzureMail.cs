@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Nuplane.Portal.Persistence;
 
@@ -16,6 +17,8 @@ internal sealed class AzureMail(AzureManagement azure, AzureCloudScope scope, Ht
     // Two of these must fail, so trouble at one place sends nothing.
     private static readonly string[] Places = ["emea-nl-ams-azr", "emea-gb-db3-azr", "us-va-ash-azr"];
     private const int Every = 15 * 60, Usual = 200;
+    /// <summary>Change this together with the places, the interval or another setting. Existing rules then follow.</summary>
+    private const string Settings = "1 ";
     private const string MadeFrom = "packboat-made-from";
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
     private string Insights => $"{scope.SubscriptionPath}/resourceGroups/{scope.ResourceGroup}/providers/Microsoft.Insights";
@@ -31,10 +34,10 @@ internal sealed class AzureMail(AzureManagement azure, AzureCloudScope scope, Ht
         var (test, group) = ($"{Insights}/webtests/{name}", $"{Insights}/actionGroups/{name}");
         if (await azure.ReadAsync(Results, "2020-02-02", ct) is null)
             await PutAsync(Results, "2020-02-02", scope.Location, new() { ["Application_Type"] = "web", ["WorkspaceResourceId"] = environment.LogWorkspaceId }, "", ct, kind: "web");
-        var confirmed = await ReceiveAsync(group, rule, ct);
+        await ReceiveAsync(group, rule, ct);
         await TestAsync(test, name, rule, ct);
         var (alert, made) = ($"{Insights}/metricAlerts/{name}", $"{rule.Application} {rule.Address}");
-        if (Is(await azure.ReadAsync(alert, "2018-03-01", ct), made)) return confirmed;
+        if (Is(await azure.ReadAsync(alert, "2018-03-01", ct), made)) return await ConfirmedAsync(group, ct);
         await PutAsync(alert, "2018-03-01", "global", new()
         {
             ["description"] = $"{rule.Application} does not answer at {rule.Address}. Open it in Packboat to see what is wrong.",
@@ -47,38 +50,45 @@ internal sealed class AzureMail(AzureManagement azure, AzureCloudScope scope, Ht
             },
             ["actions"] = new JsonArray(new JsonObject { ["actionGroupId"] = group })
         }, made, ct, linked: true);
-        return confirmed;
+        return await ConfirmedAsync(group, ct);
     }
 
     /// <summary>
     /// Azure sends a code to a new address, and nothing else until somebody enters it. The code works for 30 minutes. There is no request
     /// for a new one, but an address that is taken away and added again gets one.
     /// </summary>
-    private async Task<bool?> ReceiveAsync(string group, MailRule rule, CancellationToken ct)
+    private async Task ReceiveAsync(string group, MailRule rule, CancellationToken ct)
     {
         var made = $"{rule.Email} {rule.AskedUtc.Ticks}";
         var before = await azure.ReadAsync(group, "2023-01-01", ct);
-        if (!Is(before, made))
-        {
-            if (Receiver(before) is { } old && rule.Email.Equals((string?)old["emailAddress"], StringComparison.OrdinalIgnoreCase) && await ConfirmedAsync(group, ct) == false)
-                await PutAsync(group, "2023-01-01", "global", Receivers([]), "", ct);
-            await PutAsync(group, "2023-01-01", "global", Receivers([new() { ["name"] = "email", ["emailAddress"] = rule.Email, ["useCommonAlertSchema"] = true }]), made, ct);
-        }
-        return await ConfirmedAsync(group, ct);
+        if (Is(before, made)) return;
+        if (Receiver(before) is { } old && rule.Email.Equals((string?)old["emailAddress"], StringComparison.OrdinalIgnoreCase) && await ConfirmedAsync(group, ct) != true)
+            await PutAsync(group, "2023-01-01", "global", Receivers([]), "", ct);
+        await PutAsync(group, "2023-01-01", "global", Receivers([new() { ["name"] = "email", ["emailAddress"] = rule.Email, ["useCommonAlertSchema"] = true }]), made, ct);
 
         static JsonObject Receivers(JsonObject[] receivers) => new() { ["groupShortName"] = "Packboat", ["enabled"] = true, ["emailReceivers"] = new JsonArray([.. receivers]) };
     }
 
     private static JsonNode? Receiver(JsonObject? group) => group?["properties"]?["emailReceivers"]?.AsArray().FirstOrDefault();
 
-    /// <summary>Only a preview of Azure's API tells this. The others call every address "Enabled".</summary>
+    /// <summary>
+    /// Only a preview of Azure's API tells this. The others call every address "Enabled". A preview can fail or end, and everything else
+    /// works without it.
+    /// </summary>
     private async Task<bool?> ConfirmedAsync(string group, CancellationToken ct)
     {
-        using var response = await azure.SendAsync(HttpMethod.Get, AzureManagement.Url(group, "2026-03-01-preview"), null, ct);
-        // Azure may end a preview.
-        if (response.StatusCode == HttpStatusCode.BadRequest) return null;
-        await AzureManagement.RequireAsync(response, "read whether the e-mail address is confirmed", ct);
-        return (string?)Receiver(await response.Content.ReadFromJsonAsync<JsonObject>(ct))?["verificationStatus"] is { } status ? status != "VerificationPending" : null;
+        try
+        {
+            using var response = await azure.SendAsync(HttpMethod.Get, AzureManagement.Url(group, "2026-03-01-preview"), null, ct);
+            if (!response.IsSuccessStatusCode) return null;
+            return (string?)Receiver(await response.Content.ReadFromJsonAsync<JsonObject>(ct))?["verificationStatus"] switch
+            {
+                "Verified" or "LegacyAllowed" => true,
+                "VerificationPending" => false,
+                _ => null
+            };
+        }
+        catch (Exception error) when (error is CloudOperationException or HttpRequestException or JsonException) { return null; }
     }
 
     private async Task TestAsync(string test, string name, MailRule rule, CancellationToken ct)
@@ -123,7 +133,7 @@ internal sealed class AzureMail(AzureManagement azure, AzureCloudScope scope, Ht
 
     /// <summary>Whether it was made from this before, so it can stay.</summary>
     private static bool Is(JsonObject? resource, string made) => (string?)resource?["tags"]?[MadeFrom] == Mark(made);
-    private static string Mark(string made) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(made)))[..32];
+    private static string Mark(string made) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Settings + made)))[..32];
 
     /// <summary>
     /// Azure's test accepts exactly one status. Most sites answer 200, but an API can answer "not found" at its address and work well.

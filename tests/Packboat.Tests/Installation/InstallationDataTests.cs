@@ -215,7 +215,8 @@ public sealed class InstallationDataTests : IAsyncLifetime
         var project = new ImageProject { Id = Guid.NewGuid(), OrganizationId = busy.OrganizationId, Name = "Shop", BaseImage = "", Repository = "", ShellSettings = "{}" };
         var package = new PackageVersion { Id = Guid.NewGuid(), OrganizationId = busy.OrganizationId, ProjectId = project.Id, PackageId = "Shop", Version = "1.0.0", Sha512 = "hash" };
         var build = new Operation { Id = Guid.NewGuid(), OrganizationId = busy.OrganizationId, ProjectId = project.Id, PackageId = package.Id, Kind = OperationKind.Build, Status = OperationStatus.Running, InputJson = "{}" };
-        db.AddRange(project, package, build);
+        var mail = new ApplicationMail { OrganizationId = busy.OrganizationId, Target = "shop", Name = "shop-down", Email = "ann@example.com", Actor = "Ann", Applied = "{}", Confirmed = true };
+        db.AddRange(project, package, build, mail);
         await db.SaveChangesAsync(Stop);
         await InstallationData.StopUnfinishedWorkAsync(db, Stop);
         db.ChangeTracker.Clear();
@@ -224,6 +225,9 @@ public sealed class InstallationDataTests : IAsyncLifetime
         Assert.Equal((CloudOperationStatus.Failed, null, null), (rows[busy.Id].Status, rows[busy.Id].ActiveTarget, rows[busy.Id].LeaseUntilUtc));
         Assert.Contains("restored from a backup", rows[busy.Id].Error, StringComparison.Ordinal);
         Assert.Equal(OperationStatus.Failed, (await db.Operations.SingleAsync(Stop)).Status);
+        // Somebody may have switched it off since. The worker finds out what Azure has.
+        var after = await db.ApplicationMails.SingleAsync(Stop);
+        Assert.Equal(("ann@example.com", null, null), (after.Email, after.Applied, after.Confirmed));
         Assert.Equal((CloudOperationStatus.Succeeded, null), (rows[done.Id].Status, rows[done.Id].Error));
     }
 

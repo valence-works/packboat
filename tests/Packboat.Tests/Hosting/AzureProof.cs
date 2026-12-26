@@ -366,6 +366,9 @@ public sealed class AzureMailProof(ITestOutputHelper output) : AzureProof
             // One round of tests that pass, so the rule has something to compare with.
             await Task.Delay(TimeSpan.FromMinutes(16), Stop);
             Assert.Equal("Healthy", await StatusAsync());
+            var seen = (await Provider.ObserveAsync(Connection, environment, release, Stop)).Single();
+            output.WriteLine($"Requests: {seen.Requests}");
+            Assert.Equal((1, null, false), (seen.Ready, seen.Site, seen.Uncounted));
             await RunAsync(AzureApplicationAction.Remove, null, release);
             await UntilAsync("Unhealthy", TimeSpan.FromMinutes(45));
             var again = release with { Id = Guid.NewGuid() };

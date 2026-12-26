@@ -3,7 +3,7 @@ import { request } from '../api'
 import { postAzure, text } from './AzureChange'
 import type { Application } from './azurePlaces'
 
-type Mail = { email?: string; error?: string; state: 'Off' | 'TurningOn' | 'Unconfirmed' | 'On' | 'TurningOff' | 'Failed' }
+type Mail = { email?: string; error?: string; state: 'Off' | 'TurningOn' | 'Unconfirmed' | 'Unsure' | 'On' | 'TurningOff' | 'Failed' }
 
 /** Azure tests the address and sends the e-mail, so this also works while Packboat is off. */
 export function AzureMail({ row, root, token }: { row: Application; root: string; token: string }) {
@@ -14,7 +14,7 @@ export function AzureMail({ row, root, token }: { row: Application; root: string
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const said = useRef<HTMLParagraphElement>(null)
-  const soon = !mail || !!unread || !row.busy && (mail.state === 'TurningOff' || !!row.address && mail.state === 'TurningOn')
+  const soon = !mail || !!unread || mail.state === 'TurningOff' || mail.state === 'TurningOn' && !!row.address && !row.busy
   useEffect(() => {
     const abort = new AbortController()
     let timer: ReturnType<typeof setTimeout>
@@ -53,6 +53,7 @@ export function AzureMail({ row, root, token }: { row: Application; root: string
     const email = mail!.email
     if (!row.address) return `Waits until this application has a public address. It then goes to ${email}.`
     if (mail!.state === 'On') return `Azure sends it to ${email}.`
+    if (mail!.state === 'Unsure') return `Azure sends it to ${email}, if somebody confirmed that address. Azure doesn’t say now whether that happened.`
     if (mail!.state === 'Unconfirmed') return `Nothing is sent until ${email} is confirmed. Azure sent a code to it, which works for 30 minutes. This page can take a minute to notice it.`
     return `Turning on for ${email}${row.busy ? ' after this change' : ''}…`
   }
@@ -67,7 +68,7 @@ export function AzureMail({ row, root, token }: { row: Application; root: string
     </form> : <>
       <p role="status" tabIndex={-1} ref={said}>{describe()}</p>
       {mail && !unread && <div className="pa-actions">
-        {mail.state === 'Unconfirmed' && <button className="secondary" disabled={pending} onClick={() => void change(mail.email!)}>Send a new code</button>}
+        {(mail.state === 'Unconfirmed' || mail.state === 'Unsure') && <button className="secondary" disabled={pending} onClick={() => void change(mail.email!)}>Send a new code</button>}
         {row.address && mail.state !== 'TurningOff' && <button className="secondary" disabled={pending} onClick={() => ask(true)}>{mail.email ? 'Change…' : 'Turn on…'}</button>}
         {!!mail.email && <button className="secondary" disabled={pending} onClick={() => void change(null)}>Turn off</button>}
       </div>}

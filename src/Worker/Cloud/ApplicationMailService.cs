@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Nuplane.Portal.Persistence;
 
@@ -10,11 +11,13 @@ internal sealed class ApplicationMailService(IServiceScopeFactory scopes, IEnume
     private static readonly TimeSpan Look = TimeSpan.FromSeconds(5), Limit = TimeSpan.FromSeconds(50);
     /// <summary>Longer than one try, so no other worker starts while one is busy.</summary>
     private static readonly TimeSpan Retry = TimeSpan.FromMinutes(1);
+    /// <summary>When Azure doesn't say whether an address is confirmed, the worker asks less often.</summary>
+    private static readonly TimeSpan Unsure = TimeSpan.FromMinutes(10);
     private readonly Dictionary<string, ICloudProvider> implementations = providers.ToDictionary(provider => provider.Name);
     /// <summary>The work for each cloud connection. One that hangs doesn't hold up the others.</summary>
     private readonly Dictionary<Guid, Task> running = [];
     /// <summary>When this worker last asked whether somebody confirmed an address.</summary>
-    private readonly Dictionary<string, DateTime> asked = [];
+    private readonly ConcurrentDictionary<string, DateTime> asked = [];
     private readonly HashSet<string> unreadable = [];
 
     private sealed record Change(ApplicationMail Row, CloudOperation Last, MailRule? Wanted, bool Done);
@@ -68,7 +71,7 @@ internal sealed class ApplicationMailService(IServiceScopeFactory scopes, IEnume
             var place = names.GetValueOrDefault(PortalJson.Decode<AzureApplicationInput>(last.Input).EnvironmentId);
             var wanted = state.Address is { } address
                 ? new MailRule(row.Email, row.ChangedUtc, address, place is null ? release.Name : $"{release.Name} in {place}", release.Id) : null;
-            var waits = row.Confirmed == false && now - asked.GetValueOrDefault(row.Target) >= Retry;
+            var waits = wanted is not null && row.Confirmed != true && now - asked.GetValueOrDefault(row.Target) >= (row.Confirmed == false ? Retry : Unsure);
             return row.StartedUtc is null && row.Rule == wanted && !waits ? null : new(row, last, wanted, Done: false);
         }
         // Something that can't be read must not stop every other rule.

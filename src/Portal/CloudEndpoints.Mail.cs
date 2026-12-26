@@ -43,6 +43,6 @@ internal static partial class CloudEndpoints
     private static object DescribeMail(ApplicationMail? row) => new
     {
         row?.Email, row?.Error,
-        State = row switch { null => "Off", { Error: not null } => "Failed", { Email: null } => "TurningOff", { Rule: { } rule } when rule.Email == row.Email && rule.AskedUtc == row.ChangedUtc => row.Confirmed == false ? "Unconfirmed" : "On", _ => "TurningOn" }
+        State = row switch { null => "Off", { Error: not null } => "Failed", { Email: null } => "TurningOff", { Rule: { } rule } when rule.Email == row.Email && rule.AskedUtc == row.ChangedUtc => row.Confirmed switch { true => "On", false => "Unconfirmed", null => "Unsure" }, _ => "TurningOn" }
     };
 }

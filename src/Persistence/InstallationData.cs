@@ -104,6 +104,9 @@ public static class InstallationData
             .ExecuteUpdateAsync(set => set.SetProperty(row => row.Status, OperationStatus.Failed).SetProperty(row => row.Error, reason).SetProperty(row => row.CompletedUtc, now), ct);
         await db.StablePromotions.Where(row => row.CompletedUtc == null)
             .ExecuteUpdateAsync(set => set.SetProperty(row => row.Error, reason).SetProperty(row => row.CompletedUtc, now), ct);
+        // Somebody may have changed the e-mail after the backup. The worker compares it with Azure again.
+        await db.ApplicationMails.ExecuteUpdateAsync(set => set.SetProperty(row => row.Applied, (string?)null).SetProperty(row => row.Confirmed, (bool?)null)
+            .SetProperty(row => row.Error, (string?)null).SetProperty(row => row.StartedUtc, (DateTime?)null), ct);
         await transaction.CommitAsync(ct);
     }
 
