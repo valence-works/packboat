@@ -42,6 +42,32 @@ public sealed class ServerTests
     public void A_newer_release_is_recognized(string available, string installed, bool newer) => Assert.Equal(newer, StatusCommand.Newer(available, installed));
 
     [Theory]
+    [InlineData("worker", "exited", "", true, true)]
+    [InlineData("worker", "running", "starting", true, true)]
+    [InlineData("worker", "exited", "", false, false)]
+    [InlineData("worker", "running", "starting", false, false)]
+    [InlineData("worker", "restarting", "", true, false)]
+    [InlineData("worker", "running", "unhealthy", true, false)]
+    [InlineData("portal", "exited", "", true, false)]
+    [InlineData("portal", "running", "healthy", false, true)]
+    public void Only_a_worker_that_waits_for_a_backup_may_be_off(string name, string state, string health, bool busy, bool fine) =>
+        Assert.Equal(fine, StatusCommand.Fine(new(name, state, health), busy));
+
+    [Fact]
+    public async Task Another_command_that_changes_the_server_is_noticed()
+    {
+        var folder = Directory.CreateTempSubdirectory("packboat-lock-").FullName;
+        try
+        {
+            var installation = new Packboat.Cli.Installation(folder);
+            Assert.False(installation.Busy);
+            using (await Packboat.Cli.Installation.LockAsync(folder, TestContext.Current.CancellationToken)) Assert.True(installation.Busy);
+            Assert.False(installation.Busy);
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
+    [Theory]
     [InlineData("packboat.example.com", "packboat.example.com")]
     [InlineData(" https://Ship.Example.com/ ", "ship.example.com")]
     [InlineData("server.tail1234.ts.net", "server.tail1234.ts.net")]

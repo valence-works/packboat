@@ -15,7 +15,7 @@ internal sealed class Installation
     private static string Home => Environment.GetEnvironmentVariable(HomeVariable) ?? "/opt/packboat";
 
     public const string HomeVariable = "PACKBOAT_HOME";
-    public const string SettingsFile = ".env", OverrideFile = "compose.override.yaml";
+    public const string SettingsFile = ".env", OverrideFile = "compose.override.yaml", LockFile = ".lock";
     /// <summary>In .env while a restore is going on. It says that the data here can be thrown away.</summary>
     public const string Restoring = "PACKBOAT_RESTORING";
 
@@ -37,6 +37,17 @@ internal sealed class Installation
     /// <summary>The copy that an update makes. While it exists, nobody knows whether the data here is complete.</summary>
     public string BeforeUpdate => Path.Combine(Folder, "update", "before");
     public bool Updating => Directory.Exists(BeforeUpdate);
+    /// <summary>Whether another command is changing this server now, such as the hourly backup.</summary>
+    public bool Busy
+    {
+        get
+        {
+            try { using var _ = new FileStream(Path.Combine(Folder, LockFile), FileMode.Open, FileAccess.Read, FileShare.Read); }
+            catch (FileNotFoundException) { return false; }
+            catch (IOException) { return true; }
+            return false;
+        }
+    }
     public string Data(string name) => Path.Combine(Folder, "data", name);
 
     /// <summary>Opens a working installation, for a command that changes nothing in .env.</summary>
@@ -98,12 +109,12 @@ internal sealed class Installation
     }
 
     /// <summary>Waits until no other packboat command changes this installation. A command that stops always lets go.</summary>
-    private static async Task<IDisposable> LockAsync(string folder, CancellationToken ct)
+    internal static async Task<IDisposable> LockAsync(string folder, CancellationToken ct)
     {
         NewFiles.CreateFolder(folder);
         for (var waited = false; ; waited = true)
         {
-            try { return new FileStream(Path.Combine(folder, ".lock"), new FileStreamOptions
+            try { return new FileStream(Path.Combine(folder, LockFile), new FileStreamOptions
                 { Mode = FileMode.OpenOrCreate, Access = FileAccess.ReadWrite, Share = FileShare.None, UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite }); }
             catch (IOException)
             {
