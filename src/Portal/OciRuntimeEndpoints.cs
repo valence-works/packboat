@@ -293,9 +293,10 @@ internal static partial class OciRuntimeEndpoints
         var registries = await db.Resources.AsNoTracking().Where(resource => resource.OrganizationId == org && resource.Kind == ResourceKind.Registry)
             .OrderBy(resource => resource.Name).ToListAsync(ct);
         // An operator who names a registry in the settings decides which part of it is open, also when there is a mistake in the rest.
-        var named = config.GetSection("Oci:Sources").GetChildren().Where(source => Guid.TryParse(source["OrganizationId"], out var owner) && owner == org)
-            .SelectMany(source => new[] { source["RegistryId"], source["Registry"] }).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return [.. configured, .. registries.Where(registry => WorkspaceAddresses.IsRegistry(registry.Address) && !named.Contains(registry.Id.ToString()) && !named.Contains(registry.Address))
+        var limits = config.GetSection("Oci:Sources").GetChildren().Where(source => !Guid.TryParse(source["OrganizationId"], out var owner) || owner == org).ToArray();
+        bool Limited(WorkspaceResource registry) => limits.Any(source => Guid.TryParse(source["RegistryId"], out var id) && id == registry.Id ||
+            registry.Address.Equals(source["Registry"], StringComparison.OrdinalIgnoreCase));
+        return [.. configured, .. registries.Where(registry => WorkspaceAddresses.IsRegistry(registry.Address) && !Limited(registry))
             .Select(registry => new OciSource(registry.Id.ToString("N"), registry.Name, registry.Address,
                 // Packboat's own access to a registry that it made ends at this folder.
                 registry.CloudConnectionId is null ? "" : InstallationNamespace.Of(config), registry.Id))];

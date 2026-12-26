@@ -77,14 +77,17 @@ public sealed class GrantedSourcesTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("/shop", null)]
-    [InlineData("shop", "not-an-id")]
-    public async Task A_mistake_in_that_limit_does_not_open_the_whole_registry(string folder, string? registry)
+    [InlineData("Namespace", "/shop")]
+    [InlineData("RegistryId", "not-an-id")]
+    [InlineData("Registry", "acmetaem")]
+    [InlineData("OrganizationId", "not-an-id")]
+    public async Task A_mistake_in_that_limit_does_not_open_the_whole_registry(string setting, string mistake)
     {
         var id = await RegisterAsync(acme, "acmeteam.azurecr.io");
+        // Someone can also write an ID without hyphens.
+        var limit = new Dictionary<string, string> { ["OrganizationId"] = acme.Id.ToString("N"), ["Registry"] = "acmeteam.azurecr.io", ["RegistryId"] = id.ToString("N"), ["Namespace"] = "shop", [setting] = mistake };
 
-        Assert.Empty(await GrantedAsync(Settings.Of(("Oci:Sources:shop:OrganizationId", acme.Id.ToString()), ("Oci:Sources:shop:Registry", "acmeteam.azurecr.io"),
-            ("Oci:Sources:shop:RegistryId", registry ?? id.ToString()), ("Oci:Sources:shop:Namespace", folder))));
+        Assert.Empty(await GrantedAsync(Settings.Of([.. limit.Select(row => ("Oci:Sources:shop:" + row.Key, (string?)row.Value))])));
     }
 
     [Fact]
