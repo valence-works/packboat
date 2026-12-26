@@ -2,7 +2,6 @@ using System.Net;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text.Json;
-using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Nuplane.Portal.Persistence;
@@ -22,18 +21,9 @@ internal static partial class OciRuntimeEndpoints
 
     public static void MapOciRuntime(this RouteGroupBuilder api)
     {
-        var group = api.MapGroup("/orgs/{org:guid}/runtime").AddEndpointFilter(async (context, next) =>
+        var group = api.MapOrganization("/runtime").RequirePermission(Permission.ApplicationsRead).AddEndpointFilter(async (context, next) =>
         {
             var http = context.HttpContext;
-            http.Response.Headers.CacheControl = "no-store";
-            var org = Guid.Parse((string)http.Request.RouteValues["org"]!);
-            var db = http.RequestServices.GetRequiredService<PortalDb>();
-            var member = await OnboardingEndpoints.MembershipsFor(db, http.User).AsNoTracking()
-                .SingleOrDefaultAsync(m => m.OrganizationId == org, http.RequestAborted);
-            if (member is null) return Results.NotFound();
-            if (!HttpMethods.IsGet(http.Request.Method) && !await http.RequestServices.GetRequiredService<IAntiforgery>().IsRequestValidAsync(http))
-                return Results.BadRequest(new { error = "Invalid request verification token." });
-            http.Items[typeof(Membership)] = member;
             try { return await next(context); }
             catch (InvalidDataException ex) { return Results.Conflict(new { error = ex.Message }); }
             catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.TooManyRequests)
@@ -50,14 +40,14 @@ internal static partial class OciRuntimeEndpoints
         group.MapGet("/sources", async (Guid org, HttpContext http, LocalBerthClient runner, PortalDb db, IConfiguration config, CancellationToken ct) =>
         {
             // Someone who can't change applications only sees the registries of their own projects, under Settings.
-            var sources = BerthEndpoints.CanManage(http) ? await GrantedSourcesAsync(org, runner.Enabled, db, config, ct) : await ConfiguredSourcesAsync(org, db, config, ct);
+            var sources = http.Can(Permission.ApplicationsEdit) ? await GrantedSourcesAsync(org, runner.Enabled, db, config, ct) : await ConfiguredSourcesAsync(org, db, config, ct);
             var connections = new List<object>();
             if (runner.Enabled && config.GetValue<bool>("Berth:RequirementsPilot"))
                 foreach (var id in await runner.ReadAsync<Guid[]>(org, Slot, "connection-placements", ct) ?? [])
                     if (await ReadPlacementAsync(db, org, id, ct) is { CanReview: true, Placement.LocalLaunchId: null } scope)
                         connections.Add(new { id, Application = scope.ServiceName, Environment = scope.Environment.Name });
             var catalog = ComposerCatalog.Read(config, org);
-            return Results.Ok(new { runner.Enabled, CanManage = BerthEndpoints.CanManage(http), Connections = connections, Target = "Local Docker", Berth = "Organization Berth",
+            return Results.Ok(new { runner.Enabled, CanManage = http.Can(Permission.ApplicationsDeploy), Connections = connections, Target = "Local Docker", Berth = "Organization Berth",
                 Composer = catalog.Discover(sources), ComposerRevision = catalog.Revision,
                 DatabaseProviders = DatabaseProviders.All.Where(p => sources.Any(s => s.Id == "docker-hub" &&
                     s.Registry == "docker.io" && s.Contains(p.Repository))).Select(p => new { p.Id, p.Name, p.Port, p.Prefix, p.Repository }),
@@ -69,7 +59,7 @@ internal static partial class OciRuntimeEndpoints
             new { template.Definition.Id, template.Definition.Name, template.Definition.Version, template.Definition.SchemaVersion, template.ContractDigest })));
         group.MapGet("/templates/{templateId}/versions/{version}", (string templateId, string version) =>
             DeploymentTemplates.ByVersion(templateId, version) is { } template ? Results.Bytes(template.Manifest, "application/json") : Results.NotFound());
-        group.MapPost("/review", ReviewAsync);
+        group.MapPost("/review", ReviewAsync).RequirePermission(Permission.ApplicationsDeploy);
         MapApplications(group);
         MapWebServers(group);
         group.MapAzureApplications();
@@ -95,9 +85,9 @@ internal static partial class OciRuntimeEndpoints
         if (!http.RequestServices.GetRequiredService<IConfiguration>().GetValue<bool>("Berth:RequirementsPilot") ||
             PlacementContext(http) is not { CanReview: true, Placement.LocalLaunchId: null } scope ||
             action is not ("status" or "review" or "apply")) return Task.FromResult(Results.NotFound());
-        var owner = http.Items[typeof(Membership)] is Membership { Role: MembershipRole.Owner };
+        var owner = http.Can(Permission.InfrastructureManage);
         if (action != "status" && !owner)
-            return Task.FromResult(Results.StatusCode(403));
+            return Task.FromResult(Access.Forbidden());
         if (selection is not null && (manifest is not null || action == "status") ||
             manifest is not null && (manifest.Length is 0 or > 16384 || action == "status"))
             return Task.FromResult(Results.BadRequest());
@@ -119,7 +109,7 @@ internal static partial class OciRuntimeEndpoints
     {
         group.MapGet("/templates/{templateId}", TemplateDescriptorAsync);
         group.MapPost("/templates/{templateId}/review", ReviewTemplateAsync);
-        group.MapPost("/berth", LaunchAsync);
+        group.MapPost("/berth", LaunchAsync).RequirePermission(Permission.ApplicationsDeploy);
         MapBerthOperations(group);
     }
 
@@ -129,12 +119,12 @@ internal static partial class OciRuntimeEndpoints
 
         group.MapGet("/berth", (Guid org, HttpContext http, LocalBerthClient runner, CancellationToken ct) =>
             runner.Enabled ? runner.ForwardAsync<BerthState>(org, RuntimeSlot(http), HttpMethod.Get, Prefix(http), null,
-                state => Results.Ok(state with { CanManage = BerthEndpoints.CanManage(http), CanLaunchHere = BerthEndpoints.CanManage(http) }), ct)
+                state => Results.Ok(state with { CanManage = http.Can(Permission.ApplicationsDeploy), CanLaunchHere = http.Can(Permission.ApplicationsDeploy) }), ct)
                 : Task.FromResult(Results.Ok(new BerthState(false, false, null))));
         foreach (var command in new[] { "stop", "restart", "remove" })
             group.MapPost("/berth/{id:guid}/" + command, (Guid org, Guid id, HttpContext http, LocalBerthClient runner, CancellationToken ct) =>
-                BerthEndpoints.CanManage(http) ? runner.ForwardAsync<BerthRun>(org, RuntimeSlot(http), HttpMethod.Post, Prefix(http) + $"{id:D}/{command}", null, run => Results.Accepted(value: run), ct)
-                    : Task.FromResult(Results.StatusCode(403)));
+                runner.ForwardAsync<BerthRun>(org, RuntimeSlot(http), HttpMethod.Post, Prefix(http) + $"{id:D}/{command}", null, run => Results.Accepted(value: run), ct))
+                .RequirePermission(Permission.ApplicationsDeploy);
         group.MapGet("/berth/{id:guid}/logs", (Guid org, Guid id, HttpContext http, LocalBerthClient runner, CancellationToken ct) =>
             runner.ForwardAsync<BerthLog>(org, RuntimeSlot(http), HttpMethod.Get, Prefix(http) + $"{id:D}/logs", null, Results.Ok, ct));
         group.MapGet("/berth/launches", (Guid org, HttpContext http, LocalBerthClient runner, CancellationToken ct) =>
@@ -153,7 +143,6 @@ internal static partial class OciRuntimeEndpoints
         Action<JsonElement>? inspect = null, string servicePrefix = "")
     {
         if (!runner.Enabled) return Results.NotFound();
-        if (!BerthEndpoints.CanManage(http)) return Results.StatusCode(403);
         var source = (await SourcesAsync(org, runner, db, config, ct)).FirstOrDefault(s => s.Id == draft.SourceId);
         if (source is null) return Results.NotFound();
         draft = WithOfficialNamespace(source, draft);
@@ -217,7 +206,6 @@ internal static partial class OciRuntimeEndpoints
     private static async Task<IResult> LaunchAsync(Guid org, Confirm input, HttpContext http, PortalDb db, IConfiguration config,
         LocalBerthClient runner, OciRegistry registries, IDataProtectionProvider protection, CancellationToken ct)
     {
-        if (!BerthEndpoints.CanManage(http)) return Results.StatusCode(403);
         if (!runner.Enabled) return Results.NotFound();
         if (input.Review?.Ticket is not { Length: > 0 and <= 24000 } ticket) return Results.BadRequest(new { error = "Review the image before launching." });
         var artifact = input.Review with { Ticket = null };
@@ -267,7 +255,7 @@ internal static partial class OciRuntimeEndpoints
                     return Results.Conflict(new { error = "The PostgreSQL assignment or access revision changed. Review the deployment again." });
             }
             return await ForwardAsync();
-        }, ct, ownerOnly: false);
+        }, ct, Permission.ApplicationsDeploy);
     }
 
     private static bool MatchesPlacement(PlacementReview? scope, TemplatePlacement reviewed) =>

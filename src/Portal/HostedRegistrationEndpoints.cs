@@ -25,7 +25,6 @@ internal static partial class CloudEndpoints
     private static async Task<IResult> ReviewRegistrationAsync(HttpContext http, PortalDb db, CloudConnections connections,
         IEnumerable<IHostedBerthObserver> observers, IDataProtectionProvider protector, TimeProvider clock, CancellationToken ct)
     {
-        if (!IsOwner(http)) return Results.StatusCode(403);
         var project = BuildEndpoints.Project(http);
         var connection = await DeploymentConnectionAsync(project, connections, db, ct);
         if (connection is null || Describe(connection) is not { } target) return Results.NotFound();
@@ -44,7 +43,6 @@ internal static partial class CloudEndpoints
     private static async Task<IResult> ConfirmRegistrationAsync(RegistrationReview request, HttpContext http, PortalDb db, CloudConnections connections,
         IEnumerable<IHostedBerthObserver> observers, IDataProtectionProvider protector, TimeProvider clock, CancellationToken ct)
     {
-        if (!IsOwner(http)) return Results.StatusCode(403);
         var project = BuildEndpoints.Project(http);
         if (request.Ticket is not { Length: > 0 and <= 20000 } ticket) return Conflict("Review the existing Container App before registering it.");
         RegistrationApproval approval;
@@ -71,7 +69,7 @@ internal static partial class CloudEndpoints
         var member = await OnboardingEndpoints.MembershipsFor(db, http.User).AsNoTracking()
             .SingleOrDefaultAsync(row => row.OrganizationId == project.OrganizationId, ct);
         if (member is null) return Results.NotFound();
-        if (member.Role != MembershipRole.Owner) return Results.StatusCode(403);
+        if (!Rights.Of(member).Contains(Permission.InfrastructureManage)) return Access.Forbidden();
         var currentProject = await db.Projects.AsNoTracking().SingleOrDefaultAsync(row =>
             row.OrganizationId == project.OrganizationId && row.Id == project.Id, ct);
         if (currentProject is null || await DeploymentConnectionAsync(currentProject, connections, db, ct) is not { } current ||

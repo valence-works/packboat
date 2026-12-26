@@ -12,17 +12,16 @@ namespace Nuplane.Portal;
 
 internal static partial class OnboardingEndpoints
 {
-    internal const string OperatorPolicy = "portal-operator";
     private static readonly TimeSpan Lifetime = TimeSpan.FromDays(7);
 
     public static void MapOnboarding(this RouteGroupBuilder api)
     {
         api.MapGet("/organizations", OrganizationsAsync);
         var commands = api.MapGroup("").AddEndpointFilter(ValidateRequestAsync);
-        var operatorCommands = commands.MapGroup("/operator/organizations").RequireAuthorization(OperatorPolicy);
+        var operatorCommands = commands.MapGroup("/operator/organizations").RequireAuthorization(Permission.InstallationManage);
         operatorCommands.MapPost("/", ProvisionAsync);
         operatorCommands.MapPost("/{slug}/owner-invitations", ReplaceOwnerInviteAsync);
-        api.MapPost("/orgs/{org:guid}/invitations", InviteAsync).AddEndpointFilter(OrganizationAccess.RequireOwnerAsync);
+        api.MapOrganization("/invitations").MapPost("", InviteAsync).RequirePermission(Permission.AccessManage).AddEndpointFilter(OrganizationAccess.SerializeAsync);
         commands.MapPost("/invitations/preview", PreviewAsync);
         commands.MapPost("/invitations/redeem", RedeemAsync);
     }
@@ -49,10 +48,11 @@ internal static partial class OnboardingEndpoints
         var organizations = await (from membership in MembershipsFor(db, user)
             join org in db.Organizations on membership.OrganizationId equals org.Id
             orderby org.Name, org.Id
-            select new { org.Id, org.Name, org.Slug, Role = membership.Role.ToString(),
-                CanBuild = membership.Role == MembershipRole.Owner || membership.CanBuild,
-                CanPublish = membership.Role == MembershipRole.Owner || membership.CanPublish }).ToListAsync(ct);
-        return Results.Ok(organizations);
+            select new { org, membership }).AsNoTracking().ToListAsync(ct);
+        return Results.Ok(from row in organizations
+            let rights = Rights.Of(row.membership)
+            select new { row.org.Id, row.org.Name, row.org.Slug, Role = row.membership.Role.ToString(),
+                CanBuild = rights.Contains(Permission.ImagesBuild), CanPublish = rights.Contains(Permission.ImagesPublish) });
     }
 
     private static async Task<IResult> ProvisionAsync(ProvisionRequest request, ClaimsPrincipal user,

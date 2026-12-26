@@ -57,11 +57,11 @@ internal static partial class OciRuntimeEndpoints
         return Results.Ok(new { d.Id, d.Name, d.Version, d.SchemaVersion, template.ContractDigest, Contract = d,
             a.Registry, a.Repository, a.Reference, a.SourceDigest, a.Digest, a.Platform, TargetPlatform = target?.Platform,
             Compatible = target?.Platform == a.Platform, ContractAvailable = target?.ContractDigest == template.ContractDigest,
-            runner.Enabled, CanManage = BerthEndpoints.CanManage(http), VolumeName = template.VolumeName(org, RuntimeSlot(http)), binding.MountPath, binding.Database,
+            runner.Enabled, CanManage = http.Can(Permission.ApplicationsDeploy), VolumeName = template.VolumeName(org, RuntimeSlot(http)), binding.MountPath, binding.Database,
             binding.DatabasePath, binding.Recipe, binding.ReadinessPath, d.Settings.ContainerPort, d.Settings.AppPath, binding.StorageState,
             Placement = scope?.Placement.Id, Environment = scope?.Environment.Name, ServiceName = scope?.ServiceName,
             EngineId = target?.Engine, TargetId = placement?.TargetId, SlotId = scope?.Slot,
-            CanLink = scope?.CanReview == true && http.Items[typeof(Membership)] is Membership { Role: MembershipRole.Owner },
+            CanLink = scope?.CanReview == true && http.Can(Permission.InfrastructureManage),
             ScopedPlacement = scope is null ? null : new { scope.Placement.ServiceId, scope.Placement.EnvironmentId,
                 scope.Placement.Revision, scope.Placement.LocalLaunchId } });
     }
@@ -71,7 +71,7 @@ internal static partial class OciRuntimeEndpoints
     {
         if (DeploymentTemplates.ById(templateId) is not { } template || !runner.Enabled) return Results.NotFound();
         var scope = PlacementContext(http);
-        if (scope is not null && !BerthEndpoints.CanManage(http)) return Results.StatusCode(403);
+        if (scope is not null && !http.Can(Permission.ApplicationsDeploy)) return Access.Forbidden();
         var d = template.Definition;
         if (draft.Version != d.Version || draft.ContractDigest != template.ContractDigest)
         {

@@ -8,7 +8,7 @@ internal static class OrganizationAccess
 {
     public static void MapOrganizationAccess(this RouteGroupBuilder api)
     {
-        var access = api.MapGroup("/orgs/{org:guid}/access").AddEndpointFilter(RequireOwnerAsync);
+        var access = api.MapOrganization("/access").RequirePermission(Permission.AccessManage).AddEndpointFilter(SerializeAsync);
         access.MapGet("", ReadAsync);
         access.MapPut("/members/{member:guid}", UpdateMemberAsync);
         access.MapDelete("/members/{member:guid}", RemoveMemberAsync);
@@ -16,32 +16,24 @@ internal static class OrganizationAccess
         access.MapPost("/invitations/{invitation:guid}/resend", OnboardingEndpoints.ResendAsync);
     }
 
-    internal static async ValueTask<object?> RequireOwnerAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    /// <summary>Lets one change of access through at a time. The sender must still be allowed to make it when it is their turn.</summary>
+    internal static async ValueTask<object?> SerializeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
         var http = context.HttpContext;
+        if (HttpMethods.IsGet(http.Request.Method)) return await next(context);
         var db = http.RequestServices.GetRequiredService<PortalDb>();
         var org = Guid.Parse((string)http.Request.RouteValues["org"]!);
         var ct = http.RequestAborted;
-        var actor = OnboardingEndpoints.MembershipsFor(db, http.User).AsNoTracking().Where(row => row.OrganizationId == org);
 
-        http.Response.Headers.CacheControl = "no-store";
-        var current = await actor.SingleOrDefaultAsync(ct);
-        if (current is null) return Results.NotFound();
-        if (current.Role != MembershipRole.Owner) return Results.StatusCode(StatusCodes.Status403Forbidden);
-        if (HttpMethods.IsGet(http.Request.Method)) return await next(context);
-
-        return await OnboardingEndpoints.ValidateRequestAsync(context, async invocation =>
-        {
-            await using var tx = await db.Database.BeginTransactionAsync(ct);
-            // Serialize owner changes within this organization, including the last-owner check.
-            await db.Organizations.Where(row => row.Id == org)
-                .ExecuteUpdateAsync(set => set.SetProperty(row => row.AccessRevision, row => row.AccessRevision + 1), ct);
-            if (!await actor.AnyAsync(row => row.Role == MembershipRole.Owner, ct))
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            var result = await next(invocation);
-            if (result is IStatusCodeHttpResult { StatusCode: >= 200 and < 300 }) await tx.CommitAsync(ct);
-            return result;
-        });
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // Serialize owner changes within this organization, including the last-owner check.
+        await db.Organizations.Where(row => row.Id == org)
+            .ExecuteUpdateAsync(set => set.SetProperty(row => row.AccessRevision, row => row.AccessRevision + 1), ct);
+        if (!await OnboardingEndpoints.MembershipsFor(db, http.User).Where(row => row.OrganizationId == org).Allowed(Permission.AccessManage).AnyAsync(ct))
+            return Access.Forbidden();
+        var result = await next(context);
+        if (result is IStatusCodeHttpResult { StatusCode: >= 200 and < 300 }) await tx.CommitAsync(ct);
+        return result;
     }
 
     internal static string? DisplayName(ClaimsPrincipal user) => user.FindFirstValue("preferred_username") is { Length: > 0 and <= 160 } name
@@ -55,14 +47,12 @@ internal static class OrganizationAccess
 
     private static async Task<IResult> ReadAsync(Guid org, HttpContext http, PortalDb db, TimeProvider clock, CancellationToken ct)
     {
-        var self = await OnboardingEndpoints.MembershipsFor(db, http.User).Where(row => row.OrganizationId == org)
-            .Select(row => row.Id).SingleOrDefaultAsync(ct);
         var members = await db.Memberships.AsNoTracking().Where(row => row.OrganizationId == org)
             .OrderBy(row => row.DisplayName ?? row.Email).ThenBy(row => row.Id).ToListAsync(ct);
         var invitations = await PendingInvitations(db, org, clock).OrderByDescending(row => row.CreatedUtc).ToListAsync(ct);
         return Results.Ok(new
         {
-            Self = self, Members = members.Select(PublicMember),
+            Self = http.Member().Id, Members = members.Select(PublicMember),
             EmailDeliveryEnabled = http.Features.Get<PortalHostServices>()!.Provider.GetRequiredService<InvitationEmail>().Enabled,
             Invitations = invitations.Select(row => new { row.Id, row.Email, Role = row.Role.ToString(), row.EmailSentUtc,
                 ExpiresUtc = DateTime.SpecifyKind(row.ExpiresUtc, DateTimeKind.Utc) })
@@ -130,8 +120,12 @@ internal static class OrganizationAccess
         target.Role == MembershipRole.Owner && !await db.Memberships.AnyAsync(row => row.OrganizationId == target.OrganizationId &&
             row.Id != target.Id && row.Role == MembershipRole.Owner, ct);
 
-    private static object PublicMember(Membership row) => new { row.Id, row.DisplayName, row.Email, Role = row.Role.ToString(),
-        CanBuild = row.Role == MembershipRole.Owner || row.CanBuild, CanPublish = row.Role == MembershipRole.Owner || row.CanPublish, row.Revision };
+    private static object PublicMember(Membership row)
+    {
+        var rights = Rights.Of(row);
+        return new { row.Id, row.DisplayName, row.Email, Role = row.Role.ToString(),
+            CanBuild = rights.Contains(Permission.ImagesBuild), CanPublish = rights.Contains(Permission.ImagesPublish), row.Revision };
+    }
 
     private static IResult LastOwner() => Results.Conflict(new { error = "The organization must have at least one owner." });
     private static IResult MemberChanged() => Results.Conflict(new { error = "This membership changed. Refresh the list and try again." });

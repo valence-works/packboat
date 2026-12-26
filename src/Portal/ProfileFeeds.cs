@@ -13,7 +13,7 @@ internal static class ProfileFeeds
     {
         var project = BuildEndpoints.Project(http);
         var sources = db.Resources.AsNoTracking().Where(r => r.OrganizationId == project.OrganizationId && r.Kind == ResourceKind.Feed);
-        if (((Membership)http.Items[typeof(Membership)]!).Role != MembershipRole.Owner)
+        if (!http.Can(Permission.InfrastructureManage))
         {
             var assigned = PortalFeature.VisibleProjects(db, http.User).Where(p => p.OrganizationId == project.OrganizationId).Select(p => p.FeedId);
             sources = sources.Where(r => assigned.Contains(r.Id));

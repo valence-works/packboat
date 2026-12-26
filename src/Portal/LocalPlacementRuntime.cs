@@ -5,7 +5,8 @@ namespace Nuplane.Portal;
 
 internal static class LocalPlacementRuntime
 {
-    public static async Task<IResult> SerializeAsync(PortalDb db, Guid org, HttpContext http, Func<Task<IResult>> apply, CancellationToken ct, bool ownerOnly = true)
+    public static async Task<IResult> SerializeAsync(PortalDb db, Guid org, HttpContext http, Func<Task<IResult>> apply, CancellationToken ct,
+        string permission = Permission.InfrastructureManage)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         // Lock the organization while admitting a scoped launch or changing its associations.
@@ -15,7 +16,7 @@ internal static class LocalPlacementRuntime
         var member = await OnboardingEndpoints.MembershipsFor(db, http.User).AsNoTracking()
             .SingleOrDefaultAsync(row => row.OrganizationId == org, ct);
         if (member is null) return Results.NotFound();
-        if (member.Role != MembershipRole.Owner && (ownerOnly || !member.CanBuild)) return Results.StatusCode(403);
+        if (!Rights.Of(member).Contains(permission)) return Access.Forbidden();
         var result = await apply();
         if (result is IStatusCodeHttpResult { StatusCode: >= 200 and < 300 }) await tx.CommitAsync(ct);
         return result;

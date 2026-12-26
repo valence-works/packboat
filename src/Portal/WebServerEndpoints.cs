@@ -22,21 +22,17 @@ internal static partial class OciRuntimeEndpoints
 
     private static void MapWebServers(RouteGroupBuilder runtime)
     {
-        var group = runtime.MapGroup("/server").AddEndpointFilter((context, next) =>
-        {
-            var http = context.HttpContext;
-            if (!ServerHost(http).Enabled) return ValueTask.FromResult<object?>(Results.NotFound());
-            return HttpMethods.IsGet(http.Request.Method) || http.Items[typeof(Membership)] is Membership {Role:MembershipRole.Owner}
-                ? next(context) : ValueTask.FromResult<object?>(Results.StatusCode(403));
-        });
+        var group = runtime.MapGroup("/server").RequirePermission(Permission.InfrastructureRead).AddEndpointFilter((context, next) =>
+            ServerHost(context.HttpContext).Enabled ? next(context) : ValueTask.FromResult<object?>(Results.NotFound()));
+        var changes = group.MapGroup("").RequirePermission(Permission.InfrastructureManage);
         group.MapGet("/", (Guid org, HttpContext http) => ServerHost(http).Status(org));
         group.MapGet("/installer", () => Results.File(typeof(WebServers).Assembly.GetManifestResourceStream("packboat-server.py")!,
             "application/octet-stream", "packboat-server.py"));
-        group.MapPost("/register", (Guid org, HttpContext http, WebServers.Register input) => ServerHost(http).Begin(org,input));
-        group.MapPost("/{revision:guid}/forget", (Guid org, Guid revision, HttpContext http) => ServerHost(http).Forget(org,revision));
-        group.MapPost("/review", (Guid org, HttpContext http, WebServers.Edit edit, LocalBerthClient runner, PortalDb db, IDataProtectionProvider protection,
+        changes.MapPost("/register", (Guid org, HttpContext http, WebServers.Register input) => ServerHost(http).Begin(org,input));
+        changes.MapPost("/{revision:guid}/forget", (Guid org, Guid revision, HttpContext http) => ServerHost(http).Forget(org,revision));
+        changes.MapPost("/review", (Guid org, HttpContext http, WebServers.Edit edit, LocalBerthClient runner, PortalDb db, IDataProtectionProvider protection,
             IConfiguration config, CancellationToken ct) => ReviewServerAsync(org,http,runner,edit,null,db,protection,config,ct));
-        group.MapPost("/apply", (Guid org, HttpContext http, ApplyApplication input, LocalBerthClient runner, PortalDb db, IDataProtectionProvider protection,
+        changes.MapPost("/apply", (Guid org, HttpContext http, ApplyApplication input, LocalBerthClient runner, PortalDb db, IDataProtectionProvider protection,
             IConfiguration config, CancellationToken ct) => ReviewServerAsync(org,http,runner,null,input,db,protection,config,ct));
     }
 

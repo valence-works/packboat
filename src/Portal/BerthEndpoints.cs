@@ -114,11 +114,8 @@ internal static class BerthEndpoints
 {
     public static void MapBerth(this RouteGroupBuilder project)
     {
-        var berth = project.MapGroup("/berth").AddEndpointFilter((context, next) =>
-        {
-            context.HttpContext.Response.Headers.CacheControl = "no-store";
-            return next(context);
-        });
+        var berth = project.MapGroup("/berth");
+        var changes = berth.MapGroup("").RequirePermission(Permission.ApplicationsDeploy);
         berth.MapGet("", ReadAsync);
         const string journalUnavailable = "The local runner’s launch records are unavailable.";
         berth.MapGet("/launches", (HttpContext http, LocalBerthClient client, CancellationToken ct) =>
@@ -127,10 +124,10 @@ internal static class BerthEndpoints
         berth.MapGet("/launches/{launch:guid}", (Guid launch, HttpContext http, LocalBerthClient client, CancellationToken ct) =>
             client.ForwardAsync<BerthLaunchRecord>(BuildEndpoints.Project(http), HttpMethod.Get, $"launches/{launch:D}", null,
                 record => Results.Ok(record), ct, journalUnavailable));
-        berth.MapPost("", LaunchAsync);
+        changes.MapPost("", LaunchAsync);
         foreach (var command in new[] { "stop", "restart", "remove" })
         {
-            berth.MapPost("/{launch:guid}/" + command, (Guid launch, HttpContext http, LocalBerthClient client, CancellationToken ct) =>
+            changes.MapPost("/{launch:guid}/" + command, (Guid launch, HttpContext http, LocalBerthClient client, CancellationToken ct) =>
                 ChangeAsync(launch, command, http, client, ct));
         }
         berth.MapGet("/{launch:guid}/logs", LogsAsync);
@@ -142,13 +139,12 @@ internal static class BerthEndpoints
         var project = BuildEndpoints.Project(http);
         var destination = await registries.ResolveAsync(project, ct);
         return await client.ForwardAsync<BerthState>(project, HttpMethod.Get, "", null,
-            state => Results.Ok(state with { CanManage = CanManage(http), CanLaunchHere = destination is not null && client.Accepts(destination) }), ct);
+            state => Results.Ok(state with { CanManage = http.Can(Permission.ApplicationsDeploy), CanLaunchHere = destination is not null && client.Accepts(destination) }), ct);
     }
 
     private static async Task<IResult> LaunchAsync(BerthLaunch launch, HttpContext http, PortalDb db,
         ContainerRegistryReleases registries, LocalBerthClient client, CancellationToken ct)
     {
-        if (!CanManage(http)) return Results.StatusCode(StatusCodes.Status403Forbidden);
         if (!launch.IsValid() || launch.Source is not null || launch.PublicationId is not { } publication) return Results.BadRequest(new { error = "Enter a valid container port and an app path beginning with /." });
         var project = BuildEndpoints.Project(http);
         var destination = await registries.ResolveAsync(project, ct);
@@ -161,13 +157,9 @@ internal static class BerthEndpoints
     }
 
     private static Task<IResult> ChangeAsync(Guid launch, string command, HttpContext http, LocalBerthClient client, CancellationToken ct) =>
-        !CanManage(http) ? Task.FromResult(Results.StatusCode(StatusCodes.Status403Forbidden)) :
         client.ForwardAsync<BerthRun>(BuildEndpoints.Project(http), HttpMethod.Post, $"{launch:D}/{command}", null,
             run => Results.Accepted(value: run), ct);
 
     private static Task<IResult> LogsAsync(Guid launch, HttpContext http, LocalBerthClient client, CancellationToken ct) =>
         client.ForwardAsync<BerthLog>(BuildEndpoints.Project(http), HttpMethod.Get, $"{launch:D}/logs", null, value => Results.Ok(value), ct);
-
-    internal static bool CanManage(HttpContext http) =>
-        http.Items[typeof(Membership)] is Membership { Role: MembershipRole.Owner } or Membership { CanBuild: true };
 }

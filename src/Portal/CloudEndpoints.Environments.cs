@@ -9,7 +9,7 @@ internal static partial class CloudEndpoints
 {
     public static void MapCloudEnvironments(this RouteGroupBuilder workspace)
     {
-        var cloud = workspace.MapGroup("/environment-provisioning").AddEndpointFilter(NoStoreAsync);
+        var cloud = workspace.MapGroup("/environment-provisioning");
         cloud.MapGet("", ReadEnvironmentsAsync);
         cloud.MapPost("", RequestEnvironmentAsync);
         cloud.MapPost("/{id:guid}/apply", (Guid org, Guid id, CloudConnections connections, PortalDb db, CancellationToken ct) =>

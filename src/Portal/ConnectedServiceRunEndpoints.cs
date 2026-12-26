@@ -50,7 +50,7 @@ internal static partial class ConnectedServiceRunEndpoints
         group.MapGet("/{runId:guid}/impact", async (Guid org, Guid runId, PortalDb db, CancellationToken ct) =>
             await ReadAsync(org, runId, db, ct) is { } observation
                 ? Results.Ok(Impact(JsonSerializer.Deserialize<Observation>(observation, Schema)!)) : Results.NotFound());
-        group.MapPost("", RecordAsync);
+        group.MapPost("", RecordAsync).RequirePermission(Permission.InfrastructureManage);
     }
 
     private static Task<string?> ReadAsync(Guid org, Guid runId, PortalDb db, CancellationToken ct) =>

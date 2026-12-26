@@ -6,6 +6,10 @@ The [roadmap](roadmap.md) decides what comes next. A next step named in a sectio
 
 Keep only the current work here. When a delivery is no longer current, move its section to the top of the [delivery history](history.md).
 
+## The public API · step 1 of 8
+
+Packboat now decides with permissions such as `applications:deploy` instead of roles, with one check for every address. Nobody's rights changed. A test calls every address as every kind of member and compares the answers with a recorded list. Next are keys and reading through the API. [Decision 0025](decisions/0025-permissions.md)
+
 ## The real status of applications in Azure · step 2 of 4
 
 The worker checks every application in Azure once a minute: its copies, their restarts and the public address. **Applications**, **Environments** and **Operate** show Ready, Degraded, Down or Unknown instead of "Deployed". Operate draws the application as it was designed, with smoke or fire on the service that has the problem, the reason, since when and after which version, and the problems of the last 30 days. It has Roll back, Remove and Deploy, so the separate page with applications in Azure is gone. [Decision 0024](decisions/0024-application-health.md)

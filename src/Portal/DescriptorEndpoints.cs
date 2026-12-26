@@ -10,8 +10,6 @@ internal static partial class OciRuntimeEndpoints
     private static async Task<IResult> SaveDescriptorAsync(Guid org, SaveDescriptor draft, HttpContext http,
         LocalBerthClient runner, OciRegistry registries, PortalDb db, IConfiguration config, CancellationToken ct)
     {
-        if (http.Items[typeof(Membership)] is not Membership { Role: MembershipRole.Owner })
-            return Results.StatusCode(403);
         if (config["Composer:Directory"] is not {Length: > 0} || TargetForCatalog(http) is not (null or LocalDockerTarget))
             return Results.NotFound();
         ComposerCatalog.Image? image;

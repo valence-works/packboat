@@ -11,17 +11,13 @@ internal static class ReleaseEndpoints
 {
     internal static void MapReleases(this RouteGroupBuilder project)
     {
-        var releases = project.MapGroup("/releases").AddEndpointFilter(async (context, next) =>
-        {
-            context.HttpContext.Response.Headers.CacheControl = "no-store";
-            return await next(context);
-        });
+        var releases = project.MapGroup("/releases");
         releases.MapGet("", ReadAsync);
         releases.MapGet("/candidates/{id:guid}", CompareAsync);
         releases.MapGet("/candidates/{id:guid}/availability", CandidateAvailabilityAsync);
-        releases.MapPost("/promotions", PromoteAsync);
-        releases.MapGet("/maintainers", MaintainersAsync);
-        releases.MapPut("/maintainers/{id:guid}", SetMaintainerAsync);
+        releases.MapPost("/promotions", PromoteAsync).RequirePermission(Permission.ProjectsMaintain);
+        releases.MapGet("/maintainers", MaintainersAsync).RequirePermission(Permission.ProjectsManage);
+        releases.MapPut("/maintainers/{id:guid}", SetMaintainerAsync).RequirePermission(Permission.ProjectsManage);
     }
 
     private static async Task<IResult> CandidateAvailabilityAsync(Guid id, HttpContext http, PortalDb db,
@@ -54,8 +50,7 @@ internal static class ReleaseEndpoints
     private static async Task<IResult> ReadAsync(HttpContext http, PortalDb db, ContainerRegistryReleases registries, CancellationToken ct)
     {
         var project = BuildEndpoints.Project(http);
-        var member = Member(http);
-        var canPromote = await CanPromoteAsync(db, project, member, ct);
+        var canPromote = http.Can(Permission.ProjectsMaintain);
         var destination = await registries.ResolveAsync(project, ct);
         if (destination is null) return Results.Ok(new { CanPromote = canPromote, Destination = (string?)null });
 
@@ -94,8 +89,7 @@ internal static class ReleaseEndpoints
         ContainerRegistryReleases registries, TimeProvider clock, CancellationToken ct)
     {
         var project = BuildEndpoints.Project(http);
-        var member = Member(http);
-        if (!await CanPromoteAsync(db, project, member, ct)) return Forbidden();
+        var member = http.Member();
         if (!ContainerRegistryReleases.IsDigest(request.Digest) ||
             (request.PreviousDigest is not null && !ContainerRegistryReleases.IsDigest(request.PreviousDigest)))
             return Results.BadRequest(new { error = "Review the current and proposed digests before promoting." });
@@ -135,7 +129,6 @@ internal static class ReleaseEndpoints
     private static async Task<IResult> MaintainersAsync(HttpContext http, PortalDb db, CancellationToken ct)
     {
         var project = BuildEndpoints.Project(http);
-        if (Member(http).Role != MembershipRole.Owner) return Forbidden();
         var assigned = Maintainers(db, project);
         var members = await db.Memberships.AsNoTracking().Where(row => row.OrganizationId == project.OrganizationId)
             .OrderBy(row => row.DisplayName ?? row.Email).ThenBy(row => row.Id).Select(row => new
@@ -150,7 +143,6 @@ internal static class ReleaseEndpoints
     private static async Task<IResult> SetMaintainerAsync(Guid id, MaintainerRequest request, HttpContext http, PortalDb db, CancellationToken ct)
     {
         var project = BuildEndpoints.Project(http);
-        if (Member(http).Role != MembershipRole.Owner) return Forbidden();
         var member = await db.Memberships.AsNoTracking().SingleOrDefaultAsync(row =>
             row.OrganizationId == project.OrganizationId && row.Id == id, ct);
         if (member is null) return Results.NotFound();
@@ -263,11 +255,6 @@ internal static class ReleaseEndpoints
     private static IQueryable<ProjectMaintainer> Maintainers(PortalDb db, ImageProject project) =>
         db.ProjectMaintainers.AsNoTracking().Where(row => row.OrganizationId == project.OrganizationId && row.ProjectId == project.Id);
 
-    private static async Task<bool> CanPromoteAsync(PortalDb db, ImageProject project, Membership member, CancellationToken ct) =>
-        member.Role == MembershipRole.Owner || await Maintainers(db, project).AnyAsync(row => row.MemberId == member.Id, ct);
-
-    private static Membership Member(HttpContext http) => (Membership)http.Items[typeof(Membership)]!;
-    private static IResult Forbidden() => Results.StatusCode(StatusCodes.Status403Forbidden);
     private static IResult Conflict(string error) => Results.Conflict(new { error });
     private static DateTime Utc(DateTime time) => DateTime.SpecifyKind(time, DateTimeKind.Utc);
 

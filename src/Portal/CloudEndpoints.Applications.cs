@@ -11,17 +11,16 @@ internal static partial class CloudEndpoints
 {
     public static void MapAzureApplications(this RouteGroupBuilder runtime)
     {
-        var azure = runtime.MapGroup("/azure-applications").AddEndpointFilter(NoStoreAsync).AddEndpointFilter((context, next) =>
-            HttpMethods.IsGet(context.HttpContext.Request.Method) || BerthEndpoints.CanManage(context.HttpContext) ? next(context) :
-                ValueTask.FromResult<object?>(Results.StatusCode(StatusCodes.Status403Forbidden)));
+        var azure = runtime.MapGroup("/azure-applications");
+        var changes = azure.MapGroup("").RequirePermission(Permission.ApplicationsDeploy);
         azure.MapGet("", ReadApplicationsAsync);
         azure.MapGet("/{environment:guid}/{definition:guid}", ReadApplicationAsync);
-        azure.MapPost("/review", ReviewApplicationAsync);
-        azure.MapPost("", DeployApplicationAsync);
-        azure.MapPost("/{environment:guid}/{definition:guid}/rollback", (Guid org, Guid environment, Guid definition, ExpectedRelease expected, HttpContext http,
+        changes.MapPost("/review", ReviewApplicationAsync);
+        changes.MapPost("", DeployApplicationAsync);
+        changes.MapPost("/{environment:guid}/{definition:guid}/rollback", (Guid org, Guid environment, Guid definition, ExpectedRelease expected, HttpContext http,
             CloudConnections connections, PortalDb db, TimeProvider clock, CancellationToken ct) =>
             ChangeApplicationAsync(org, environment, definition, AzureApplicationAction.Rollback, expected, http, connections, db, clock, ct));
-        azure.MapPost("/{environment:guid}/{definition:guid}/remove", (Guid org, Guid environment, Guid definition, ExpectedRelease expected, HttpContext http,
+        changes.MapPost("/{environment:guid}/{definition:guid}/remove", (Guid org, Guid environment, Guid definition, ExpectedRelease expected, HttpContext http,
             CloudConnections connections, PortalDb db, TimeProvider clock, CancellationToken ct) =>
             ChangeApplicationAsync(org, environment, definition, AzureApplicationAction.Remove, expected, http, connections, db, clock, ct));
     }
@@ -39,7 +38,7 @@ internal static partial class CloudEndpoints
         var checks = await db.ApplicationHealth.AsNoTracking().Where(row => row.OrganizationId == org).ToDictionaryAsync(row => row.Target, ct);
         return Results.Ok(new
         {
-            CanManage = BerthEndpoints.CanManage(http),
+            CanManage = http.Can(Permission.ApplicationsDeploy),
             Environments = places.Select(place => new { place.Id, place.Name, place.Azure.Domain }),
             Applications = operations.Select(group => (Input: PortalJson.Decode<AzureApplicationInput>(group.First().Input), State: AzureApplicationState.From(group)))
                 // A removed application is gone, unless its removal still needs attention.
@@ -100,7 +99,7 @@ internal static partial class CloudEndpoints
         var periods = await db.ApplicationHealthPeriods.AsNoTracking().Where(row => row.Target == target && (row.UntilUtc == null || row.UntilUtc > oldest)).ToListAsync(ct);
         var check = await db.ApplicationHealth.AsNoTracking().SingleOrDefaultAsync(row => row.Target == target, ct);
         var past = AzureApplicationPast.From(changes, periods, check, clock.GetUtcNow().UtcDateTime);
-        var manage = BerthEndpoints.CanManage(http);
+        var manage = http.Can(Permission.ApplicationsEdit);
         return Results.Ok(new
         {
             Version = release.Version.Version,

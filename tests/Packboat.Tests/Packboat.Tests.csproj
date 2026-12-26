@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="xunit.v3" />
     <ProjectReference Include="../../src/Cli/Cli.csproj" />
     <ProjectReference Include="../../src/Portal/Portal.csproj" />
@@ -14,6 +15,7 @@
     <ProjectReference Include="../../tools/ThirdPartyNotices/ThirdPartyNotices.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <None Update="Permissions/endpoint-access.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/Web/package-lock.json" Link="web-package-lock.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../docs/reviews/requirements-import/application-requirements.json;../../docs/reviews/requirements-import/split-requirements.json;../../docs/application-file.md" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Using Include="Xunit" />
