@@ -32,5 +32,6 @@ jobs:
       - name: Show the logs
         if: failure()
         run: |
+          sudo journalctl --unit docker --unit containerd --no-pager --lines 50
           sudo nsenter --net=/run/netns/packboat ss -tanp '( sport = :80 or sport = :443 )'
           sudo docker compose --project-directory /opt/packboat logs --no-color --tail 200
