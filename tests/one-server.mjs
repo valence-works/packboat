@@ -246,8 +246,12 @@ try {
       assert.equal(running.exitCode, null, `packboat ${what.join(' ')} ended by itself`)
       await setTimeout(200)
     }
-    // Like a server that stops, this also ends what the command started.
-    root('pkill', '-KILL', '-x', 'packboat|docker|docker-compose')
+    // Like a server that stops, this also ends what the command started, and what that is starting right now.
+    const all = ['-x', 'packboat|setsid|docker|docker-compose']
+    do {
+      spawnSync([...sudo, 'pkill'][0], [...sudo, 'pkill', '-KILL', ...all].slice(1))
+      await setTimeout(100)
+    } while (spawnSync('pgrep', all).status === 0)
     await ended
   }
 
