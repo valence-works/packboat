@@ -41,6 +41,8 @@ function code(secret, at = Date.now()) {
   return String((hash.readUInt32BE(hash.at(-1) & 15) & 0x7fffffff) % 1000000).padStart(6, '0')
 }
 
+assert.match(run(command, ['licenses']), /Microsoft\.NETCore\.App\.Runtime[^]*System\.CommandLine[^]*Permission is hereby granted/)
+
 const browser = await launchBrowser({ args: ['--host-resolver-rules=MAP *.localhost 127.0.0.1', '--no-proxy-server'] })
 const visit = async (address, action) => {
   const context = await browser.newContext({ ignoreHTTPSErrors: true })

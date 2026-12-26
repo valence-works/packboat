@@ -42,7 +42,7 @@ internal static class Notices
 
             Packboat is available under the MIT license. It contains the components below, which have their own licenses.
             The numbers refer to the texts after the list.
-            The licenses of .NET are in /usr/share/dotnet, and those of the other programs in the image in /usr/share/doc.
+            In an image, the licenses of .NET are in /usr/share/dotnet, and those of its other programs in /usr/share/doc.
 
 
             """.ReplaceLineEndings("\n")).Append(list);

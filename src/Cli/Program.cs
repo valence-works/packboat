@@ -24,8 +24,17 @@ var newName = new Argument<string>("name") { Description = "The new name, such a
 var move = new Command("address", "Move Packboat to another name") { newName, https };
 move.SetAction((input, ct) => AddressCommand.RunAsync(input.GetValue(newName)!, input.GetValue(https), ct));
 
+var licenses = new Command("licenses", "Show the licenses of the software in this command");
+licenses.SetAction(_ =>
+{
+    using var notices = typeof(CommandException).Assembly.GetManifestResourceStream("THIRD-PARTY-NOTICES.txt")
+        ?? throw new CommandException("This is a development build. Only the published command has the licenses.");
+    using var reader = new StreamReader(notices);
+    Console.Write(reader.ReadToEnd());
+});
+
 var root = new RootCommand("Installs and maintains Packboat on one server. Applications are managed in Packboat itself.")
-    { install, status, new Command("user", "Manage who can sign in") { add, reset }, move };
+    { install, status, new Command("user", "Manage who can sign in") { add, reset }, move, licenses };
 try { return await root.Parse(args).InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }); }
 catch (CommandException error)
 {
