@@ -24,9 +24,9 @@ internal sealed class RolloutPermissionService(IHttpClientFactory clients, IServ
                 var db = scope.ServiceProvider.GetRequiredService<PortalDb>();
                 var actor = check.Approval;
                 var target = actor.Destination;
-                var allowed = !target.FirstUse && await db.Memberships.AsNoTracking().AnyAsync(m =>
+                var allowed = !target.FirstUse && await db.Memberships.AsNoTracking().Allowed(Permission.InfrastructureManage).AnyAsync(m =>
                     m.OrganizationId == check.Organization && m.Id == actor.Membership &&
-                    m.Role == MembershipRole.Owner && m.Revision == actor.Revision && m.OwnerGeneration == actor.Generation &&
+                    m.Revision == actor.Revision && m.OwnerGeneration == actor.Generation &&
                     db.ServiceEnvironments.Any(e => e.OrganizationId == check.Organization && e.Id == target.Id &&
                         e.Revision == target.Revision && e.Name == target.Name && e.ExecutionTargetId == target.Engine), ct);
                 using var reply = await client.PostAsJsonAsync("rollout-permissions", new RolloutAnswer(check, allowed), ct);

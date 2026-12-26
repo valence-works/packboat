@@ -11,28 +11,28 @@ internal static partial class CloudEndpoints
 {
     public static void MapAzureApplications(this RouteGroupBuilder runtime)
     {
-        var azure = runtime.MapGroup("/azure-applications").AddEndpointFilter(NoStoreAsync).AddEndpointFilter((context, next) =>
-            HttpMethods.IsGet(context.HttpContext.Request.Method) || BerthEndpoints.CanManage(context.HttpContext) ? next(context) :
-                ValueTask.FromResult<object?>(Results.StatusCode(StatusCodes.Status403Forbidden)));
+        var azure = runtime.MapGroup("/azure-applications");
+        var changes = azure.MapGroup("").RequirePermission(Permission.ApplicationsDeploy);
         azure.MapGet("", ReadApplicationsAsync);
         azure.MapGet("/{environment:guid}/{definition:guid}", ReadApplicationAsync);
-        azure.MapPost("/review", ReviewApplicationAsync);
-        azure.MapPost("", DeployApplicationAsync);
-        azure.MapGet("/{environment:guid}/{definition:guid}/mail", ReadMailAsync);
-        azure.MapPost("/{environment:guid}/{definition:guid}/mail", ChangeMailAsync);
-        azure.MapPost("/{environment:guid}/{definition:guid}/rollback", (Guid org, Guid environment, Guid definition, ExpectedRelease expected, HttpContext http,
+        changes.MapPost("/review", ReviewApplicationAsync);
+        changes.MapPost("", DeployApplicationAsync);
+        // An address is personal, and only somebody who can change it needs to see it.
+        changes.MapGet("/{environment:guid}/{definition:guid}/mail", ReadMailAsync);
+        changes.MapPost("/{environment:guid}/{definition:guid}/mail", ChangeMailAsync);
+        changes.MapPost("/{environment:guid}/{definition:guid}/rollback", (Guid org, Guid environment, Guid definition, ExpectedRelease expected, HttpContext http,
             CloudConnections connections, PortalDb db, TimeProvider clock, CancellationToken ct) =>
             ChangeApplicationAsync(org, environment, definition, AzureApplicationAction.Rollback, expected, http, connections, db, clock, ct));
-        azure.MapPost("/{environment:guid}/{definition:guid}/remove", (Guid org, Guid environment, Guid definition, ExpectedRelease expected, HttpContext http,
+        changes.MapPost("/{environment:guid}/{definition:guid}/remove", (Guid org, Guid environment, Guid definition, ExpectedRelease expected, HttpContext http,
             CloudConnections connections, PortalDb db, TimeProvider clock, CancellationToken ct) =>
             ChangeApplicationAsync(org, environment, definition, AzureApplicationAction.Remove, expected, http, connections, db, clock, ct));
     }
 
     private sealed record ExpectedRelease(Guid Release, bool Replace = false);
     private sealed record ApplicationReview(DefinitionReference Version, Guid EnvironmentId, string? Site = null, bool Private = false, bool Replace = false);
-    private sealed record ApplicationSecret(string Service, string Name, string Value);
-    private sealed record DeployApplication(string Ticket, ApplicationSecret[]? Secrets = null);
-    private sealed record ReviewedApplication(AzureApplicationInput Input, AzureSecretSlot[] Secrets, Guid? Last);
+    internal sealed record ApplicationSecret(string Service, string Name, string Value);
+    internal sealed record DeployApplication(string Ticket, ApplicationSecret[]? Secrets = null);
+    internal sealed record ReviewedApplication(AzureApplicationInput Input, AzureSecretSlot[] Secrets, Guid? Last);
 
     private static async Task<IResult> ReadApplicationsAsync(Guid org, PortalDb db, HttpContext http, CloudConnections connections, TimeProvider clock, CancellationToken ct)
     {
@@ -41,7 +41,7 @@ internal static partial class CloudEndpoints
         var checks = await db.ApplicationHealth.AsNoTracking().Where(row => row.OrganizationId == org).ToDictionaryAsync(row => row.Target, ct);
         return Results.Ok(new
         {
-            CanManage = BerthEndpoints.CanManage(http),
+            CanManage = http.Can(Permission.ApplicationsDeploy),
             Environments = places.Select(place => new { place.Id, place.Name, place.Azure.Domain }),
             Applications = operations.Select(group => (Input: PortalJson.Decode<AzureApplicationInput>(group.First().Input), State: AzureApplicationState.From(group)))
                 // A removed application is gone, unless its removal still needs attention.
@@ -103,7 +103,7 @@ internal static partial class CloudEndpoints
         var periods = await db.ApplicationHealthPeriods.AsNoTracking().Where(row => row.Target == target && (row.UntilUtc == null || row.UntilUtc > oldest)).ToListAsync(ct);
         var check = await db.ApplicationHealth.AsNoTracking().SingleOrDefaultAsync(row => row.Target == target, ct);
         var past = AzureApplicationPast.From(changes, periods, check, clock.GetUtcNow().UtcDateTime);
-        var manage = BerthEndpoints.CanManage(http);
+        var manage = http.Can(Permission.ApplicationsEdit);
         return Results.Ok(new
         {
             Version = release.Version.Version,
@@ -165,7 +165,7 @@ internal static partial class CloudEndpoints
             var image = service.Image;
             foreach (var setting in service.Settings.Where(setting => !setting.Secret))
                 if (catalog.CheckValue(image, setting.Name, setting.Value!) is { } wrong) return Invalid($"{service.Name} · {wrong}");
-            var fitting = sources.Where(source => source.Registry == image.Registry && source.Contains(image.Repository)).ToArray();
+            var fitting = sources.Where(source => source.Supplies(image.Registry, image.Repository)).ToArray();
             if (fitting.Length == 0) return Invalid($"This workspace may no longer use the image source of {service.Name}.");
             if (!azure.CanPull(image.Registry, signIn: fitting.All(source => source.RegistryId is not null)))
                 return Invalid($"Azure can’t reach the registry of {service.Name}. Use a public image or an Azure container registry.");
@@ -206,8 +206,8 @@ internal static partial class CloudEndpoints
         });
     }
 
-    private static async Task<IResult> DeployApplicationAsync(Guid org, DeployApplication request, HttpContext http, PortalDb db, CloudConnections connections,
-        IAzureApplicationAccess azure, IDataProtectionProvider protection, TimeProvider clock, CancellationToken ct)
+    internal static async Task<IResult> DeployApplicationAsync(Guid org, DeployApplication request, HttpContext http, PortalDb db, CloudConnections connections,
+        LocalBerthClient runner, IConfiguration config, IAzureApplicationAccess azure, IDataProtectionProvider protection, TimeProvider clock, CancellationToken ct)
     {
         ReviewedApplication review;
         try { review = PortalJson.Decode<ReviewedApplication>(ApplicationTickets(org, http, protection).Unprotect(request.Ticket ?? "")); }
@@ -224,6 +224,11 @@ internal static partial class CloudEndpoints
             return Results.BadRequest(new { error = $"Enter a value for {empty.Service} · {empty.Name}." });
 
         var release = input.Release!;
+        // An operator can have taken a registry away since the review.
+        var sources = await OciRuntimeEndpoints.GrantedSourcesAsync(org, runner.Enabled, db, config, ct);
+        if (release.Services.FirstOrDefault(service => service.Image.Split('@')[0].Split('/', 2) is not [var registry, var repository] ||
+            !sources.Any(source => source.Supplies(registry, repository))) is { } closed)
+            return Conflict($"This workspace may no longer use the image source of {closed.Name}. Review again.");
         Task<string> WriteAsync(string service, string name, string value) =>
             azure.WriteSecretAsync(place.Connection, place.Azure, AzureApplication.SecretName(input.DefinitionId, service, name), value, ct);
         try
@@ -268,6 +273,6 @@ internal static partial class CloudEndpoints
         QueueAsync(db, connection, CloudOperationKind.Application, CloudOperationStatus.DeployQueued,
             AzureApplication.Target(org, input.EnvironmentId, input.DefinitionId), input, http, clock, ct);
 
-    private static ITimeLimitedDataProtector ApplicationTickets(Guid org, HttpContext http, IDataProtectionProvider protection) =>
+    internal static ITimeLimitedDataProtector ApplicationTickets(Guid org, HttpContext http, IDataProtectionProvider protection) =>
         OciRuntimeEndpoints.Tickets(org, http, protection).CreateProtector("azure-application.v1").ToTimeLimitedDataProtector();
 }

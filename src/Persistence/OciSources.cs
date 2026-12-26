@@ -7,6 +7,9 @@ public sealed record OciSource(string Id, string Name, string Registry, string N
 {
     public bool Contains(string repository) => WorkspaceAddresses.IsRepository(repository) &&
         (Namespace.Length == 0 || repository == Namespace || repository.StartsWith(Namespace + "/", StringComparison.Ordinal));
+
+    /// <summary>Whether an image comes from here.</summary>
+    public bool Supplies(string registry, string repository) => Registry == registry && Contains(repository);
 }
 
 public static partial class OciSources

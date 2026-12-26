@@ -32,7 +32,7 @@ resource identity 'Microsoft.App/containerApps@2025-01-01' = {
       scale: { minReplicas: 1, maxReplicas: 1 }
       containers: [{
         name: 'keycloak'
-        image: 'quay.io/keycloak/keycloak:26.5.6'
+        image: 'quay.io/keycloak/keycloak:26.8.4'
         args: ['start']
         resources: { cpu: 1, memory: '2Gi' }
         env: [

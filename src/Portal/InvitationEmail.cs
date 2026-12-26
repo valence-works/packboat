@@ -42,7 +42,8 @@ internal sealed class InvitationEmail(IConfiguration configuration, IHttpClientF
                 var lifespan = Math.Clamp((int)(invitation.ExpiresUtc - clock.GetUtcNow().UtcDateTime).TotalSeconds, 1, 1800);
                 var path = QueryHelpers.AddQueryString(AdminPath($"users/{Uri.EscapeDataString(user.Id)}/execute-actions-email"),
                     new Dictionary<string, string?> { ["client_id"] = ManagerClient, ["redirect_uri"] = returnUrl, ["lifespan"] = lifespan.ToString(System.Globalization.CultureInfo.InvariantCulture) });
-                using var sent = await http.PutAsJsonAsync(path, new[] { UpdatePassword }, timeout.Token);
+                // Whoever opens the link has this mailbox. Keycloak 26.8 and later only record that when it is one of the actions, and an invitation needs it.
+                using var sent = await http.PutAsJsonAsync(path, new[] { "VERIFY_EMAIL", UpdatePassword }, timeout.Token);
                 sent.EnsureSuccessStatusCode();
             }
             else

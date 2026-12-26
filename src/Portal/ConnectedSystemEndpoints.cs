@@ -21,30 +21,19 @@ internal static class ConnectedSystemEndpoints
 
     public static void MapConnectedSystem(this RouteGroupBuilder api)
     {
-        var system = api.MapGroup("/orgs/{org:guid}/system").AddEndpointFilter(async (context, next) =>
-        {
-            var http = context.HttpContext;
-            http.Response.Headers.CacheControl = "no-store";
-            var org = Guid.Parse((string)http.Request.RouteValues["org"]!);
-            var membership = await OnboardingEndpoints.MembershipsFor(http.RequestServices.GetRequiredService<PortalDb>(), http.User)
-                .AsNoTracking().SingleOrDefaultAsync(row => row.OrganizationId == org, http.RequestAborted);
-            if (membership is null) return Results.NotFound();
-            http.Items[typeof(Membership)] = membership;
-            if (HttpMethods.IsGet(http.Request.Method)) return await next(context);
-            if (membership.Role != MembershipRole.Owner) return Results.StatusCode(403);
-            return await OnboardingEndpoints.ValidateRequestAsync(context, next);
-        });
+        var system = api.MapOrganization("/system").RequirePermission(Permission.InfrastructureRead);
+        var changes = system.MapGroup("").RequirePermission(Permission.InfrastructureManage).AddEndpointFilter(SerializeLocalChangeAsync);
         system.MapGet("", ReadAsync);
         system.MapGet("/direct-source", DirectSourceAsync);
         system.MapMonitoring();
         system.MapConnectedServiceRuns();
         system.MapGet("/deployment-previews/http-monitor/v1", HttpMonitoringPreviewV1.ReadAsync);
-        system.MapPut("/environments/{id:guid}", PutIdentityAsync<ServiceEnvironment>).AddEndpointFilter(SerializeLocalChangeAsync);
-        system.MapPut("/services/{id:guid}", PutIdentityAsync<LogicalService>).AddEndpointFilter(SerializeLocalChangeAsync);
-        system.MapPut("/placements/{id:guid}", (Guid org, Guid id, PlacementInput input, HttpContext http, PortalDb db,
+        changes.MapPut("/environments/{id:guid}", PutIdentityAsync<ServiceEnvironment>);
+        changes.MapPut("/services/{id:guid}", PutIdentityAsync<LogicalService>);
+        changes.MapPut("/placements/{id:guid}", (Guid org, Guid id, PlacementInput input, HttpContext http, PortalDb db,
             TimeProvider clock, LocalBerthClient client, IWebHostEnvironment host, CancellationToken ct) =>
-            PutPlacementAsync(org, id, input, http, db, clock, client, host, ct)).AddEndpointFilter(SerializeLocalChangeAsync);
-        system.MapDelete("/placements/{id:guid}", DetachAsync).AddEndpointFilter(SerializeLocalChangeAsync);
+            PutPlacementAsync(org, id, input, http, db, clock, client, host, ct));
+        changes.MapDelete("/placements/{id:guid}", DetachAsync);
     }
 
     private static async ValueTask<object?> SerializeLocalChangeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
@@ -78,7 +67,7 @@ internal static class ConnectedSystemEndpoints
 
     private static async Task<IResult> ReadAsync(Guid org, HttpContext http, PortalDb db, CancellationToken ct)
     {
-        var canManage = ((Membership)http.Items[typeof(Membership)]!).Role == MembershipRole.Owner;
+        var canManage = http.Can(Permission.InfrastructureManage);
         var visible = PortalFeature.VisibleProjects(db, http.User).Where(project => project.OrganizationId == org);
         var projects = await visible.OrderBy(project => project.Name).ThenBy(project => project.Id)
             .Select(project => new { project.Id, project.Name, project.FeedId, project.RegistryId }).ToListAsync(ct);

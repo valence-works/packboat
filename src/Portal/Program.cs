@@ -114,7 +114,7 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         };
     });
 var operatorSubjects = builder.Configuration.GetSection("Identity:OperatorSubjects").Get<string[]>() ?? [];
-builder.Services.AddAuthorization(options => options.AddPolicy(OnboardingEndpoints.OperatorPolicy, policy => policy
+builder.Services.AddAuthorization(options => options.AddPolicy(Permission.InstallationManage, policy => policy
     .RequireAuthenticatedUser()
     .RequireAssertion(context => operatorSubjects.Contains(context.User.FindFirstValue("sub"), StringComparer.Ordinal))));
 

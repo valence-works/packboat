@@ -23,16 +23,17 @@ internal static class MonitoringEndpoints
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !context.HttpContext.RequestAborted.IsCancellationRequested)
             { return Results.Json(new { error = "The controlled local target is unavailable." }, statusCode: 503); }
         });
+        var changes = group.MapGroup("").RequirePermission(Permission.InfrastructureManage);
         group.MapGet("/options", OptionsAsync);
-        group.MapPut("/placements/{application:guid}/binding", (Guid org, Guid application, Bind input, HttpContext http, PortalDb db, LocalBerthClient client, CancellationToken ct) =>
+        changes.MapPut("/placements/{application:guid}/binding", (Guid org, Guid application, Bind input, HttpContext http, PortalDb db, LocalBerthClient client, CancellationToken ct) =>
             LocalPlacementRuntime.SerializeAsync(db, org, http, () => BindAsync(org, application, input, db, client, ct), ct));
-        group.MapPost("/reviews", ReviewAsync);
+        changes.MapPost("/reviews", ReviewAsync);
         group.MapGet("/executions/open", OpenExecutionsAsync);
         group.MapGet("/executions/{id:guid}", ReadAsync);
         group.MapGet("/environments/{environment:guid}/observations/{monitor:guid}", PlacementObservations.ReadAsync);
-        group.MapPost("/executions/{id:guid}/approval-review", ReviewApprovalAsync);
-        group.MapPost("/executions/{id:guid}/approve", ApproveAsync);
-        group.MapPost("/executions/{id:guid}/resume", ResumeAsync);
+        changes.MapPost("/executions/{id:guid}/approval-review", ReviewApprovalAsync);
+        changes.MapPost("/executions/{id:guid}/approve", ApproveAsync);
+        changes.MapPost("/executions/{id:guid}/resume", ResumeAsync);
     }
 
     private static async Task<Source?> SourceAsync(Guid org, Guid application, PortalDb db, LocalBerthClient client, CancellationToken ct)
@@ -113,7 +114,7 @@ internal static class MonitoringEndpoints
 
     private static ITimeLimitedDataProtector Tickets(IDataProtectionProvider provider, Membership actor) =>
         provider.CreateProtector("connected-monitoring/v1", actor.OrganizationId.ToString(), actor.Id.ToString(), actor.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToTimeLimitedDataProtector();
-    private static Membership Actor(HttpContext http) => (Membership)http.Items[typeof(Membership)]!;
+    private static Membership Actor(HttpContext http) => http.Member();
     private static async Task<IResult> ReviewAsync(Guid org, Selection choice, HttpContext http, PortalDb db, LocalBerthClient client,
         IDataProtectionProvider protection, CancellationToken ct)
     {
@@ -184,7 +185,7 @@ internal static class MonitoringEndpoints
         if (!currentPlacement && health != null && health.Connection != "ApplicationChanged")
             health = health with { Connection = "PlacementChanged" };
         var canRenew = currentPlacement && CanRenew(record, plan, actor);
-        var canResume = currentPlacement && actor.Role == MembershipRole.Owner && actor.Id == record.RequestedBy && actor.OwnerGeneration == record.ApprovedOwnerGeneration &&
+        var canResume = currentPlacement && http.Can(Permission.InfrastructureManage) && actor.Id == record.RequestedBy && actor.OwnerGeneration == record.ApprovedOwnerGeneration &&
             record.ApprovedUtc != null && CanReconcile(record);
         return Results.Ok(new { record.Id, record.Fingerprint, record.Status, record.Detail, record.ReviewedUtc, record.ApprovedUtc,
             ReapprovedUtc = record.ReapprovedUtc is DateTime renewed ? DateTime.SpecifyKind(renewed, DateTimeKind.Utc) : (DateTime?)null,
@@ -196,7 +197,7 @@ internal static class MonitoringEndpoints
     }
 
     private static bool CanRenew(MonitoringExecution record, MonitoringPlan plan, Membership actor) =>
-        actor.Role == MembershipRole.Owner && actor.Id == record.RequestedBy && record.ApprovedUtc != null &&
+        Rights.Of(actor).Contains(Permission.InfrastructureManage) && actor.Id == record.RequestedBy && record.ApprovedUtc != null &&
         record.ApprovedOwnerGeneration != actor.OwnerGeneration &&
         (record.Status != "Executing" || record.LeaseUntilUtc <= DateTime.UtcNow) &&
         (record.Status != "Succeeded" || plan.ReconnectionPolicy == MonitoringContract.SameInstanceReconnect);
@@ -229,9 +230,9 @@ internal static class MonitoringEndpoints
         var plan = PortalJson.Decode<MonitoringPlan>(record.Plan);
         var actor = Actor(http);
         var renewing = record.ApprovedUtc != null;
+        var approvers = db.Memberships.Allowed(Permission.InfrastructureManage);
         var acceptedApprovals = db.MonitoringExecutions.Where(e => e.OrganizationId == org && e.Id == id && e.ApprovedUtc != null &&
-            db.Memberships.Any(m => m.OrganizationId == org && m.Id == e.RequestedBy &&
-                m.Role == MembershipRole.Owner && m.OwnerGeneration == e.ApprovedOwnerGeneration));
+            approvers.Any(m => m.OrganizationId == org && m.Id == e.RequestedBy && m.OwnerGeneration == e.ApprovedOwnerGeneration));
         if (renewing && await acceptedApprovals.AnyAsync(ct))
             return Results.Accepted(value: new { record.Id });
         if (renewing && !CanRenew(record, plan, actor)) throw new ReviewProblem("The original approver must review this execution again.");

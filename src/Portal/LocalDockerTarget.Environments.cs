@@ -29,7 +29,7 @@ internal sealed partial class LocalDockerTarget
     {
         var row = await db.ServiceEnvironments.AsNoTracking().SingleOrDefaultAsync(e => e.OrganizationId == org && e.Id == id, ct);
         if (row is null) return Results.NotFound();
-        if (row.ExecutionTargetId is null && http.Items[typeof(Membership)] is not Membership { Role:MembershipRole.Owner })
+        if (row.ExecutionTargetId is null && !http.Can(Permission.InfrastructureManage))
             return Results.Conflict(new { error = "A workspace owner must confirm this environment’s first Docker deployment." });
         var engine = await runner.ReadAsync<ExecutionTarget>(org, Slot, "docker-target", ct);
         if (engine is null || row.ExecutionTargetId is not null && row.ExecutionTargetId != engine.Id)
@@ -39,14 +39,14 @@ internal sealed partial class LocalDockerTarget
         return null;
     }
 
-    internal Task<IResult> AdmitAsync(Guid org, HttpContext http, Func<Task<IResult>> apply, CancellationToken ct, bool requireOwner = false)
+    internal Task<IResult> AdmitAsync(Guid org, HttpContext http, Func<Task<IResult>> apply, CancellationToken ct, bool approval = false)
     {
         if (placement is not { } reviewed) return apply();
         return LocalPlacementRuntime.SerializeAsync(db, org, http, async () =>
         {
-            if (requireOwner && (http.Items[typeof(Membership)] is not Membership actor ||
-                !await db.Memberships.AsNoTracking().AnyAsync(m => m.OrganizationId == org && m.Id == actor.Id &&
-                    m.Role == MembershipRole.Owner && m.OwnerGeneration == actor.OwnerGeneration && m.Revision == actor.Revision, ct)))
+            var actor = http.Member();
+            if (approval && !await db.Memberships.AsNoTracking().Allowed(Permission.InfrastructureManage).AnyAsync(m => m.OrganizationId == org &&
+                m.Id == actor.Id && m.OwnerGeneration == actor.OwnerGeneration && m.Revision == actor.Revision, ct))
                 return Changed();
             var row = await db.ServiceEnvironments.SingleOrDefaultAsync(e => e.OrganizationId == org && e.Id == reviewed.Id, ct);
             if (row is null || row.Revision != reviewed.Revision || row.Name != reviewed.Name ||
@@ -59,6 +59,6 @@ internal sealed partial class LocalDockerTarget
                 await db.SaveChangesAsync(ct);
             }
             return await apply();
-        }, ct, ownerOnly:requireOwner || reviewed.FirstUse);
+        }, ct, approval || reviewed.FirstUse ? Permission.InfrastructureManage : Permission.ApplicationsDeploy);
     }
 }

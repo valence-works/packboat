@@ -31,7 +31,6 @@ internal static partial class CloudEndpoints
     private static async Task<IResult> ReadDeploymentsAsync(Guid? operation, HttpContext http, PortalDb db, CloudConnections connections,
         IEnumerable<IHostedBerthObserver> observers, TimeProvider clock, CancellationToken ct)
     {
-        if (!IsOwner(http)) return Results.StatusCode(403);
         var project = BuildEndpoints.Project(http);
         var connection = await DeploymentConnectionAsync(project, connections, db, ct);
         var target = Describe(connection);
@@ -99,7 +98,6 @@ internal static partial class CloudEndpoints
     private static async Task<IResult> ReviewDeploymentAsync(DeployRequest request, HttpContext http, PortalDb db, CloudConnections connections,
         ContainerRegistryReleases registries, IEnumerable<IHostedBerthObserver> observers, IDataProtectionProvider protector, CancellationToken ct)
     {
-        if (!IsOwner(http)) return Results.StatusCode(403);
         var project = BuildEndpoints.Project(http);
         var connection = await DeploymentConnectionAsync(project, connections, db, ct);
         if (connection is null || Describe(connection) is not { } target || target.Id != request.ConnectionId ||
@@ -129,7 +127,6 @@ internal static partial class CloudEndpoints
     private static async Task<IResult> RequestDeploymentAsync(DeploymentReview request, HttpContext http, PortalDb db, CloudConnections connections,
         ContainerRegistryReleases registries, IEnumerable<IHostedBerthObserver> observers, IDataProtectionProvider protector, TimeProvider clock, CancellationToken ct)
     {
-        if (!IsOwner(http)) return Results.StatusCode(403);
         var project = BuildEndpoints.Project(http);
         if (request.Ticket is not { Length: > 0 and <= 20000 } ticket || request.Target is null)
             return Conflict("Review the deployment before confirming.");

@@ -27,26 +27,19 @@ public sealed class PortalFeature : IWebShellFeature
         api.MapConnectedSystem();
         api.MapOciRuntime();
 
-        var project = api.MapGroup("/orgs/{org:guid}/projects/{project:guid}");
+        var project = api.MapOrganization("/projects/{project:guid}").RequirePermission(Permission.ProjectsRead);
         project.AddEndpointFilter(async (context, next) =>
         {
             var http = context.HttpContext;
             var orgId = Guid.Parse((string)http.Request.RouteValues["org"]!);
             var projectId = Guid.Parse((string)http.Request.RouteValues["project"]!);
             var db = http.RequestServices.GetRequiredService<PortalDb>();
-            var membership = await OnboardingEndpoints.MembershipsFor(db, http.User).AsNoTracking()
-                .SingleOrDefaultAsync(row => row.OrganizationId == orgId, http.RequestAborted);
-            if (membership is null) return Results.NotFound();
             var model = await db.Projects.AsNoTracking().SingleOrDefaultAsync(p => p.OrganizationId == orgId && p.Id == projectId, http.RequestAborted);
             if (model is null) return Results.NotFound();
-            if (!HttpMethods.IsGet(http.Request.Method) &&
-                !await http.RequestServices.GetRequiredService<IAntiforgery>().IsRequestValidAsync(http))
-                return Results.BadRequest(new { error = "Invalid request verification token." });
             http.Items[typeof(ImageProject)] = model;
-            http.Items[typeof(Membership)] = membership;
             return await next(context);
         });
-        var build = project.MapGroup("").AddEndpointFilter((context, next) => RequirePermission(context, next, publish: false));
+        var build = project.MapGroup("").RequirePermission(Permission.ImagesBuild);
         build.MapPresets(environment);
         if (environment?.IsDevelopment() == true)
         {
@@ -56,16 +49,16 @@ public sealed class PortalFeature : IWebShellFeature
             build.MapPost("/preset/{id:guid}/deployment", ApplicationReleases.DeployAsync);
             build.MapGet("/preset/{id:guid}/release", ApplicationReleases.ReviewAsync);
             build.MapPost("/preset/{id:guid}/release", ApplicationReleases.PublishAsync)
-                .AddEndpointFilter((context, next) => RequirePermission(context, next, publish: true));
+                .RequirePermission(Permission.ImagesBuild, Permission.ImagesPublish);
         }
         build.MapPost("/packages", BuildEndpoints.UploadAsync);
         build.MapPost("/packages/from-feed", BuildEndpoints.ImportAsync);
         build.MapPost("/plans/{package:guid}", BuildEndpoints.PlanAsync);
         build.MapPost("/builds/{plan:guid}", BuildEndpoints.BuildAsync);
         project.MapPost("/publications/{build:guid}", BuildEndpoints.PublishAsync)
-            .AddEndpointFilter((context, next) => RequirePermission(context, next, publish: true));
+            .RequirePermission(Permission.ImagesPublish);
         project.MapGet("/publication-review/{build:guid}", BuildEndpoints.ReviewPublicationAsync)
-            .AddEndpointFilter((context, next) => RequirePermission(context, next, publish: true));
+            .RequirePermission(Permission.ImagesPublish);
         project.MapGet("/packages", BuildEndpoints.PackagesAsync);
         build.MapPost("/profile/plans", ProfileEndpoints.PlanAsync);
         project.MapGet("/profile", ProfileEndpoints.ReadAsync);
@@ -84,13 +77,6 @@ public sealed class PortalFeature : IWebShellFeature
         project.MapDeployments();
         project.MapBerth();
         project.MapAutomaticBuilds();
-    }
-
-    private static async ValueTask<object?> RequirePermission(EndpointFilterInvocationContext context, EndpointFilterDelegate next, bool publish)
-    {
-        var membership = (Membership)context.HttpContext.Items[typeof(Membership)]!;
-        return membership.Role == MembershipRole.Owner || (publish ? membership.CanPublish : membership.CanBuild)
-            ? await next(context) : Results.StatusCode(StatusCodes.Status403Forbidden);
     }
 
     internal static IQueryable<ImageProject> VisibleProjects(PortalDb db, ClaimsPrincipal user)
@@ -130,10 +116,10 @@ public sealed class SessionEndpoint(IAntiforgery antiforgery, PortalDb db) : Api
             await OnboardingEndpoints.MembershipsFor(db, user).Where(row => row.DisplayName != name)
                 .ExecuteUpdateAsync(set => set.SetProperty(row => row.DisplayName, name), ct);
         var host = HttpContext.Features.Get<PortalHostServices>()!.Provider;
-        var canProvision = await host.GetRequiredService<IAuthorizationService>().AuthorizeAsync(user, OnboardingEndpoints.OperatorPolicy);
+        var canProvision = await host.GetRequiredService<IAuthorizationService>().AuthorizeAsync(user, Permission.InstallationManage);
         return new PortalSession(name ?? "Developer", token, canProvision.Succeeded, user.FindFirstValue("sub"),
             host.GetRequiredService<WebServers>().Enabled,
-            await OnboardingEndpoints.MembershipsFor(db, user).AnyAsync(row => row.Role == MembershipRole.Owner, ct)
+            await OnboardingEndpoints.MembershipsFor(db, user).Allowed(Permission.InfrastructureManage).AnyAsync(ct)
                 ? await host.GetRequiredService<BackupWarning>().ReadAsync(ct) : null);
     }
 }

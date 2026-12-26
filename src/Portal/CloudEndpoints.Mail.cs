@@ -11,10 +11,8 @@ internal static partial class CloudEndpoints
     /// <param name="Again">Only asks for a new code. It must not bring back an address that somebody else just changed.</param>
     private sealed record MailChoice(string? Email, bool Again = false);
 
-    private static async Task<IResult> ReadMailAsync(Guid org, Guid environment, Guid definition, PortalDb db, HttpContext http, CancellationToken ct)
+    private static async Task<IResult> ReadMailAsync(Guid org, Guid environment, Guid definition, PortalDb db, CancellationToken ct)
     {
-        // An address is personal, and only somebody who can change it needs to see it.
-        if (!BerthEndpoints.CanManage(http)) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var target = AzureApplication.Target(org, environment, definition);
         return Results.Ok(DescribeMail(await db.ApplicationMails.AsNoTracking().SingleOrDefaultAsync(row => row.Target == target, ct)));
     }
