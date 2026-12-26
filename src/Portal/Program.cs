@@ -28,7 +28,12 @@ builder.AddPortalInfrastructure();
 builder.Services.AddCShellsAspNetCore(shells => shells
     .WithAssemblies(typeof(PortalFeature).Assembly)
     .WithConfigurationProvider(builder.Configuration)
-    .WithWebRouting(options => options.EnablePathRouting = true));
+    .WithWebRouting(options =>
+    {
+        options.EnablePathRouting = true;
+        // The API for programs belongs to the host. Inside the shell at /api it would get its own copy of every service, and that copy never starts.
+        options.ExcludePaths = [PublicApi.Path];
+    }));
 builder.Services.AddMinimalEndpoints();
 builder.Services.AddHttpClient<ConfiguredFeed>().ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<OciRegistry>();
