@@ -21,16 +21,16 @@ jobs:
       - run: deploy/one-server/build.sh 0.0.1-dev "$RUNNER_TEMP/command"
       - run: npm ci && npx playwright install --with-deps chromium
         working-directory: src/Web
-      - name: Show what uses the ports of Packboat, and which permissions new files get
+      - name: Show what the runner itself has on the ports of Packboat, and which permissions new files get
         run: |
           sudo ss -tanp '( sport = :80 or sport = :443 )'
           sudo sh -c 'umask; getfacl /opt'
       - name: Install Packboat, sign in and build an image
-        run: node tests/one-server.mjs
+        run: tests/own-network.sh node tests/one-server.mjs
         env:
           PACKBOAT_COMMAND: ${{ runner.temp }}/command/packboat
       - name: Show the logs
         if: failure()
         run: |
-          sudo ss -tanp '( sport = :80 or sport = :443 )'
+          sudo nsenter --net=/run/netns/packboat ss -tanp '( sport = :80 or sport = :443 )'
           sudo docker compose --project-directory /opt/packboat logs --no-color --tail 200
