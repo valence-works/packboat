@@ -2,7 +2,7 @@
 
 For a team that runs its own Packboat. It takes one Linux server that is always on. The applications that you deploy run in Azure, not on this server.
 
-> The connection to Azure and the update command are [being built](product/decisions/0023-one-server.md). Until they are there, use this to try Packboat, and don't rely on it yet.
+> The update command is [being built](product/decisions/0023-one-server.md). Until it is there, use this to try Packboat, and don't rely on it yet.
 
 ## What you need
 
@@ -38,6 +38,23 @@ It asks for the name of your Packboat, your organization, your name, your email 
 
 If the installation stops halfway, run `sudo ./packboat install` again. It continues with the same passwords and keys, and your last answers count. If it says that Packboat is already installed, only the check of the address was cut short: `sudo packboat status` repeats it. If you missed the one-time password, `sudo packboat user reset <email>` gives you a new one. If you missed the recovery sheet, `sudo packboat backup --sheet` shows it again.
 
+## Connect Azure
+
+Applications run in your Azure subscription. Packboat gets a login of its own, which can only work in one resource group.
+
+1. Run `sudo packboat azure connect`. It shows a short script.
+2. Open [Azure Cloud Shell](https://shell.azure.com) as someone who may create logins and give access in the subscription, which is usually an owner. Paste the script. You can change the resource group and the region in its first two lines.
+3. Enter the login and the secret that the script shows at the end.
+
+Packboat tries the login before it saves it. Then create a container registry under **Settings** and an environment under **Environments**, both in the browser. An environment costs money, also without applications. The plan shows what Azure gets before anything is created.
+
+- **What the login can do.** In that resource group it has the role Contributor. It can also give access there, but only with five roles: read or write secrets in a Key Vault, and pull or push images. The rest of your subscription stays closed to it.
+- **Where it is.** In `/opt/packboat/azure.env`, which only root can read. The website and the worker get it. The program that builds images doesn't.
+- **Every year** the secret expires. Applications keep running, but Packboat can't change them until you run `sudo packboat azure connect` again. `packboat status` checks the login.
+- **More resource groups.** Run the command again with another login. You choose between them when you create something.
+
+An environment gets pull access to the registries in its own resource group. For another Azure registry, [give it that access yourself](../deploy/azure/README.md#create-environments-for-composed-applications).
+
 ## Commands
 
 The installation puts the command in `/usr/local/bin`, so from then on it works everywhere.
@@ -45,6 +62,7 @@ The installation puts the command in `/usr/local/bin`, so from then on it works 
 | Command | What it does |
 | --- | --- |
 | `sudo packboat status` | Shows whether everything runs, the free disk space and whether a newer release exists. It exits with 1 when something on this server is wrong. It can't see whether a proxy in front of it works. |
+| `sudo packboat azure connect` | Lets Packboat work in a resource group in Azure, or gives its login a new secret. A script passes `--login` and the environment variable `PACKBOAT_AZURE_SECRET`. |
 | `sudo packboat user add <email>` | Creates a sign-in with a one-time password. An owner then invites that person in Packboat. |
 | `sudo packboat user reset <email>` | Gives someone who lost their password or phone a new one-time password. They add an authenticator app again. Every browser where they are signed in has to sign in again, so this also stops a thief. It takes about a minute, and nobody can sign in meanwhile. |
 | `sudo packboat backup` | Makes a backup now. `--to <place>` changes the place, `--sheet` shows the recovery sheet again, and `--notify <address>` calls a web address after every good backup. |
@@ -82,10 +100,12 @@ Everyone signs in with the same password and authenticator app. What happened af
 - A deployment that was going on is marked as failed. Check it, and start it again.
 - An application that was updated after the backup asks for a new review, and you choose **Replace** there. Packboat doesn't overwrite it by itself.
 
+- What was made in Azure after the backup keeps running, and costs money, but Packboat doesn't know about it. The command shows a list, for the resource groups that Packboat was connected to when the backup was made. Delete in Azure what you don't need.
+
 If a restore stops halfway, run it again. It starts over. When only its very end was cut short, it says so instead, with the command that opens Packboat.
 
 ## What is where
 
-Everything is in `/opt/packboat`: a readable `compose.yaml`, the settings and passwords in `.env`, and the data in `data`. Only root can open that folder. `.env` holds the key that protects your registry and feed credentials. Without a backup, that is the only copy. Put changes of your own in `compose.override.yaml`, because an update replaces the other files.
+Everything is in `/opt/packboat`: a readable `compose.yaml`, the settings and passwords in `.env`, the logins for Azure in `azure.env`, and the data in `data`. Only root can open that folder. `.env` holds the key that protects your registry and feed credentials. Without a backup, that is the only copy. Put changes of your own in `compose.override.yaml`, because an update replaces the other files.
 
 To see what a service reports, run `sudo docker compose --project-directory /opt/packboat logs worker`.

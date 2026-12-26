@@ -41,6 +41,12 @@ internal static class InstallationCommands
             case "move-members":
                 await InstallationData.MoveMembersAsync(db, issuer, CancellationToken.None);
                 return 0;
+            case "organization":
+                Console.WriteLine(await InstallationData.OrganizationAsync(db, CancellationToken.None));
+                return 0;
+            case "list-cloud":
+                Console.WriteLine(PortalJson.Encode(await InstallationData.ListCloudAsync(db, CancellationToken.None)));
+                return 0;
             case "is-deploying":
                 Console.WriteLine(await InstallationData.IsDeployingAsync(db, DateTime.UtcNow, CancellationToken.None) ? "yes" : "no");
                 return 0;

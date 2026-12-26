@@ -9,7 +9,7 @@ type Setup = {
   postgres: boolean; files: boolean; canAddPostgres: boolean; adds: boolean
   resources?: { kind: string; name: string }[]
 }
-type State = { connections: Connection[]; unassigned: string[]; operations: Setup[] }
+type State = { connections: Connection[]; oneServer: boolean; unassigned: string[]; operations: Setup[] }
 
 const badges = {
   PreviewQueued: ['neutral', 'Preparing the plan'], ReadyToApply: ['warning', 'Waiting for your approval'], ApplyQueued: ['neutral', 'Creating in Azure'],
@@ -79,7 +79,7 @@ export function useAzureSetups(organization: Organization, token: string, active
   const setups = (known?.operations ?? []).filter((row, index, all) => all.findIndex(other => other.environmentId === row.environmentId) === index)
   const created = (environment: string) => known?.operations.find(row => row.environmentId === environment && row.status === 'Succeeded')
   return {
-    connections: known?.connections ?? [], unassigned: known?.unassigned ?? [], setups, created,
+    connections: known?.connections ?? [], missing: !!known?.oneServer && !known.connections.length, unassigned: known?.unassigned ?? [], setups, created,
     news: active ? news : '', errors: active ? [!error?.environment && error?.message, readError].filter((message): message is string => Boolean(message)) : [],
     errorAt: (environment: string) => error?.environment === environment ? error.message : undefined,
     open: open && !!known?.connections.length, pending, send, reload: () => { setError(undefined); setNews(''); setRefresh(count => count + 1) },

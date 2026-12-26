@@ -22,7 +22,7 @@ const base = '/opt/packboat'
 const building = !process.argv.includes('--no-build')
 
 const run = (program, args, options = {}) => execFileSync(program, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], ...options })
-const sudo = process.getuid() === 0 ? [] : ['sudo', '--preserve-env=PACKBOAT_BACKUP_SECRET,PACKBOAT_RECOVERY_KEY']
+const sudo = process.getuid() === 0 ? [] : ['sudo', '--preserve-env=PACKBOAT_BACKUP_SECRET,PACKBOAT_RECOVERY_KEY,PACKBOAT_AZURE_SECRET']
 const root = (...args) => run([...sudo, ...args][0], [...sudo, ...args].slice(1))
 /** Some servers make new files unreadable for everyone else. It is set after sudo, because sudo has its own setting. The empty server is the opposite. */
 const strictly = [...sudo, 'sh', '-c', 'umask 077; exec "$0" "$@"', command]
@@ -176,6 +176,8 @@ try {
       '/identity/realms/packboat/%2e%2e/master/', '/identity/health', '/identity/metrics', '/internal/runner-feed/'])
       assert.equal(run('curl', ['-sk', '--noproxy', '*', '--path-as-is', '--resolve', 'packboat.localhost:443:127.0.0.1', '-o', '/dev/null',
         '-w', '%{http_code}', address + path]), '404', path)
+    await page.goto(`${address}/?view=environments&organization=${organization}`)
+    await page.getByText('sudo packboat azure connect').waitFor()
     if (building) await buildImage(page, organization)
   })
   console.log('The owner signed in with an authenticator app' + (building ? ' and built an image.' : '.'))
@@ -252,6 +254,19 @@ try {
   assert.match(refused('install', ...answers), /passwords and keys .+ are gone/)
   root('mv', base + '/.env.gone', base + '/.env')
 
+  // Azure refuses this login, so nothing changes. What a real one writes reaches the website, and it is in the next backup.
+  const ids = [1, 2, 3, 4, 5].map(digit => String(digit).repeat(8) + ['', '', '', ''].map(() => '-' + String(digit).repeat(4)).join('') + String(digit).repeat(8))
+  process.env.PACKBOAT_AZURE_SECRET = 'wrong'
+  assert.match(refused('azure', 'connect', '--login', [...ids.slice(0, 3), 'test-group'].join('/')), /doesn't accept the login|can't reach login\.microsoftonline\.com/)
+  assert.ok(!root('ls', '-A', base).includes('azure.env'))
+  const connection = { OrganizationId: organization, Name: 'test-group', Provider: 'azure', Azure__Authentication: 'ClientSecret', Azure__TenantId: ids[0],
+    Azure__SubscriptionId: ids[1], Azure__ClientId: ids[2], Azure__ClientSecret: 'wrong~secret', Azure__PublisherPrincipalId: ids[3], Azure__ResourceGroup: 'test-group', Azure__Location: 'westeurope' }
+  const written = join(storage, 'azure.env')
+  await writeFile(written, Object.entries(connection).map(([name, value]) => `Cloud__Connections__${ids[4]}__${name}=${value}\n`).join(''))
+  root('install', '-m', '600', written, base + '/azure.env')
+  const connected = async page => assert.deepEqual((await get(page, `/orgs/${organization}/workspace/environment-provisioning`)).connections.map(row => row.group), ['test-group'])
+  assert.match(refused('status') + spawnSync([...sudo, command][0], [...sudo, command, 'status'].slice(1), { encoding: 'utf8' }).stdout, /Azure +test-group: /)
+
   // The server is lost, and an empty one gets the backup.
   packboat('backup')
   const recoveryKey = /Recovery key: +(\S+)/.exec(packboat('backup', '--sheet'))[1]
@@ -284,14 +299,16 @@ try {
   assert.ok(compose('ps', 'caddy', '--quiet').trim())
   lose()
 
-  packboat(...restore)
+  assert.match(packboat(...restore), /couldn't compare Packboat with the resource group test-group/)
   await visit(address, async page => {
     await returnVisit(page, owner.email, owner.password, owner.secret)
     assert.deepEqual((await get(page, '/organizations')).map(row => [row.id, row.role]), [[organization, 'Owner']])
+    await connected(page)
     if (building) assert.deepEqual((await get(page, '/projects')).map(row => row.name), ['Hello'])
   })
   assert.match(root('stat', '-c', '%A', base), /^drwx------/)
   assert.equal(root('find', base, '-maxdepth', '1', '-type', 'f', '-perm', '/022'), '', 'Only root may change how Packboat runs.')
+  root('rm', base + '/azure.env')
   console.log('After losing the server, everything is back on an empty one.')
 
   // Packboat makes its own key for SFTP and shows what to do with it.

@@ -55,6 +55,10 @@ services:
   portal:
     <<: *packboat
     image: ${PACKBOAT_IMAGES}/packboat-portal:${PACKBOAT_VERSION}
+    env_file: &azure
+      # The logins for Azure. "packboat azure connect" writes this file.
+      - path: ./azure.env
+        required: false
     environment:
       <<: *shared
       HOME: /data/home
@@ -74,6 +78,7 @@ services:
   worker:
     <<: *packboat
     image: ${PACKBOAT_IMAGES}/packboat-worker:${PACKBOAT_VERSION}
+    env_file: *azure
     environment:
       <<: *shared
       HOME: /data/home

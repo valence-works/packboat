@@ -49,11 +49,12 @@ internal static class RestoreCommand
         // Caddy comes last. Until then nobody can save something that a repeated restore would throw away.
         await compose.StartAsync(ct, "runner", "portal", "worker");
         Directory.Delete(Fetched(target), recursive: true);
+        await BackupCommand.PrepareAsync(installation, ct);
 
+        // From here on, restoring again is refused.
         installation.Settings.Remove(Installation.Restoring);
         installation.Settings["PACKBOAT_INSTALLED"] = "yes";
         installation.Save();
-        await BackupCommand.PrepareAsync(installation, ct);
         try { await compose.StartAsync(ct); }
         catch (Exception error) when (error is CommandException or OperationCanceledException)
         {
@@ -62,6 +63,7 @@ internal static class RestoreCommand
         await Front.ReportAsync(address, ct);
         Console.WriteLine($"\nPackboat is back at {address.Url}. Everyone signs in with the same password and authenticator app.");
         Console.WriteLine("Images that were built but not published are not in a backup. Build those again.");
+        await AzureCommand.ReportUnknownAsync(installation, ct);
         await BackupCommand.FirstAsync(installation, ct);
     }
 
@@ -88,7 +90,7 @@ internal static class RestoreCommand
         {
             if (File.Exists(Path.Combine(target.Folder, "compose.yaml"))) await new Compose(target).RunAsync(ct, null, "down", "--remove-orphans");
             if (Directory.Exists(target.Data(""))) Directory.Delete(target.Data(""), recursive: true);
-            File.Delete(Path.Combine(target.Folder, Installation.OverrideFile));
+            foreach (var name in new[] { Installation.OverrideFile, AzureConnections.FileName }) File.Delete(Path.Combine(target.Folder, name));
         }
         var settings = Settings.Parse(await File.ReadAllTextAsync(Path.Combine(copy, Installation.SettingsFile), ct));
         settings.Remove("PACKBOAT_INSTALLED");
@@ -101,8 +103,8 @@ internal static class RestoreCommand
         File.Move(Path.Combine(copy, "portal.db"), Path.Combine(installation.Data("database"), "portal.db"));
         Directory.Move(Path.Combine(copy, "pulumi"), installation.Data("pulumi"));
         foreach (var name in new[] { "artifacts", "portal" }) Directory.Move(Path.Combine(fetched, name), installation.Data(name));
-        var changes = Path.Combine(copy, Installation.OverrideFile);
-        if (File.Exists(changes)) File.Move(changes, Path.Combine(target.Folder, Installation.OverrideFile), overwrite: true);
+        foreach (var name in new[] { Installation.OverrideFile, AzureConnections.FileName })
+            if (File.Exists(Path.Combine(copy, name))) File.Move(Path.Combine(copy, name), Path.Combine(target.Folder, name), overwrite: true);
         return installation;
     }
 

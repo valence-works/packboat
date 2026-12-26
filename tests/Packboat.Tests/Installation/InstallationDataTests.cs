@@ -35,6 +35,36 @@ public sealed class InstallationDataTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_database_knows_what_it_made_in_the_cloud()
+    {
+        await InstallationData.CreateOrganizationAsync(db, Address, new("Acme", "subject-1", "Ann", "ann@example.com"), Stop);
+        var organization = await InstallationData.OrganizationAsync(db, Stop);
+        var (known, application, lost) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        db.AddRange(
+            new ServiceEnvironment { Id = known, OrganizationId = organization, Name = "Production", NameKey = "production", ExecutionTargetId = AzureEnvironment.TargetId(known) },
+            new ServiceEnvironment { Id = Guid.NewGuid(), OrganizationId = organization, Name = "Laptop", NameKey = "laptop" },
+            Done(CloudOperationKind.Environment, new EnvironmentProvisionInput("Production", known, true)),
+            Done(CloudOperationKind.Registry, new RegistryProvisionInput("Images", "acmeimages")),
+            Done(CloudOperationKind.Application, new AzureApplicationInput(application, known, "Shop", AzureApplicationAction.Remove, null, null)),
+            Done(CloudOperationKind.Application, new AzureApplicationInput(lost, known, "Blog", AzureApplicationAction.Remove, null, null), CloudOperationStatus.Discarded),
+            // It can have made the registry before it failed, and Packboat can try it again.
+            Done(CloudOperationKind.Registry, new RegistryProvisionInput("Halfway", "acmehalfway"), CloudOperationStatus.Failed));
+        await db.SaveChangesAsync(Stop);
+
+        var found = await InstallationData.ListCloudAsync(db, Stop);
+        Assert.Equal([known], found.Environments);
+        Assert.Equal([known], found.Databases);
+        Assert.Equal([$"{known}/{application}"], found.Applications);
+        Assert.Equal(["acmehalfway", "acmeimages"], found.Registries.Order());
+
+        CloudOperation Done(CloudOperationKind kind, object input, CloudOperationStatus status = CloudOperationStatus.Succeeded) => new()
+        {
+            Id = Guid.NewGuid(), OrganizationId = organization, ConnectionId = Guid.NewGuid(), ScopeHash = "hash", Kind = kind, Status = status,
+            Target = Guid.NewGuid().ToString(), Input = System.Text.Json.JsonSerializer.Serialize(input, PortalJson.Options), Actor = "Ann", RequestedUtc = DateTime.UtcNow
+        };
+    }
+
+    [Fact]
     public async Task An_installation_that_stopped_between_two_changes_of_the_database_can_be_repeated()
     {
         await db.Database.EnsureDeletedAsync(Stop);

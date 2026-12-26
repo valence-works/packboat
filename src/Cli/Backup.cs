@@ -44,9 +44,10 @@ internal sealed class Backup(Installation installation)
         installation.Settings.Add("PACKBOAT_BACKUP_KEY", Secrets.Random);
         installation.Save();
         await new Restic(Folder, place, installation.Settings["PACKBOAT_BACKUP_KEY"]).PrepareAsync(ct);
+        // First, so a backup at the earlier place never counts for this one.
+        if (Status?.Place != place.Address) WriteStatus(new(place.Address, null, null));
         place.Save(installation.Settings);
         installation.Save();
-        if (Status?.Place != place.Address) WriteStatus(new(place.Address, null, null));
     }
 
     /// <summary>For someone who chooses to have no backups. The key stays, because backups that exist need it.</summary>
@@ -99,7 +100,7 @@ internal sealed class Backup(Installation installation)
             File.Move(Path.Combine(installation.Data("database"), "copy.db"), Path.Combine(Copy, "portal.db"));
             await Shell.ReadAsync("cp", ["-a", installation.Data("pulumi"), Path.Combine(Copy, "pulumi")], ct: ct);
             await File.WriteAllTextAsync(Path.Combine(Copy, "keycloak.sql"), await compose.RunAsync(ct, null, "exec", "-T", "keycloak-database", "pg_dump", "-U", "keycloak", "keycloak"), ct);
-            foreach (var name in new[] { Installation.SettingsFile, Installation.OverrideFile })
+            foreach (var name in new[] { Installation.SettingsFile, Installation.OverrideFile, AzureConnections.FileName })
                 if (File.Exists(Path.Combine(installation.Folder, name))) File.Copy(Path.Combine(installation.Folder, name), Path.Combine(Copy, name));
         }
         finally { await worker.ResumeAsync(); }

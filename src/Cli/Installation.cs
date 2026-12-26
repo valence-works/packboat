@@ -115,15 +115,17 @@ internal sealed class Installation
             File.SetUnixFileMode(Data(name), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     }
 
-    /// <summary>Replaces .env in one step, so a full disk or a power cut never leaves half a file with the only copy of a key.</summary>
-    public void Save()
+    public void Save() => WriteSecret(file, Settings.ToString());
+
+    /// <summary>Replaces a file in one step, so a full disk or a power cut never leaves half of it with the only copy of a key.</summary>
+    public static void WriteSecret(string file, string text)
     {
         var temporary = file + ".new";
         File.Delete(temporary);
         using (var stream = new FileStream(temporary, new FileStreamOptions
             { Mode = FileMode.CreateNew, Access = FileAccess.Write, UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite }))
         {
-            stream.Write(System.Text.Encoding.UTF8.GetBytes(Settings.ToString()));
+            stream.Write(System.Text.Encoding.UTF8.GetBytes(text));
             stream.Flush(flushToDisk: true);
         }
         File.Move(temporary, file, overwrite: true);

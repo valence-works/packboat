@@ -45,7 +45,15 @@ It is built in six pull requests: production mode, the first release, backup and
 - **A restore starts nothing by itself.** Work that was unfinished during the backup is marked as failed, because repeating it could undo what happened since. An application that was updated after the backup looks like one that somebody changed outside Packboat, so it already needs a review with **Replace**.
 - **Rolling back Packboat never rolls back data of an application.** Those databases and files stay in Azure as they are.
 
-After a restore, Packboat can't yet show which applications exist in Azure that the backup doesn't know. That comes with the connection to Azure.
+- **Azure can have more than the backup knows.** A restore compares the tags in the resource group with the database, and lists the rest. Packboat doesn't take those over or delete them.
+
+## Connection to Azure
+
+- **A service principal with a secret, limited to one resource group.** A managed identity would need no secret, but it exists only on servers in Azure. The person makes the login with a script in Azure Cloud Shell, so Packboat never needs somebody's own Azure account.
+- **It may give access, but only with five roles.** A condition on its role assignment sees to that.
+- **The portal and the worker get it through `azure.env`.** The runner controls Docker and runs code from packages, so it doesn't.
+- **The connection never changes, only its secret does.** An approved plan and an environment belong to the exact connection, so another login for the same resource group is refused.
+- **Pull access is part of a deployment.** The worker gives the environment's identity read access to a registry in the same resource group, right before it starts the first app. New access can take minutes to work, so the worker tries a refused image again for six minutes.
 
 ## Names
 

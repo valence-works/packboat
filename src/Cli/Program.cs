@@ -43,6 +43,10 @@ var restore = new Command("restore", "Bring Packboat back on an empty server, fr
 restore.SetAction((input, ct) => RestoreCommand.RunAsync(new(input.GetValue(from), input.GetValue(user), input.GetValue(id), input.GetValue(address),
     input.GetValue(https), input.GetValue(confirmed)), ct));
 
+var login = new Option<string?>("--login") { Description = $"The login, as {AzureLogin.Form}. Without it, the command shows how to make one." };
+var connect = new Command("connect", "Let Packboat work in a resource group in Azure, or renew its login") { login };
+connect.SetAction((input, ct) => AzureCommand.ConnectAsync(input.GetValue(login), ct));
+
 var licenses = new Command("licenses", "Show the licenses of the software in this command");
 licenses.SetAction(_ =>
 {
@@ -53,7 +57,7 @@ licenses.SetAction(_ =>
 });
 
 var root = new RootCommand("Installs and maintains Packboat on one server. Applications are managed in Packboat itself.")
-    { install, status, new Command("user", "Manage who can sign in") { add, reset }, move, backup, restore, licenses };
+    { install, new Command("azure", "Manage the access to Azure") { connect }, status, new Command("user", "Manage who can sign in") { add, reset }, move, backup, restore, licenses };
 // A terminal that closes stops the command like Ctrl+C does. Stopping takes a moment, because what was off has to be on again.
 using var closed = new CancellationTokenSource();
 using var hangup = PosixSignalRegistration.Create(PosixSignal.SIGHUP, signal =>

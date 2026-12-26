@@ -134,6 +134,7 @@ export default function EnvironmentOverview({ organization, route, navigate, tok
     </header>
     {setups.errors.map(message => <p className="notice" role="alert" key={message}>{message}</p>)}
     <p role="status" className={setups.news ? 'env-news' : 'sr-only'}>{setups.news}</p>
+    {setups.missing && <p>Packboat has no access to Azure yet. Someone who manages this server can run <code>sudo packboat azure connect</code> there.</p>}
     {setups.open && <AzureEnvironmentForm azure={setups}/>}
     <AzureAttention azure={setups}/>
     {azure.loading && <p role="status">Checking Azure…</p>}
