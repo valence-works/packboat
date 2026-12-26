@@ -95,7 +95,7 @@ internal sealed class Update(Installation installation)
     {
         var old = VersionBefore;
         await ForgetAsync();
-        await BackupCommand.RefreshAsync(installation, CancellationToken.None);
+        await BackupCommand.SetUpAsync(installation, CancellationToken.None);
         // About a gigabyte. The next update downloads its own.
         await Shell.RunAsync("docker", ["image", "rm", .. new[] { "portal", "worker", "runner" }.Select(name => $"{Installation.Images}/packboat-{name}:{old}")], null, null, null, CancellationToken.None);
     }
