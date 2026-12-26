@@ -163,6 +163,8 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
     public DbSet<ApplicationSettingsVersion> ApplicationSettings => Set<ApplicationSettingsVersion>();
     public DbSet<Organization> Organizations => Set<Organization>();
     public DbSet<Membership> Memberships => Set<Membership>();
+    public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
+    public DbSet<ShortName> ShortNames => Set<ShortName>();
     public DbSet<EndedSession> EndedSessions => Set<EndedSession>();
     public DbSet<OrganizationInvitation> Invitations => Set<OrganizationInvitation>();
     public DbSet<ImageProject> Projects => Set<ImageProject>();
@@ -198,6 +200,8 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
         });
         MonitoringModel.Configure(model);
         ConnectedSystemModel.Configure(model, Database.IsSqlServer());
+        ApiKey.Configure(model);
+        ShortName.Configure(model);
         model.Entity<Organization>(entity =>
         {
             entity.HasKey(x => x.Id);
@@ -328,6 +332,8 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
             entity.HasKey(x => x.Id);
             entity.HasIndex(x => x.ActiveTarget).IsUnique().HasFilter("[ActiveTarget] IS NOT NULL");
             entity.HasIndex(x => new { x.OrganizationId, x.Kind, x.RequestedUtc });
+            // What an application does now follows from its newest rows, and somebody asks for that all the time.
+            entity.HasIndex(x => new { x.OrganizationId, x.Target, x.RequestedUtc });
             entity.HasIndex(x => new { x.Status, x.LeaseUntilUtc, x.RequestedUtc });
             entity.Property(x => x.ActiveTarget).HasMaxLength(320).IsUnicode(false);
             entity.Property(x => x.Target).HasMaxLength(320).IsUnicode(false);

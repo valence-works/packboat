@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using MinimalEndpoints;
 using Nuplane.Portal;
+using Nuplane.Portal.Api;
 using Nuplane.Portal.Persistence;
 
 if (args is ["--installation", var command])
@@ -27,7 +28,12 @@ builder.AddPortalInfrastructure();
 builder.Services.AddCShellsAspNetCore(shells => shells
     .WithAssemblies(typeof(PortalFeature).Assembly)
     .WithConfigurationProvider(builder.Configuration)
-    .WithWebRouting(options => options.EnablePathRouting = true));
+    .WithWebRouting(options =>
+    {
+        options.EnablePathRouting = true;
+        // The API for programs belongs to the host. Inside the shell at /api it would get its own copy of every service, and that copy never starts.
+        options.ExcludePaths = [PublicApi.Path];
+    }));
 builder.Services.AddMinimalEndpoints();
 builder.Services.AddHttpClient<ConfiguredFeed>().ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<OciRegistry>();
@@ -118,8 +124,11 @@ builder.Services.AddAuthorization(options => options.AddPolicy(Permission.Instal
     .RequireAuthenticatedUser()
     .RequireAssertion(context => operatorSubjects.Contains(context.User.FindFirstValue("sub"), StringComparer.Ordinal))));
 
+builder.Services.AddPublicApi();
+
 var app = builder.Build();
 await app.InitializePortalDatabaseAsync(authority.TrimEnd('/'), local && builder.Configuration.GetValue<bool>("Portal:Seed"));
+app.UsePublicApi();
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseRouting();
@@ -133,6 +142,7 @@ app.MapGet(InvitationEmail.ReturnPath, (HttpContext http) =>
     // The browser carries the invitation fragment to the redirect destination.
     return Results.LocalRedirect("/");
 });
+app.MapPublicApi();
 app.MapRunnerFeed();
 app.MapWebServerAgent();
 app.MapGet("/auth/login", (string? returnQuery) =>

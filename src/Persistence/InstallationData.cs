@@ -14,7 +14,7 @@ public static class InstallationData
     {
         // An installation can also stop before the database has all its tables.
         var tables = await db.Database.SqlQuery<string>($"SELECT name AS Value FROM sqlite_master WHERE type = 'table'").ToListAsync(ct);
-        if (await HasAsync(db.Memberships, 1) || await HasAsync(db.Invitations) || await HasAsync(db.Projects) || await HasAsync(db.Resources) ||
+        if (await HasAsync(db.Memberships, 1) || await HasAsync(db.ApiKeys) || await HasAsync(db.Invitations) || await HasAsync(db.Projects) || await HasAsync(db.Resources) ||
             await HasAsync(db.ServiceEnvironments) || await HasAsync(db.ApplicationVersions) || await HasAsync(db.CloudOperations))
             throw new InvalidOperationException("This Packboat is already in use, so it can't be installed again.");
 

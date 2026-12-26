@@ -25,6 +25,23 @@ add.SetAction((input, ct) => UserCommands.AddAsync(input.GetValue(email)!, input
 var reset = new Command("reset", "Give someone a new one-time password, and let them add a new authenticator app") { email };
 reset.SetAction((input, ct) => UserCommands.ResetAsync(input.GetValue(email)!, ct));
 
+var keyName = new Option<string?>("--name") { Description = "A name to recognize the key by, such as pipeline" };
+var permission = new Option<string[]>("--permission") { Description = "What the key may do, such as applications:read. Give it more than once for more. Without it, the key may do everything.", DefaultValueFactory = _ => [] };
+var days = new Option<int?>("--days") { Description = "How long the key works. Normally 365 days, or 90 for a key that can manage access or the installation, which is also its maximum." };
+days.Validators.Add(result =>
+{
+    if (result.Tokens is [{ Value: var text }] && int.TryParse(text, out var count) && count is < 1 or > 3650) result.AddError("Choose 1 to 3650 days.");
+});
+var keyProjects = new Option<string[]>("--project") { Description = "The only project that the key reaches, by its short name. Needs --permission. Give it more than once for more.", DefaultValueFactory = _ => [] };
+var keyEnvironments = new Option<string[]>("--environment") { Description = "The only environment that the key reaches, such as demo. Needs --permission. Give it more than once for more.", DefaultValueFactory = _ => [] };
+var createKey = new Command("create", "Make a key and show it once") { keyName, permission, keyProjects, keyEnvironments, days };
+createKey.SetAction((input, ct) => KeyCommands.CreateAsync(input.GetValue(keyName), input.GetValue(permission)!, input.GetValue(keyProjects)!, input.GetValue(keyEnvironments)!, input.GetValue(days), ct));
+var listKeys = new Command("list", "Show the keys, without their secret");
+listKeys.SetAction((_, ct) => KeyCommands.ListAsync(ct));
+var revoked = new Argument<string>("name") { Description = "The name of the key" };
+var revokeKey = new Command("revoke", "Stop a key at once") { revoked };
+revokeKey.SetAction((input, ct) => KeyCommands.RevokeAsync(input.GetValue(revoked)!, ct));
+
 var newName = new Argument<string>("name") { Description = "The new name, such as packboat.example.com" };
 var move = new Command("address", "Move Packboat to another name") { newName, https };
 move.SetAction((input, ct) => AddressCommand.RunAsync(input.GetValue(newName)!, input.GetValue(https), ct));
@@ -64,7 +81,8 @@ licenses.SetAction(_ =>
 });
 
 var root = new RootCommand("Installs and maintains Packboat on one server. Applications are managed in Packboat itself.")
-    { install, new Command("azure", "Manage the access to Azure") { connect }, status, new Command("user", "Manage who can sign in") { add, reset }, move, backup, restore, update, licenses };
+    { install, new Command("azure", "Manage the access to Azure") { connect }, status, new Command("user", "Manage who can sign in") { add, reset },
+        new Command("key", "Manage the keys with which programs use the API") { createKey, listKeys, revokeKey }, move, backup, restore, update, licenses };
 // A terminal that closes stops the command like Ctrl+C does. Stopping takes a moment, because what was off has to be on again.
 using var closed = new CancellationTokenSource();
 using var hangup = PosixSignalRegistration.Create(PosixSignal.SIGHUP, signal =>

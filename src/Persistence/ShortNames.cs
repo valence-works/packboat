@@ -1,0 +1,37 @@
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
+
+namespace Nuplane.Portal.Persistence;
+
+public enum NamedKind { Application, Project, Environment }
+
+/// <summary>What programs call an application, a project or an environment. It stays the same when somebody changes the title.</summary>
+public sealed class ShortName
+{
+    public const int MaxLength = 60;
+
+    public Guid OrganizationId { get; init; }
+    public NamedKind Kind { get; init; }
+    /// <summary>For an application, the ID that its versions share.</summary>
+    public Guid TargetId { get; init; }
+    public required string Name { get; init; }
+
+    /// <summary>The short form of a title, such as my-shop for My Shop.</summary>
+    /// <param name="taken">Names that already belong to something else.</param>
+    public static string From(string title, NamedKind kind, IReadOnlySet<string> taken)
+    {
+        var name = Regex.Replace(title.ToLowerInvariant(), "[^a-z0-9]+", "-").Trim('-');
+        name = name[..Math.Min(name.Length, MaxLength - 5)].Trim('-');
+        if (name.Length == 0) name = kind.ToString().ToLowerInvariant();
+        return !taken.Contains(name) ? name : Enumerable.Range(2, int.MaxValue - 2).Select(number => $"{name}-{number}").First(next => !taken.Contains(next));
+    }
+
+    internal static void Configure(ModelBuilder model) => model.Entity<ShortName>(entity =>
+    {
+        entity.HasKey(x => new { x.OrganizationId, x.Kind, x.TargetId });
+        entity.HasIndex(x => new { x.OrganizationId, x.Kind, x.Name }).IsUnique();
+        entity.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20);
+        entity.Property(x => x.Name).HasMaxLength(MaxLength);
+        entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+    });
+}
