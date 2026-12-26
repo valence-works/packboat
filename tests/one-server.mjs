@@ -24,13 +24,18 @@ const building = !process.argv.includes('--no-build')
 const run = (program, args, options = {}) => execFileSync(program, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], ...options })
 const sudo = process.getuid() === 0 ? [] : ['sudo', '--preserve-env=PACKBOAT_BACKUP_SECRET,PACKBOAT_RECOVERY_KEY,PACKBOAT_AZURE_SECRET']
 const root = (...args) => run([...sudo, ...args][0], [...sudo, ...args].slice(1))
+/** Some servers make new files unreadable for everyone else. */
+const strictly = action => {
+  const before = process.umask(0o077)
+  try { return action() } finally { process.umask(before) }
+}
 const packboat = (...args) => {
   console.log('$ packboat ' + args.join(' '))
-  return root(command, ...args)
+  return strictly(() => root(command, ...args))
 }
 /** Returns why the command refuses to do this. */
 const refused = (...args) => {
-  const { status, stderr } = spawnSync([...sudo, command][0], [...sudo, command, ...args].slice(1), { encoding: 'utf8' })
+  const { status, stderr } = strictly(() => spawnSync([...sudo, command][0], [...sudo, command, ...args].slice(1), { encoding: 'utf8' }))
   assert.equal(status, 1, 'This has to be refused: packboat ' + args.join(' '))
   return stderr
 }
@@ -326,7 +331,9 @@ try {
 
   // Packboat makes its own key for SFTP and shows what to do with it.
   const sftp = ['backup', '--to', 'sftp://packboat@127.0.0.1:9312//storage/data']
-  const publicKey = /^ssh-ed25519 .+$/m.exec(refused(...sftp))[0]
+  const advice = refused(...sftp)
+  assert.match(advice, /Connection refused/)
+  const publicKey = /^ssh-ed25519 .+$/m.exec(advice)[0]
   await writeFile(join(storage, 'authorized_keys'), publicKey + '\n')
   serve(servers[1], 'sftp', '/', '--addr', '127.0.0.1:9312', '--user', 'packboat', '--authorized-keys', '/storage/authorized_keys')
   // It makes its own keys before it listens.
