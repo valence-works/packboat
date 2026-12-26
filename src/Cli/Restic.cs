@@ -109,8 +109,7 @@ internal sealed class Restic(string folder, BackupPlace place, string recoveryKe
         if (place.IsSftp) await PrepareSshAsync(ct);
         await RemoveAsync();
         using var finished = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        // Removing the container ends the program, and what it said until then explains what is wrong.
-        var end = limit is { } time ? Task.Delay(time, finished.Token).ContinueWith(_ => RemoveAsync(), CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default) : null;
+        var end = limit is { } time ? EndAsync(time, finished.Token) : Task.CompletedTask;
         try
         {
             var environment = place.Environment(recoveryKey);
@@ -121,8 +120,17 @@ internal sealed class Restic(string folder, BackupPlace place, string recoveryKe
         finally
         {
             await finished.CancelAsync();
+            await end;
             if (ct.IsCancellationRequested) await RemoveAsync();
         }
+    }
+
+    /// <summary>Removing the container ends the program, and what it said until then explains what is wrong.</summary>
+    private static async Task EndAsync(TimeSpan limit, CancellationToken finished)
+    {
+        try { await Task.Delay(limit, finished); }
+        catch (OperationCanceledException) { return; }
+        await RemoveAsync();
     }
 
     private static Task RemoveAsync() => Shell.RunAsync("docker", ["rm", "--force", Container], null, null, null, CancellationToken.None);

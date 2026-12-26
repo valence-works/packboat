@@ -85,10 +85,16 @@ function App() {
   const showsBackupWarning = !!session && areaOf(locationState) === 'settings'
   useEffect(() => {
     if (!showsBackupWarning) return
-    const controller = new AbortController()
-    const refresh = () => void request<Session>('/api/session', { signal: controller.signal }).then(({ backupWarning }) => {
-      if (!controller.signal.aborted) setSession(known => known && { ...known, backupWarning })
-    }, () => undefined)
+    let controller = new AbortController()
+    const refresh = () => {
+      // An older answer never replaces a newer one.
+      controller.abort()
+      controller = new AbortController()
+      const { signal } = controller
+      request<Session>('/api/session', { signal }).then(({ backupWarning }) => {
+        if (!signal.aborted) setSession(known => known && { ...known, backupWarning })
+      }, () => undefined)
+    }
     refresh()
     window.addEventListener('focus', refresh)
     return () => {
