@@ -17,7 +17,7 @@ public sealed class AzureMailTests
     private readonly List<string> log = [];
     private Func<string, HttpResponseMessage> site = _ => new(HttpStatusCode.OK);
     private string confirmation = "Verified";
-    private HttpStatusCode preview = HttpStatusCode.OK;
+    private HttpStatusCode? preview = HttpStatusCode.OK;
     private static CancellationToken Stop => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -91,7 +91,8 @@ public sealed class AzureMailTests
     [Theory]
     [InlineData(HttpStatusCode.BadRequest)]
     [InlineData(HttpStatusCode.InternalServerError)]
-    public async Task The_rule_is_made_when_Azure_does_not_say_whether_the_address_is_confirmed(HttpStatusCode answer)
+    [InlineData(null)]
+    public async Task The_rule_is_made_when_Azure_does_not_say_whether_the_address_is_confirmed(HttpStatusCode? answer)
     {
         preview = answer;
         Assert.Null(await Mail.ApplyAsync("shop-down", Rule, Stop));
@@ -122,7 +123,8 @@ public sealed class AzureMailTests
         }
         if (request.RequestUri.Query.Contains("preview"))
         {
-            if (preview != HttpStatusCode.OK) return new(preview);
+            if (preview is null) throw new TaskCanceledException();
+            if (preview != HttpStatusCode.OK) return new(preview.Value);
             Of(name)["emailReceivers"]![0]!["verificationStatus"] = confirmation;
         }
         if (!resources.ContainsKey(name)) return new(HttpStatusCode.NotFound);

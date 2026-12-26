@@ -374,7 +374,7 @@ public sealed class AzureMailProof(ITestOutputHelper output) : AzureProof
             var again = release with { Id = Guid.NewGuid() };
             Assert.Equal(address, (await RunAsync(AzureApplicationAction.Deploy, again, null)).Address);
             // A rollback also changes the test while the alert is active.
-            await Provider.MailAsync(Connection, environment, Input.EnvironmentId, name, mail with { Release = again.Id }, Stop);
+            output.WriteLine($"Confirmed: {await Provider.MailAsync(Connection, environment, Input.EnvironmentId, name, mail with { Release = again.Id }, Stop)}");
             await UntilAsync("Healthy", TimeSpan.FromMinutes(45));
         }
         finally

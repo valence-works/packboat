@@ -77,18 +77,20 @@ internal sealed class AzureMail(AzureManagement azure, AzureCloudScope scope, Ht
     /// </summary>
     private async Task<bool?> ConfirmedAsync(string group, CancellationToken ct)
     {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(Patience);
         try
         {
-            using var response = await azure.SendAsync(HttpMethod.Get, AzureManagement.Url(group, "2026-03-01-preview"), null, ct);
+            using var response = await azure.SendAsync(HttpMethod.Get, AzureManagement.Url(group, "2026-03-01-preview"), null, limit.Token);
             if (!response.IsSuccessStatusCode) return null;
-            return (string?)Receiver(await response.Content.ReadFromJsonAsync<JsonObject>(ct))?["verificationStatus"] switch
+            return (string?)Receiver(await response.Content.ReadFromJsonAsync<JsonObject>(limit.Token))?["verificationStatus"] switch
             {
                 "Verified" or "LegacyAllowed" => true,
                 "VerificationPending" => false,
                 _ => null
             };
         }
-        catch (Exception error) when (error is CloudOperationException or HttpRequestException or JsonException) { return null; }
+        catch (Exception error) when (error is CloudOperationException or HttpRequestException or JsonException or OperationCanceledException && !ct.IsCancellationRequested) { return null; }
     }
 
     private async Task TestAsync(string test, string name, MailRule rule, CancellationToken ct)

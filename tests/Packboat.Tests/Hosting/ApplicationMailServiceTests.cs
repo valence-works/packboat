@@ -120,6 +120,10 @@ public sealed class ApplicationMailServiceTests : IAsyncLifetime
         await Task.WhenAll(await worker.SettleAsync(Stop));
         await Task.WhenAll(await worker.SettleAsync(Stop));
         Assert.Equal((1, false), (azure.Runs, (await RowAsync())!.Confirmed));
+        azure.Confirmed = null;
+        clock.Now += TimeSpan.FromMinutes(1);
+        await Task.WhenAll(await worker.SettleAsync(Stop));
+        Assert.Equal((2, false), (azure.Runs, (await RowAsync())!.Confirmed));
         azure.Confirmed = true;
         clock.Now += TimeSpan.FromMinutes(1);
         // The panel keeps saying what it waits for meanwhile.
@@ -127,7 +131,7 @@ public sealed class ApplicationMailServiceTests : IAsyncLifetime
         await Task.WhenAll(await worker.SettleAsync(Stop));
         clock.Now += TimeSpan.FromMinutes(1);
         await Task.WhenAll(await worker.SettleAsync(Stop));
-        Assert.Equal((2, true, null), (azure.Runs, (await RowAsync())!.Confirmed, (await RowAsync())!.Error));
+        Assert.Equal((3, true, null), (azure.Runs, (await RowAsync())!.Confirmed, (await RowAsync())!.Error));
     }
 
     [Fact]

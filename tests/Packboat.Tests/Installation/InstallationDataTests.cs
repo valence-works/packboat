@@ -227,7 +227,7 @@ public sealed class InstallationDataTests : IAsyncLifetime
         Assert.Equal(OperationStatus.Failed, (await db.Operations.SingleAsync(Stop)).Status);
         // Somebody may have switched it off since. The worker finds out what Azure has.
         var after = await db.ApplicationMails.SingleAsync(Stop);
-        Assert.Equal(("ann@example.com", null, null), (after.Email, after.Applied, after.Confirmed));
+        Assert.Equal(("ann@example.com", null, null, true), (after.Email, after.Applied, after.Confirmed, after.StartedUtc is not null));
         Assert.Equal((CloudOperationStatus.Succeeded, null), (rows[done.Id].Status, rows[done.Id].Error));
     }
 

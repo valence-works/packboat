@@ -43,8 +43,8 @@ internal sealed class ContainerApps(AzureManagement azure, AzureCloudScope scope
         [.. ((await azure.ReadAsync($"{Apps}/{app}/revisions/{revision}/replicas", Version, ct))?["value"]?.AsArray().OfType<JsonObject>() ?? []).Select(ContainerAppCopy.From)];
 
     /// <summary>
-    /// What a revision answered to visitors and to other services over HTTP. Azure Monitor runs three to four minutes behind, so the last
-    /// two don't count yet.
+    /// What a revision answered to visitors and to other services over HTTP. The last two minutes don't count,
+    /// because Azure Monitor has no numbers for them yet. It can take four minutes until the count of a minute is complete.
     /// </summary>
     public async Task<RequestCount> RequestsAsync(string app, string revision, DateTimeOffset now, CancellationToken ct)
     {
