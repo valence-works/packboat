@@ -71,7 +71,10 @@ public abstract class ApiTests(PortalHost portal) : IClassFixture<PortalHost>, I
     }
 
     protected static Task<HttpResponseMessage> SendAsync(HttpClient http, string method, string address) =>
-        http.SendAsync(new(new(method), address) { Content = method is "GET" or "DELETE" ? null : JsonContent.Create(new { }) }, Stop);
+        http.SendAsync(new(new(method), address)
+        {
+            Content = method is "GET" or "DELETE" ? null : address.EndsWith("/packages", StringComparison.Ordinal) ? new ByteArrayContent([0]) { Headers = { ContentType = new("application/octet-stream") } } : JsonContent.Create(new { })
+        }, Stop);
 
     /// <summary>What a registry that doesn't work means for a program: try again later, or change something.</summary>
     protected static readonly (HttpStatusCode Registry, HttpStatusCode Answer, string Code)[] RegistryTrouble =

@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Routing;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Nuplane.Portal;
@@ -54,7 +55,7 @@ public sealed class KeyTests(PortalHost portal) : ApiTests(portal)
             var route = "/" + endpoint.RoutePattern.RawText!.Trim('/');
             if (!route.StartsWith("/api/v1/") || route == "/api/v1/openapi.json") continue;
             var method = Assert.Single(endpoint.Metadata.GetRequiredMetadata<HttpMethodMetadata>().HttpMethods);
-            var address = System.Text.RegularExpressions.Regex.Replace(route.Replace("{version:int}", "1").Replace("{change:guid}", Guid.Empty.ToString()), @"\{\w+\}", "nobody");
+            var address = Regex.Replace(Regex.Replace(route.Replace("{version:int}", "1"), @"\{\w+:guid\}", Guid.Empty.ToString()), @"\{\w+\}", "nobody");
             var needed = Access.RequiredBy(endpoint);
             Assert.True(needed is not null, $"{method} {route} doesn't say which permission it needs.");
             seen++;

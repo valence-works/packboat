@@ -12,18 +12,24 @@ namespace Nuplane.Portal;
 public static partial class BuildEndpoints
 {
     internal const int UploadLimit = 32 * 1024 * 1024;
+    private const string InvalidPackage = "invalid-package";
 
-    public static Task<IResult> UploadAsync(HttpContext http, PortalDb db, ArtifactStore artifacts, CancellationToken ct)
+    public static async Task<IResult> UploadAsync(HttpContext http, PortalDb db, ArtifactStore artifacts, CancellationToken ct) =>
+        Registered(await ReceiveAsync(Project(http), http.Request, db, artifacts, ct));
+
+    internal static async Task<(PackageVersion? Package, Refusal? Refusal)> ReceiveAsync(ImageProject project, HttpRequest request, PortalDb db, ArtifactStore artifacts, CancellationToken ct)
     {
-        if (http.Request.ContentLength is not (> 0 and <= UploadLimit) ||
-            http.Request.ContentType != "application/octet-stream")
-            return Task.FromResult(Results.BadRequest(new { error = "Upload a .nupkg using application/octet-stream (32 MiB maximum)." }));
-        return RegisterPackageAsync(Project(http), db, artifacts, async (stream, token) =>
+        if (request.ContentLength is not (> 0 and <= UploadLimit) || request.ContentType != "application/octet-stream")
+            return (null, Refusal.Invalid(InvalidPackage, "Upload a .nupkg using application/octet-stream (32 MiB maximum)."));
+        return await RegisterPackageAsync(project, db, artifacts, async (stream, token) =>
         {
-            await http.Request.Body.CopyToAsync(stream, token);
+            await request.Body.CopyToAsync(stream, token);
             return true;
         }, ct);
     }
+
+    private static IResult Registered((PackageVersion? Package, Refusal? Refusal) result) =>
+        result.Package is { } package ? Results.Ok(new { package.Id, package.PackageId, package.Version }) : result.Refusal!.AsError();
 
     internal static async Task<IResult> Feed(HttpContext http, PortalDb db, ConfiguredFeed feed, CancellationToken ct)
     {
@@ -79,23 +85,34 @@ public static partial class BuildEndpoints
         var source = selected is not null ? resource?.Address ?? feed.IndexUrl : FeedAddress(project, resource, feed);
         if (source is null) return Results.NotFound();
         if (source.Length > 512) return Results.StatusCode(503);
-        var id = request.PackageId?.Trim().ToLowerInvariant();
-        if (id is null || !PackageIdPattern().IsMatch(id) || !NuGetVersion.TryParse(request.Version, out var version))
-            return Results.BadRequest(new { error = "Enter a valid NuGet package ID and exact version." });
-        var normalized = version.ToNormalizedString().ToLowerInvariant();
-        if (normalized.Length > 100) return Results.BadRequest(new { error = "The package version is too long." });
+        return Identify(request.PackageId, request.Version) is { } identity
+            ? Registered(await FetchAsync(project, identity, resource, source, db, artifacts, feed, ct))
+            : Results.BadRequest(new { error = "Enter a valid NuGet package ID and exact version." });
+    }
+
+    /// <summary>The form in which Packboat stores a package. Null when this isn't a package ID with an exact version.</summary>
+    internal static (string Id, string Version)? Identify(string? id, string? version)
+    {
+        id = id?.Trim().ToLowerInvariant();
+        return id is not null && PackageIdPattern().IsMatch(id) && NuGetVersion.TryParse(version, out var parsed) &&
+            parsed.ToNormalizedString().ToLowerInvariant() is { Length: <= 100 } normalized ? (id, normalized) : null;
+    }
+
+    /// <summary>Copies a package from a feed into the project.</summary>
+    /// <param name="resource">The feed. Null is the default one of the installation.</param>
+    internal static async Task<(PackageVersion? Package, Refusal? Refusal)> FetchAsync(ImageProject project, (string Id, string Version) package, WorkspaceResource? resource, string source,
+        PortalDb db, ArtifactStore artifacts, ConfiguredFeed feed, CancellationToken ct)
+    {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(45));
         try
         {
             return await RegisterPackageAsync(project, db, artifacts,
-                (stream, token) => feed.CopyPackageAsync(id, normalized, resource, stream, UploadLimit, token), deadline.Token,
-                (id, normalized), source);
+                (stream, token) => feed.CopyPackageAsync(package.Id, package.Version, resource, stream, UploadLimit, token), deadline.Token, package, source);
         }
-        catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException or InvalidDataException or KeyNotFoundException or InvalidOperationException or CryptographicException ||
-            (error is OperationCanceledException && !ct.IsCancellationRequested))
+        catch (Exception error) when (RunnerFeedEndpoints.IsFeedFailure(error, ct))
         {
-            return Results.Json(new { error = "The configured feed could not return the package. Check the connection or try again." }, statusCode: 502);
+            return (null, new(StatusCodes.Status502BadGateway, "feed-unreachable", "The configured feed could not return the package. Check the connection or try again."));
         }
     }
 
@@ -122,7 +139,7 @@ public static partial class BuildEndpoints
         }
     }
 
-    private static string? FeedAddress(ImageProject project, WorkspaceResource? resource, ConfiguredFeed feed) =>
+    internal static string? FeedAddress(ImageProject project, WorkspaceResource? resource, ConfiguredFeed feed) =>
         resource?.Address ?? (project.UsesLegacyBaseImage && project.FeedId is null ? feed.IndexUrl : null);
 
     internal static Task<WorkspaceResource?> AssignedFeedAsync(PortalDb db, ImageProject project, CancellationToken ct) =>
@@ -134,21 +151,20 @@ public static partial class BuildEndpoints
     internal static async Task<PackageVersion?> ImportWatchedAsync(ImageProject project, WorkspaceResource resource,
         string id, string version, PortalDb db, ArtifactStore artifacts, ConfiguredFeed feed, CancellationToken ct)
     {
-        var result = await RegisterPackageAsync(project, db, artifacts,
+        var (package, _) = await RegisterPackageAsync(project, db, artifacts,
             (stream, token) => feed.CopyPackageAsync(id, version, resource, stream, UploadLimit, token), ct,
             (id, version), resource.Address);
-        return result is IStatusCodeHttpResult { StatusCode: 200 }
-            ? await FindVersionAsync(db, project, id, version, ct) : null;
+        return package;
     }
 
-    private static async Task<IResult> RegisterPackageAsync(ImageProject project, PortalDb db, ArtifactStore artifacts,
+    private static async Task<(PackageVersion? Package, Refusal? Refusal)> RegisterPackageAsync(ImageProject project, PortalDb db, ArtifactStore artifacts,
         Func<Stream, CancellationToken, Task<bool>> copy, CancellationToken ct,
         (string Id, string Version)? expected = null, string? sourceFeed = null)
     {
         var id = Guid.NewGuid();
         await using var file = new FileStream(Path.Combine(Path.GetTempPath(), $"nuplane-{id:N}.nupkg"),
             FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 8192, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
-        if (!await copy(file, ct)) return Results.NotFound(new { error = "The package version was not found in the configured feed." });
+        if (!await copy(file, ct)) return (null, new(StatusCodes.Status404NotFound, "unknown-package", "The package version was not found in the configured feed."));
         string packageId;
         string version;
         string digest;
@@ -160,16 +176,16 @@ public static partial class BuildEndpoints
             file.Position = 0;
             manifest = PackageManifest.Read(file);
             if (manifest is null)
-                return Results.BadRequest(new { error = "The package requires one valid NuGet manifest." });
+                return (null, Refusal.Invalid(InvalidPackage, "The package requires one valid NuGet manifest."));
             packageId = manifest.Identity.Id.ToLowerInvariant();
             version = manifest.Identity.Version.ToNormalizedString().ToLowerInvariant();
             if (!PackageIdPattern().IsMatch(packageId) || version.Length > 100 ||
                 (expected is { } identityFromFeed && identityFromFeed != (packageId, version)))
-                return Results.BadRequest(new { error = "The package identity is invalid or differs from the requested version." });
+                return (null, Refusal.Invalid(InvalidPackage, "The package identity is invalid or differs from the requested version."));
         }
         catch (Exception error) when (PackageManifest.IsInvalid(error))
         {
-            return Results.BadRequest(new { error = "The archive is not a valid NuGet package." });
+            return (null, Refusal.Invalid(InvalidPackage, "The archive is not a valid NuGet package."));
         }
 
         var current = await FindVersionAsync(db, project, packageId, version, ct);
@@ -194,7 +210,7 @@ public static partial class BuildEndpoints
                 return ExistingPackage(current, digest);
             }
             committed = true;
-            return Results.Ok(new { package.Id, package.PackageId, package.Version });
+            return (package, null);
         }
         finally
         {
@@ -202,14 +218,12 @@ public static partial class BuildEndpoints
         }
     }
 
-    private static Task<PackageVersion?> FindVersionAsync(PortalDb db, ImageProject project, string id, string version, CancellationToken ct) =>
+    internal static Task<PackageVersion?> FindVersionAsync(PortalDb db, ImageProject project, string id, string version, CancellationToken ct) =>
         db.Packages.SingleOrDefaultAsync(x => x.OrganizationId == project.OrganizationId && x.ProjectId == project.Id &&
             x.PackageId == id && x.Version == version, ct);
 
-    private static IResult ExistingPackage(PackageVersion package, string digest) =>
-        package.Sha512 == digest
-            ? Results.Ok(new { package.Id, package.PackageId, package.Version })
-            : Results.Conflict(new { error = "This package version already exists with different contents. Upload the original archive or pack it with a new version." });
+    private static (PackageVersion?, Refusal?) ExistingPackage(PackageVersion package, string digest) => package.Sha512 == digest ? (package, null)
+        : (null, Refusal.Conflict("package-differs", "This package version already exists with different contents. Upload the original archive or pack it with a new version."));
 
     public static async Task<IResult> PlanAsync(Guid package, HttpContext http, PortalDb db, IConfiguration config, ArtifactStore artifacts, CancellationToken ct)
     {
@@ -225,23 +239,32 @@ public static partial class BuildEndpoints
     internal static async Task<IResult> QueuePlanAsync(ImageProject project, PackageVersion upload, HttpContext http, PortalDb db,
         IConfiguration config, CancellationToken ct, string shellSettings, ProfilePackage[]? additional, Guid[] sources)
     {
-        if (project.BaseImage.Length == 0)
-            return Results.Conflict(new { error = "Choose a base image in project settings before reviewing the plan." });
-        var destination = await PublicationTargetAsync(project, db, ct);
-        if (project.RegistryId.HasValue && destination is null)
-            return Results.Conflict(new { error = "The configured destination registry is unavailable." });
-        var platform = config["Portal:Platform"] ?? (RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "linux/arm64" : "linux/amd64");
-        var input = new OperationInput(project.OrganizationId, project.Id, Guid.NewGuid(), upload.Id, OperationKind.Plan,
-            null, upload.PackageId, upload.Version, upload.Sha512, project.BaseImage, shellSettings, platform, upload.SourceFeed,
-            project.Revision, destination, sources.Length > 0 ? sources[0] : null, AdditionalPackages: additional, AdditionalFeedIds: sources.Length > 1 ? sources[1..] : null,
-            ProjectSettingsHash: additional is null ? null : ProfileEndpoints.Hash(project.ShellSettings),
-            PublicationDeferred: destination is null && !project.UsesLegacyBaseImage);
+        var (input, refusal) = await PlanInputAsync(project, upload, db, config, shellSettings, additional, sources, ct);
+        if (input is null) return refusal!.AsError();
         if (additional is not null)
         {
             db.Projects.Attach(project);
             project.ProfilePlanId = input.OperationId;
         }
         return await EnqueueAsync(input, http, db, ct);
+    }
+
+    /// <summary>Everything that resolving these packages for this project needs.</summary>
+    /// <param name="additional">The packages after the first one. Null when the project has no reviewed set of packages.</param>
+    internal static async Task<(OperationInput? Input, Refusal? Refusal)> PlanInputAsync(ImageProject project, PackageVersion upload, PortalDb db,
+        IConfiguration config, string shellSettings, ProfilePackage[]? additional, Guid[] sources, CancellationToken ct)
+    {
+        if (project.BaseImage.Length == 0)
+            return (null, Refusal.Conflict("no-base-image", "Choose a base image in project settings before reviewing the plan."));
+        var destination = await PublicationTargetAsync(project, db, ct);
+        if (project.RegistryId.HasValue && destination is null)
+            return (null, Refusal.Conflict("no-registry", "The configured destination registry is unavailable."));
+        var platform = config["Portal:Platform"] ?? (RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "linux/arm64" : "linux/amd64");
+        return (new OperationInput(project.OrganizationId, project.Id, Guid.NewGuid(), upload.Id, OperationKind.Plan,
+            null, upload.PackageId, upload.Version, upload.Sha512, project.BaseImage, shellSettings, platform, upload.SourceFeed,
+            project.Revision, destination, sources.Length > 0 ? sources[0] : null, AdditionalPackages: additional, AdditionalFeedIds: sources.Length > 1 ? sources[1..] : null,
+            ProjectSettingsHash: additional is null ? null : ProfileEndpoints.Hash(project.ShellSettings),
+            PublicationDeferred: destination is null && !project.UsesLegacyBaseImage), null);
     }
 
     public static Task<IResult> BuildAsync(Guid plan, HttpContext http, PortalDb db, CancellationToken ct) =>
@@ -307,7 +330,7 @@ public static partial class BuildEndpoints
         return await EnqueueAsync(input, http, db, ct);
     }
 
-    private static Task<Operation?> FindChildAsync(PortalDb db, Guid org, Guid project, Guid id, OperationKind kind, CancellationToken ct) =>
+    internal static Task<Operation?> FindChildAsync(PortalDb db, Guid org, Guid project, Guid id, OperationKind kind, CancellationToken ct) =>
         db.Operations.AsNoTracking().SingleOrDefaultAsync(x => x.OrganizationId == org && x.ProjectId == project &&
             x.ParentId == id && x.Kind == kind, ct);
 

@@ -101,6 +101,8 @@ public static class InstallationData
                 .SetProperty(row => row.LeaseId, (Guid?)null).SetProperty(row => row.LeaseUntilUtc, (DateTime?)null), ct);
         await db.Operations.Where(row => row.Status != OperationStatus.Succeeded && row.Status != OperationStatus.Failed)
             .ExecuteUpdateAsync(set => set.SetProperty(row => row.Status, OperationStatus.Failed).SetProperty(row => row.Error, reason).SetProperty(row => row.CompletedUtc, now), ct);
+        await db.ProjectBuilds.Where(row => row.CompletedUtc == null)
+            .ExecuteUpdateAsync(set => set.SetProperty(row => row.Error, reason).SetProperty(row => row.CompletedUtc, now), ct);
         await db.StablePromotions.Where(row => row.CompletedUtc == null)
             .ExecuteUpdateAsync(set => set.SetProperty(row => row.Error, reason).SetProperty(row => row.CompletedUtc, now), ct);
         await transaction.CommitAsync(ct);
