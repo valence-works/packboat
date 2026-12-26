@@ -553,6 +553,32 @@ public sealed class AzureApplicationRolloutTests
     }
 
     [Fact]
+    public async Task An_application_that_already_runs_also_waits_until_its_new_pull_access_works()
+    {
+        var current = Release();
+        await RunAsync(AzureApplicationAction.Deploy, current, null);
+        azure.Registry = "LegacyRegistryPermissions";
+        azure.PullsRefused = 3;
+        await RunAsync(AzureApplicationAction.Deploy, FromAzure(Release()), current);
+        Assert.Equal(0, azure.PullsRefused);
+        Assert.True(azure.Healthy("orders-web"));
+    }
+
+    [Fact]
+    public async Task A_registry_without_access_is_only_named_for_an_image_that_comes_from_it()
+    {
+        azure.Registry = "LegacyRegistryPermissions";
+        azure.MayGiveAccess = false;
+        var release = Release();
+        release = release with { Services = [release.Services[0], FromAzure(release).Services[1]] };
+        // Azure refuses the first service, which comes from another registry.
+        azure.PullsRefused = 1;
+        var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, release, null));
+        Assert.DoesNotContain("shop", error.Message);
+        Assert.Contains("UNAUTHORIZED", error.Message);
+    }
+
+    [Fact]
     public async Task A_registry_that_somebody_else_manages_is_left_alone()
     {
         await RunAsync(AzureApplicationAction.Deploy, FromAzure(Release()), null);

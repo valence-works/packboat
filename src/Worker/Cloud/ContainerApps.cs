@@ -21,10 +21,10 @@ internal sealed class ContainerApps(AzureManagement azure, AzureCloudScope scope
     /// <returns>Why Azure could not finish what it had accepted, or null.</returns>
     public Task<string?> PutAsync(string app, JsonObject body, CancellationToken ct) => ChangeAsync(HttpMethod.Put, app, body, $"create {app}", ct);
 
-    /// <summary>Changes only the given properties. Azure keeps the others.</summary>
+    /// <summary>Changes only the given properties. Azure keeps the others. The same properties can be sent again.</summary>
     /// <returns>Why Azure could not finish what it had accepted, or null.</returns>
     public Task<string?> PatchAsync(string app, JsonObject properties, CancellationToken ct) =>
-        ChangeAsync(HttpMethod.Patch, app, new() { ["location"] = scope.Location, ["properties"] = properties }, $"change {app}", ct);
+        ChangeAsync(HttpMethod.Patch, app, new() { ["location"] = scope.Location, ["properties"] = properties.DeepClone() }, $"change {app}", ct);
 
     public async Task DeleteAsync(string app, CancellationToken ct)
     {

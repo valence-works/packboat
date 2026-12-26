@@ -114,7 +114,7 @@ The job service handles approval, restart recovery, and state updates independen
 Use a dedicated resource group. Give the connection's identity these roles on that resource group only:
 
 - **Contributor**, to create the resources.
-- **Role Based Access Control Administrator**, with a condition that allows only the roles **Key Vault Secrets User** and **Key Vault Secrets Officer**. If the connection also creates registries, allow **Container Registry Repository Writer** and **Container Registry Repository Reader** too. If applications use another registry in the same resource group, also allow **AcrPull**.
+- **Role Based Access Control Administrator**, with a condition that allows only the roles **Key Vault Secrets User** and **Key Vault Secrets Officer**. If the connection also creates registries, allow **Container Registry Repository Writer** and **Container Registry Repository Reader** too. If applications use another registry in the same resource group, also allow **Container Registry Repository Reader** when that registry uses repository permissions, and **AcrPull** when it doesn't.
 
 An administrator registers these resource providers in the subscription once, because the identity can't: `Microsoft.App`, `Microsoft.ContainerService`, `Microsoft.Network`, `Microsoft.OperationalInsights`, `Microsoft.Insights`, `Microsoft.KeyVault`, `Microsoft.ManagedIdentity`, `Microsoft.Storage` and `Microsoft.DBforPostgreSQL`. For example: `az provider register --namespace Microsoft.App`.
 

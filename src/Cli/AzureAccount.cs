@@ -71,7 +71,7 @@ internal sealed class AzureAccount(HttpClient http, AzureLogin login, string sec
     public async Task<string> CheckAsync(CancellationToken ct)
     {
         var group = await ReadAsync($"{Group}?api-version=2022-09-01", ct);
-        var rows = (await ReadAsync($"{Group}/providers/Microsoft.Authorization/permissions?api-version=2022-04-01", ct)).GetProperty("value").EnumerateArray().ToArray();
+        var rows = await PagesAsync($"{Group}/providers/Microsoft.Authorization/permissions?api-version=2022-04-01", ct);
         foreach (var (action, role) in Needed)
             if (!rows.Any(row => Has(row, "actions", action) && !Has(row, "notActions", action)))
                 throw new AzureException($"The login has no role {role} on the resource group {login.Group}.", early: true);
@@ -81,16 +81,19 @@ internal sealed class AzureAccount(HttpClient http, AzureLogin login, string sec
             actions.EnumerateArray().Any(pattern => FileSystemName.MatchesSimpleExpression(pattern.GetString(), action));
     }
 
-    public async Task<IReadOnlyList<AzureResource>> ListAsync(CancellationToken ct)
+    public async Task<IReadOnlyList<AzureResource>> ListAsync(CancellationToken ct) =>
+        [.. (await PagesAsync($"{Group}/resources?api-version=2021-04-01", ct)).Select(row => row.Deserialize<AzureResource>(JsonSerializerOptions.Web)!)];
+
+    private async Task<IReadOnlyList<JsonElement>> PagesAsync(string address, CancellationToken ct)
     {
-        var found = new List<AzureResource>();
-        for (var next = $"{Group}/resources?api-version=2021-04-01"; next is not null;)
+        var rows = new List<JsonElement>();
+        for (var next = address; next is not null;)
         {
             var page = await ReadAsync(next, ct);
-            found.AddRange(page.GetProperty("value").Deserialize<AzureResource[]>(JsonSerializerOptions.Web)!);
+            rows.AddRange(page.GetProperty("value").EnumerateArray());
             next = Text(page, "nextLink");
         }
-        return found;
+        return rows;
     }
 
     private async Task<JsonElement> ReadAsync(string address, CancellationToken ct)
