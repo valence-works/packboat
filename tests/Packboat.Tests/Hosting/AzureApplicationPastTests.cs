@@ -34,6 +34,8 @@ public sealed class AzureApplicationPastTests
         Assert.Equal((true, false), (worse.Suspect, worse.Troubles[0].Already));
         var later = From([Deploy(Current, Old, hours: 5), Deploy(Old, null, hours: 73)], [Period(Old, HealthState.Ready, 73, 5), Period(Current, HealthState.Ready, 5, 3), Period(Current, HealthState.Down, 3, null)]);
         Assert.Equal((false, 1), (later.Suspect, later.Troubles.Length));
+        // An older version uses the same database server.
+        Assert.False(From(Twice, [Period(Old, HealthState.Ready, 73, 1), Period(Current, HealthState.Down, 0.9, null, ServiceObservation.DatabaseServer)]).Suspect);
     }
 
     [Fact]
@@ -85,8 +87,8 @@ public sealed class AzureApplicationPastTests
         Target = "shop", ScopeHash = "", Actor = "owner", Kind = CloudOperationKind.Application, Status = CloudOperationStatus.Succeeded,
         Input = PortalJson.Encode(new AzureApplicationInput(Definition, Environment, "Shop", action, release, before)), RequestedUtc = Now.AddHours(-hours).AddMinutes(-2), CompletedUtc = Now.AddHours(-hours)
     };
-    private static ApplicationHealthPeriod Period(AzureRelease release, HealthState state, double from, double? until) => new()
+    private static ApplicationHealthPeriod Period(AzureRelease release, HealthState state, double from, double? until, string service = "web") => new()
     {
-        Target = "shop", Service = "web", Release = release.Id, Version = release.Version.Version, State = state, SinceUtc = Now.AddHours(-from), UntilUtc = until is { } hours ? Now.AddHours(-hours) : null
+        Target = "shop", Service = service, Release = release.Id, Version = release.Version.Version, State = state, SinceUtc = Now.AddHours(-from), UntilUtc = until is { } hours ? Now.AddHours(-hours) : null
     };
 }

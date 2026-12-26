@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging.Abstractions;
 using Nuplane.Portal.Persistence;
 using Nuplane.Portal.Worker;
 using Packboat.Tests.Support;
@@ -10,7 +11,8 @@ namespace Packboat.Tests.Hosting;
 public sealed class AzureApplicationCheckTests
 {
     private static readonly AzureCloudScope Scope = new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.Empty, "packboat-test", "westeurope", null, false, null, null);
-    private static readonly AzureEnvironment Place = new("/environments/staging", "calm-sea.example", "/network", "/logs", "https://vault.example", "/identity", Guid.NewGuid());
+    private static readonly AzureEnvironment Place = new("/environments/staging", "calm-sea.example", "/network", "/logs", "https://vault.example", "/identity", Guid.NewGuid(),
+        Databases: new("staging-databases.example", "/setup", Guid.NewGuid(), "setup"));
     private readonly SimulatedContainerApps azure = new();
     private readonly AzureRelease release = new(Guid.NewGuid(), new(Guid.NewGuid(), 1), "Orders", null,
         [AzureApplicationTests.Service("api"), AzureApplicationTests.Service("web", isPublic: true) with { Copies = 2 }]);
@@ -109,6 +111,41 @@ public sealed class AzureApplicationCheckTests
     }
 
     [Fact]
+    public async Task Requests_that_failed_count_for_this_version_only()
+    {
+        var web = release.Revision(release.Services[1]);
+        azure.Requests = new() { [(web, "2xx")] = 20, [(web, "4xx")] = 7, [(web, "5xx")] = 3, [("orders-web--pb-older", "5xx")] = 100 };
+        Assert.Equal(new(60, 6), (await CheckAsync()).Web.Requests);
+        // Azure Monitor runs two minutes behind.
+        Assert.Contains("timespan=2026-12-26T11:53:00Z/2026-12-26T11:58:00Z", azure.Measured);
+    }
+
+    [Fact]
+    public async Task The_rest_still_counts_when_Azure_Monitor_does_not_answer()
+    {
+        azure.Requests = null;
+        var (_, web) = await CheckAsync();
+        Assert.Equal((2, null, null), (web.Ready, web.Site, web.Requests));
+    }
+
+    [Theory]
+    [InlineData("Ready", 1, null)]
+    [InlineData("Updating", 1, null)]
+    [InlineData("Stopped", 0, "Somebody stopped it in Azure.")]
+    [InlineData("Restarting", 0, "It is starting.")]
+    [InlineData("Unheard", 0, "Azure says that it is “Unheard”.")]
+    [InlineData(null, 0, "It no longer exists in Azure.")]
+    public async Task The_database_server_counts_when_a_service_uses_it(string? state, int ready, string? reason)
+    {
+        await StartAsync();
+        azure.DatabaseServer = state;
+        Assert.DoesNotContain(await Check().RunAsync(release, Stop), row => row.Service == ServiceObservation.DatabaseServer);
+        var stored = release with { Services = [release.Services[0] with { Database = new("orders", "DB_PASSWORD") }, release.Services[1]] };
+        var server = (await Check().RunAsync(stored, Stop))[^1];
+        Assert.Equal((ServiceObservation.DatabaseServer, ready, reason), (server.Service, server.Ready, server.Reason));
+    }
+
+    [Fact]
     public async Task Nothing_is_claimed_about_an_application_when_Azure_does_not_answer()
     {
         await StartAsync();
@@ -118,11 +155,11 @@ public sealed class AzureApplicationCheckTests
 
     private AzureManagement Management => new(new(azure), new SimulatedCredential(), TimeSpan.Zero);
 
-    private AzureApplicationCheck Check() => new(new(Management, Scope), new(new RoutingHandler(request =>
+    private AzureApplicationCheck Check() => new(new(Management, Scope), new(Management, Scope, Place), new(new RoutingHandler(request =>
     {
         visits.Add(request.RequestUri!.AbsoluteUri);
         return site();
-    })), Place);
+    })), Place, new Clock { Now = Clock.Start.AddSeconds(30) }, NullLogger.Instance);
 
     private async Task<(ServiceObservation Api, ServiceObservation Web)> CheckAsync(Action? happens = null)
     {

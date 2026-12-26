@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
@@ -40,6 +41,29 @@ internal sealed class ContainerApps(AzureManagement azure, AzureCloudScope scope
     /// <summary>The copies of a revision. A crashing container shows only here: Azure keeps the revision in "Processing" meanwhile.</summary>
     public async Task<ContainerAppCopy[]> CopiesAsync(string app, string revision, CancellationToken ct) =>
         [.. ((await azure.ReadAsync($"{Apps}/{app}/revisions/{revision}/replicas", Version, ct))?["value"]?.AsArray().OfType<JsonObject>() ?? []).Select(ContainerAppCopy.From)];
+
+    /// <summary>
+    /// What a revision answered to visitors and to other services over HTTP. Azure Monitor runs about two minutes behind, so the last
+    /// two don't count yet.
+    /// </summary>
+    public async Task<RequestCount> RequestsAsync(string app, string revision, DateTimeOffset now, CancellationToken ct)
+    {
+        var until = now.AddMinutes(-2);
+        var query = "&metricnames=Requests&aggregation=Total&interval=PT1M" +
+            string.Create(CultureInfo.InvariantCulture, $"&timespan={until - RequestCount.Window:yyyy-MM-ddTHH:mm:00Z}/{until:yyyy-MM-ddTHH:mm:00Z}") +
+            "&$filter=" + Uri.EscapeDataString($"revisionName eq '{revision}' and statusCodeCategory eq '*'");
+        using var response = await azure.SendAsync(HttpMethod.Get, AzureManagement.Url($"{Apps}/{app}/providers/Microsoft.Insights/metrics", "2024-02-01") + query, null, ct);
+        await AzureManagement.RequireAsync(response, "read the number of requests", ct);
+        var (total, failed) = (0L, 0L);
+        foreach (var series in (await response.Content.ReadFromJsonAsync<JsonObject>(ct))?["value"]?[0]?["timeseries"]?.AsArray().OfType<JsonObject>() ?? [])
+        {
+            var count = (long)(series["data"]?.AsArray().Sum(minute => (double?)minute?["total"]) ?? 0);
+            var category = series["metadatavalues"]?.AsArray().FirstOrDefault(value => "statusCodeCategory".Equals((string?)value?["name"]?["value"], StringComparison.OrdinalIgnoreCase));
+            total += count;
+            if (((string?)category?["value"])?.StartsWith('5') == true) failed += count;
+        }
+        return new(total, failed);
+    }
 
     public async Task SetActiveAsync(string app, string revision, bool active, CancellationToken ct)
     {

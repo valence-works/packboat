@@ -8,9 +8,9 @@ The worker checks every application in Azure once a minute, and right after each
 
 | Status | When |
 | --- | --- |
-| **Ready** | Every copy is ready and the public address answers. |
-| **Degraded** | Some copies aren't ready, Azure restarted one in the last 15 minutes, Azure sends visitors to another version, or one check failed. |
-| **Down** | Two checks in a row, at most three minutes apart, found no ready copy, or a public address that is closed, gives no answer or gives a server error. |
+| **Ready** | Every copy is ready, the public address answers and the database server runs. |
+| **Degraded** | Some copies aren't ready, Azure restarted one in the last 15 minutes, at least 5% of 20 or more requests failed in 5 minutes, Azure sends visitors to another version, or one check failed. |
+| **Down** | Two checks in a row, at most three minutes apart, found no ready copy, a public address that is closed, gives no answer or gives a server error, or a database server that doesn't run. |
 | **Checking** | There was no check since the last deployment. |
 | **Unknown** | The last check is more than three minutes old, for example because the worker stopped or Azure doesn't answer. An old answer is never shown as the current one. |
 
@@ -21,6 +21,8 @@ A change that runs is shown first, then Degraded or Down, then a change that fai
 - **The worker does the checks,** because a hosted portal may not read Container Apps.
 - **The worker looks at every copy, not at Azure's own health value.** Azure calls a service healthy that hangs, fails its readiness check or answers every request with an error, and calls one unhealthy whose other copy still serves everybody.
 - **The public address is visited like a visitor would,** at `/`, without following redirects. The worker also reads whether the address is open and which version gets its visitors. Any answer below 500 counts, because a page that isn't found or needs a sign-in also shows that the program works.
+- **Failed requests are counted for this version only,** by Azure, for the public service and for every other service that speaks HTTP. This also shows a page that fails while `/` works, and an internal service that only returns errors. Only server errors count. The numbers run two minutes behind. When Azure Monitor doesn't answer, the rest of the check still counts and the worker logs it.
+- **The database server is one for all applications in an environment.** The worker reads whether Azure runs it, only for an application that uses it. It doesn't use Azure's "database is alive" measurement, because people report that it says 0 for servers that work. A server that Azure is changing counts as running, because most changes don't stop it.
 - **A check never changes anything.** Packboat doesn't restart, roll back or repair by itself.
 - **Several workers share the work.** A check starts with a claim in the database, so two workers never count one failure twice. One application that is slow or can't be read doesn't hold up the others.
 - **One row per application** holds the last check. A second table keeps for 30 days when each service was fine and when it had a problem. There are no measurements to keep. Both disappear with the application.
@@ -32,7 +34,7 @@ A change that runs is shown first, then Degraded or Down, then a change that fai
 - **Smoke is Degraded and fire is Down.** They stay with the service that has the problem. A connection to a service that is down turns red.
 - **The panel says what is wrong, since when, and how long after which version.** It says "after v5", never "because of v5", because Packboat can't know that. It calls the version before it good only when the checks saw it and found nothing.
 - **Trouble that changes between smoke and fire is one problem,** also when a repair failed in between. After more than an hour without checks it counts as a new one, and the panel says when it was found instead of since when.
-- **Roll back is the main button when the trouble began within an hour after a deployment,** and the version before didn't have it. Later, or after a rollback, it is an ordinary button. A person decides, because a rollback doesn't undo changes to the database.
+- **Roll back is the main button when the trouble began within an hour after a deployment,** and the version before didn't have it. Trouble with the database server never makes it the main button, because every version uses the same server. Later, or after a rollback, it is an ordinary button. A person decides, because a rollback doesn't undo changes to the database.
 - **People who may not deploy see the same canvas,** without the names of settings.
 - **A gap in the checks is a gap in the history.** Packboat never fills in what it didn't see, and the panel says how long nobody checked. Only a gap of up to an hour in the middle of one problem counts as part of that problem.
 
@@ -40,10 +42,12 @@ A change that runs is shown first, then Degraded or Down, then a change that fai
 
 - A service that stops shows as Degraded within about a minute, and as Down a minute later.
 - Azure doesn't say why a program stopped. Running out of memory looks the same as any other crash. The last lines of the log would tell, and are the first thing to add later.
-- A check costs two reads per service, and one more and a visit for the public one. Azure allows 25 reads a second for each login.
+- A check costs two reads per service, one more for a service that speaks HTTP, one more and a visit for the public one, and one for the database server. Azure allows 25 reads a second for each login.
 - After a gap of more than three minutes the worker starts afresh, so it forgets earlier restarts and doesn't see those from during the gap.
 - A worker does at most 8 checks at the same time for each cloud connection, and starts new ones every 5 seconds. With one worker and more than about 90 applications on one connection, a check comes less than once a minute.
-- The canvas doesn't check the database server yet, and says so.
+- A database server that runs but refuses a login or is full doesn't show by itself. The service that uses it does, when it fails.
+- A service that speaks something else than HTTP has no failed requests to count.
+- Azure charges for measurements that are read above a million a month. That is about 23 services that speak HTTP, checked every minute.
 - A service without a public address and without its own readiness check counts as ready when its port is open.
 - While somebody's own copy of Packboat is off, nobody checks. The page says Unknown when it is on again, until the first check.
 

@@ -8,7 +8,7 @@ using AzureProvider = Pulumi.Azure;
 
 namespace Nuplane.Portal.Worker;
 
-internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthentication authentication, PulumiStacks stacks) : ICloudProvider
+internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthentication authentication, PulumiStacks stacks, ILogger<AzureCloudProvider> logger) : ICloudProvider
 {
     public string Name => "azure";
     private const string WriterRole = "2a1e307c-b015-4ebd-883e-5b7698a07328";
@@ -115,8 +115,12 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
             new(azure, connection.AzureScope(), environment, pace.Clock), connection.AzureScope(), environment, input, report, pace).RunAsync(ct);
     }
 
-    public Task<ServiceObservation[]> ObserveAsync(CloudConnection connection, AzureEnvironment environment, AzureRelease release, CancellationToken ct) =>
-        new AzureApplicationCheck(new(new(http, observers.GetOrAdd($"{connection.Id:N}/{connection.ScopeHash}", _ => new(() => authentication.Credential(connection))), TimeSpan.FromSeconds(2)), connection.AzureScope()), http, environment).RunAsync(release, ct);
+    public Task<ServiceObservation[]> ObserveAsync(CloudConnection connection, AzureEnvironment environment, AzureRelease release, CancellationToken ct)
+    {
+        var credential = observers.GetOrAdd($"{connection.Id:N}/{connection.ScopeHash}", _ => new(() => authentication.Credential(connection)));
+        var azure = new AzureManagement(http, credential, TimeSpan.FromSeconds(2));
+        return new AzureApplicationCheck(new(azure, connection.AzureScope()), new(azure, connection.AzureScope(), environment), http, environment, TimeProvider.System, logger).RunAsync(release, ct);
+    }
 
     public async Task<DeploymentResult> DeployAsync(CloudConnection connection, DeploymentInput input, Guid operation, CancellationToken ct)
     {

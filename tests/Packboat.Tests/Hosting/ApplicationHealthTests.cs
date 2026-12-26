@@ -64,6 +64,28 @@ public sealed class ApplicationHealthReportTests
         Assert.Equal((HealthState.Degraded, "Azure sends 100% of the visitors to another version."), (Of("web").State, Of("web").Reason));
     }
 
+    [Theory]
+    [InlineData(100, 5, "5 of 100 requests failed in 5 minutes.")]
+    [InlineData(100, 4, null)]
+    [InlineData(20, 1, "1 of 20 requests failed in 5 minutes.")]
+    [InlineData(19, 19, null)]
+    [InlineData(0, 0, null)]
+    public void Many_failed_requests_are_smoke_and_never_fire(int total, int failed, string? reason)
+    {
+        for (var i = 0; i < 3; i++) Check(Cache(), Web() with { Requests = new(total, failed) });
+        Assert.Equal((reason is null ? HealthState.Ready : HealthState.Degraded, reason), (Of("web").State, Of("web").Reason));
+    }
+
+    [Fact]
+    public void A_database_server_that_stopped_takes_the_application_down()
+    {
+        var stopped = new ServiceObservation(ServiceObservation.DatabaseServer, 0, [], "Somebody stopped it in Azure.");
+        Check(Cache(), Web(), stopped);
+        Assert.Equal(HealthState.Degraded, report!.State);
+        Check(Cache(), Web(), stopped);
+        Assert.Equal((HealthState.Down, HealthState.Down, HealthState.Ready), (report!.State, Of(ServiceObservation.DatabaseServer).State, Of("web").State));
+    }
+
     [Fact]
     public void A_restart_is_smoke_for_a_quarter_of_an_hour()
     {

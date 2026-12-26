@@ -1,27 +1,50 @@
+using System.Text.Json;
 using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal.Worker;
 
 /// <summary>
-/// Looks at an application in Container Apps: at every copy, and at the public address like a visitor would. Azure's own health of a
+/// Looks at an application in Container Apps: at every copy, at the public address like a visitor would, at the requests that failed, and
+/// at the database server. Azure's own health of a
 /// revision isn't enough. It stays "Healthy" when a program hangs, fails its readiness check or answers everything with an error.
 /// </summary>
-internal sealed class AzureApplicationCheck(ContainerApps apps, HttpClient http, AzureEnvironment environment)
+internal sealed class AzureApplicationCheck(ContainerApps apps, AzureDatabases databases, HttpClient http, AzureEnvironment environment, TimeProvider clock, ILogger logger)
 {
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
 
     public Task<ServiceObservation[]> RunAsync(AzureRelease release, CancellationToken ct) =>
-        Task.WhenAll(release.Services.Select(service => ObserveAsync(service, release.Revision(service), ct)));
+        Task.WhenAll([.. release.Services.Select(service => ObserveAsync(service, release.Revision(service), ct)),
+            .. release.Services.Any(service => service.Database is not null) ? [ObserveServerAsync(ct)] : Array.Empty<Task<ServiceObservation>>()]);
+
+    private async Task<ServiceObservation> ObserveServerAsync(CancellationToken ct)
+    {
+        var problem = await databases.ProblemAsync(ct);
+        return new(ServiceObservation.DatabaseServer, problem is null ? 1 : 0, [], problem);
+    }
 
     private async Task<ServiceObservation> ObserveAsync(AzureService service, string revision, CancellationToken ct)
     {
         if ((await apps.RevisionAsync(service.App, revision, ct))?["properties"] is not { } state) return new(service.Name, 0, [], "It no longer exists in Azure.");
         // Azure lists the copies of a stopped revision for another half minute, and answers its visitors with "not found".
         if ((bool?)state["active"] != true) return new(service.Name, 0, [], "Somebody stopped it in Azure.");
+        var requests = service.Http ? RequestsAsync(service.App, revision, ct) : Task.FromResult<RequestCount?>(null);
         var copies = await apps.CopiesAsync(service.App, revision, ct);
         var (site, detour) = service.Public ? await SiteAsync(service.App, revision, ct) : (null, null);
         return new(service.Name, copies.Count(copy => copy.Ready), copies.ToDictionary(copy => copy.Name, copy => copy.Restarts),
-            copies.Where(copy => !copy.Ready).Select(copy => Reason(service, copy)).FirstOrDefault(), site, detour);
+            copies.Where(copy => !copy.Ready).Select(copy => Reason(service, copy)).FirstOrDefault(), site, detour, await requests);
+    }
+
+    /// <summary>The numbers come from another part of Azure. When that doesn't answer, the rest of the check still counts.</summary>
+    private async Task<RequestCount?> RequestsAsync(string app, string revision, CancellationToken ct)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(Patience);
+        try { return await apps.RequestsAsync(app, revision, clock.GetUtcNow(), limit.Token); }
+        catch (Exception error) when (error is CloudOperationException or OperationCanceledException or JsonException && !ct.IsCancellationRequested)
+        {
+            logger.LogWarning("Could not read the number of failed requests of {App} ({ErrorType}). {Reason}", app, error.GetType().Name, (error as CloudOperationException)?.Message);
+            return null;
+        }
     }
 
     /// <summary>Why a copy isn't ready. Azure never tells why a program stopped: running out of memory looks the same as any other crash.</summary>
