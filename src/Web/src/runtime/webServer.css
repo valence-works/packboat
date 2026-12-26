@@ -11,5 +11,3 @@
 .ws-page details[open] summary {margin-bottom:.75rem}
 .ws-page code {font-size:.875rem;overflow-wrap:anywhere}
 .ws-page .pa-detail>small {line-height:1.55}
-.ws-services {display:grid;gap:.6rem;list-style:none;margin:0;padding:0}
-.ws-services li+li {border-top:1px solid var(--pb-line);padding-top:.6rem}

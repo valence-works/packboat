@@ -40,10 +40,9 @@ public enum HealthReading { Ready = HealthState.Ready, Degraded = HealthState.De
 /// <param name="Detour">Where visitors go instead of to this version. The address can still work.</param>
 public sealed record ServiceObservation(string Service, int Ready, Dictionary<string, int> Restarts, string? Reason = null, string? Site = null, string? Detour = null);
 
-/// <param name="SinceUtc">When this state began. A service that is down was so from its first failed check.</param>
-/// <param name="FailedUtc">The first of the failed checks in a row, if the last one failed.</param>
+/// <param name="Failed">Whether this check failed. The next one that fails makes the service down.</param>
 /// <param name="RestartedUtc">When a check last found that Azure had restarted a copy.</param>
-public sealed record ServiceHealth(string Service, HealthState State, string? Reason, DateTime SinceUtc, DateTime? FailedUtc, DateTime? RestartedUtc, Dictionary<string, int> Restarts);
+public sealed record ServiceHealth(string Service, HealthState State, string? Reason, bool Failed, DateTime? RestartedUtc, Dictionary<string, int> Restarts);
 
 /// <summary>What the checks of one release add up to.</summary>
 public sealed record ApplicationHealthReport(Guid Release, ServiceHealth[] Services)
@@ -70,20 +69,18 @@ public sealed record ApplicationHealthReport(Guid Release, ServiceHealth[] Servi
     private static ServiceHealth Next(ServiceHealth? before, AzureService service, ServiceObservation seen, DateTime now)
     {
         var failure = seen.Ready == 0 ? seen.Reason ?? "No copy is ready." : seen.Site;
-        DateTime? failed = failure is null ? null : before?.FailedUtc ?? now;
         // The first check can't tell when the restarts were.
         var restarted = before is not null && seen.Restarts.Any(copy => copy.Value > before.Restarts.GetValueOrDefault(copy.Key))
             ? now : before?.RestartedUtc;
         var (state, reason) = (failure, seen.Ready < service.Copies, seen.Detour, now - restarted < Remembered) switch
         {
             // One failed check can be a hiccup. The next one tells.
-            (not null, _, _, _) => (before?.FailedUtc is null ? HealthState.Degraded : HealthState.Down, failure),
+            (not null, _, _, _) => (before is { Failed: true } ? HealthState.Down : HealthState.Degraded, failure),
             (_, true, _, _) => (HealthState.Degraded, $"{seen.Ready} of {service.Copies} copies {(seen.Ready == 1 ? "is" : "are")} ready. {seen.Reason}".Trim()),
             (_, _, { } detour, _) => (HealthState.Degraded, detour),
             (_, _, _, true) => (HealthState.Degraded, "Azure restarted it in the last 15 minutes."),
             _ => (HealthState.Ready, (string?)null)
         };
-        var since = state == HealthState.Down ? failed!.Value : before?.State == state ? before.SinceUtc : now;
-        return new(service.Name, state, reason, since, failed, restarted, seen.Restarts);
+        return new(service.Name, state, reason, failure is not null, restarted, seen.Restarts);
     }
 }

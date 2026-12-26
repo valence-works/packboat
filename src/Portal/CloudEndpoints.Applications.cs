@@ -62,7 +62,7 @@ internal static partial class CloudEndpoints
             return new
             {
                 State = reading.ToString(), CheckedUtc = Utc(row?.CheckedUtc),
-                Services = (report?.Services ?? []).Select(service => new { service.Service, State = service.State.ToString(), service.Reason, SinceUtc = Utc(service.SinceUtc) })
+                Services = (report?.Services ?? []).Select(service => new { service.Service, State = service.State.ToString(), service.Reason })
             };
         }
         static object? Summary(AzureRelease? release) => release is null ? null : new
@@ -107,8 +107,9 @@ internal static partial class CloudEndpoints
             Services = release.Services.Select(service => new { service.Name, Image = service.Image.Split('@')[0], service.Http }),
             Resources = saved?.Definition.Resources ?? [],
             Connections = (saved?.Definition.Connections ?? []).Select(link => new { link.Consumer, link.Provider, Variable = manage ? link.Variable : null }).Distinct(),
-            saved?.Layout, LiveUtc = Utc(past.LiveUtc), past.Deployed, WatchedUtc = Utc(past.WatchedUtc),
+            saved?.Layout, LiveUtc = Utc(past.LiveUtc), past.Deployed, past.Suspect, WatchedUtc = Utc(past.WatchedUtc), MissedMinutes = (int)past.Missed.TotalMinutes,
             Before = past.Before is { } before ? new { before.Version, SinceUtc = Utc(before.SinceUtc) } : null,
+            Troubles = past.Troubles.Select(row => new { row.Service, SinceUtc = Utc(row.SinceUtc), row.Found, row.Already }),
             Problems = past.Problems.Select(row => new { row.Service, State = row.State.ToString(), row.Reason, row.Version, SinceUtc = Utc(row.SinceUtc), UntilUtc = Utc(row.UntilUtc) })
         });
     }

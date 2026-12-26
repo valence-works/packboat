@@ -63,11 +63,7 @@ internal sealed class ApplicationHealthService(IServiceScopeFactory scopes, IEnu
             var row = rows.GetValueOrDefault(application.Key);
             if (state.Current is null)
             {
-                if (row is not null)
-                {
-                    await db.ApplicationHealthPeriods.Where(period => period.Target == row.Target).ExecuteDeleteAsync(ct);
-                    await db.ApplicationHealth.Where(saved => saved.Target == row.Target).ExecuteDeleteAsync(ct);
-                }
+                if (row is not null) await ForgetAsync(db, row.Target, ct);
                 continue;
             }
             if (state.Busy || running.ContainsKey(application.Key) || row?.StartedUtc > now - pace.Every && row.StartedUtc >= Ended(state.Last!)) continue;
@@ -123,8 +119,17 @@ internal sealed class ApplicationHealthService(IServiceScopeFactory scopes, IEnu
         if (await db.ApplicationHealth.Where(saved => saved.Target == last.Target && saved.StartedUtc == started).ExecuteUpdateAsync(set => set
             .SetProperty(saved => saved.CheckedUtc, started).SetProperty(saved => saved.Report, PortalJson.Encode(report)), ct) == 0) return;
         var open = await db.ApplicationHealthPeriods.Where(period => period.Target == last.Target && period.UntilUtc == null).ToListAsync(ct);
-        db.AddRange(ApplicationHealthPeriod.Follow(open, last, release, report, before is not null, row?.CheckedUtc));
+        db.AddRange(ApplicationHealthPeriod.Follow(open, last, release, report, before is not null, row?.CheckedUtc, started));
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+    }
+
+    /// <summary>The row goes first. A check that is still running then finds none, or saved its periods before they are deleted.</summary>
+    private static async Task ForgetAsync(PortalDb db, string target, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.ApplicationHealth.Where(saved => saved.Target == target).ExecuteDeleteAsync(ct);
+        await db.ApplicationHealthPeriods.Where(period => period.Target == target).ExecuteDeleteAsync(ct);
         await transaction.CommitAsync(ct);
     }
 

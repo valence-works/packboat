@@ -207,6 +207,8 @@
 .pd-operate>:nth-child(n+3) {grid-column:1/-1}
 .pd-operate .pa-inspector .pc-fields {justify-items:start}
 .pd-operate .pa-inspector {border-top:1px solid var(--pb-line);padding-top:1rem}
+.pa-services {display:grid;gap:.6rem;list-style:none;margin:0;padding:0}
+.pa-services li+li {border-top:1px solid var(--pb-line);padding-top:.6rem}
 .pa-history {border-top:1px solid var(--pb-line);padding-top:1rem}
 .pa-history li {padding:.5rem 0}
 @container(max-width:890px) {

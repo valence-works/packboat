@@ -217,6 +217,7 @@ export default function Applications({ organization, route, token, navigate, web
         <button className="secondary" onClick={()=>{document.getElementById('workspace-main')?.focus({preventScroll:true});navigate(leaving)}}>Leave</button></span></div>}
     {targetError && <p className="notice" role="status">{targetError}{creating && <> <button className="pc-text" onClick={() => setRefresh(x => x+1)}>Retry</button></>}</p>}
     {azure.failed && (!id || deploying || operating) && <p className="notice" role="status">Azure could not be checked. Its status is unknown. <button className="pc-text" onClick={() => setRefresh(x => x+1)}>Retry</button></p>}
+    {operated && versionsError && <p className="notice" role="status">The saved versions could not be read, so you can’t deploy from here now. <button className="pc-text" onClick={() => setRefresh(x => x+1)}>Retry</button></p>}
     {error ? <div role="alert" className="notice">{error} <button className="secondary" onClick={() => setRefresh(x => x+1)}>Retry</button></div>
       : values && sources?.canManage && !missing ? <EnvironmentValues key={id} onDraft={setDraft} client={{root,token}} id={values} organization={organization.id} navigate={navigate}/>
       : missing ? <EmptyState title="Application unavailable">Check the link or return to the list.</EmptyState>
@@ -268,8 +269,10 @@ export default function Applications({ organization, route, token, navigate, web
             if (phase === 'Removed') select()
             else { if (phase === 'Removing') setRemoving(selected.receipt.application.id); setRefresh(x => x+1) }
           }}/>
-          : operated ? <AzureOperate key={operated.environmentId} row={operated} root={root} token={token} canManage={sources.canManage} history={history}
+          : operated ? <AzureOperate key={operated.environmentId + operated.definitionId} row={operated} root={root} token={token} canManage={sources.canManage} history={history}
               location={location} navigate={navigate} refresh={() => setRefresh(x => x+1)}/>
+          : place ? <EmptyState title="Not running in this environment" icon="target" action={history[0] && <WorkspaceLink className="primary" route={location(deployRoute(history[0]))} navigate={navigate}>Deploy</WorkspaceLink>}>
+            It still runs in the other places above.</EmptyState>
           : <EmptyState title="Application unavailable">Check the destination or return to the deployment list.</EmptyState>}
       </>}
   </section>

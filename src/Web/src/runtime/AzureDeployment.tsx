@@ -5,7 +5,7 @@ import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
 import { postAzure, text } from './AzureChange'
 import { useAzure } from './azurePlaces'
-import { copiesText, operateRoute, sizeText, type VersionRef } from './definitions'
+import { azureTarget, copiesText, operateRoute, sizeText, type VersionRef } from './definitions'
 import './applications.css'
 import './webServer.css'
 
@@ -30,7 +30,7 @@ export default function AzureDeployment({ organization, token, route, navigate }
   const [versions, setVersions] = useState<Version[]>()
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
-  const [, linked, place = ''] = /^azure-(.+?)(?:-in-([a-f0-9-]{36}))?$/.exec(route)!
+  const [, linked, place = ''] = azureTarget(route)!
   const [choice, setChoice] = useState<Choice>({ version: linked, environment: place })
   const [review, setReview] = useState<Review>()
   const focus = useRef<HTMLHeadingElement>(null)
@@ -103,7 +103,7 @@ export default function AzureDeployment({ organization, token, route, navigate }
             <option value="">None, only reachable inside this environment</option>
           </select></label>}
           {review.address && <p>{review.address}</p>}
-          <ul className="ws-services">{review.services.map(service => <li key={service.name} className="pa-row">
+          <ul className="pa-services">{review.services.map(service => <li key={service.name} className="pa-row">
             <div><strong>{service.name}</strong> <small>{service.image.split('@')[0]}</small>
               <p>{copiesText(service.copies)} · {sizeText(service)}{service.copies > 1 && ' each'}</p>
               {service.folder && <p>Keeps the files in <code>{service.folder}</code> in Azure</p>}
@@ -146,7 +146,7 @@ export default function AzureDeployment({ organization, token, route, navigate }
             </select></label>
           </div>
           <div className="pa-actions"><button className="primary" disabled={pending || !choice.version}>{pending ? 'Checking…' : 'Review'}</button>
-            <WorkspaceLink className="secondary" route={location('version-' + linked)} navigate={navigate}>Cancel</WorkspaceLink></div>
+            <WorkspaceLink className="secondary" route={location('deploy-' + linked)} navigate={navigate}>Cancel</WorkspaceLink></div>
         </Panel>
       </form>}
   </section>

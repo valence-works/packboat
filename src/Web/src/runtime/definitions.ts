@@ -19,7 +19,9 @@ export type Coverage = 'editor'|'partial'|'complete'
 export type VersionSummary = VersionRef & {name:string;createdUtc:string}
 // With an environment, the page opens on the review for that place.
 export const azureRoute = (v:VersionRef, environment:string) => 'azure-'+v.id+'-'+v.version+'-in-'+environment
-export const isAzure = (route?:string):route is string => !!route?.startsWith('azure-')
+// Which version to deploy, and where.
+export const azureTarget = (route?:string) => /^azure-([a-f0-9-]{36}-[1-9][0-9]*)(?:-in-([a-f0-9-]{36}))?$/.exec(route ?? '')
+export const isAzure = (route?:string):route is string => !!azureTarget(route)
 // How much of one service runs in an environment. What is left out uses the default.
 export type Size = {cpu:number; memory:number}
 export type Scale = {service:string; copies?:number|null; size?:Size|null}

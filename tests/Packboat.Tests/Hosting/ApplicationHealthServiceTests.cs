@@ -239,7 +239,33 @@ public sealed class ApplicationHealthServiceTests : IAsyncLifetime
         await Task.WhenAll(await worker.StartDueAsync(Stop));
         clock.Now += TimeSpan.FromMinutes(61);
         await Task.WhenAll(await worker.StartDueAsync(Stop));
+        var present = Assert.Single(await PeriodsAsync(), period => period.Until is null);
+        Assert.True(present.Since > 31 * 24 * 60);
         Assert.All(await PeriodsAsync(), period => Assert.True(period.Since > 31 * 24 * 60));
+    }
+
+    [Fact]
+    public async Task Trouble_that_comes_and_goes_or_outlasts_a_failed_change_is_one_problem()
+    {
+        var release = await DeployAsync();
+        await CheckAsync();
+        azure.Sees = _ => Broken;
+        await CheckAsync(seconds: 60);
+        await CheckAsync(seconds: 60);
+        // Azure starts it again. It runs for a while and crashes again.
+        azure.Sees = _ => [new("web", 1, new() { ["one"] = 1 })];
+        await CheckAsync(seconds: 60);
+        azure.Sees = _ => Broken;
+        await CheckAsync(seconds: 60);
+        // The repair fails after ten minutes, and the old version still runs.
+        clock.Now += TimeSpan.FromMinutes(10);
+        await DeployAsync(release, CloudOperationStatus.Failed);
+        await CheckAsync();
+        Assert.Equal([(HealthState.Ready, 0, 1), (HealthState.Down, 1, null)], await PeriodsAsync());
+        // After a night without checks, nobody knows whether it is the same problem.
+        await CheckAsync(seconds: 14 * 3600);
+        Assert.Equal((HealthState.Down, 1, 14), (await PeriodsAsync())[1]);
+        Assert.Equal((HealthState.Degraded, 14 + 14 * 60, null), (await PeriodsAsync())[2]);
     }
 
     [Fact]

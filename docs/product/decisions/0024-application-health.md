@@ -23,7 +23,7 @@ A change that runs is shown first, then Degraded or Down, then a change that fai
 - **The public address is visited like a visitor would,** at `/`, without following redirects. The worker also reads whether the address is open and which version gets its visitors. Any answer below 500 counts, because a page that isn't found or needs a sign-in also shows that the program works.
 - **A check never changes anything.** Packboat doesn't restart, roll back or repair by itself.
 - **Several workers share the work.** A check starts with a claim in the database, so two workers never count one failure twice. One application that is slow or can't be read doesn't hold up the others.
-- **One row per application** holds the last check. A second table keeps for 30 days how long each service was in which state. There are no measurements to keep. Both disappear with the application.
+- **One row per application** holds the last check. A second table keeps for 30 days when each service was fine and when it had a problem. There are no measurements to keep. Both disappear with the application.
 
 ### On the canvas
 
@@ -31,9 +31,10 @@ A change that runs is shown first, then Degraded or Down, then a change that fai
 
 - **Smoke is Degraded and fire is Down.** They stay with the service that has the problem. A connection to a service that is down turns red.
 - **The panel says what is wrong, since when, and how long after which version.** It says "after v5", never "because of v5", because Packboat can't know that. It calls the version before it good only when the checks saw it and found nothing.
-- **Roll back is the main button when the trouble began within an hour after a deployment.** Later, or after a rollback, it is an ordinary button. A person decides, because a rollback doesn't undo changes to the database.
+- **Trouble that changes between smoke and fire is one problem,** also when a repair failed in between. After more than an hour without checks it counts as a new one, and the panel says when it was found instead of since when.
+- **Roll back is the main button when the trouble began within an hour after a deployment,** and the version before didn't have it. Later, or after a rollback, it is an ordinary button. A person decides, because a rollback doesn't undo changes to the database.
 - **People who may not deploy see the same canvas,** without the names of settings.
-- **A gap in the checks is a gap in the history.** Packboat never fills in what it didn't see.
+- **A gap in the checks is a gap in the history.** Packboat never fills in what it didn't see, and the panel says how long nobody checked.
 
 ## Consequences
 

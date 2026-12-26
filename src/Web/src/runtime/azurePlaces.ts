@@ -10,7 +10,7 @@ type Operation = {
 }
 type Health = {
   state: 'Ready' | 'Degraded' | 'Down' | 'Checking' | 'Unknown'; checkedUtc?: string
-  services: { service: string; state: 'Ready' | 'Degraded' | 'Down'; reason?: string; sinceUtc: string }[]
+  services: { service: string; state: 'Ready' | 'Degraded' | 'Down'; reason?: string }[]
 }
 export type Application = {
   definitionId: string; environmentId: string; name: string; environment?: string; address?: string; busy: boolean

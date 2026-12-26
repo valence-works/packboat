@@ -2,14 +2,22 @@ using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal;
 
-/// <summary>What came before the present state of an application in Azure.</summary>
-/// <param name="LiveUtc">Since when the current version runs.</param>
+/// <summary>What came before the present state of an application in Azure, as far as the checks saw.</summary>
+/// <param name="LiveUtc">Since when the current release runs.</param>
 /// <param name="Deployed">Whether a deployment put it there, and not a rollback.</param>
-/// <param name="Before">The version that ran until then, when the checks saw it and found nothing wrong with it.</param>
+/// <param name="Suspect">Trouble began shortly after that deployment, and wasn't there before it.</param>
+/// <param name="Before">The release that ran until then, when the checks saw it and found nothing wrong with it.</param>
 /// <param name="WatchedUtc">The oldest check that Packboat still knows about.</param>
-/// <param name="Problems">Newest first.</param>
-internal sealed record AzureApplicationPast(DateTime? LiveUtc, bool Deployed, EarlierRun? Before, DateTime? WatchedUtc, ApplicationHealthPeriod[] Problems)
+/// <param name="Missed">How long nobody checked in the last seven days, or since the oldest check.</param>
+/// <param name="Troubles">What is wrong now.</param>
+/// <param name="Problems">What is or was wrong, newest first.</param>
+internal sealed record AzureApplicationPast(DateTime? LiveUtc, bool Deployed, bool Suspect, EarlierRun? Before, DateTime? WatchedUtc, TimeSpan Missed,
+    Trouble[] Troubles, ApplicationHealthPeriod[] Problems)
 {
+    private static readonly TimeSpan Shortly = TimeSpan.FromHours(1);
+    // A deployment also stops the checks for some minutes.
+    private static readonly TimeSpan Gap = TimeSpan.FromMinutes(15);
+
     /// <param name="changes">The last two that succeeded, newest first.</param>
     public static AzureApplicationPast From(IReadOnlyList<CloudOperation> changes, IReadOnlyCollection<ApplicationHealthPeriod> periods, ApplicationHealth? check, DateTime now)
     {
@@ -17,17 +25,41 @@ internal sealed record AzureApplicationPast(DateTime? LiveUtc, bool Deployed, Ea
         if (check?.CheckedUtc is not { } seen || now - seen > ApplicationHealth.Fresh)
             foreach (var period in periods.Where(period => period.UntilUtc is null)) period.UntilUtc = check?.CheckedUtc ?? period.SinceUtc;
         var runs = changes.Select(row => (Input: PortalJson.Decode<AzureApplicationInput>(row.Input), Live: row.CompletedUtc ?? row.RequestedUtc)).ToArray();
-        var current = runs.Length > 0 && runs[0].Input.Release is not null ? runs[0] : default;
+        var (current, live) = runs.Length > 0 && runs[0].Input.Release is not null ? (runs[0].Input, runs[0].Live) : default;
+        var old = current?.Current is null ? [] : periods.Where(period => period.Release == current.Current.Id && period.SinceUtc < live).ToArray();
         EarlierRun? before = null;
-        if (current.Input is not null && runs.Length > 1 && runs[1].Input.Release is { } old)
+        if (runs.Length > 1 && old.Where(period => (period.UntilUtc ?? now) > runs[1].Live).ToArray() is { Length: > 0 } during && during.All(period => period.State == HealthState.Ready))
         {
-            var during = periods.Where(period => period.Release == old.Id && period.SinceUtc < current.Live && (period.UntilUtc ?? now) > runs[1].Live).ToArray();
-            if (during.Length > 0 && during.All(period => period.State == HealthState.Ready)) before = new(old.Version.Version, runs[1].Live);
+            var first = during.Min(period => period.SinceUtc);
+            before = new(during[0].Version, first > runs[1].Live ? first : runs[1].Live);
         }
-        return new(current.Input is null ? null : current.Live, current.Input?.Action == AzureApplicationAction.Deploy, before,
-            periods.Count == 0 ? null : periods.Min(period => period.SinceUtc),
+        var troubles = current is null ? [] : periods.Where(period => period.Release == current.Release!.Id && period.UntilUtc is null && period.State != HealthState.Ready).Select(period =>
+        {
+            var looked = periods.Where(earlier => earlier.Service == period.Service && earlier.Release == period.Release && earlier.UntilUtc <= period.SinceUtc).Max(earlier => earlier.UntilUtc) ?? live;
+            var last = old.Where(earlier => earlier.Service == period.Service).MaxBy(earlier => earlier.SinceUtc);
+            return new Trouble(period.Service, period.SinceUtc, period.SinceUtc - looked > ApplicationHealth.Fresh, last is { State: not HealthState.Ready } && live - (last.UntilUtc ?? now) < Shortly);
+        }).ToArray();
+        var deployed = current?.Action == AzureApplicationAction.Deploy;
+        var watched = periods.Count == 0 ? (DateTime?)null : periods.Min(period => period.SinceUtc);
+        return new(current is null ? null : live, deployed, deployed && troubles.Any(trouble => trouble.SinceUtc - live < Shortly && !trouble.Already), before, watched,
+            watched is { } start ? Unwatched(periods, start > now.AddDays(-7) ? start : now.AddDays(-7), now) : default, troubles,
             [.. periods.Where(period => period.State != HealthState.Ready).OrderByDescending(period => period.SinceUtc).ThenBy(period => period.Service).Take(100)]);
+    }
+
+    private static TimeSpan Unwatched(IEnumerable<ApplicationHealthPeriod> periods, DateTime from, DateTime now)
+    {
+        var missed = TimeSpan.Zero;
+        foreach (var (since, until) in periods.Select(period => (period.SinceUtc, period.UntilUtc ?? now)).Order().Append((now, now)))
+        {
+            if (since - from > Gap) missed += since - from;
+            if (until > from) from = until;
+        }
+        return missed;
     }
 }
 
+/// <param name="SinceUtc">When it started, or when a check first saw it.</param>
 internal sealed record EarlierRun(int Version, DateTime SinceUtc);
+/// <param name="Found">Nobody looked just before <paramref name="SinceUtc"/>, so it can have begun earlier.</param>
+/// <param name="Already">The release before it had trouble with this service too, until the end.</param>
+internal sealed record Trouble(string Service, DateTime SinceUtc, bool Found, bool Already);

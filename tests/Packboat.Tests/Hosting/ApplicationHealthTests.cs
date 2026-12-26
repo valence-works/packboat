@@ -26,11 +26,10 @@ public sealed class ApplicationHealthReportTests
         Check(Cache(ready: 0, reason: "Exit code 1."), Web());
         Assert.Equal((HealthState.Degraded, "Exit code 1."), (Of("cache").State, Of("cache").Reason));
         Check(Cache(ready: 0, reason: "Exit code 1."), Web());
-        Assert.Equal((HealthState.Down, Minute(1)), (Of("cache").State, Of("cache").SinceUtc));
-        Assert.Equal((HealthState.Ready, Minute(0)), (Of("web").State, Of("web").SinceUtc));
+        Assert.Equal((HealthState.Down, HealthState.Ready), (Of("cache").State, Of("web").State));
         Assert.Equal(HealthState.Down, report!.State);
         Check(Cache(), Web());
-        Assert.Equal((HealthState.Ready, Minute(3)), (Of("cache").State, Of("cache").SinceUtc));
+        Assert.Equal(HealthState.Ready, report!.State);
     }
 
     [Fact]
@@ -46,7 +45,7 @@ public sealed class ApplicationHealthReportTests
     public void A_missing_copy_is_smoke_however_long_it_takes()
     {
         for (var i = 0; i < 3; i++) Check(Cache(), Web(ready: 1, reason: "Exit code 1."));
-        Assert.Equal((HealthState.Degraded, "1 of 2 copies is ready. Exit code 1.", Minute(0)), (Of("web").State, Of("web").Reason, Of("web").SinceUtc));
+        Assert.Equal((HealthState.Degraded, "1 of 2 copies is ready. Exit code 1."), (Of("web").State, Of("web").Reason));
     }
 
     [Fact]
