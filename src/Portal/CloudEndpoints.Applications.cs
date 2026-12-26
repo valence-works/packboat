@@ -62,7 +62,7 @@ internal static partial class CloudEndpoints
             return new
             {
                 State = reading.ToString(), CheckedUtc = Utc(row?.CheckedUtc),
-                Services = (report?.Services ?? []).Select(service => new { service.Service, State = service.State.ToString(), service.Reason, service.Uncounted })
+                Services = (report?.Services ?? []).Select(service => new { service.Service, State = service.State.ToString(), service.Reason, service.Uncounted, CountedUtc = Utc(service.CountedUtc) })
             };
         }
         static object? Summary(AzureRelease? release) => release is null ? null : new

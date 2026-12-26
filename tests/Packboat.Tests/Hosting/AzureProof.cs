@@ -91,8 +91,8 @@ public sealed class AzureDatabaseServerProof(ITestOutputHelper output) : AzurePr
         {
             // Also when somebody stops this test. Azure only starts a server once it has stopped completely.
             using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(20));
-            while (await StateAsync(limit.Token) == "Stopping") await Task.Delay(5000, limit.Token);
-            if (await StateAsync(limit.Token) != "Ready") await ChangeAsync("start", limit.Token);
+            while (await StateAsync(limit.Token) != "Stopped") await Task.Delay(5000, limit.Token);
+            await ChangeAsync("start", limit.Token);
         }
         await UntilAsync(problem => problem is null);
 

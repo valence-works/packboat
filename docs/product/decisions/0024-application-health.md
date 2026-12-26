@@ -34,7 +34,7 @@ A change that runs is shown first, then Degraded or Down, then a change that fai
 - **Smoke is Degraded and fire is Down.** They stay with the service that has the problem. A connection to a service that is down turns red.
 - **The panel says what is wrong, since when, and how long after which version.** It says "after v5", never "because of v5", because Packboat can't know that. It calls the version before it good only when the checks saw it and found nothing.
 - **Trouble that changes between smoke and fire is one problem,** also when a repair failed in between. After more than an hour without checks it counts as a new one, and the panel says when it was found instead of since when.
-- **Roll back is the main button when the trouble began within an hour after a deployment,** and the version before didn't have it. It never is while the database server has trouble, because every version uses the same server. Later, or after a rollback, it is an ordinary button. A person decides, because a rollback doesn't undo changes to the database.
+- **Roll back is the main button when the trouble began within an hour after a deployment,** and the version before didn't have it. It never is for trouble that began while the database server had trouble, because every version uses the same server. Later, or after a rollback, it is an ordinary button. A person decides, because a rollback doesn't undo changes to the database.
 - **People who may not deploy see the same canvas,** without the names of settings.
 - **A gap in the checks is a gap in the history.** Packboat never fills in what it didn't see, and the panel says how long nobody checked. Only a gap of up to an hour in the middle of one problem counts as part of that problem.
 

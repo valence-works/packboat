@@ -34,10 +34,26 @@ public sealed class AzureApplicationPastTests
         Assert.Equal((true, false), (worse.Suspect, worse.Troubles[0].Already));
         var later = From([Deploy(Current, Old, hours: 5), Deploy(Old, null, hours: 73)], [Period(Old, HealthState.Ready, 73, 5), Period(Current, HealthState.Ready, 5, 3), Period(Current, HealthState.Down, 3, null)]);
         Assert.Equal((false, 1), (later.Suspect, later.Troubles.Length));
-        // An older version uses the same database server.
-        Assert.False(From(Twice, [Period(Old, HealthState.Ready, 73, 1), Period(Current, HealthState.Down, 0.9, null), Period(Current, HealthState.Down, 0.9, null, ServiceObservation.DatabaseServer)]).Suspect);
-        var server = From(Twice, [Period(Old, HealthState.Down, 3, 1.01, ServiceObservation.DatabaseServer), Period(Current, HealthState.Down, 1, null, ServiceObservation.DatabaseServer)]).Troubles.Single();
-        Assert.Equal(new(ServiceObservation.DatabaseServer, Now.AddHours(-3), Found: false, Already: true), server);
+    }
+
+    [Fact]
+    public void Going_back_does_not_repair_the_database_server()
+    {
+        Assert.False(From(Twice, [Period(Old, HealthState.Ready, 73, 1), Period(Current, HealthState.Down, 0.9, null), Server(Current, HealthState.Down, 0.9, null)]).Suspect);
+        // The server runs again, and the service still counts requests that failed meanwhile.
+        Assert.False(From(Twice, [Period(Old, HealthState.Ready, 73, 1), Period(Current, HealthState.Down, 0.9, null), Server(Current, HealthState.Down, 0.9, 0.1), Server(Current, HealthState.Ready, 0.1, null)]).Suspect);
+        Assert.True(From(Twice, [Period(Old, HealthState.Ready, 73, 1), Period(Current, HealthState.Down, 0.5, null), Server(Current, HealthState.Down, 0.9, 0.7), Server(Current, HealthState.Ready, 0.7, null)]).Suspect);
+    }
+
+    [Fact]
+    public void Trouble_of_the_database_server_goes_on_from_one_release_to_the_next()
+    {
+        var first = Release(3);
+        Assert.Equal(Now.AddHours(-3), Since(Server(first, HealthState.Ready, 9, 3), Server(first, HealthState.Degraded, 3, 1.5), Server(Old, HealthState.Down, 1.4, 1.1), Server(Current, HealthState.Down, 1, null)));
+        // It ran again in between.
+        Assert.Equal(Now.AddHours(-0.5), Since(Server(Old, HealthState.Down, 3, 1.1), Server(Current, HealthState.Ready, 1, 0.5), Server(Current, HealthState.Down, 0.5, null)));
+
+        static DateTime Since(params ApplicationHealthPeriod[] periods) => From(Twice, periods).Troubles.Single().SinceUtc;
     }
 
     [Fact]
@@ -89,6 +105,7 @@ public sealed class AzureApplicationPastTests
         Target = "shop", ScopeHash = "", Actor = "owner", Kind = CloudOperationKind.Application, Status = CloudOperationStatus.Succeeded,
         Input = PortalJson.Encode(new AzureApplicationInput(Definition, Environment, "Shop", action, release, before)), RequestedUtc = Now.AddHours(-hours).AddMinutes(-2), CompletedUtc = Now.AddHours(-hours)
     };
+    private static ApplicationHealthPeriod Server(AzureRelease release, HealthState state, double from, double? until) => Period(release, state, from, until, ServiceObservation.DatabaseServer);
     private static ApplicationHealthPeriod Period(AzureRelease release, HealthState state, double from, double? until, string service = "web") => new()
     {
         Target = "shop", Service = service, Release = release.Id, Version = release.Version.Version, State = state, SinceUtc = Now.AddHours(-from), UntilUtc = until is { } hours ? Now.AddHours(-hours) : null

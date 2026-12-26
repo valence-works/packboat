@@ -133,7 +133,7 @@ export function AzureOperate({ row, root, token, canManage, history, location, n
         {selected ? <div className="pa-facts">
           <h3>{selected.name} {state && badge(state.state)}</h3>
           {state?.reason && <strong>{state.reason}</strong>}
-          {state?.uncounted && <small>Azure doesn’t say how many requests failed.</small>}
+          {state?.uncounted && <small>{state.countedUtc ? `Azure hasn’t said how many requests failed since ${time(state.countedUtc)}.` : 'Azure doesn’t say how many requests failed.'}</small>}
           {trouble && <p>{story(row, canvas!, trouble)}</p>}
           <Links edges={edges} name={selected.name}/>
           {isDatabase(selected.name) && <small>One database server serves every application in {row.environment ?? 'this environment'}.</small>}
