@@ -17,9 +17,13 @@ internal static class Front
         string? problem = null;
         for (var attempt = 0; attempt < 24; attempt++)
         {
-            problem = await address.ProblemAsync(ct);
-            if (problem is null) return;
-            await Task.Delay(TimeSpan.FromSeconds(5), ct);
+            try
+            {
+                problem = await address.ProblemAsync(ct);
+                if (problem is null) return;
+                await Task.Delay(TimeSpan.FromSeconds(5), ct);
+            }
+            catch (OperationCanceledException) { throw new CommandException("Packboat itself is ready. To check its address again, run: sudo packboat status"); }
         }
         Console.WriteLine($"Warning: {address.Url} doesn't work yet, because {problem}. Check that {address.Name} points to this server and that ports 80 and 443 are open.");
         Console.WriteLine("Packboat keeps trying. To follow it, run: sudo packboat status");

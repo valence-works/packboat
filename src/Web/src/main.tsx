@@ -8,7 +8,7 @@ import { AcceptInvitation, clearInvitation, OrganizationSetup, readInvitation } 
 import { MemberResources, OrganizationWorkspace } from './workspace/OrganizationWorkspace'
 import { BuildHeading, ProjectList } from './workspace/ProjectList'
 import { EntryShell, WorkspaceLink, WorkspaceShell } from './workspace/WorkspaceShell'
-import { conventionalLocation, isRetiredView, isConnectedView, isWebServer, isPreviewView, isProjectView, readWorkspaceLocation, resourceSections, sections, viewForOperation, workspaceHref,
+import { areaOf, conventionalLocation, isRetiredView, isConnectedView, isWebServer, isPreviewView, isProjectView, readWorkspaceLocation, resourceSections, sections, viewForOperation, workspaceHref,
   type WorkspaceLocation, type ResourceView } from './workspace/navigation'
 import { EmptyState } from './design/Primitives'
 import { RecordConnectedRun } from './connected-services/RecordConnectedRun'
@@ -80,6 +80,22 @@ function App() {
     }, () => undefined)
     return () => controller.abort()
   }, [session, projectsListOpen, membershipRevision])
+
+  // An owner who repairs the backups in a terminal comes back to this page. It asks only after the first answer, because each first one brings its own CSRF cookie.
+  const showsBackupWarning = !!session && areaOf(locationState) === 'settings'
+  useEffect(() => {
+    if (!showsBackupWarning) return
+    const controller = new AbortController()
+    const refresh = () => void request<Session>('/api/session', { signal: controller.signal }).then(({ backupWarning }) => {
+      if (!controller.signal.aborted) setSession(known => known && { ...known, backupWarning })
+    }, () => undefined)
+    refresh()
+    window.addEventListener('focus', refresh)
+    return () => {
+      controller.abort()
+      window.removeEventListener('focus', refresh)
+    }
+  }, [showsBackupWarning])
 
   useEffect(() => {
     if (session && !invite && isRetiredView(new URLSearchParams(window.location.search).get('view')))

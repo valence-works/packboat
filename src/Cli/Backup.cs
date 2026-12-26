@@ -46,6 +46,14 @@ internal sealed class Backup(Installation installation)
         if (Status?.Place != place.Address) WriteStatus(new(place.Address, null, null));
     }
 
+    /// <summary>For someone who chooses to have no backups. The key stays, because backups that exist need it.</summary>
+    public void Forget()
+    {
+        foreach (var name in new[] { "TO", "USER", "SECRET" }) installation.Settings.Remove("PACKBOAT_BACKUP_" + name);
+        installation.Save();
+        if (File.Exists(StatusFile)) File.Delete(StatusFile);
+    }
+
     public async Task RunAsync(CancellationToken ct)
     {
         var place = Place ?? throw new CommandException($"There is no place for backups yet. Choose one with: sudo packboat backup --to <place>\nA place is {BackupPlace.Forms}");

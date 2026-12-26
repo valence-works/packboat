@@ -233,8 +233,11 @@ try {
   }
 
   // A backup that is killed halfway leaves the worker off, and the next one repairs everything.
-  const killed = spawn([...sudo, command][0], [...sudo, command, 'backup'].slice(1), { stdio: 'ignore' })
-  while (compose('ps', 'worker', '--quiet').trim()) await setTimeout(200)
+  const killed = spawn([...sudo, command][0], [...sudo, command, 'backup'].slice(1), { stdio: ['ignore', 'inherit', 'inherit'] })
+  while (compose('ps', 'worker', '--quiet').trim()) {
+    assert.equal(killed.exitCode, null, 'The backup ended before it could be killed.')
+    await setTimeout(200)
+  }
   root('pkill', '-KILL', '-x', 'packboat')
   await new Promise(resolve => killed.exitCode === null && killed.signalCode === null ? killed.on('exit', resolve) : resolve())
   packboat('backup')
@@ -285,6 +288,8 @@ try {
   const publicKey = /^ssh-ed25519 .+$/m.exec(refused(...sftp))[0]
   await writeFile(join(storage, 'authorized_keys'), publicKey + '\n')
   serve(servers[1], 'sftp', '/', '--addr', '127.0.0.1:9312', '--user', 'packboat', '--authorized-keys', '/storage/authorized_keys')
+  // It makes its own keys before it listens.
+  run('bash', ['-c', 'for _ in {1..100}; do (exec 3<>/dev/tcp/127.0.0.1/9312) 2>/dev/null && exit; sleep 0.1; done; exit 1'])
   assert.match(packboat(...sftp), /RECOVERY SHEET/)
   assert.match(packboat('status'), /last backup +\d{4}-.+ at sftp:/)
 } finally {

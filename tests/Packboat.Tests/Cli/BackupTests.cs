@@ -54,4 +54,33 @@ public sealed class BackupTests
         Assert.Contains("bbbb2222  2026-12-25 10:00", Assert.Throws<CommandException>(() => RestoreCommand.Choose(backups, "cccc")).Message, StringComparison.Ordinal);
         Assert.Throws<CommandException>(() => RestoreCommand.Choose([], null));
     }
+
+    [Fact]
+    public void Says_why_the_backup_server_cannot_be_reached()
+    {
+        const string end = "Fatal: unable to open repository at sftp://a@b//c: unable to start the sftp session, error: unexpected EOF\n";
+        Assert.Equal("Connection refused", Restic.Last("subprocess ssh: Connection refused\n" + end));
+        Assert.Equal("a@b: Permission denied (publickey).", Restic.Last("subprocess ssh: Warning: Permanently added 'b'\nsubprocess ssh: a@b: Permission denied (publickey).\n" + end));
+        Assert.Equal(end.Trim(), Restic.Last(end));
+        Assert.Equal("Fatal: wrong", Restic.Last("Load failed, retrying\nFatal: wrong\n"));
+    }
+
+    [Fact]
+    public void Choosing_no_backups_forgets_the_earlier_place_but_not_the_key()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var installation = new Packboat.Cli.Installation(folder.FullName, new());
+            new BackupPlace("s3:https://storage.example.com/packboat", "key-id", "key-secret").Save(installation.Settings);
+            var key = installation.Settings["PACKBOAT_BACKUP_KEY"];
+
+            new Backup(installation).Forget();
+
+            Assert.Null(new Backup(installation).Place);
+            Assert.Equal(key, installation.Settings["PACKBOAT_BACKUP_KEY"]);
+            Assert.DoesNotContain("key-secret", File.ReadAllText(Path.Combine(folder.FullName, Packboat.Cli.Installation.SettingsFile)), StringComparison.Ordinal);
+        }
+        finally { folder.Delete(recursive: true); }
+    }
 }
