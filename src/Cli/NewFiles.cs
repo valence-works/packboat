@@ -1,17 +1,27 @@
-using System.Runtime.InteropServices;
-
 namespace Packboat.Cli;
 
+/// <summary>
+/// Chooses who can open new files and folders. What they get by themselves differs per server: on a strict one, the services can't read their settings,
+/// and on a loose one everyone can change them.
+/// </summary>
 internal static class NewFiles
 {
-    /// <summary>
-    /// Makes new files readable for everyone and writable for root only, unless they ask for less. Servers differ in this. Without it, the services
-    /// can't read their settings on a strict server, and SSH refuses its own settings on a loose one.
-    /// </summary>
-    public static void UseNormalPermissions()
+    private const UnixFileMode Everyone = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead;
+
+    /// <summary>Writes a file that everyone can read and only root can change.</summary>
+    public static async Task WriteAsync(string file, string text, CancellationToken ct)
     {
-        if (!OperatingSystem.IsWindows()) _ = Umask(Convert.ToUInt32("022", 8));
+        await using (var stream = new FileStream(file, new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write, UnixCreateMode = Everyone }))
+            await stream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(text), ct);
+        // On a strict server it still got less.
+        File.SetUnixFileMode(file, Everyone);
     }
 
-    [DllImport("libc", EntryPoint = "umask")] private static extern uint Umask(uint mask);
+    /// <summary>Creates a folder that only root can open, or closes one that exists.</summary>
+    public static void CreateFolder(string folder)
+    {
+        const UnixFileMode root = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        Directory.CreateDirectory(folder, root);
+        File.SetUnixFileMode(folder, root);
+    }
 }
