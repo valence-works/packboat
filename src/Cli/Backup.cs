@@ -44,9 +44,10 @@ internal sealed class Backup(Installation installation)
         installation.Settings.Add("PACKBOAT_BACKUP_KEY", Secrets.Random);
         installation.Save();
         await new Restic(Folder, place, installation.Settings["PACKBOAT_BACKUP_KEY"]).PrepareAsync(ct);
+        // First, so a backup at the earlier place never counts for this one.
+        if (Status?.Place != place.Address) WriteStatus(new(place.Address, null, null));
         place.Save(installation.Settings);
         installation.Save();
-        if (Status?.Place != place.Address) WriteStatus(new(place.Address, null, null));
     }
 
     /// <summary>For someone who chooses to have no backups. The key stays, because backups that exist need it.</summary>

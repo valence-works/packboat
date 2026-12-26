@@ -49,11 +49,12 @@ internal static class RestoreCommand
         // Caddy comes last. Until then nobody can save something that a repeated restore would throw away.
         await compose.StartAsync(ct, "runner", "portal", "worker");
         Directory.Delete(Fetched(target), recursive: true);
+        await BackupCommand.PrepareAsync(installation, ct);
 
+        // From here on, restoring again is refused.
         installation.Settings.Remove(Installation.Restoring);
         installation.Settings["PACKBOAT_INSTALLED"] = "yes";
         installation.Save();
-        await BackupCommand.PrepareAsync(installation, ct);
         try { await compose.StartAsync(ct); }
         catch (Exception error) when (error is CommandException or OperationCanceledException)
         {
