@@ -22,7 +22,7 @@ const base = '/opt/packboat'
 const building = !process.argv.includes('--no-build')
 
 const run = (program, args, options = {}) => execFileSync(program, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], ...options })
-const sudo = process.getuid() === 0 ? [] : ['sudo', '--preserve-env=PACKBOAT_BACKUP_SECRET,PACKBOAT_RECOVERY_KEY,PACKBOAT_AZURE_SECRET']
+const sudo = process.getuid() === 0 ? [] : ['sudo', '--preserve-env=PACKBOAT_BACKUP_SECRET,PACKBOAT_RECOVERY_KEY,PACKBOAT_AZURE_SECRET,https_proxy']
 const root = (...args) => run([...sudo, ...args][0], [...sudo, ...args].slice(1))
 /** Some servers make new files unreadable for everyone else. It is set after sudo, because sudo has its own setting. The empty server is the opposite. */
 const strictly = [...sudo, 'sh', '-c', 'umask 077; exec "$0" "$@"', command]
@@ -237,14 +237,79 @@ try {
     console.log('The hourly backup works.')
   }
 
-  // A backup that is killed halfway leaves the worker off, and the next one repairs everything.
-  const killed = spawn([...sudo, command][0], [...sudo, command, 'backup'].slice(1), { stdio: ['ignore', 'inherit', 'inherit'] })
-  while (compose('ps', 'worker', '--quiet').trim()) {
-    assert.equal(killed.exitCode, null, 'The backup ended before it could be killed.')
-    await setTimeout(200)
+  // Runs a command, and kills it as soon as something is the case.
+  const killed = async (what, when) => {
+    const [program, ...args] = [...sudo, command, ...what]
+    const running = spawn(program, args, { stdio: ['ignore', 'inherit', 'inherit'] })
+    const ended = new Promise(resolve => running.on('exit', resolve))
+    while (!when()) {
+      assert.equal(running.exitCode, null, `packboat ${what.join(' ')} ended by itself`)
+      await setTimeout(200)
+    }
+    // Like a server that stops, this also ends what the command started, and what that is starting right now.
+    const all = ['-x', 'packboat|setsid|docker|docker-compose']
+    do {
+      spawnSync([...sudo, 'pkill'][0], [...sudo, 'pkill', '-KILL', ...all].slice(1))
+      await setTimeout(100)
+    } while (spawnSync('pgrep', all).status === 0)
+    await ended
   }
-  root('pkill', '-KILL', '-x', 'packboat')
-  await new Promise(resolve => killed.exitCode === null && killed.signalCode === null ? killed.on('exit', resolve) : resolve())
+
+  // A release that doesn't start gives way to the one before it. The images of an older release are the same ones under another name.
+  const settings = () => root('cat', base + '/.env')
+  const version = /^PACKBOAT_VERSION=(.+)$/m.exec(settings())[1]
+  const image = (name, tag) => `ghcr.io/valence-works/packboat-${name}:${tag}`
+  const older = () => {
+    for (const name of ['portal', 'worker', 'runner']) run('docker', ['tag', image(name, version), image(name, '0.0.0')])
+    root('sed', '-i', 's/^PACKBOAT_VERSION=.*/PACKBOAT_VERSION=0.0.0/', base + '/.env')
+    compose('up', '--detach', '--wait')
+  }
+  older()
+  for (const name of ['portal', 'worker']) {
+    run('docker', ['tag', image(name, version), image(name, 'kept')])
+    run('docker', ['tag', 'postgres:17-alpine', image(name, version)])
+    const since = String(Date.now() / 1000)
+    assert.match(refused('update'), /The update didn't work\. Nothing is lost\./)
+    // The website of the new release never opened, or somebody could have saved something that is gone now.
+    const opened = run('docker', ['events', '--since', since, '--until', String(Date.now() / 1000), '--filter', 'event=start',
+      '--filter', 'label=com.docker.compose.service=caddy', '--format', '{{.Action}}'])
+    assert.equal(opened.trim(), 'start', 'Only the release from before the update opens the website.')
+    assert.match(settings(), /^PACKBOAT_VERSION=0\.0\.0$/m)
+    packboat('status')
+    run('docker', ['tag', image(name, 'kept'), image(name, version)])
+  }
+  // The server stops while the new release starts. Only a person can decide to go back then, and that also undoes what happened to the data.
+  await killed(['update'], () => settings().includes(`PACKBOAT_VERSION=${version}`))
+  root('truncate', '--size', '0', base + '/data/database/portal.db')
+  assert.match(refused('user', 'add', 'cy@example.com', '--name', 'Cy'), /An update didn't finish/)
+  // It stops once more right after that decision, and then it still goes back.
+  await killed(['update', '--go-back', '--yes'], () => root('ls', base + '/update/before').includes('given-up'))
+  assert.match(packboat('update'), /Packboat 0\.0\.0 works again/)
+  packboat('status')
+  assert.equal(compose('run', '--rm', '--no-deps', '-T', 'portal', '--installation', 'organization').trim(), organization)
+  const works = new RegExp(`Packboat ${version.replaceAll('.', '\\.')} works`)
+  assert.match(packboat('update'), works)
+  assert.match(refused('update', '--go-back'), /There is no unfinished update/)
+  older()
+  await killed(['update'], () => settings().includes(`PACKBOAT_VERSION=${version}`))
+  assert.match(packboat('update'), /Finishing the update to Packboat/)
+  packboat('status')
+  await visit(address, async page => {
+    await returnVisit(page, owner.email, owner.password, owner.secret)
+    assert.deepEqual((await get(page, '/organizations')).map(row => row.id), [organization])
+  })
+  // A server that stopped while everything was being turned off. The website comes back, also when there is no way to a newer release.
+  compose('stop', 'caddy', 'portal', 'worker')
+  const proxy = process.env.https_proxy
+  process.env.https_proxy = 'http://127.0.0.1:9'
+  assert.match(refused('update'), /Couldn't find the newest release/)
+  if (proxy) process.env.https_proxy = proxy
+  else delete process.env.https_proxy
+  packboat('status')
+  console.log('An update that fails is undone, and one that works keeps everything.')
+
+  // A backup that is killed halfway leaves the worker off, and the next one repairs everything.
+  await killed(['backup'], () => !compose('ps', 'worker', '--quiet').trim())
   packboat('backup')
   packboat('status')
 

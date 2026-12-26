@@ -4,11 +4,15 @@ internal static class UserCommands
 {
     public static async Task AddAsync(string value, string? givenName, CancellationToken ct)
     {
-        var (address, signIn) = Open();
         var email = SignIn.Email(value);
-        if (await signIn.FindAsync(email, ct) is not null)
-            throw new CommandException($"{email} can already sign in. For a new password, run: sudo packboat user reset {email}");
+        var (reading, _, accounts) = await OpenAsync(ct);
+        using (reading)
+            if (await accounts.FindAsync(email, ct) is not null)
+                throw new CommandException($"{email} can already sign in. For a new password, run: sudo packboat user reset {email}");
+        // Other commands go on while somebody types.
         var name = Questions.Ask(givenName, "--name", "Name of this person:", Questions.Text);
+        var (only, address, signIn) = await OpenAsync(ct);
+        using var changing = only;
         var password = Secrets.OneTimePassword();
         await signIn.AddAsync(email, name, password, ct);
         ShowPassword(address, email, password);
@@ -17,8 +21,9 @@ internal static class UserCommands
 
     public static async Task ResetAsync(string value, CancellationToken ct)
     {
-        var (address, signIn) = Open();
         var email = SignIn.Email(value);
+        var (only, address, signIn) = await OpenAsync(ct);
+        using var _ = only;
         var account = await signIn.FindAsync(email, ct) ?? throw new CommandException($"{email} has no account. To create one, run: sudo packboat user add {email}");
         var password = Secrets.OneTimePassword();
         Console.WriteLine("This takes about a minute. Nobody can sign in meanwhile, but whoever is signed in can go on.");
@@ -42,9 +47,10 @@ internal static class UserCommands
         The first sign-in asks for a new password and an authenticator app on a phone.
         """);
 
-    private static (PublicAddress Address, SignIn SignIn) Open()
+    /// <summary>Never during an update, because one that goes back would undo the change.</summary>
+    private static async Task<(IDisposable Lock, PublicAddress Address, SignIn SignIn)> OpenAsync(CancellationToken ct)
     {
-        var installation = Installation.Require();
-        return (PublicAddress.From(installation.Settings), new(new Compose(installation)));
+        var (only, installation) = await Installation.ChangeAsync(finished: true, ct);
+        return (only, PublicAddress.From(installation.Settings), new(new Compose(installation)));
     }
 }

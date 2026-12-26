@@ -47,6 +47,13 @@ var login = new Option<string?>("--login") { Description = $"The login, as {Azur
 var connect = new Command("connect", "Let Packboat work in a resource group in Azure, or renew its login") { login };
 connect.SetAction((input, ct) => AzureCommand.ConnectAsync(input.GetValue(login), ct));
 
+var update = new Command("update", "Install the newest release. When it doesn't start, the current one comes back with its data.");
+var goBack = new Option<bool>("--go-back") { Description = "Gives up an update that was interrupted, and brings back the release and the data from before it" };
+var yes = new Option<bool>("--yes") { Description = "Goes back without asking" };
+update.Add(goBack);
+update.Add(yes);
+update.SetAction((input, ct) => UpdateCommand.RunAsync(input.GetValue(goBack), input.GetValue(yes), ct));
+
 var licenses = new Command("licenses", "Show the licenses of the software in this command");
 licenses.SetAction(_ =>
 {
@@ -57,16 +64,21 @@ licenses.SetAction(_ =>
 });
 
 var root = new RootCommand("Installs and maintains Packboat on one server. Applications are managed in Packboat itself.")
-    { install, new Command("azure", "Manage the access to Azure") { connect }, status, new Command("user", "Manage who can sign in") { add, reset }, move, backup, restore, licenses };
+    { install, new Command("azure", "Manage the access to Azure") { connect }, status, new Command("user", "Manage who can sign in") { add, reset }, move, backup, restore, update, licenses };
 // A terminal that closes stops the command like Ctrl+C does. Stopping takes a moment, because what was off has to be on again.
 using var closed = new CancellationTokenSource();
 using var hangup = PosixSignalRegistration.Create(PosixSignal.SIGHUP, signal =>
 {
     signal.Cancel = true;
+    // Writing to a terminal that is gone is an error, and that would stop what still has to be done.
+    Shell.HasTerminal = false;
+    Console.SetOut(TextWriter.Null);
+    Console.SetError(TextWriter.Null);
     closed.Cancel();
 });
-try { return await root.Parse(args).InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false, ProcessTerminationTimeout = TimeSpan.FromMinutes(2) }, closed.Token); }
-catch (CommandException error)
+try { return await root.Parse(args).InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false, ProcessTerminationTimeout = TimeSpan.FromMinutes(10) }, closed.Token); }
+// A full disk also ends in a message, not in a stack trace.
+catch (Exception error) when (error is CommandException or IOException or UnauthorizedAccessException)
 {
     await Console.Error.WriteLineAsync(error.Message);
     return 1;

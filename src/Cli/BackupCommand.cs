@@ -91,11 +91,23 @@ internal static class BackupCommand
         }
     }
 
-    private static async Task SetUpAsync(Installation installation, CancellationToken ct)
+    /// <summary>Puts the command and the schedule of this release in place, also after an update.</summary>
+    public static async Task SetUpAsync(Installation installation, CancellationToken ct)
     {
         // Another release doesn't replace the command of this installation.
         if (installation.Settings["PACKBOAT_VERSION"] == Installation.Version) await Machine.InstallCommandAsync(ct);
         if (new Backup(installation).Place is not null) await ScheduleAsync(ct);
+    }
+
+    /// <summary>The new release works by then, so a failure here is not a failed update.</summary>
+    public static async Task SetUpAfterUpdateAsync(Installation installation)
+    {
+        try { await SetUpAsync(installation, CancellationToken.None); }
+        catch (Exception error) when (IsProblem(error))
+        {
+            Console.WriteLine($"\nWarning: the new release works, but not everything around it is set up. {error.Message}\nTo repair that, run: sudo packboat update" +
+                (new Backup(installation).Place is null ? "" : "\nAnd then: sudo packboat backup"));
+        }
     }
 
     private static bool IsProblem(Exception error) => error is CommandException or IOException or UnauthorizedAccessException;

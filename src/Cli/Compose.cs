@@ -30,8 +30,9 @@ internal sealed class Compose(Installation installation)
     {
         var found = output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => JsonDocument.Parse(line).RootElement)
             .Where(row => !row.TryGetProperty("Labels", out var labels) || !labels.GetString()!.Contains("com.docker.compose.oneoff=True", StringComparison.Ordinal))
-            .ToDictionary(row => row.GetProperty("Service").GetString()!, row => (State: row.GetProperty("State").GetString()!, Health: row.GetProperty("Health").GetString()!));
-        return Services.Select(name => found.TryGetValue(name, out var service) ? new Service(name, service.State, service.Health) : new Service(name, "missing", "")).ToArray();
+            .Select(row => new Service(row.GetProperty("Service").GetString()!, row.GetProperty("State").GetString()!, row.GetProperty("Health").GetString()!)).ToArray();
+        // Replacing a container that is cut off leaves two of them. Docker Compose removes the extra one at the next start.
+        return Services.Select(name => found.Where(service => service.Name == name).MaxBy(service => (service.Works, service.State == "running")) ?? new Service(name, "missing", "")).ToArray();
     }
 
     /// <summary>Lets the portal's own program change its database, and returns what it says.</summary>

@@ -133,9 +133,9 @@ def build_profile(work, reference, platform, package, sha512, profile, env, imag
     root = next(entry for entry in lock["targets"][0]["packages"] if entry["id"].lower() == "aster.core")
     assert root["version"] == VERSION and root["sha512"] == sha512
     built = json.loads((area / "jobs" / build.hex / "result.json").read_text())["result"]["image"]
-    assert json.loads(run("docker", "inspect", candidate))[0]["Id"] == built
+    # A runner without a registry leaves only the archive, because every build would stay in Docker otherwise.
+    assert not run("docker", "image", "ls", "--quiet", candidate).strip()
     archive = area / "jobs" / build.hex / "verified-image.tar"
-    run("docker", "image", "rm", candidate)
     run("docker", "load", "--input", archive)
     assert json.loads(run("docker", "inspect", candidate))[0]["Id"] == built
     return {"image": built, "candidate": candidate, "base": reference, "package": root,

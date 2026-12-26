@@ -93,6 +93,18 @@ public sealed class ServerTests
         Assert.True(portal.Works);
     }
 
+    [Theory]
+    [InlineData("healthy")]
+    [InlineData("unhealthy")]
+    public void A_container_that_was_left_halfway_does_not_hide_the_one_that_runs(string health)
+    {
+        var runner = Compose.Parse($$"""
+            {"Name":"b9c3df83dc0d_packboat-runner-1","Service":"runner","State":"created","Health":""}
+            {"Name":"packboat-runner-1","Service":"runner","State":"running","Health":"{{health}}"}
+            """).Single(service => service.Name == "runner");
+        Assert.Equal(new("runner", "running", health), runner);
+    }
+
     [Fact]
     public void The_service_that_others_wait_for_is_named_first()
     {

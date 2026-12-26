@@ -2,8 +2,6 @@
 
 For a team that runs its own Packboat. It takes one Linux server that is always on. The applications that you deploy run in Azure, not on this server.
 
-> The update command is [being built](product/decisions/0023-one-server.md). Until it is there, use this to try Packboat, and don't rely on it yet.
-
 ## What you need
 
 - A server with Ubuntu 24.04 on an x64 processor, 4 processor cores, 8 GB of memory and an 80 GB SSD.
@@ -63,6 +61,7 @@ The installation puts the command in `/usr/local/bin`, so from then on it works 
 | --- | --- |
 | `sudo packboat status` | Shows whether everything runs, the free disk space and whether a newer release exists. It exits with 1 when something on this server is wrong. It can't see whether a proxy in front of it works. |
 | `sudo packboat azure connect` | Lets Packboat work in a resource group in Azure, or gives its login a new secret. A script passes `--login` and the environment variable `PACKBOAT_AZURE_SECRET`. |
+| `sudo packboat update` | Installs the newest release. |
 | `sudo packboat user add <email>` | Creates a sign-in with a one-time password. An owner then invites that person in Packboat. |
 | `sudo packboat user reset <email>` | Gives someone who lost their password or phone a new one-time password. They add an authenticator app again. Every browser where they are signed in has to sign in again, so this also stops a thief. It takes about a minute, and nobody can sign in meanwhile. |
 | `sudo packboat backup` | Makes a backup now. `--to <place>` changes the place, `--sheet` shows the recovery sheet again, and `--notify <address>` calls a web address after every good backup. |
@@ -71,6 +70,18 @@ The installation puts the command in `/usr/local/bin`, so from then on it works 
 | `packboat licenses` | Shows the licenses of the software in the command itself. Each image has its own in `/app/THIRD-PARTY-NOTICES.txt` and `/usr/share/doc`. |
 
 The command manages the installation only. Applications are managed in the browser.
+
+## Update
+
+`packboat status` says when there is a newer release. Install it with `sudo packboat update`. It takes these steps:
+
+1. It downloads the new command, makes a backup and downloads the new images. Packboat stays up meanwhile.
+2. It stops Packboat, copies its databases on the server itself, and starts the new release. That usually takes one or two minutes. Your applications in Azure keep running.
+3. The website opens again when everything else works. If the new release doesn't get that far, the current one comes back with that copy, so nothing is lost.
+
+If the server stops in the middle of this, run `sudo packboat update` again. It goes back to how it was before the update, or finishes the update when the new release had already started. If the new release can't start then, `sudo packboat update --go-back` brings back the old one. What changed in Packboat since the update is lost then, so that is never done without asking you.
+
+An update replaces `compose.yaml`, `Caddyfile` and `realm.json`. A release can't go back to an older one later, because older ones can't read its data. For that, restore a backup from before the update. Updates of Ubuntu and Docker are up to you.
 
 ## Backups
 
@@ -99,7 +110,6 @@ Everyone signs in with the same password and authenticator app. What happened af
 
 - A deployment that was going on is marked as failed. Check it, and start it again.
 - An application that was updated after the backup asks for a new review, and you choose **Replace** there. Packboat doesn't overwrite it by itself.
-
 - What was made in Azure after the backup keeps running, and costs money, but Packboat doesn't know about it. The command shows a list, for the resource groups that Packboat was connected to when the backup was made. Delete in Azure what you don't need.
 
 If a restore stops halfway, run it again. It starts over. When only its very end was cut short, it says so instead, with the command that opens Packboat.
@@ -107,5 +117,7 @@ If a restore stops halfway, run it again. It starts over. When only its very end
 ## What is where
 
 Everything is in `/opt/packboat`: a readable `compose.yaml`, the settings and passwords in `.env`, the logins for Azure in `azure.env`, and the data in `data`. Only root can open that folder. `.env` holds the key that protects your registry and feed credentials. Without a backup, that is the only copy. Put changes of your own in `compose.override.yaml`, because an update replaces the other files.
+
+Once a day Packboat removes the archives of images that are in a registry. An image that nobody published yet stays, and takes a few hundred megabytes.
 
 To see what a service reports, run `sudo docker compose --project-directory /opt/packboat logs worker`.

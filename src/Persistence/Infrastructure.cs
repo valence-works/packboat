@@ -53,6 +53,7 @@ public static class Infrastructure
         {
             var paths = new ArtifactPaths(config["Portal:Artifacts"]
                 ?? throw new InvalidOperationException("Set Portal:Artifacts."));
+            host.Services.AddSingleton(paths);
             host.Services.AddSingleton<ArtifactStore>(new FileArtifactStore(paths));
         }
 

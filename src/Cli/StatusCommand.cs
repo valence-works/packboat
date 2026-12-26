@@ -16,6 +16,7 @@ internal static class StatusCommand
         var services = await new Compose(installation).StateAsync(ct);
 
         Console.WriteLine($"Packboat {installation.Settings["PACKBOAT_VERSION"]}");
+        if (installation.Updating) Console.WriteLine("  An update didn't finish. Run: sudo packboat update");
         Console.WriteLine((problem, address.Https) switch
         {
             (null, HttpsFrom.Caddy) => $"  {address.Url} works",
@@ -29,20 +30,20 @@ internal static class StatusCommand
         Console.WriteLine($"  {"last backup",-18} {(backup?.LastUtc is { } last ? $"{last:yyyy-MM-dd HH:mm} UTC at {backup.Place}" : "never")}{(backup?.Late ?? true ? ". Run: sudo packboat backup" : "")}");
         if (backup?.Damaged == true) Console.WriteLine($"  {"",-18} The check of the backups failed. To see why, run: sudo packboat backup");
         foreach (var (group, trouble) in await azure)
-            Console.WriteLine($"  {"Azure",-18} {(trouble is null ? $"signed in to the resource group {group}" : $"{group}: {trouble} To renew the login, run: sudo packboat azure connect")}");
+            Console.WriteLine($"  {"Azure",-18} {(trouble is null ? $"signed in to the resource group {group}" : $"{group}: {trouble}")}");
         Console.WriteLine($"  {"free disk space",-18} {Machine.FreeDisk(installation.Folder)} GB");
         Console.WriteLine(await newest switch
         {
             null => "  Couldn't check for a newer release.",
-            { } version when Newer(version, installation.Settings["PACKBOAT_VERSION"]) => $"  Packboat {version} is available: https://github.com/valence-works/packboat/releases",
+            { } version when Newer(version, installation.Settings["PACKBOAT_VERSION"]) => $"  Packboat {version} is available. To install it, run: sudo packboat update",
             _ => "  This is the newest release."
         });
-        return problem is null && services.All(service => service.Works) && backups.Works && (await azure).All(login => login.Problem is null);
+        return !installation.Updating && problem is null && services.All(service => service.Works) && backups.Works && (await azure).All(login => login.Problem is null);
     }
 
     internal static bool Newer(string available, string installed) => Machine.ParseVersion(available) > Machine.ParseVersion(installed);
 
-    private static async Task<string?> NewestAsync(CancellationToken ct)
+    public static async Task<string?> NewestAsync(CancellationToken ct)
     {
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
         http.DefaultRequestHeaders.Add("User-Agent", "packboat");

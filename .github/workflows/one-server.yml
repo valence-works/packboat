@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: deploy/one-server/build.sh 0.0.0-dev "$RUNNER_TEMP/command"
+      - run: deploy/one-server/build.sh 0.0.1-dev "$RUNNER_TEMP/command"
       - run: npm ci && npx playwright install --with-deps chromium
         working-directory: src/Web
       - name: Show what uses the ports of Packboat, and which permissions new files get

@@ -17,7 +17,7 @@ internal static class Shell
         IReadOnlyDictionary<string, string>? environment, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        using var process = Start(program, arguments, folder, start =>
+        using var process = Start(program, arguments, folder, alone: !ct.CanBeCanceled, start =>
         {
             foreach (var (name, value) in environment ?? new Dictionary<string, string>()) start.Environment[name] = value;
             start.RedirectStandardOutput = start.RedirectStandardError = true;
@@ -29,21 +29,26 @@ internal static class Shell
         return (process.ExitCode, await output, await error);
     }
 
+    public static bool HasTerminal { get; set; } = true;
+
     /// <summary>Runs a program that reports its progress on the screen.</summary>
-    public static async Task<bool> ShowAsync(string program, string[] arguments, string folder, CancellationToken ct)
+    /// <param name="alone">Whether Ctrl+C in the terminal passes this program by. That is the case for everything that can't be cancelled.</param>
+    public static async Task<bool> ShowAsync(string program, string[] arguments, string folder, CancellationToken ct, bool? alone = null)
     {
         ct.ThrowIfCancellationRequested();
-        using var process = Start(program, arguments, folder, _ => { });
+        if (!HasTerminal) return await RunAsync(program, arguments, folder, null, null, ct) is { ExitCode: 0 };
+        using var process = Start(program, arguments, folder, alone ?? !ct.CanBeCanceled, _ => { });
         await WaitAsync(process, ct);
         return process.ExitCode == 0;
     }
 
-    private static Process Start(string program, string[] arguments, string? folder, Action<ProcessStartInfo> configure)
+    private static Process Start(string program, string[] arguments, string? folder, bool alone, Action<ProcessStartInfo> configure)
     {
-        var start = new ProcessStartInfo(program) { UseShellExecute = false, WorkingDirectory = folder ?? "" };
-        foreach (var argument in arguments) start.ArgumentList.Add(argument);
+        // A terminal sends Ctrl+C to every program that it started, also when the command itself goes on. Another session is out of its reach.
+        var start = new ProcessStartInfo(alone ? "setsid" : program) { UseShellExecute = false, WorkingDirectory = folder ?? "" };
+        foreach (var argument in alone ? ["--wait", program, .. arguments] : arguments) start.ArgumentList.Add(argument);
         // Compose prefers these over .env.
-        foreach (var name in start.Environment.Keys.Where(name => name.StartsWith("PACKBOAT_", StringComparison.Ordinal) || name.StartsWith("COMPOSE_", StringComparison.Ordinal)).ToArray())
+        foreach (var name in start.Environment.Keys.Where(name => name.StartsWith("PACKBOAT_", StringComparison.Ordinal) && name != Installation.HomeVariable || name.StartsWith("COMPOSE_", StringComparison.Ordinal)).ToArray())
             start.Environment.Remove(name);
         // Someone can have Docker on another server selected, while everything here is about this server.
         foreach (var name in new[] { "DOCKER_CONTEXT", "DOCKER_TLS", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH" }) start.Environment.Remove(name);

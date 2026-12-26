@@ -48,9 +48,9 @@ On Linux the harness starts Chromium through [browser-without-netlink.py](../tes
 
 ## Packboat on one server
 
-The [One server workflow](../.github/workflows/one-server.yml) builds the images and the `packboat` command, installs Packboat with them and uses it as its first owner: signing in with an authenticator app, building an image, adding a person, moving to another name. It runs the hourly backup once through systemd. Then it deletes the installation and restores it from its backup. A container plays the server with the backups, once as S3 storage and once over SFTP. Azure Blob Storage is not in it. The [Release workflow](../.github/workflows/release.yml) runs the same check on exactly what it publishes.
+The [One server workflow](../.github/workflows/one-server.yml) builds the images and the `packboat` command, installs Packboat with them and uses it as its first owner: signing in with an authenticator app, building an image, adding a person, moving to another name. It runs the hourly backup once through systemd. It updates to releases that don't start, which has to be undone, stops an update halfway, and updates to a good release. Then it deletes the installation and restores it from its backup. A container plays the server with the backups, once as S3 storage and once over SFTP. Azure Blob Storage is not in it. The [Release workflow](../.github/workflows/release.yml) runs the same check on exactly what it publishes.
 
-`tests/one-server.mjs` uses ports 80 and 443 and `/opt/packboat`, so run it on a machine that you can throw away. It needs `setfacl`, and removes the default ACL of `/opt`. First run `deploy/one-server/build.sh 0.0.0-dev <folder>`, then set `PACKBOAT_COMMAND` to `<folder>/packboat`.
+`tests/one-server.mjs` uses ports 80 and 443 and `/opt/packboat`, so run it on a machine that you can throw away. It needs `setfacl`, and removes the default ACL of `/opt`. First run `deploy/one-server/build.sh 0.0.1-dev <folder>`, then set `PACKBOAT_COMMAND` to `<folder>/packboat`.
 
 ## Releasing
 

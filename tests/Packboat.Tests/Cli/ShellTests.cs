@@ -19,6 +19,17 @@ public sealed class ShellTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Shell.ReadAsync("sleep", ["30"], ct: stop.Token));
     }
 
+    [Fact]
+    public async Task Ctrl_C_in_the_terminal_only_reaches_programs_that_may_be_stopped()
+    {
+        // A terminal only sends it to programs of its own session.
+        async Task<string> SessionAsync(CancellationToken ct) => (await Shell.ReadAsync("sh", ["-c", "cut -d ' ' -f 6 /proc/$$/stat"], ct: ct)).Trim();
+        var own = (await File.ReadAllTextAsync("/proc/self/stat", TestContext.Current.CancellationToken)).Split(") ")[1].Split(' ')[3];
+        using var stop = new CancellationTokenSource();
+        Assert.Equal(own, await SessionAsync(stop.Token));
+        Assert.NotEqual(own, await SessionAsync(CancellationToken.None));
+    }
+
     private static string Arguments(int process)
     {
         try { return File.ReadAllText($"/proc/{process}/cmdline"); }
