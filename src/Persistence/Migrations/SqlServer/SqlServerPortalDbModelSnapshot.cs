@@ -22,6 +22,32 @@ namespace Persistence.Migrations.SqlServer
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("Nuplane.Portal.Persistence.ApplicationHealth", b =>
+                {
+                    b.Property<string>("Target")
+                        .HasMaxLength(320)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(320)");
+
+                    b.Property<DateTime?>("CheckedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Report")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("StartedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Target");
+
+                    b.HasIndex("OrganizationId");
+
+                    b.ToTable("ApplicationHealth");
+                });
+
             modelBuilder.Entity("Nuplane.Portal.Persistence.ApplicationSettingsVersion", b =>
                 {
                     b.Property<Guid>("OrganizationId")
@@ -1000,6 +1026,15 @@ namespace Persistence.Migrations.SqlServer
                         .IsUnique();
 
                     b.ToTable("Resources");
+                });
+
+            modelBuilder.Entity("Nuplane.Portal.Persistence.ApplicationHealth", b =>
+                {
+                    b.HasOne("Nuplane.Portal.Persistence.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Nuplane.Portal.Persistence.ApplicationSettingsVersion", b =>

@@ -334,9 +334,9 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
                     continue;
                 }
                 var late = pace.Clock.GetUtcNow() > deadline;
-                var problem = await ProblemAsync(service.App, name, ct);
+                var copies = await apps.CopiesAsync(service.App, name, ct);
                 var refusal = refusals.GetValueOrDefault(service.Name);
-                var failed = (string?)revision?["provisioningState"] is "Failed" or "ProvisioningFailed" || running == "Failed" || problem.Restarts >= 3 ||
+                var failed = (string?)revision?["provisioningState"] is "Failed" or "ProvisioningFailed" || running == "Failed" || copies.Any(copy => copy.Restarts >= 3) ||
                     revision is null && refusal is not null;
                 if (!failed && !late)
                 {
@@ -344,8 +344,8 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
                     if (healthy.Remove(service.Name)) await SayAsync(service, AzureServiceState.Starting);
                     continue;
                 }
-                var ready = service.Copies == 1 ? 0 : await ReadyAsync(service.App, name, ct);
-                var reason = problem.Reason ?? (string?)revision?["provisioningError"] ??
+                var ready = service.Copies == 1 ? 0 : copies.Count(copy => copy.Ready);
+                var reason = copies.Select(copy => copy.Problem).FirstOrDefault(text => text is not null) ?? (string?)revision?["provisioningError"] ??
                     (ready > 0 && ready < service.Copies ? $"Only {ready} of {service.Copies} copies started in time." : null) ?? (string?)revision?["runningStateDetails"] ?? refusal ??
                     (service.Readiness is { } path ? $"It did not answer on {path} in time." : "It did not start in time.");
                 await SayAsync(service, AzureServiceState.Failed, reason);
@@ -362,19 +362,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
         (service.Copies == 1 || await ReadyAsync(service.App, name, ct) >= service.Copies);
 
     private async Task<int> ReadyAsync(string app, string revision, CancellationToken ct) =>
-        (await apps.ReplicasAsync(app, revision, ct)).Count(replica => replica["properties"]?["containers"]?.AsArray() is { Count: > 0 } containers &&
-            containers.All(container => (bool?)container?["ready"] == true));
-
-    /// <summary>
-    /// A crashing container shows only in its replicas. Azure keeps the revision in "Processing" meanwhile. The details of a
-    /// container that runs only say when it started.
-    /// </summary>
-    private async Task<(int Restarts, string? Reason)> ProblemAsync(string app, string revision, CancellationToken ct)
-    {
-        var containers = (await apps.ReplicasAsync(app, revision, ct)).SelectMany(replica => replica["properties"]?["containers"]?.AsArray() ?? []).ToArray();
-        return (containers.Max(container => (int?)container?["restartCount"]) ?? 0,
-            containers.Where(container => (string?)container?["runningState"] != "Running").Select(container => (string?)container?["runningStateDetails"]).FirstOrDefault(text => !string.IsNullOrWhiteSpace(text)));
-    }
+        (await apps.CopiesAsync(app, revision, ct)).Count(copy => copy.Ready);
 
     /// <summary>Moves the traffic, providers before their consumers. When that fails halfway, the services that moved go back.</summary>
     private async Task SwitchAsync(AzureRelease release, CancellationToken ct, CancellationToken stop)

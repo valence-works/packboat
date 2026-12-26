@@ -31,33 +31,16 @@ internal static partial class CloudEndpoints
     private sealed record DeployApplication(string Ticket, ApplicationSecret[]? Secrets = null);
     private sealed record ReviewedApplication(AzureApplicationInput Input, AzureSecretSlot[] Secrets, Guid? Last);
 
-    /// <summary>What the operations of one application in one environment add up to.</summary>
-    private sealed record ApplicationState(AzureRelease? Current, AzureRelease? Previous, string? Address, AzureRelease? Known, CloudOperation? Last)
-    {
-        public static ApplicationState From(IEnumerable<CloudOperation> operations)
-        {
-            var rows = operations.OrderBy(row => row.RequestedUtc).ToArray();
-            if (rows.LastOrDefault() is not { } last) return new(null, null, null, null, null);
-            var latest = PortalJson.Decode<AzureApplicationInput>(last.Input);
-            var known = latest.Release ?? latest.Current;
-            if (Array.FindLast(rows, row => row.Status == CloudOperationStatus.Succeeded) is not { } done) return new(null, null, null, known, last);
-            var input = PortalJson.Decode<AzureApplicationInput>(done.Input);
-            return new(input.Release, input.Release is null ? null : input.Current, Progress(done)?.Address, known, last);
-        }
-        public static AzureApplicationProgress? Progress(CloudOperation row) => row.Result is null ? null : PortalJson.Decode<AzureApplicationProgress>(row.Result);
-        public Guid[]? Failed => Last is { Status: CloudOperationStatus.Failed } failed ? PortalJson.Decode<AzureApplicationInput>(failed.Input).FailedWithThis() : null;
-        public bool Busy => Last?.ActiveTarget is not null;
-    }
-
-    private static async Task<IResult> ReadApplicationsAsync(Guid org, PortalDb db, HttpContext http, CloudConnections connections, CancellationToken ct)
+    private static async Task<IResult> ReadApplicationsAsync(Guid org, PortalDb db, HttpContext http, CloudConnections connections, TimeProvider clock, CancellationToken ct)
     {
         var places = await PlacesAsync(org, db, connections, ct);
-        var operations = (await Telling(db, org).ToListAsync(ct)).ToLookup(row => row.Target);
+        var operations = (await AzureApplicationState.Telling(db, org).ToListAsync(ct)).ToLookup(row => row.Target);
+        var checks = await db.ApplicationHealth.AsNoTracking().Where(row => row.OrganizationId == org).ToDictionaryAsync(row => row.Target, ct);
         return Results.Ok(new
         {
             CanManage = BerthEndpoints.CanManage(http),
             Environments = places.Select(place => new { place.Id, place.Name, place.Azure.Domain }),
-            Applications = operations.Select(group => (Input: PortalJson.Decode<AzureApplicationInput>(group.First().Input), State: ApplicationState.From(group)))
+            Applications = operations.Select(group => (Input: PortalJson.Decode<AzureApplicationInput>(group.First().Input), State: AzureApplicationState.From(group)))
                 // A removed application is gone, unless its removal still needs attention.
                 .Where(row => row.State.Current is not null || row.State.Last is { Status: not CloudOperationStatus.Succeeded })
                 .Select(row => new
@@ -65,10 +48,24 @@ internal static partial class CloudEndpoints
                     row.Input.DefinitionId, row.Input.EnvironmentId, row.Input.Name,
                     Environment = places.Find(place => place.Id == row.Input.EnvironmentId)?.Name,
                     Release = (row.State.Current ?? row.State.Known)?.Id, Current = Summary(row.State.Current), Previous = Summary(row.State.Previous), row.State.Address, row.State.Busy,
-                    Operation = Describe(row.State.Last!)
+                    Operation = Describe(row.State.Last!), Health = Health(row.State)
                 }).OrderBy(row => row.Name).ThenBy(row => row.Environment)
         });
 
+        object? Health(AzureApplicationState state)
+        {
+            // A change says itself how far it is.
+            if (state.Current is null || state.Busy) return null;
+            var row = checks.GetValueOrDefault(state.Last!.Target);
+            var (reading, report) = ApplicationHealth.Read(row, state.Current.Id, state.Last.CompletedUtc ?? state.Last.RequestedUtc, clock.GetUtcNow().UtcDateTime);
+            return new
+            {
+                State = reading.ToString(), CheckedUtc = Utc(row?.CheckedUtc),
+                Services = (report?.Services ?? []).Select(service => new { service.Service, State = service.State.ToString(), service.Reason, SinceUtc = Utc(service.SinceUtc) })
+            };
+        }
+        // SQLite forgets that a time is UTC.
+        static DateTime? Utc(DateTime? time) => time is { } known ? DateTime.SpecifyKind(known, DateTimeKind.Utc) : null;
         static object? Summary(AzureRelease? release) => release is null ? null : new
         {
             release.Id, release.Version, Settings = release.SettingsVersion,
@@ -77,10 +74,10 @@ internal static partial class CloudEndpoints
         static object Describe(CloudOperation row)
         {
             var input = PortalJson.Decode<AzureApplicationInput>(row.Input);
-            var progress = ApplicationState.Progress(row);
+            var progress = AzureApplicationState.Progress(row);
             return new
             {
-                row.Id, Action = input.Action.ToString(), input.Release?.Version, row.Actor, row.RequestedUtc, row.CompletedUtc, row.Error,
+                row.Id, Action = input.Action.ToString(), input.Release?.Version, row.Actor, RequestedUtc = Utc(row.RequestedUtc), CompletedUtc = Utc(row.CompletedUtc), row.Error,
                 Status = row.Status switch { CloudOperationStatus.Succeeded => "Succeeded", CloudOperationStatus.Failed => "Failed", _ => "Running" },
                 Services = (progress?.Services ?? []).Select(service => new { service.Service, State = service.State.ToString(), service.Detail }), progress?.Changed
             };
@@ -100,19 +97,10 @@ internal static partial class CloudEndpoints
             connection.ScopeHash == job.ScopeHash ? new Place(row.Id, row.Name, PortalJson.Decode<AzureEnvironment>(result), connection) : null).OfType<Place>()];
     }
 
-    private static async Task<ApplicationState> StateAsync(PortalDb db, Guid org, Guid environment, Guid definition, CancellationToken ct)
+    private static async Task<AzureApplicationState> StateAsync(PortalDb db, Guid org, Guid environment, Guid definition, CancellationToken ct)
     {
         var target = AzureApplication.Target(org, environment, definition);
-        return ApplicationState.From(await Telling(db, org).Where(row => row.Target == target).ToListAsync(ct));
-    }
-
-    /// <summary>The operations that say what an application does now: its last one, and its last success.</summary>
-    private static IQueryable<CloudOperation> Telling(PortalDb db, Guid org)
-    {
-        var all = db.CloudOperations.Where(row => row.OrganizationId == org && row.Kind == CloudOperationKind.Application);
-        return Operations(db, org, CloudOperationKind.Application).Where(row =>
-            !all.Any(later => later.Target == row.Target && later.RequestedUtc > row.RequestedUtc) || row.Status == CloudOperationStatus.Succeeded &&
-            !all.Any(later => later.Target == row.Target && later.Status == CloudOperationStatus.Succeeded && later.RequestedUtc > row.RequestedUtc));
+        return AzureApplicationState.From(await AzureApplicationState.Telling(db, org).Where(row => row.Target == target).ToListAsync(ct));
     }
 
     private static async Task<IResult> ReviewApplicationAsync(Guid org, ApplicationReview request, HttpContext http, PortalDb db, CloudConnections connections,
@@ -181,7 +169,7 @@ internal static partial class CloudEndpoints
             }),
             Stops = state.Current?.Services.Where(old => release.Services.All(service => service.Name != old.Name)).Select(old => old.Name) ?? [],
             // The last attempt found that somebody changed these apps in Azure. Deploying needs an explicit yes to replace that.
-            Changed = state.Last is { Status: CloudOperationStatus.Failed } failed ? ApplicationState.Progress(failed)?.Changed : null
+            Changed = state.Last is { Status: CloudOperationStatus.Failed } failed ? AzureApplicationState.Progress(failed)?.Changed : null
         });
     }
 

@@ -158,12 +158,9 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
             case CloudOperationStatus.DeployQueued when job.Kind == CloudOperationKind.Application:
             {
                 var input = PortalJson.Decode<AzureApplicationInput>(job.Input);
-                var target = $"{job.OrganizationId:N}/{AzureEnvironment.TargetId(input.EnvironmentId)}";
-                var place = await db.CloudOperations.AsNoTracking().Where(row => row.OrganizationId == job.OrganizationId && row.Kind == CloudOperationKind.Environment &&
-                    row.Target == target && row.Status == CloudOperationStatus.Succeeded).OrderByDescending(row => row.RequestedUtc).FirstOrDefaultAsync(ct);
-                if (place?.Result is null || place.ConnectionId != connection.Id || place.ScopeHash != connection.ScopeHash)
+                var place = await AzurePlace.FindAsync(db, connection, input.EnvironmentId, ct) ??
                     throw new CloudOperationException("This environment is no longer available through the approved cloud connection.");
-                job.Result = PortalJson.Encode(await provider.RollOutAsync(connection, PortalJson.Decode<AzureEnvironment>(place.Result), input,
+                job.Result = PortalJson.Encode(await provider.RollOutAsync(connection, place, input,
                     progress => SaveProgressAsync(job, PortalJson.Encode(progress), ct), ct));
                 job.Status = CloudOperationStatus.Succeeded;
                 break;

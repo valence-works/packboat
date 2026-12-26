@@ -32,6 +32,8 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
     public Action<string>? Done { get; set; }
     /// <summary>Throws when an app is read.</summary>
     public Action<string>? Read { get; set; }
+    /// <summary>Throws when a revision or its copies are read.</summary>
+    public Action<string>? Look { get; set; }
     /// <summary>Runs after the traffic of an app moved.</summary>
     public Action<string>? Moved { get; set; }
     /// <summary>Names a change that Azure accepts and then fails to make.</summary>
@@ -140,6 +142,7 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
             if (page + 1 < revisions[name].Count) rows["nextLink"] = $"https://management.azure.com{path}?page={page + 1}";
             return Json(rows);
         }
+        if (request.Method == HttpMethod.Get) Look?.Invoke(path);
         if (!revisions[name].TryGetValue(parts[2], out var active)) return new(HttpStatusCode.NotFound);
         if (parts.Length == 3)
         {
@@ -154,14 +157,15 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
             case "replicas" when active:
                 var container = images[parts[2]].Contains("broken")
                     ? new JsonObject { ["restartCount"] = 3, ["runningState"] = "Waiting", ["runningStateDetails"] = "Exit code 134." }
-                    : new JsonObject { ["restartCount"] = images[parts[2]].Contains("restarted") ? 3 : 0, ["runningState"] = "Running", ["runningStateDetails"] = "Container started at: 12/25/2026 2:39:02 PM.", ["ready"] = true };
+                    : new JsonObject { ["restartCount"] = images[parts[2]].Contains("restarted") ? 3 : 0, ["runningState"] = "Running", ["runningStateDetails"] = "Container started at: 12/25/2026 2:39:02 PM.", ["started"] = true, ["ready"] = !images[parts[2]].Contains("silent") };
                 // Azure calls a revision healthy as soon as one of its copies is.
                 var started = images[parts[2]].Contains("crowded") || images[parts[2]].Contains(seen.Add(parts[2]) ? "slow" : "waning") ? 1 : copies[parts[2]];
                 return Json(new JsonObject { ["value"] = new JsonArray([.. Enumerable.Range(0, copies[parts[2]]).Select(index =>
                 {
                     var one = container.DeepClone();
                     if (index >= started) one["ready"] = false;
-                    return new JsonObject { ["properties"] = new JsonObject { ["containers"] = new JsonArray(one) } };
+                    if (Restarts > 0) one["restartCount"] = Restarts;
+                    return new JsonObject { ["name"] = $"{parts[2]}-{index}", ["properties"] = new JsonObject { ["containers"] = new JsonArray(one) } };
                 })]) });
             default: return Json(new JsonObject { ["value"] = new JsonArray() });
         }
@@ -233,9 +237,14 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
         return Shares.ContainsKey(name) ? Json([]) : new(HttpStatusCode.NotFound);
     }
 
+    /// <summary>How often Azure restarted every copy.</summary>
+    public int Restarts { get; set; }
+
     /// <summary>A revision that ran starts to crash.</summary>
     public void Break(string revision) => images[revision] = "docker.io/library/broken@sha256:0";
+    public void Silence(string revision) => images[revision] = "docker.io/library/silent@sha256:0";
     public void Repair(string revision) => images[revision] = "docker.io/library/ok@sha256:0";
+    public void Forget(string app) => apps.Remove(app);
     public void Stop(string revision) => revisions.Values.Single(app => app.ContainsKey(revision))[revision] = false;
     public bool IsHealthy(string revision) =>
         (string?)Revision(revisions.Single(app => app.Value.ContainsKey(revision)).Key, revision)["properties"]!["healthState"] == "Healthy";

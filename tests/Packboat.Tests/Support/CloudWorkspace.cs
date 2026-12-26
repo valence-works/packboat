@@ -1,0 +1,125 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Nuplane.Portal.Persistence;
+using Nuplane.Portal.Worker;
+
+namespace Packboat.Tests.Support;
+
+/// <summary>A database with one organization, one cloud connection and one finished environment in Azure.</summary>
+internal sealed class CloudWorkspace : IAsyncDisposable
+{
+    private readonly string file = Path.Combine(Path.GetTempPath(), $"packboat-{Guid.NewGuid():N}.db");
+    private readonly Guid connection = Guid.NewGuid();
+    private readonly ServiceProvider services;
+    private static CancellationToken Stop => TestContext.Current.CancellationToken;
+
+    public Guid Organization { get; } = Guid.NewGuid();
+    public Guid Environment { get; } = Guid.NewGuid();
+    public IServiceScopeFactory Scopes => services.GetRequiredService<IServiceScopeFactory>();
+    public CloudConnections Connections => new(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+    {
+        [$"Cloud:Connections:{connection}:OrganizationId"] = Organization.ToString(), [$"Cloud:Connections:{connection}:Name"] = "Azure",
+        [$"Cloud:Connections:{connection}:Provider"] = "azure"
+    }).Build(), [new Definition()]);
+
+    private CloudWorkspace(IInterceptor[] interceptors) =>
+        services = new ServiceCollection().AddDbContext<SqlitePortalDb>(options => options.UseSqlite($"Data Source={file}").AddInterceptors(interceptors))
+            .AddScoped<PortalDb>(provider => provider.GetRequiredService<SqlitePortalDb>()).BuildServiceProvider();
+
+    public static async Task<CloudWorkspace> CreateAsync(params IInterceptor[] interceptors)
+    {
+        var workspace = new CloudWorkspace(interceptors);
+        await workspace.WithAsync(async db =>
+        {
+            await db.Database.EnsureCreatedAsync(Stop);
+            db.Organizations.Add(new Organization { Id = workspace.Organization, Name = "Fixture", Slug = "fixture" });
+            return await db.SaveChangesAsync(Stop);
+        });
+        await workspace.AddEnvironmentAsync("calm-sea.example", DateTime.UtcNow);
+        return workspace;
+    }
+
+    /// <summary>The same environment again, for example after it got a database.</summary>
+    public Task AddEnvironmentAsync(string domain, DateTime requested)
+    {
+        var place = Operation(CloudOperationKind.Environment, CloudOperationStatus.Succeeded, $"{Organization:N}/{AzureEnvironment.TargetId(Environment)}",
+            new EnvironmentProvisionInput("Staging", Environment), requested);
+        place.Result = PortalJson.Encode(new AzureEnvironment("/environments/staging", domain, "/network", "/logs", "https://vault.example", "/identity", Guid.NewGuid()));
+        return SaveAsync(place);
+    }
+
+    /// <summary>An operation on an application in this environment.</summary>
+    public CloudOperation Rollout(CloudOperationStatus status, AzureApplicationInput input, DateTime requested)
+    {
+        var row = Operation(CloudOperationKind.Application, status, AzureApplication.Target(Organization, Environment, input.DefinitionId), input, requested);
+        if (status == CloudOperationStatus.DeployQueued) row.ActiveTarget = row.Target;
+        else row.CompletedUtc = requested;
+        return row;
+    }
+
+    private CloudOperation Operation(CloudOperationKind kind, CloudOperationStatus status, string target, object input, DateTime requested) => new()
+    {
+        Id = Guid.NewGuid(), OrganizationId = Organization, ConnectionId = connection, ScopeHash = Connections.Find(Organization, connection)!.ScopeHash, Kind = kind, Status = status,
+        Target = target, Input = PortalJson.Encode(input), Actor = "owner", RequestedUtc = requested
+    };
+
+    public Task SaveAsync(CloudOperation row) => WithAsync(db =>
+    {
+        db.Add(row);
+        return db.SaveChangesAsync(Stop);
+    });
+
+    public async Task<T> WithAsync<T>(Func<PortalDb, Task<T>> action)
+    {
+        await using var scope = services.CreateAsyncScope();
+        return await action(scope.ServiceProvider.GetRequiredService<PortalDb>());
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await services.DisposeAsync();
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        File.Delete(file);
+    }
+
+    private sealed class Definition : CloudConnectionDefinition
+    {
+        public override string Provider => "azure";
+        public override CloudScope? ReadScope(IConfigurationSection settings) => new AzureCloudScope(Guid.Empty, Guid.Empty, Guid.Empty, Guid.Empty, "packboat-test", "westeurope", null, false, null, null);
+    }
+}
+
+/// <summary>A cloud where a rollout ends at once and a check sees what the test says.</summary>
+internal sealed class FakeCloudProvider : ICloudProvider
+{
+    public int Runs { get; private set; }
+    public int Checks;
+    public Func<AzureRelease, ServiceObservation[]>? Sees { get; set; }
+    public Func<AzureRelease, CancellationToken, Task>? Waits { get; set; }
+    public AzureEnvironment? Place { get; private set; }
+    public string Name => "azure";
+
+    public Task<AzureApplicationProgress> RollOutAsync(CloudConnection connection, AzureEnvironment environment, AzureApplicationInput input,
+        Func<AzureApplicationProgress, Task> report, CancellationToken ct)
+    {
+        Runs++;
+        return Task.FromResult(new AzureApplicationProgress([]));
+    }
+
+    public async Task<ServiceObservation[]> ObserveAsync(CloudConnection connection, AzureEnvironment environment, AzureRelease release, CancellationToken ct)
+    {
+        Place = environment;
+        var wait = Waits;
+        Interlocked.Increment(ref Checks);
+        if (wait is not null) await wait(release, ct);
+        return Sees!(release);
+    }
+
+    public Task<(string Plan, CloudPreview Summary)> PreviewRegistryAsync(CloudConnection connection, RegistryProvisionInput input, CancellationToken ct) => throw new NotSupportedException();
+    public Task<RegistryProvisionResult> ProvisionRegistryAsync(CloudConnection connection, RegistryProvisionInput input, Guid operation, string plan, CancellationToken ct) => throw new NotSupportedException();
+    public Task<(string Plan, CloudPreview Summary)> PreviewEnvironmentAsync(CloudConnection connection, EnvironmentProvisionInput input, CancellationToken ct) => throw new NotSupportedException();
+    public Task<AzureEnvironment> ProvisionEnvironmentAsync(CloudConnection connection, EnvironmentProvisionInput input, Guid operation, string plan, CancellationToken ct) => throw new NotSupportedException();
+    public Task<DeploymentResult> DeployAsync(CloudConnection connection, DeploymentInput input, Guid operation, CancellationToken ct) => throw new NotSupportedException();
+}

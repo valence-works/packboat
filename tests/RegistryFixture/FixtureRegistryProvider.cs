@@ -79,6 +79,13 @@ internal sealed class FixtureRegistryProvider(IConfiguration configuration, Fixt
         return All(AzureServiceState.Serving) with { Address = site is null ? null : $"https://{site.App}.{environment.Domain}/" };
     }
 
+    /// <summary>Everything is ready, unless the file next to the call journal says otherwise about a service.</summary>
+    public async Task<ServiceObservation[]> ObserveAsync(CloudConnection connection, AzureEnvironment environment, AzureRelease release, CancellationToken ct)
+    {
+        var broken = File.Exists(calls + ".health") ? PortalJson.Decode<ServiceObservation[]>(await File.ReadAllTextAsync(calls + ".health", ct)) : [];
+        return [.. release.Services.Select(service => broken.FirstOrDefault(row => row.Service == service.Name) ?? new(service.Name, service.Copies, []))];
+    }
+
     private static string Plan<T>(CloudConnection connection, T input) => PortalJson.Encode(new { connection.Id, connection.ScopeHash, input });
     private Task RecordAsync(string action, string registry, CancellationToken ct) =>
         File.AppendAllTextAsync(calls, $"{action} {registry}\n", ct);

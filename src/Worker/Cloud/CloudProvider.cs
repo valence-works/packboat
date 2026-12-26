@@ -15,6 +15,8 @@ internal interface ICloudProvider
     /// <param name="report">Receives the state of every service while the rollout runs.</param>
     Task<AzureApplicationProgress> RollOutAsync(CloudConnection connection, AzureEnvironment environment, AzureApplicationInput input,
         Func<AzureApplicationProgress, Task> report, CancellationToken ct);
+    /// <summary>Looks at every service of a release that runs. It changes nothing, and it throws when the cloud doesn't answer.</summary>
+    Task<ServiceObservation[]> ObserveAsync(CloudConnection connection, AzureEnvironment environment, AzureRelease release, CancellationToken ct);
 }
 
 internal sealed class CloudOperationException(string message, Exception? cause = null) : Exception(message, cause);

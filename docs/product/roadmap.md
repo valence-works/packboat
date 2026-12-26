@@ -12,7 +12,7 @@ The owner approved this order on 25 December 2026. It replaces the [Connected Ha
 | 2 | **Settings per environment.** Use the same setting and secret names everywhere, with values and secrets that belong to each environment. Describe the application in a file as well as on the canvas. | Works: values, copies and size per environment, their use on Azure, and the [application file](../application-file.md). [Decision 0019](decisions/0019-environment-values.md) | One saved version runs in two environments with different values, and no secret value is stored in the version. |
 | 3 | **Packboat's own backup and restore.** Packboat will hold access to a cloud account and the history of every application. | Built, part of [Packboat on one server](decisions/0023-one-server.md). The proof with a real application follows at the end of that work | A lost Packboat installation is restored from a backup, and it can still manage the applications it deployed. The limits of rolling back data are written down. |
 | 4 | **First real application live on Azure.** An Orchard Core site that the owner hosts. | Done on 25 December 2026. It ran before step 3, so the Packboat that manages the site has no backup yet | Packboat deployed the site and has updated it and rolled it back once. The blog posts and uploaded files are still there. Azure's own address is enough. A custom domain name can follow. |
-| 5 | **Smoke on the canvas.** Show which service is degraded or down, and which version it started after. | Not started, needs a design | A failing service in a running application shows up on the canvas without opening the Azure portal. |
+| 5 | **Smoke on the canvas.** Show which service is degraded or down, and which version it started after. | Being built since 26 December 2026. The lists show the real status of applications in Azure. The canvas follows. [Decision 0024](decisions/0024-application-health.md) | A failing service in a running application shows up on the canvas without opening the Azure portal. |
 
 Each step ships as small pull requests. A later step can be designed while an earlier one is being built.
 
@@ -21,7 +21,7 @@ Each step ships as small pull requests. A later step can be designed while an ea
 - **Packboat on one server.** Being built since 25 December 2026, together with step 3. [Decision 0023](decisions/0023-one-server.md). A simple installation for a team that runs its own Packboat. It is done when someone installs it on one Linux server from one page, signs in with their own account, builds an image, deploys it to an Azure environment, and updates Packboat without losing data. A second server restored from the backup can then deploy a new version of the same application.
 - **A public API and a .NET SDK,** so that another application can do everything the portal can.
 
-Whether these come before or after step 5 is still open.
+Whether the API comes before or after the rest of step 5 is still open.
 
 **The new menu and canvas** are approved and on `main`: the menu, the service icons and canvas, and the Deploy and Operate screens. Both build on [PR 129](https://github.com/valence-works/packboat/pull/129), merged on 25 December, which saves versions without the local runner.
 
