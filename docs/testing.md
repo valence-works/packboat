@@ -54,6 +54,8 @@ The [One server workflow](../.github/workflows/one-server.yml) builds the images
 
 `tests/one-server.mjs` uses ports 80 and 443 and `/opt/packboat`, so run it on a machine that you can throw away. It needs `setfacl`, and removes the default ACL of `/opt`. First run `deploy/one-server/build.sh 0.0.1-dev <folder>`, then set `PACKBOAT_COMMAND` to `<folder>/packboat`.
 
+Some GitHub runners have a program of GitHub itself on port 443, and the installer refuses to share that port. The workflows therefore start the check with [own-network.sh](../tests/own-network.sh), which gives Packboat and Docker a network of their own on the same machine. The installer and its check of the ports are the released ones. That script needs systemd and restarts Docker. You don't need it on a server where both ports are free.
+
 ## Releasing
 
 Start the Release workflow on `main` with a new version, such as `0.1.0`. It publishes the three images on GitHub's registry and a GitHub release with the command. The command installs images of its own version.
