@@ -31,6 +31,9 @@ namespace Persistence.Migrations.Sqlite
                     b.Property<DateTime>("CreatedUtc")
                         .HasColumnType("TEXT");
 
+                    b.PrimitiveCollection<string>("Environments")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("ExpiresUtc")
                         .HasColumnType("TEXT");
 
@@ -47,6 +50,9 @@ namespace Persistence.Migrations.Sqlite
 
                     b.PrimitiveCollection<string>("Permissions")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.PrimitiveCollection<string>("Projects")
                         .HasColumnType("TEXT");
 
                     b.Property<DateTime?>("RevokedUtc")
@@ -1005,6 +1011,31 @@ namespace Persistence.Migrations.Sqlite
                     b.ToTable("ServicePlacements");
                 });
 
+            modelBuilder.Entity("Nuplane.Portal.Persistence.ShortName", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Kind")
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("TargetId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("OrganizationId", "Kind", "TargetId");
+
+                    b.HasIndex("OrganizationId", "Kind", "Name")
+                        .IsUnique();
+
+                    b.ToTable("ShortNames");
+                });
+
             modelBuilder.Entity("Nuplane.Portal.Persistence.StablePromotion", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1356,6 +1387,15 @@ namespace Persistence.Migrations.Sqlite
                     b.HasOne("Nuplane.Portal.Persistence.LogicalService", null)
                         .WithMany()
                         .HasForeignKey("OrganizationId", "ServiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Nuplane.Portal.Persistence.ShortName", b =>
+                {
+                    b.HasOne("Nuplane.Portal.Persistence.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

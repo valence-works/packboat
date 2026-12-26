@@ -1,0 +1,94 @@
+using System.Text.Json.Serialization;
+
+namespace Packboat.Client;
+
+/// <summary>An application and where it is deployed.</summary>
+/// <param name="Name">The short name, such as webshop. It never changes.</param>
+/// <param name="Title">The name as people read it, such as My webshop.</param>
+/// <param name="Version">The newest saved version.</param>
+/// <param name="SavedAt">When that version was saved.</param>
+/// <param name="Deployments">Where it runs, or where a change of it failed.</param>
+public sealed record Application(string Name, string Title, int Version, DateTimeOffset SavedAt, Deployment[] Deployments);
+
+/// <summary>A saved version of an application.</summary>
+/// <param name="Version">The number, counted from 1.</param>
+/// <param name="Title">What the application was called in this version.</param>
+/// <param name="SavedAt">When it was saved.</param>
+public sealed record ApplicationVersion(int Version, string Title, DateTimeOffset SavedAt);
+
+/// <summary>What a saved version contains.</summary>
+/// <param name="Version">The number, counted from 1.</param>
+/// <param name="Title">What the application was called in this version.</param>
+/// <param name="SavedAt">When it was saved.</param>
+/// <param name="File">The application file, in YAML.</param>
+public sealed record ApplicationContent(int Version, string Title, DateTimeOffset SavedAt, string File);
+
+/// <summary>One application in one environment.</summary>
+/// <param name="Environment">The short name of the environment.</param>
+/// <param name="Version">The version that should run now. Empty when nothing runs, such as after a first deployment that failed.</param>
+/// <param name="PreviousVersion">The version that a rollback goes back to, if there is one.</param>
+/// <param name="Address">The public address, if it has one.</param>
+/// <param name="Health">How it runs. Empty when nothing should run, or while a change is going on.</param>
+/// <param name="LastChange">The last deployment, rollback or removal.</param>
+/// <param name="Services">The services that should run now.</param>
+public sealed record Deployment(string Environment, int? Version, int? PreviousVersion, string? Address, Health? Health, DeploymentChange LastChange, DeployedService[] Services);
+
+/// <summary>A service of a deployed application.</summary>
+/// <param name="Name">The name in the application file.</param>
+/// <param name="Image">The exact image, with its digest.</param>
+/// <param name="Copies">How many copies should run.</param>
+/// <param name="Health">How it runs, if a recent check says so.</param>
+/// <param name="Problem">What is wrong with it, if something is.</param>
+public sealed record DeployedService(string Name, string Image, int Copies, Health? Health, string? Problem);
+
+/// <summary>A change of what runs in an environment.</summary>
+/// <param name="Kind">What was asked for.</param>
+/// <param name="Version">The version it brings. Empty for a removal.</param>
+/// <param name="Status">How far it is.</param>
+/// <param name="RequestedBy">Who asked for it.</param>
+/// <param name="RequestedAt">When it was asked for.</param>
+/// <param name="CompletedAt">When it ended, also when it failed.</param>
+/// <param name="Error">Why it failed.</param>
+/// <param name="ChangedOutside">Services that somebody changed in Azure, outside Packboat. The change then stopped before it did anything.</param>
+public sealed record DeploymentChange(ChangeKind Kind, int? Version, ChangeStatus Status, string RequestedBy, DateTimeOffset RequestedAt, DateTimeOffset? CompletedAt,
+    string? Error, string[] ChangedOutside);
+
+/// <summary>What a change does.</summary>
+[JsonConverter(typeof(JsonText<ChangeKind>))]
+public enum ChangeKind
+{
+    /// <summary>Brings a version.</summary>
+    Deploy,
+    /// <summary>Goes back to the version before.</summary>
+    Rollback,
+    /// <summary>Takes the application away.</summary>
+    Remove
+}
+
+/// <summary>How far a change is.</summary>
+[JsonConverter(typeof(JsonText<ChangeStatus>))]
+public enum ChangeStatus
+{
+    /// <summary>It waits or is going on.</summary>
+    Running,
+    /// <summary>It is done.</summary>
+    Succeeded,
+    /// <summary>It stopped before it was done.</summary>
+    Failed
+}
+
+/// <summary>How something runs.</summary>
+[JsonConverter(typeof(JsonText<Health>))]
+public enum Health
+{
+    /// <summary>Everything works.</summary>
+    Ready,
+    /// <summary>It works, but something is wrong.</summary>
+    Degraded,
+    /// <summary>It doesn't work.</summary>
+    Down,
+    /// <summary>It was just changed, and the first check isn't done.</summary>
+    Checking,
+    /// <summary>There is no recent check.</summary>
+    Unknown
+}

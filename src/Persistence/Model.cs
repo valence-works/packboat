@@ -164,6 +164,7 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
     public DbSet<Organization> Organizations => Set<Organization>();
     public DbSet<Membership> Memberships => Set<Membership>();
     public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
+    public DbSet<ShortName> ShortNames => Set<ShortName>();
     public DbSet<EndedSession> EndedSessions => Set<EndedSession>();
     public DbSet<OrganizationInvitation> Invitations => Set<OrganizationInvitation>();
     public DbSet<ImageProject> Projects => Set<ImageProject>();
@@ -200,6 +201,7 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
         MonitoringModel.Configure(model);
         ConnectedSystemModel.Configure(model, Database.IsSqlServer());
         ApiKey.Configure(model);
+        ShortName.Configure(model);
         model.Entity<Organization>(entity =>
         {
             entity.HasKey(x => x.Id);

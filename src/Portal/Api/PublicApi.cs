@@ -46,7 +46,9 @@ internal static class PublicApi
         app.MapOpenApi(Path + "/openapi.json");
         var api = app.MapGroup(Path).WithGroupName(Version).RequireAuthorization(Policy)
             .Refuses(StatusCodes.Status401Unauthorized, StatusCodes.Status403Forbidden);
+        api.AddEndpointFilter(Names.ResolveAsync);
         api.MapKeys();
+        api.MapReading();
     }
 
     /// <summary>The key that sent this request.</summary>

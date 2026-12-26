@@ -12,11 +12,22 @@ public sealed class ApiKey
     public required string Name { get; init; }
     public required byte[] SecretHash { get; init; }
     public required string[] Permissions { get; init; }
+    /// <summary>The only projects that this key reaches. Null means all of them, also new ones.</summary>
+    public Guid[]? Projects { get; init; }
+    /// <summary>The only environments that this key reaches. Null means all of them, also new ones.</summary>
+    public Guid[]? Environments { get; init; }
     public required string CreatedBy { get; init; }
     public DateTime CreatedUtc { get; init; }
     public DateTime ExpiresUtc { get; init; }
     public DateTime? LastUsedUtc { get; set; }
     public DateTime? RevokedUtc { get; set; }
+
+    public bool Reaches(NamedKind kind, Guid target) => (kind switch
+    {
+        NamedKind.Project => Projects,
+        NamedKind.Environment => Environments,
+        _ => null
+    })?.Contains(target) ?? true;
 
     internal static void Configure(ModelBuilder model) => model.Entity<ApiKey>(entity =>
     {

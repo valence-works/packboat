@@ -14,17 +14,22 @@ public sealed record Organization(string Name, string Title);
 /// <param name="Name">The name, unique among the keys that aren't revoked.</param>
 /// <param name="Start">The first characters of the secret, to recognize it by.</param>
 /// <param name="Permissions">What the key may do, such as applications:read.</param>
+/// <param name="Projects">The only projects that the key reaches. Null when it reaches all of them.</param>
+/// <param name="Environments">The only environments that the key reaches. Null when it reaches all of them.</param>
 /// <param name="CreatedBy">Who made the key: another key, or the server itself.</param>
 /// <param name="CreatedAt">When it was made.</param>
 /// <param name="ExpiresAt">From this moment on, the key is refused.</param>
 /// <param name="LastUsedAt">When it was last used, to the minute. Empty when it never was.</param>
-public sealed record Key(string Name, string Start, string[] Permissions, string CreatedBy, DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, DateTimeOffset? LastUsedAt);
+public sealed record Key(string Name, string Start, string[] Permissions, string[]? Projects, string[]? Environments, string CreatedBy,
+    DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, DateTimeOffset? LastUsedAt);
 
 /// <summary>A key to make.</summary>
 /// <param name="Name">Lowercase letters, digits and hyphens, at most 60 characters.</param>
 /// <param name="Permissions">What the key may do. You can only give permissions that you have yourself.</param>
 /// <param name="ExpiresAt">One year from now when empty. A key with access:manage or installation:manage lasts 90 days at most.</param>
-public sealed record NewKey(string Name, string[] Permissions, DateTimeOffset? ExpiresAt = null);
+/// <param name="Projects">The short names of the only projects that the key may reach. Null for all of them.</param>
+/// <param name="Environments">The short names of the only environments that the key may reach, such as demo. Null for all of them.</param>
+public sealed record NewKey(string Name, string[] Permissions, DateTimeOffset? ExpiresAt = null, string[]? Projects = null, string[]? Environments = null);
 
 /// <summary>A key that was just made.</summary>
 /// <param name="Key">The key.</param>

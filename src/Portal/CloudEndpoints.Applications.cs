@@ -34,37 +34,26 @@ internal static partial class CloudEndpoints
     private static async Task<IResult> ReadApplicationsAsync(Guid org, PortalDb db, HttpContext http, CloudConnections connections, TimeProvider clock, CancellationToken ct)
     {
         var places = await PlacesAsync(org, db, connections, ct);
-        var operations = (await AzureApplicationState.Telling(db, org).ToListAsync(ct)).ToLookup(row => row.Target);
-        var checks = await db.ApplicationHealth.AsNoTracking().Where(row => row.OrganizationId == org).ToDictionaryAsync(row => row.Target, ct);
+        var deployed = await DeployedAsync(db, org, clock, ct);
         return Results.Ok(new
         {
             CanManage = http.Can(Permission.ApplicationsDeploy),
             Environments = places.Select(place => new { place.Id, place.Name, place.Azure.Domain }),
-            Applications = operations.Select(group => (Input: PortalJson.Decode<AzureApplicationInput>(group.First().Input), State: AzureApplicationState.From(group)))
-                // A removed application is gone, unless its removal still needs attention.
-                .Where(row => row.State.Current is not null || row.State.Last is { Status: not CloudOperationStatus.Succeeded })
-                .Select(row => new
-                {
-                    row.Input.DefinitionId, row.Input.EnvironmentId, row.Input.Name,
-                    Environment = places.Find(place => place.Id == row.Input.EnvironmentId)?.Name,
-                    Release = (row.State.Current ?? row.State.Known)?.Id, Current = Summary(row.State.Current), Previous = Summary(row.State.Previous), row.State.Address, row.State.Busy,
-                    Operation = Describe(row.State.Last!), Health = Health(row.State)
-                }).OrderBy(row => row.Name).ThenBy(row => row.Environment)
+            Applications = deployed.Select(row => new
+            {
+                row.Input.DefinitionId, row.Input.EnvironmentId, row.Input.Name,
+                Environment = places.Find(place => place.Id == row.Input.EnvironmentId)?.Name,
+                Release = (row.State.Current ?? row.State.Known)?.Id, Current = Summary(row.State.Current), Previous = Summary(row.State.Previous), row.State.Address, row.State.Busy,
+                Operation = Describe(row.State.Last!), Health = Health(row.Check)
+            }).OrderBy(row => row.Name).ThenBy(row => row.Environment)
         });
 
-        object? Health(AzureApplicationState state)
+        static object? Health(DeploymentCheck? check) => check is null ? null : new
         {
-            // A change says itself how far it is.
-            if (state.Current is null || state.Busy) return null;
-            var row = checks.GetValueOrDefault(state.Last!.Target);
-            var (reading, report) = ApplicationHealth.Read(row, state.Current.Id, state.Last.CompletedUtc ?? state.Last.RequestedUtc, clock.GetUtcNow().UtcDateTime);
             // The panel then already says what is wrong, and a missing number would only distract.
-            return new
-            {
-                State = reading.ToString(), CheckedUtc = Utc(row?.CheckedUtc),
-                Services = (report?.Services ?? []).Select(service => new { service.Service, State = service.State.ToString(), service.Reason, Uncounted = service.Uncounted && !service.Failed, CountedUtc = Utc(service.CountedUtc) })
-            };
-        }
+            State = check.State.ToString(), CheckedUtc = Utc(check.CheckedUtc),
+            Services = check.Services.Select(service => new { service.Service, State = service.State.ToString(), service.Reason, Uncounted = service.Uncounted && !service.Failed, CountedUtc = Utc(service.CountedUtc) })
+        };
         static object? Summary(AzureRelease? release) => release is null ? null : new
         {
             release.Id, release.Version, Settings = release.SettingsVersion,
@@ -80,6 +69,29 @@ internal static partial class CloudEndpoints
                 Status = row.Status switch { CloudOperationStatus.Succeeded => "Succeeded", CloudOperationStatus.Failed => "Failed", _ => "Running" },
                 Services = (progress?.Services ?? []).Select(service => new { service.Service, State = service.State.ToString(), service.Detail }), progress?.Changed
             };
+        }
+    }
+
+    /// <param name="Input">What the last change asked for.</param>
+    /// <param name="Check">Null when nothing should run, or while a change is going on. A change says itself how far it is.</param>
+    internal sealed record DeployedApplication(AzureApplicationInput Input, AzureApplicationState State, DeploymentCheck? Check);
+    internal sealed record DeploymentCheck(HealthReading State, DateTime? CheckedUtc, ServiceHealth[] Services);
+
+    /// <summary>Every application in every environment of this organization. One that was removed is gone, unless its removal still needs attention.</summary>
+    internal static async Task<List<DeployedApplication>> DeployedAsync(PortalDb db, Guid org, TimeProvider clock, CancellationToken ct)
+    {
+        var operations = (await AzureApplicationState.Telling(db, org).ToListAsync(ct)).ToLookup(row => row.Target);
+        var checks = await db.ApplicationHealth.AsNoTracking().Where(row => row.OrganizationId == org).ToDictionaryAsync(row => row.Target, ct);
+        return [.. operations.Select(group => (Input: PortalJson.Decode<AzureApplicationInput>(group.First().Input), State: AzureApplicationState.From(group)))
+            .Where(row => row.State.Current is not null || row.State.Last is { Status: not CloudOperationStatus.Succeeded })
+            .Select(row => new DeployedApplication(row.Input, row.State, Check(row.State)))];
+
+        DeploymentCheck? Check(AzureApplicationState state)
+        {
+            if (state.Current is null || state.Busy) return null;
+            var row = checks.GetValueOrDefault(state.Last!.Target);
+            var (reading, report) = ApplicationHealth.Read(row, state.Current.Id, state.Last.CompletedUtc ?? state.Last.RequestedUtc, clock.GetUtcNow().UtcDateTime);
+            return new(reading, row?.CheckedUtc, report?.Services ?? []);
         }
     }
 
@@ -114,10 +126,10 @@ internal static partial class CloudEndpoints
         });
     }
 
-    private sealed record Place(Guid Id, string Name, AzureEnvironment Azure, CloudConnection Connection);
+    internal sealed record Place(Guid Id, string Name, AzureEnvironment Azure, CloudConnection Connection);
 
     /// <summary>Environments that Pulumi finished and whose cloud connection is still the approved one.</summary>
-    private static async Task<List<Place>> PlacesAsync(Guid org, PortalDb db, CloudConnections connections, CancellationToken ct)
+    internal static async Task<List<Place>> PlacesAsync(Guid org, PortalDb db, CloudConnections connections, CancellationToken ct)
     {
         var rows = await db.ServiceEnvironments.AsNoTracking().Where(row => row.OrganizationId == org && row.ExecutionTargetId != null).OrderBy(row => row.NameKey).ToListAsync(ct);
         var created = (await Operations(db, org, CloudOperationKind.Environment).Where(row => row.Status == CloudOperationStatus.Succeeded).ToListAsync(ct))

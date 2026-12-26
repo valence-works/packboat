@@ -14,25 +14,15 @@ using Organization = Nuplane.Portal.Persistence.Organization;
 
 namespace Packboat.Tests.Api;
 
-/// <summary>Programs use the real API in this process with a key.</summary>
-public sealed class KeyTests(PortalHost portal) : IClassFixture<PortalHost>, IAsyncLifetime
+public sealed class KeyTests(PortalHost portal) : ApiTests(portal)
 {
-    // The tests share one portal, because starting it takes seconds. Each has its own organizations.
-    private readonly Organization acme = new() { Id = Guid.NewGuid(), Name = "Acme Ltd", Slug = $"acme-{Guid.NewGuid():N}" };
-    private readonly Organization contoso = new() { Id = Guid.NewGuid(), Name = "Contoso", Slug = $"contoso-{Guid.NewGuid():N}" };
-    private static CancellationToken Stop => TestContext.Current.CancellationToken;
-
-    public async ValueTask InitializeAsync() => await portal.SaveAsync(acme, contoso);
-
-    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-
     [Fact]
     public async Task A_key_shows_who_it_is_and_when_it_was_used()
     {
         var before = DateTimeOffset.UtcNow;
         using var http = await KeyAsync("reader", [Permission.ApplicationsRead]);
         var me = (await http.GetFromJsonAsync<Me>("/api/v1/me", Stop))!;
-        Assert.Equal(new(acme.Slug, acme.Name), me.Organization);
+        Assert.Equal(new(Acme.Slug, Acme.Name), me.Organization);
         Assert.Equal(("reader", "the server", null), (me.Key.Name, me.Key.CreatedBy, me.Key.LastUsedAt));
         Assert.Equal([Permission.ApplicationsRead], me.Key.Permissions);
         Assert.StartsWith(me.Key.Start, http.DefaultRequestHeaders.Authorization!.Parameter);
@@ -46,7 +36,7 @@ public sealed class KeyTests(PortalHost portal) : IClassFixture<PortalHost>, IAs
     public async Task Only_a_hash_of_the_secret_is_stored()
     {
         using var http = await KeyAsync("reader", [Permission.ApplicationsRead]);
-        var row = await InDatabaseAsync(db => db.ApiKeys.AsNoTracking().SingleAsync(row => row.OrganizationId == acme.Id, Stop));
+        var row = await InDatabaseAsync(db => db.ApiKeys.AsNoTracking().SingleAsync(row => row.OrganizationId == Acme.Id, Stop));
         var secret = System.Buffers.Text.Base64Url.DecodeFromChars(http.DefaultRequestHeaders.Authorization!.Parameter!["packboat_".Length..])[16..];
         Assert.Equal(32, secret.Length);
         Assert.Equal(System.Security.Cryptography.SHA256.HashData(secret), row.SecretHash);
@@ -55,16 +45,16 @@ public sealed class KeyTests(PortalHost portal) : IClassFixture<PortalHost>, IAs
     [Fact]
     public async Task Every_address_refuses_a_sender_without_the_right_key()
     {
-        using var nobody = portal.CreateClient();
-        await portal.SaveAsync(new Membership { OrganizationId = acme.Id, Issuer = PortalHost.Issuer, Subject = "owner", Role = MembershipRole.Owner });
-        using var owner = await portal.SignInAsync("owner");
+        using var nobody = Portal.CreateClient();
+        await Portal.SaveAsync(new Membership { OrganizationId = Acme.Id, Issuer = PortalHost.Issuer, Subject = "owner", Role = MembershipRole.Owner });
+        using var owner = await Portal.SignInAsync("owner");
         var seen = 0;
-        foreach (var endpoint in portal.Services.GetServices<EndpointDataSource>().SelectMany(source => source.Endpoints).OfType<RouteEndpoint>())
+        foreach (var endpoint in Portal.Services.GetServices<EndpointDataSource>().SelectMany(source => source.Endpoints).OfType<RouteEndpoint>())
         {
             var route = "/" + endpoint.RoutePattern.RawText!.Trim('/');
             if (!route.StartsWith("/api/v1/") || route == "/api/v1/openapi.json") continue;
             var method = Assert.Single(endpoint.Metadata.GetRequiredMetadata<HttpMethodMetadata>().HttpMethods);
-            var address = route.Replace("{name}", "nobody");
+            var address = System.Text.RegularExpressions.Regex.Replace(route.Replace("{version:int}", "1"), @"\{\w+\}", "nobody");
             var needed = Access.RequiredBy(endpoint);
             Assert.True(needed is not null, $"{method} {route} doesn't say which permission it needs.");
             seen++;
@@ -78,7 +68,7 @@ public sealed class KeyTests(PortalHost portal) : IClassFixture<PortalHost>, IAs
             using var right = await KeyAsync($"right-{seen}", needed);
             Assert.NotEqual(HttpStatusCode.Forbidden, (await SendAsync(right, method, address)).StatusCode);
         }
-        Assert.True(seen >= 4);
+        Assert.True(seen >= 10);
     }
 
     [Fact]
@@ -105,7 +95,7 @@ public sealed class KeyTests(PortalHost portal) : IClassFixture<PortalHost>, IAs
     public async Task A_key_only_sees_and_changes_its_own_organization()
     {
         using var admin = await KeyAsync("admin", [Permission.AccessManage]);
-        using var other = await KeyAsync("pipeline", [Permission.ApplicationsRead], organization: contoso);
+        using var other = await KeyAsync("pipeline", [Permission.ApplicationsRead], organization: Contoso);
         Assert.Equal(["admin"], (await admin.GetFromJsonAsync<Key[]>("/api/v1/keys", Stop))!.Select(key => key.Name));
         await RefusedAsync(await admin.DeleteAsync("/api/v1/keys/pipeline", Stop), HttpStatusCode.NotFound, "unknown-key");
         Assert.Equal(HttpStatusCode.OK, (await other.GetAsync("/api/v1/me", Stop)).StatusCode);
@@ -178,7 +168,7 @@ public sealed class KeyTests(PortalHost portal) : IClassFixture<PortalHost>, IAs
     [Fact]
     public async Task The_description_of_the_API_is_the_recorded_one()
     {
-        using var nobody = portal.CreateClient();
+        using var nobody = Portal.CreateClient();
         var actual = JsonSerializer.Serialize(await nobody.GetFromJsonAsync<JsonElement>("/api/v1/openapi.json", Stop),
             new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) + "\n";
         var recorded = Path.Combine(AppContext.BaseDirectory, "Api", "openapi.json");
@@ -186,38 +176,5 @@ public sealed class KeyTests(PortalHost portal) : IClassFixture<PortalHost>, IAs
         Directory.CreateDirectory(Path.GetDirectoryName(recorded)!);
         await File.WriteAllTextAsync(recorded + ".new", actual, Stop);
         Assert.Fail($"The API changed. Compare tests/Packboat.Tests/Api/openapi.json with {recorded}.new, and replace it if the change is meant.");
-    }
-
-    private async Task<HttpClient> KeyAsync(string name, string[] permissions, DateTime? now = null, Organization? organization = null)
-    {
-        var (created, refusal) = await InDatabaseAsync(db => Keys.CreateAsync(db, (organization ?? acme).Id, new(name, permissions), Permission.All, "the server", now ?? DateTime.UtcNow, Stop));
-        Assert.Null(refusal);
-        return Client(created!.Secret);
-    }
-
-    private HttpClient Client(string secret)
-    {
-        var http = portal.CreateClient(new() { AllowAutoRedirect = false });
-        http.DefaultRequestHeaders.Authorization = new("Bearer", secret);
-        return http;
-    }
-
-    private async Task<T> InDatabaseAsync<T>(Func<PortalDb, Task<T>> work)
-    {
-        await using var scope = portal.Services.CreateAsyncScope();
-        return await work(scope.ServiceProvider.GetRequiredService<PortalDb>());
-    }
-
-    private static Task<HttpResponseMessage> SendAsync(HttpClient http, string method, string address) =>
-        http.SendAsync(new(new(method), address) { Content = method is "GET" or "DELETE" ? null : JsonContent.Create(new { }) }, Stop);
-
-    private static async Task RefusedAsync(HttpResponseMessage answer, HttpStatusCode status, string code)
-    {
-        Assert.Equal(status, answer.StatusCode);
-        Assert.Equal("application/problem+json", answer.Content.Headers.ContentType?.MediaType);
-        Assert.True(answer.Headers.CacheControl?.NoStore);
-        var problem = (await answer.Content.ReadFromJsonAsync<Problem>(Stop))!;
-        Assert.Equal((code, (int)status), (problem.Code, problem.Status));
-        Assert.False(string.IsNullOrWhiteSpace(problem.Detail) || string.IsNullOrWhiteSpace(problem.Title));
     }
 }
