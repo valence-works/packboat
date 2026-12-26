@@ -20,13 +20,13 @@ Environments → Databases now talks about database servers, because Packboat ha
 
 The .NET tests cover the database check. `--design-only` covers the height of the canvas and a refused database, and the composer journeys cover the rest.
 
-## Packboat on one server · step 6 of 6
+## Packboat on one server · step 5 of 6
 
 Packboat now runs in production mode outside Azure. The runner then only plans and builds images, the worker publishes to every registry that Packboat supports, and the programs reach each other by container name inside the server. A new installation can use Packboat instead of Nuplane in registry paths, Azure access rules and Pulumi state. Existing installations keep their names. [Decision 0023](decisions/0023-one-server.md)
 
 The `packboat` command installs it: `install`, `status`, `user add`, `user reset`, `address`, `backup`, `restore`, `azure connect` and `update`. It makes an encrypted backup elsewhere every hour, and Settings warns when that stops. An update that doesn't start is undone by itself. Signing in needs a password and an authenticator app. A login limited to one resource group lets it work in Azure, and an environment gets pull access to the registries there by itself. That part is tested against simulated Azure services, not yet in a real subscription. [Installing](../one-server.md)
 
-A workflow installs Packboat with the real command for every pull request, signs in with an authenticator app, builds an image, adds a person, moves to another name, deletes the installation and restores it from the backup. Not there yet: the connection to Azure, updates.
+A workflow installs Packboat with the real command for every pull request, signs in with an authenticator app, builds an image, adds a person, moves to another name, deletes the installation and restores it from the backup. It also undoes an update that fails and finishes one that was interrupted. Not there yet: the first public release, and the final proof on real servers.
 
 ## Third-party licenses in the published images
 

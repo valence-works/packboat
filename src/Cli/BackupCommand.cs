@@ -99,6 +99,17 @@ internal static class BackupCommand
         if (new Backup(installation).Place is not null) await ScheduleAsync(ct);
     }
 
+    /// <summary>The new release works by then, so a failure here is not a failed update.</summary>
+    public static async Task SetUpAfterUpdateAsync(Installation installation)
+    {
+        try { await SetUpAsync(installation, CancellationToken.None); }
+        catch (Exception error) when (IsProblem(error))
+        {
+            Console.WriteLine($"\nWarning: the new release works, but not everything around it is set up. {error.Message}\nTo repair that, run: sudo packboat update" +
+                (new Backup(installation).Place is null ? "" : "\nAnd then: sudo packboat backup"));
+        }
+    }
+
     private static bool IsProblem(Exception error) => error is CommandException or IOException or UnauthorizedAccessException;
 
     private static async Task ScheduleAsync(CancellationToken ct)

@@ -76,16 +76,20 @@ internal sealed class Update(Installation installation)
     /// </summary>
     public bool Started => installation.Settings["PACKBOAT_VERSION"] != VersionBefore;
 
-    /// <summary>The worker comes last. It can change Azure, and that can't be undone.</summary>
+    /// <summary>
+    /// The worker comes after everything it needs, because it can change Azure and that can't be undone. Caddy comes last. Until then
+    /// nobody can save something that going back would throw away.
+    /// </summary>
     private async Task StartAsync(bool checkAddress, CancellationToken ct)
     {
         var address = PublicAddress.From(installation.Settings);
         await installation.WriteAsync(address, await Machine.DockerGroupAsync(ct), ct);
         await installation.ProtectDataAsync(ct);
-        await compose.StartAsync(ct, [.. Compose.Services.Where(name => name != "worker")]);
-        if (checkAddress && await address.WaitAsync(ct) is { } problem) throw new CommandException($"{address.Url} doesn't work: {problem}");
+        await compose.StartAsync(ct, [.. Compose.Services.Except(["worker", "caddy"])]);
         await File.WriteAllTextAsync(WorkerStarted, "", ct);
+        await compose.StartAsync(ct, "worker");
         await compose.StartAsync(ct);
+        if (checkAddress && await address.WaitAsync(ct) is { } problem) throw new CommandException($"{address.Url} doesn't work: {problem}");
     }
 
     /// <summary>A file that says that the new worker may have changed something in Azure.</summary>
@@ -95,7 +99,7 @@ internal sealed class Update(Installation installation)
     {
         var old = VersionBefore;
         await ForgetAsync();
-        await BackupCommand.SetUpAsync(installation, CancellationToken.None);
+        await BackupCommand.SetUpAfterUpdateAsync(installation);
         // About a gigabyte. The next update downloads its own.
         await Shell.RunAsync("docker", ["image", "rm", .. new[] { "portal", "worker", "runner" }.Select(name => $"{Installation.Images}/packboat-{name}:{old}")], null, null, null, CancellationToken.None);
     }

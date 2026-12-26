@@ -56,13 +56,13 @@ internal static class UpdateCommand
         Console.WriteLine($"\nPackboat {Installation.Version} works.");
     }
 
-    /// <summary>An earlier attempt can have stopped right after it turned everything off. The rest needs the network, and the installed release doesn't.</summary>
+    /// <summary>An earlier attempt can have stopped while it turned everything off, also when only some of it was off. The rest needs the network, and the installed release doesn't.</summary>
     private static async Task StartWhenOffAsync(CancellationToken ct)
     {
         var (only, installation) = await Installation.ChangeAsync(finished: true, ct);
         using var _ = only;
         var compose = new Compose(installation);
-        if ((await compose.StateAsync(ct)).Any(service => service.State == "running")) return;
+        if ((await compose.StateAsync(ct)).All(service => service.State == "running")) return;
         try { await compose.StartAsync(ct); }
         // A newer release can be the solution.
         catch (CommandException error) { Console.WriteLine(error.Message); }

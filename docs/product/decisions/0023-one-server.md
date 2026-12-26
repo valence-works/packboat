@@ -60,7 +60,7 @@ It is built in six pull requests: production mode, the first release, backup and
 - **Every release updates to itself.** The installed command only downloads the newest one, checks its checksum and starts it. So the new release brings its own files, images and steps, and no release has to know a later one.
 - **The way back is a copy on the server.** While everything is off, the command copies the databases of Packboat and Keycloak and Pulumi's record. That is exact and takes seconds. The backup elsewhere is for when the server itself breaks.
 - **The copy says whether an update is finished.** It gets its final name when it is complete, and loses it when the new release works. A command that finds it goes back, or finishes the update when the new release had already started. That one may have run for days, so then only a person decides to go back.
-- **The worker starts last.** It can change Azure, and going back can't undo that.
+- **The worker starts when everything it needs works, and the website opens last.** The worker can change Azure, and going back can't undo that. Nobody can save something in a new release that is still going to be undone.
 - **Nothing updates by itself.** Someone should be there when it happens.
 
 ## Names
