@@ -182,7 +182,7 @@ public sealed class ApplicationHealthServiceTests : IAsyncLifetime
         var busy = await worker.StartDueAsync(Stop);
         await DeployAsync();
         await workspace.WithAsync(db => db.CloudOperations.Where(row => row.Target.EndsWith(definition.ToString())).ExecuteUpdateAsync(set => set.SetProperty(row => row.ConnectionId, Guid.NewGuid()), Stop));
-        Assert.Single(await worker.StartDueAsync(Stop));
+        _ = Assert.Single(await worker.StartDueAsync(Stop));
         answer.SetResult();
         await Task.WhenAll(busy);
     }
