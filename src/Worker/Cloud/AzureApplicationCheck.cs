@@ -25,14 +25,16 @@ internal sealed class AzureApplicationCheck(ContainerApps apps, AzureDatabases d
 
     private async Task<ServiceObservation> ObserveAsync(AzureService service, string revision, CancellationToken ct)
     {
-        if ((await apps.RevisionAsync(service.App, revision, ct))?["properties"] is not { } state) return new(service.Name, 0, [], "It no longer exists in Azure.");
+        if ((await apps.RevisionAsync(service.App, revision, ct))?["properties"] is not { } state) return Gone("It no longer exists in Azure.");
         // Azure lists the copies of a stopped revision for another half minute, and answers its visitors with "not found".
-        if ((bool?)state["active"] != true) return new(service.Name, 0, [], "Somebody stopped it in Azure.");
+        if ((bool?)state["active"] != true) return Gone("Somebody stopped it in Azure.");
         var requests = service.Http ? RequestsAsync(service.App, revision, ct) : Task.FromResult<RequestCount?>(null);
         var copies = await apps.CopiesAsync(service.App, revision, ct);
         var (site, detour) = service.Public ? await SiteAsync(service.App, revision, ct) : (null, null);
         return new(service.Name, copies.Count(copy => copy.Ready), copies.ToDictionary(copy => copy.Name, copy => copy.Restarts),
             copies.Where(copy => !copy.Ready).Select(copy => Reason(service, copy)).FirstOrDefault(), site, detour, await requests, service.Http && await requests is null);
+
+        ServiceObservation Gone(string reason) => new(service.Name, 0, [], reason, Uncounted: service.Http);
     }
 
     /// <summary>The numbers come from another part of Azure. When that doesn't answer, this is null and the rest of the check still counts.</summary>

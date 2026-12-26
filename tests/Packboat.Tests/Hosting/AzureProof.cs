@@ -90,10 +90,18 @@ public sealed class AzureDatabaseServerProof(ITestOutputHelper output) : AzurePr
         }
         finally
         {
-            // Also when somebody stops this test. Azure only starts a server once it has stopped completely.
-            using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(20));
-            while (sent && await StateAsync(limit.Token) != "Stopped") await Task.Delay(5000, limit.Token);
-            if (sent) await ChangeAsync("start", limit.Token);
+            // Also when somebody stops this test. Azure only starts a server once it has stopped completely, and may not answer meanwhile.
+            using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(30));
+            while (sent)
+            {
+                try
+                {
+                    if (await StateAsync(limit.Token) == "Stopped") await ChangeAsync("start", limit.Token);
+                    if (await StateAsync(limit.Token) == "Ready") break;
+                }
+                catch (Exception error) when (!limit.IsCancellationRequested) { output.WriteLine(error.Message); }
+                await Task.Delay(5000, limit.Token);
+            }
         }
         await UntilAsync(problem => problem is null);
 
@@ -101,9 +109,9 @@ public sealed class AzureDatabaseServerProof(ITestOutputHelper output) : AzurePr
 
         async Task ChangeAsync(string action, CancellationToken ct)
         {
-            sent = true;
+            sent |= action == "stop";
             using var response = await azure.SendAsync(HttpMethod.Post, AzureManagement.Url($"{server}/{action}", "2025-08-01"), null, ct);
-            sent = response.IsSuccessStatusCode;
+            if (action == "stop") sent = response.IsSuccessStatusCode;
             await AzureManagement.RequireAsync(response, $"{action} the database server", ct);
             output.WriteLine($"{TimeProvider.System.GetElapsedTime(started).TotalSeconds,5:0}s {action}");
             var change = azure.FinishAsync(response, action, ct);

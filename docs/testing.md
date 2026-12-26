@@ -12,7 +12,7 @@ One test creates an environment in a real subscription, stops the worker halfway
 
 `Packboat.Tests.Hosting.AzureSnapshotProof` takes about a minute. It makes more snapshots of a share in that environment than Packboat keeps, and checks that only the oldest one goes. The share `proof-snapshots` stays for the next run.
 
-`Packboat.Tests.Hosting.AzureDatabaseServerProof` stops the PostgreSQL server of that environment, waits until Packboat notices and starts it again. Every application in the environment loses its database meanwhile.
+`Packboat.Tests.Hosting.AzureDatabaseServerProof` stops the PostgreSQL server of that environment, waits until Packboat notices and starts it again. Every application in the environment loses its database meanwhile. If the test fails, check that the server runs, and start it in the Azure portal if it doesn't.
 
 Another test runs only on request because it reads the published Orchard Core image from Docker Hub: `dotnet test --project tests/Packboat.Tests --explicit only --filter-class Packboat.Tests.Registry.OciRegistryTests`.
 

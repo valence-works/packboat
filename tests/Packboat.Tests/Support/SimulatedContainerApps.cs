@@ -185,6 +185,8 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
     public Dictionary<(string Revision, string Category), int>? Requests { get; set; } = [];
     /// <summary>How long Azure Monitor thinks.</summary>
     public TimeSpan Counting { get; set; }
+    /// <summary>What Azure Monitor says about the measurement itself.</summary>
+    public string MeasureCode { get; set; } = "Success";
     /// <summary>The last question to Azure Monitor.</summary>
     public string? Measured { get; private set; }
 
@@ -192,7 +194,7 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
     {
         Measured = query;
         if (Requests is null) return new(HttpStatusCode.Forbidden);
-        return Json(new JsonObject { ["value"] = new JsonArray(new JsonObject { ["timeseries"] = new JsonArray([.. Requests.Where(row => query.Contains($"revisionName eq '{row.Key.Revision}'")).Select(row => new JsonObject
+        return Json(new JsonObject { ["value"] = new JsonArray(new JsonObject { ["errorCode"] = MeasureCode, ["timeseries"] = new JsonArray([.. Requests.Where(row => MeasureCode == "Success" && query.Contains($"revisionName eq '{row.Key.Revision}'")).Select(row => new JsonObject
         {
             ["metadatavalues"] = new JsonArray(Named("revisionname", row.Key.Revision), Named("statuscodecategory", row.Key.Category)),
             // Azure leaves out the total of a minute without requests.

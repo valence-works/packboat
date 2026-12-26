@@ -55,7 +55,10 @@ internal sealed class ContainerApps(AzureManagement azure, AzureCloudScope scope
         using var response = await azure.SendAsync(HttpMethod.Get, AzureManagement.Url($"{Apps}/{app}/providers/Microsoft.Insights/metrics", "2024-02-01") + query, null, ct);
         await AzureManagement.RequireAsync(response, "read the number of requests", ct);
         var (total, failed) = (0L, 0L);
-        foreach (var series in (await response.Content.ReadFromJsonAsync<JsonObject>(ct))?["value"]?.AsArray().FirstOrDefault()?["timeseries"]?.AsArray().OfType<JsonObject>() ?? [])
+        var metric = (await response.Content.ReadFromJsonAsync<JsonObject>(ct))?["value"]?.AsArray().FirstOrDefault();
+        // A failed measurement also comes with HTTP 200, and without numbers.
+        if ((string?)metric?["errorCode"] is { } error and not "Success") throw new CloudOperationException($"Azure Monitor could not count the requests ({error}).");
+        foreach (var series in metric?["timeseries"]?.AsArray().OfType<JsonObject>() ?? [])
         {
             var count = (long)(series["data"]?.AsArray().Sum(minute => (double?)minute?["total"]) ?? 0);
             var category = series["metadatavalues"]?.AsArray().FirstOrDefault(value => "statusCodeCategory".Equals((string?)value?["name"]?["value"], StringComparison.OrdinalIgnoreCase));

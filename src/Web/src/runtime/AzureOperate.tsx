@@ -92,7 +92,7 @@ export function AzureOperate({ row, root, token, canManage, history, location, n
   const state = isDatabase(tab) ? server : tab ? healths.get(tab) : undefined
   const trouble = state && state.state !== 'Ready' ? troubles.get(state.service) : undefined
   // Packboat can't know that a deployment caused it, but shortly after one, going back is the first thing to try.
-  const suspect = canvas?.release === row.release && canvas.suspect && !!troubled
+  const suspect = canvas?.release === row.release && canvas.suspect && !!troubled && troubled !== server
   const manage = canManage && !busy && !!row.environment
   // The question is about what ran when it was asked. A change by somebody else takes it away.
   const confirm = manage && asked?.release === row.release && asked.operation === operation.id ? asked.action : undefined

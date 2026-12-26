@@ -94,7 +94,8 @@ public sealed class AzureApplicationCheckTests
     public async Task A_service_that_was_stopped_or_deleted_in_Azure_has_no_copies()
     {
         var (api, _) = await CheckAsync(() => azure.Stop(release.Revision(release.Services[0])));
-        Assert.Equal((0, "Somebody stopped it in Azure."), (api.Ready, api.Reason));
+        // Nobody counted its requests. So when it runs again, an earlier count still tells that it failed.
+        Assert.Equal((0, "Somebody stopped it in Azure.", true), (api.Ready, api.Reason, api.Uncounted));
         (api, _) = await CheckAsync(() => azure.Forget(release.Services[0].App));
         Assert.Equal((0, "It no longer exists in Azure."), (api.Ready, api.Reason));
     }
@@ -126,6 +127,9 @@ public sealed class AzureApplicationCheckTests
         azure.Requests = null;
         var (_, web) = await CheckAsync();
         Assert.Equal((2, null, null, true), (web.Ready, web.Site, web.Requests, web.Uncounted));
+        (azure.Requests, azure.MeasureCode) = ([], "Throttled");
+        (_, web) = await CheckAsync();
+        Assert.Equal((null, true), (web.Requests, web.Uncounted));
         azure.Counting = Timeout.InfiniteTimeSpan;
         (_, web) = await CheckAsync();
         Assert.Equal((2, true), (web.Ready, web.Uncounted));
