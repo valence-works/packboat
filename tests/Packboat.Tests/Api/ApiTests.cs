@@ -73,6 +73,13 @@ public abstract class ApiTests(PortalHost portal) : IClassFixture<PortalHost>, I
     protected static Task<HttpResponseMessage> SendAsync(HttpClient http, string method, string address) =>
         http.SendAsync(new(new(method), address) { Content = method is "GET" or "DELETE" ? null : JsonContent.Create(new { }) }, Stop);
 
+    /// <summary>What a registry that doesn't work means for a program: try again later, or change something.</summary>
+    protected static readonly (HttpStatusCode Registry, HttpStatusCode Answer, string Code)[] RegistryTrouble =
+    [
+        (0, HttpStatusCode.ServiceUnavailable, "unreachable"), (HttpStatusCode.BadGateway, HttpStatusCode.ServiceUnavailable, "unreachable"),
+        (HttpStatusCode.TooManyRequests, HttpStatusCode.TooManyRequests, "registry-limit")
+    ];
+
     protected static async Task RefusedAsync(HttpResponseMessage answer, HttpStatusCode status, string code)
     {
         Assert.Equal(status, answer.StatusCode);

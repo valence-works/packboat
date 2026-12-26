@@ -73,13 +73,14 @@ public sealed class DeployingTests(PortalHost portal) : ApiTests(portal)
 
         await SaveAsync(http, Shop.Replace("blue", "red"));
         // The value of the secret is known by now, and the older version can also be chosen.
-        await FinishAsync(await DeployAsync(http, new(Version: 2)));
-        await RefusedAsync(await http.PostAsJsonAsync(Demo + "/rollback", new RollBackApplication(From: 1), Stop), HttpStatusCode.Conflict, "changed");
-        var back = await ChangeAsync(http, "rollback", new RollBackApplication(From: 2));
+        var second = await DeployAsync(http, new(Version: 2));
+        await FinishAsync(second);
+        await RefusedAsync(await http.PostAsJsonAsync(Demo + "/rollback", new RollBackApplication(From: change.Id), Stop), HttpStatusCode.Conflict, "changed");
+        var back = await ChangeAsync(http, "rollback", new RollBackApplication(From: second.Id));
         Assert.Equal((ChangeKind.Rollback, 1), (back.Kind, back.Version));
         await FinishAsync(back);
-        await RefusedAsync(await http.PostAsJsonAsync(Demo + "/rollback", new RollBackApplication(From: 2), Stop), HttpStatusCode.Conflict, "changed");
-        Assert.Equal((1, 2), await http.GetFromJsonAsync<Deployment>(Demo, Stop) is { } runs ? (runs.Version, runs.PreviousVersion) : default);
+        await RefusedAsync(await http.PostAsJsonAsync(Demo + "/rollback", new RollBackApplication(From: second.Id), Stop), HttpStatusCode.Conflict, "changed");
+        Assert.Equal((1, back.Id, 2), await http.GetFromJsonAsync<Deployment>(Demo, Stop) is { } runs ? (runs.Version, runs.BroughtBy, runs.PreviousVersion) : default);
 
         var gone = await ChangeAsync(http, "remove", null);
         Assert.Equal((ChangeKind.Remove, null), (gone.Kind, gone.Version));
@@ -95,8 +96,12 @@ public sealed class DeployingTests(PortalHost portal) : ApiTests(portal)
     {
         using var http = await PipelineAsync();
         await SaveAsync(http, Shop);
-        async Task WrongAsync(string code, Dictionary<string, Dictionary<string, string>>? secrets, HttpStatusCode status = HttpStatusCode.BadRequest) =>
+        async Task WrongAsync(string code, Dictionary<string, Dictionary<string, string>>? secrets, HttpStatusCode status = HttpStatusCode.BadRequest)
+        {
             await RefusedAsync(await http.PostAsJsonAsync(Demo + "/deploy", new DeployApplication(Secrets: secrets), Stop), status, code);
+            // A check also looks at the values that it gets, but it writes none.
+            if (code is "invalid-secret" or "unknown-secret") await RefusedAsync(await http.PostAsJsonAsync(Demo + "/check", new DeployApplication(Secrets: secrets), Stop), status, code);
+        }
         await WrongAsync("missing-secret", null);
         await WrongAsync("missing-secret", new() { ["web"] = null! });
         await WrongAsync("invalid-secret", Key(""));
@@ -158,6 +163,47 @@ public sealed class DeployingTests(PortalHost portal) : ApiTests(portal)
 
         await EnvironmentAsync("Old place", connected: false);
         await RefusedAsync(await SendAsync(http, "POST", Demo.Replace("demo", "old-place") + "/deploy"), HttpStatusCode.Conflict, "not-connected");
+    }
+
+    [Fact]
+    public async Task A_repeated_rollback_is_refused_also_when_both_deployments_have_the_same_version()
+    {
+        using var http = await PipelineAsync();
+        await SaveAsync(http, Shop);
+        await FinishAsync(await DeployAsync(http, new(Secrets: Key("old"))));
+        var second = await DeployAsync(http, new(Secrets: Key("new")));
+        await FinishAsync(second);
+        // A deployment that failed brought nothing, so there is nothing of it to undo.
+        var failed = await DeployAsync(http, new());
+        await FinishAsync(failed, error: "web didn't start.");
+        await RefusedAsync(await http.PostAsJsonAsync(Demo + "/rollback", new RollBackApplication(failed.Id), Stop), HttpStatusCode.Conflict, "changed");
+        Assert.Equal(second.Id, (await http.GetFromJsonAsync<Deployment>(Demo, Stop))!.BroughtBy);
+
+        await FinishAsync(await ChangeAsync(http, "rollback", new RollBackApplication(second.Id)));
+        await RefusedAsync(await http.PostAsJsonAsync(Demo + "/rollback", new RollBackApplication(second.Id), Stop), HttpStatusCode.Conflict, "changed");
+    }
+
+    [Fact]
+    public async Task A_registry_that_does_not_answer_is_not_the_fault_of_the_application()
+    {
+        using var http = await PipelineAsync();
+        await SaveAsync(http, Shop.Replace("acme/web", "acme/busy"));
+        foreach (var (registry, status, code) in RegistryTrouble)
+        {
+            Portal.Images.Trouble["acme/busy"] = registry;
+            foreach (var address in new[] { "check", "deploy" }) await RefusedAsync(await SendAsync(http, "POST", $"{Demo}/{address}"), status, code);
+        }
+    }
+
+    [Theory]
+    [InlineData("deploy", """{ "verison": 1 }""")]
+    [InlineData("rollback", """{ "form": "5b0f1a9e-6a0c-4f0e-9d0a-0b8f6f1c2d3e" }""")]
+    [InlineData("remove", """{ "from": 1 }""")]
+    public async Task A_misspelled_field_is_refused(string address, string body)
+    {
+        using var http = await PipelineAsync();
+        await SaveAsync(http, Shop);
+        await RefusedAsync(await http.PostAsync($"{Demo}/{address}", new StringContent(body, System.Text.Encoding.UTF8, "application/json"), Stop), HttpStatusCode.BadRequest, "invalid-request");
     }
 
     [Fact]

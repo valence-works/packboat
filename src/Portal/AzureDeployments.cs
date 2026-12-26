@@ -122,7 +122,11 @@ internal sealed class AzureDeployments(PortalDb db, CloudConnections connections
             {
                 return Invalid($"{image.Registry} doesn’t give Packboat access to the image of {service.Name}.");
             }
-            catch (Exception error) when (error is InvalidDataException or HttpRequestException)
+            catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound)
+            {
+                return Invalid($"The image of {service.Name} no longer exists.");
+            }
+            catch (InvalidDataException)
             {
                 return Invalid($"Container Apps needs a Linux AMD64 build of {service.Name}, and Packboat could not find one.");
             }
@@ -135,15 +139,21 @@ internal sealed class AzureDeployments(PortalDb db, CloudConnections connections
         return (new(new(input, secrets, state.Last?.Id), state, resolved.Values, open, sites, place.Azure.Domain), null);
     }
 
+    /// <summary>What is wrong with these values. One that is still missing is not, because a check may leave them out.</summary>
+    public static Refusal? Problem(AzureSecretSlot[] slots, ApplicationSecret[] supplied)
+    {
+        if (supplied.FirstOrDefault(secret => secret is not null && slots.All(slot => (slot.Service, slot.Name) != (secret.Service, secret.Name))) is { } unknown)
+            return Refusal.Invalid("unknown-secret", $"This version has no secret {unknown.Name} in {unknown.Service}.");
+        return supplied.Any(secret => secret?.Value is not { Length: > 0 and <= 8192 }) || supplied.DistinctBy(secret => (secret.Service, secret.Name)).Count() != supplied.Length
+            ? Refusal.Invalid("invalid-secret", "Check the secret values. Each needs 1 to 8,192 characters.") : null;
+    }
+
     public async Task<(Guid? Operation, Refusal? Refusal)> DeployAsync(Guid org, Place place, ReviewedApplication review, ApplicationSecret[] supplied, string actor, CancellationToken ct)
     {
         var input = review.Input;
         if ((await StateAsync(org, input.EnvironmentId, input.DefinitionId, ct)).Last?.Id != review.Last)
-            return Refused(Refusal.Conflict("changed", "This application changed after the review. Review again."));
-        if (supplied.FirstOrDefault(secret => secret is not null && review.Secrets.All(slot => (slot.Service, slot.Name) != (secret.Service, secret.Name))) is { } unknown)
-            return Refused(Refusal.Invalid("unknown-secret", $"This version has no secret {unknown.Name} in {unknown.Service}."));
-        if (supplied.Any(secret => secret?.Value is not { Length: > 0 and <= 8192 }) || supplied.DistinctBy(secret => (secret.Service, secret.Name)).Count() != supplied.Length)
-            return Refused(Refusal.Invalid("invalid-secret", "Check the secret values. Each needs 1 to 8,192 characters."));
+            return Refused(Refusal.Conflict("changed", "This application changed in the meantime. Look at it again before you deploy."));
+        if (Problem(review.Secrets, supplied) is { } problem) return Refused(problem);
         if (review.Secrets.FirstOrDefault(slot => !slot.Saved && supplied.All(secret => (secret.Service, secret.Name) != (slot.Service, slot.Name))) is { } empty)
             return Refused(Refusal.Invalid("missing-secret", $"Enter a value for {empty.Service} · {empty.Name}."));
 
@@ -184,13 +194,13 @@ internal sealed class AzureDeployments(PortalDb db, CloudConnections connections
         state.Current ?? (action == AzureApplicationAction.Remove && state.Last is not { Status: CloudOperationStatus.Succeeded } ? state.Known : null);
 
     /// <summary>Goes back to the previous version, or removes the application.</summary>
-    /// <param name="expected">Whether this is the release that the sender wants to leave.</param>
+    /// <param name="expected">Whether <paramref name="state"/> is what the sender wants to leave.</param>
     public async Task<(Guid? Operation, Refusal? Refusal)> ChangeAsync(Guid org, Place place, Guid definition, AzureApplicationAction action, AzureApplicationState state,
-        Func<AzureRelease, bool> expected, bool replace, string actor, CancellationToken ct)
+        bool expected, bool replace, string actor, CancellationToken ct)
     {
         var shown = Shown(state, action)!;
         if (state.Busy) return (null, StillBusy);
-        if (!expected(shown)) return (null, Refusal.Conflict("changed", $"Version {shown.Version.Version} runs now. Look again before you change it."));
+        if (!expected) return (null, Refusal.Conflict("changed", "This application changed in the meantime. Look at it again before you change it."));
         if (action == AzureApplicationAction.Rollback && state.Previous is null) return (null, Refusal.Conflict("no-previous-version", "There is no previous version to go back to."));
         return await QueueAsync(org, place, new(definition, place.Id, shown.Name, action, action == AzureApplicationAction.Rollback ? state.Previous : null, shown, replace, state.Failed), actor, ct);
     }

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Packboat.Client;
 
 /// <summary>The sender of a request, as Packboat sees it.</summary>
@@ -29,6 +31,7 @@ public sealed record Key(string Name, string Start, string[] Permissions, string
 /// <param name="ExpiresAt">One year from now when empty. A key with access:manage or installation:manage lasts 90 days at most.</param>
 /// <param name="Projects">The short names of the only projects that the key may reach. Null for all of them.</param>
 /// <param name="Environments">The short names of the only environments that the key may reach, such as demo. Null for all of them.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record NewKey(string Name, string[] Permissions, DateTimeOffset? ExpiresAt = null, string[]? Projects = null, string[]? Environments = null);
 
 /// <summary>A key that was just made.</summary>

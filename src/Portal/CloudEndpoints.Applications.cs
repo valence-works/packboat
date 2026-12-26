@@ -136,8 +136,8 @@ internal static partial class CloudEndpoints
     {
         if (await deployments.PlaceAsync(org, environment, ct) is not { } place) return Results.NotFound();
         var state = await deployments.StateAsync(org, environment, definition, ct);
-        if (AzureDeployments.Shown(state, action) is null) return Results.NotFound();
-        return Queued(await deployments.ChangeAsync(org, place, definition, action, state, release => release.Id == expected.Release, expected.Replace, Actor(http), ct));
+        if (AzureDeployments.Shown(state, action) is not { } shown) return Results.NotFound();
+        return Queued(await deployments.ChangeAsync(org, place, definition, action, state, shown.Id == expected.Release, expected.Replace, Actor(http), ct));
     }
 
     private static ITimeLimitedDataProtector ApplicationTickets(Guid org, HttpContext http, IDataProtectionProvider protection) =>

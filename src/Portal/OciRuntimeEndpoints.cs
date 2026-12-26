@@ -19,24 +19,31 @@ internal static partial class OciRuntimeEndpoints
     private sealed record ReviewedLaunch(BerthLaunch Launch, ContainerVariable[]? Variables);
     private sealed record Confirm(Guid Id, string Name, int? ContainerPort, string? AppPath, OciArtifact? Review);
 
+    /// <summary>Says what went wrong at a registry or in the cloud, instead of answering that Packboat itself is broken.</summary>
+    internal static async ValueTask<object?> ExplainTroubleAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next, Func<Refusal, IResult> answer)
+    {
+        try { return await next(context); }
+        catch (Exception error) when (Trouble(error, context.HttpContext.RequestAborted) is { } refusal) { return answer(refusal); }
+    }
+
+    private static Refusal? Trouble(Exception error, CancellationToken stopped) => error switch
+    {
+        InvalidDataException => Refusal.Conflict("unexpected-answer", error.Message),
+        HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests } => new(StatusCodes.Status429TooManyRequests, "registry-limit", "The registry pull limit was reached. Wait before trying again."),
+        HttpRequestException { StatusCode: HttpStatusCode.NotFound } => new(StatusCodes.Status404NotFound, "unknown-image", "The referenced image or configuration is unavailable."),
+        HttpRequestException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden } => Refusal.Conflict("registry-denied", "The registry did not authorize this repository pull."),
+        OperationCanceledException when stopped.IsCancellationRequested => null,
+        HttpRequestException or CryptographicException or Azure.Identity.AuthenticationFailedException or OperationCanceledException =>
+            new(StatusCodes.Status503ServiceUnavailable, "unreachable", "The registry or deployment target could not be reached with the configured access."),
+        JsonException or KeyNotFoundException or FormatException or InvalidOperationException =>
+            Refusal.Conflict("unexpected-answer", "The registry returned unsupported image metadata or unavailable credentials."),
+        _ => null
+    };
+
     public static void MapOciRuntime(this RouteGroupBuilder api)
     {
-        var group = api.MapOrganization("/runtime").RequirePermission(Permission.ApplicationsRead).AddEndpointFilter(async (context, next) =>
-        {
-            var http = context.HttpContext;
-            try { return await next(context); }
-            catch (InvalidDataException ex) { return Results.Conflict(new { error = ex.Message }); }
-            catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.TooManyRequests)
-            { return Results.Json(new { error = "The registry pull limit was reached. Wait before trying again." }, statusCode: 429); }
-            catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound) { return Results.NotFound(new { error = "The referenced image or configuration is unavailable." }); }
-            catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-            { return Results.Conflict(new { error = "The registry did not authorize this repository pull." }); }
-            catch (Exception ex) when (ex is HttpRequestException or CryptographicException or Azure.Identity.AuthenticationFailedException ||
-                ex is OperationCanceledException && !http.RequestAborted.IsCancellationRequested)
-            { return Results.Json(new { error = "The registry or deployment target could not be reached with the configured access." }, statusCode: 503); }
-            catch (Exception ex) when (ex is JsonException or KeyNotFoundException or FormatException or InvalidOperationException)
-            { return Results.Conflict(new { error = "The registry returned unsupported image metadata or unavailable credentials." }); }
-        });
+        var group = api.MapOrganization("/runtime").RequirePermission(Permission.ApplicationsRead).AddEndpointFilter((context, next) =>
+            ExplainTroubleAsync(context, next, refusal => refusal.AsError()));
         group.MapGet("/sources", async (Guid org, HttpContext http, LocalBerthClient runner, PortalDb db, IConfiguration config, CancellationToken ct) =>
         {
             // Someone who can't change applications only sees the registries of their own projects, under Settings.

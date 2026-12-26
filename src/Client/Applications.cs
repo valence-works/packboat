@@ -26,12 +26,13 @@ public sealed record ApplicationContent(int Version, string Title, DateTimeOffse
 /// <summary>One application in one environment.</summary>
 /// <param name="Environment">The short name of the environment.</param>
 /// <param name="Version">The version that should run now. Empty when nothing runs, such as after a first deployment that failed.</param>
-/// <param name="PreviousVersion">The version that a rollback goes back to, if there is one.</param>
+/// <param name="BroughtBy">The change that brought what should run now. A rollback can name it, so that it never undoes something else.</param>
+/// <param name="PreviousVersion">The version that a rollback goes back to, if there is one. It is the same version when that was deployed twice, such as with another secret.</param>
 /// <param name="Address">The public address, if it has one.</param>
 /// <param name="Health">How it runs. Empty when nothing should run, or while a change is going on.</param>
 /// <param name="LastChange">The last deployment, rollback or removal.</param>
 /// <param name="Services">The services that should run now.</param>
-public sealed record Deployment(string Environment, int? Version, int? PreviousVersion, string? Address, Health? Health, DeploymentChange LastChange, DeployedService[] Services);
+public sealed record Deployment(string Environment, int? Version, Guid? BroughtBy, int? PreviousVersion, string? Address, Health? Health, DeploymentChange LastChange, DeployedService[] Services);
 
 /// <summary>A service of a deployed application.</summary>
 /// <param name="Name">The name in the application file.</param>
@@ -127,8 +128,9 @@ public enum Health
 
 /// <summary>An application to save. That makes it, or adds a version. When nothing changed, nothing is saved.</summary>
 /// <param name="File">The application file, in YAML or in JSON.</param>
-/// <param name="Name">The short name. Without one it comes from the name in the file, such as my-shop for My Shop.</param>
+/// <param name="Name">The short name. Without one, Packboat looks for the application with the same title. If there is none, a new one gets its short name from the title, such as my-shop for My Shop.</param>
 /// <param name="BasedOn">The version that you edited. Packboat then refuses when somebody saved a newer one. 0 means that the application must not exist yet.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SaveApplication(string File, string? Name = null, int? BasedOn = null);
 
 /// <summary>What saving did.</summary>
@@ -146,6 +148,7 @@ public sealed record EnvironmentSettings(int Version, string File);
 /// <summary>What an environment should fill in from now on. It takes effect with the next deployment.</summary>
 /// <param name="File">The complete file of the environment, in YAML or in JSON. What it leaves out uses the default.</param>
 /// <param name="BasedOn">The version that you edited. Packboat then refuses when somebody saved a newer one.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SaveEnvironmentSettings(string File, int? BasedOn = null);
 
 /// <summary>What saving settings did.</summary>
@@ -159,16 +162,19 @@ public sealed record SavedSettings(int Version, bool Changed);
 /// <param name="Private">Gives no service a public address.</param>
 /// <param name="Secrets">Values by service and then by name. They go to the Key Vault of the environment, and nothing shows them again. A secret that already has a value there can be left out.</param>
 /// <param name="Replace">Overwrites what somebody changed in Azure, outside Packboat.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record DeployApplication(int? Version = null, string? PublicService = null, bool Private = false,
     Dictionary<string, Dictionary<string, string>>? Secrets = null, bool Replace = false);
 
-/// <summary>Goes back to the version before.</summary>
-/// <param name="From">The version that you want to leave. Packboat then refuses when another one runs, so sending it twice is safe. Without it, a second rollback goes forward again.</param>
+/// <summary>Goes back to the deployment before, with the version, values and secrets that it had.</summary>
+/// <param name="From">The change that you want to undo, such as the Id that a deployment gave. Packboat then refuses when something else runs, so sending it twice is safe. Without it, a second rollback goes forward again.</param>
 /// <param name="Replace">Overwrites what somebody changed in Azure, outside Packboat.</param>
-public sealed record RollBackApplication(int? From = null, bool Replace = false);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record RollBackApplication(Guid? From = null, bool Replace = false);
 
 /// <summary>Takes an application away from an environment. Its saved versions stay, and so do its database and its kept folders.</summary>
 /// <param name="Replace">Goes on when somebody changed the application in Azure, outside Packboat.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record RemoveApplication(bool Replace = false);
 
 /// <summary>What a deployment would do.</summary>

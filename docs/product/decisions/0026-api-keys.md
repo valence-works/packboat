@@ -27,9 +27,11 @@
 ## Applications
 
 - **The portal and the API share the code that saves, reviews and deploys.** They only differ in the form of the answer. The API reviews and deploys in one request, because a script has nobody to ask in between. `/check` is that review on its own.
-- **Saving the same application again does nothing.** The comparison is on what the file means, with the exact image that each tag refers to now. So a tag that got another image does make a new version.
-- **Two titles with the same short form never become one application by accident.** Packboat refuses the second, unless the request names the short name itself.
+- **Saving the same application again does nothing.** The comparison is on what the file means, with the exact image that each tag refers to now. Order means nothing. So a tag that got another image does make a new version.
+- **A file without a short name goes to the application with the same title.** Packboat refuses when there are two, or when only the short form is the same. So a new title in the portal can't make a pipeline fill a second application.
 - **The environment is part of the address of a deployment.** The limit of a key therefore holds for it without a check of its own.
 - **A long change answers at once with something to follow**, instead of keeping the connection open. A rollout can take longer than a proxy allows.
 - **A deployment is not skipped when the same version already runs.** Values of the environment or a secret can be new, and starting again can be the point.
+- **A rollback names the change that it undoes, not a version.** The same version can be deployed twice, with another secret for example, and then a number says nothing.
+- **A field that Packboat doesn't know is refused in requests.** A misspelled `version` would otherwise deploy the newest one. In answers, a client has to skip what it doesn't know, because those grow.
 - **The history says that a key did it.** People and keys choose their own names, and they could be the same.

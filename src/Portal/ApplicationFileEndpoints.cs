@@ -45,13 +45,13 @@ internal static partial class OciRuntimeEndpoints
 
     private static async Task<IResult> ReadFileAsync(Guid org, ReadFile input, LocalBerthClient runner, PortalDb db, IConfiguration config, OciRegistry registries, CancellationToken ct)
     {
-        var (definition, error) = await ReadDefinitionAsync(org, input.Text, input.Parent, runner, db, config, registries, ct);
-        return definition is null ? Results.BadRequest(new { error }) : Results.Ok(new { definition, text = ApplicationFile.Write(definition) });
+        var (definition, refusal) = await ReadDefinitionAsync(org, input.Text, input.Parent, runner, db, config, registries, ct);
+        return definition is null ? Results.BadRequest(new { error = refusal!.Message }) : Results.Ok(new { definition, text = ApplicationFile.Write(definition) });
     }
 
     /// <summary>Reads an application file, and looks up the images that it names by a tag.</summary>
     /// <param name="parent">The version that was edited, if any.</param>
-    internal static async Task<(ApplicationDefinition? Definition, string? Error)> ReadDefinitionAsync(Guid org, string? text, DefinitionReference? parent, LocalBerthClient runner,
+    internal static async Task<(ApplicationDefinition? Definition, Refusal? Refusal)> ReadDefinitionAsync(Guid org, string? text, DefinitionReference? parent, LocalBerthClient runner,
         PortalDb db, IConfiguration config, OciRegistry registries, CancellationToken ct)
     {
         try
@@ -59,7 +59,7 @@ internal static partial class OciRuntimeEndpoints
             var (definition, lines) = ApplicationFile.Read(text);
             // Anything that is wrong without a registry should not cost a call to one.
             if ((definition with { Services = [.. definition.Services.Select(service => service.Image.Digest.Length > 0 ? service : service with { Image = service.Image with { Digest = AnyDigest } })] })
-                .Validate() is { } mistake) return (null, mistake);
+                .Validate() is { } mistake) return (null, new ApplicationFileException(mistake).Refusal);
             // Somebody who merges a newer version into this file may copy an image from it.
             WorkloadSpec[] known = parent is not null ? [.. (await LoadDefinition(org, parent.Id, parent.Version, db, ct))?.Definition.Services ?? [],
                 .. (await LatestDefinition(org, parent.Id, db, ct))?.Definition.Services ?? []] : [];
@@ -75,9 +75,9 @@ internal static partial class OciRuntimeEndpoints
                 services.Add(service with { Image = image });
             }
             definition = definition with { Services = [.. services] };
-            return definition.Validate() is { } error ? (null, error) : (definition, null);
+            return definition.Validate() is { } error ? (null, new ApplicationFileException(error).Refusal) : (definition, null);
         }
-        catch (ApplicationFileException problem) { return (null, problem.Message); }
+        catch (ApplicationFileException problem) { return (null, problem.Refusal); }
     }
 
     private static async Task<ImageIdentity> PinAsync(Guid org, WorkloadSpec service, IReadOnlyCollection<OciSource> sources, OciRegistry registries, long line, CancellationToken ct)
@@ -96,7 +96,8 @@ internal static partial class OciRuntimeEndpoints
                 HttpStatusCode.TooManyRequests => $"{image.Registry} doesn’t allow more requests now. Wait before you try again.",
                 HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => $"{image.Registry} doesn’t give Packboat access to {name}.",
                 _ => $"Packboat can’t reach {image.Registry} now. Try again."
-            }, line);
+            }, line)
+            { Code = Trouble(problem, ct)!.Code, Status = Trouble(problem, ct)!.Status };
         }
         catch (HttpRequestException) { found = null; }
         if (found is null) throw new ApplicationFileException($"{name} has no {(service.Tag is null ? "image with this digest" : "tag " + service.Tag)}.", line);

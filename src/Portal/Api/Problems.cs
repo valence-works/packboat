@@ -11,6 +11,11 @@ internal static class Problems
     public static T Refuses<T>(this T addresses, params int[] statuses) where T : IEndpointConventionBuilder => addresses.WithMetadata(
         [.. statuses.Select(status => new ProducesResponseTypeMetadata(status, typeof(Problem), [ContentType]))]);
 
+    /// <summary>For addresses that ask a registry or Azure something.</summary>
+    public static T ExplainsTrouble<T>(this T addresses) where T : IEndpointConventionBuilder =>
+        addresses.AddEndpointFilter((context, next) => OciRuntimeEndpoints.ExplainTroubleAsync(context, next, refusal => refusal.AsResult()))
+            .Refuses(StatusCodes.Status429TooManyRequests, StatusCodes.Status503ServiceUnavailable);
+
     /// <summary>Gives every answer without content the form of the others, such as for an address that doesn't exist or a body that can't be read.</summary>
     public static void UseProblems(this IApplicationBuilder api)
     {
@@ -21,7 +26,7 @@ internal static class Problems
 
     private static Refusal Describe(int status) => status switch
     {
-        StatusCodes.Status400BadRequest => new(status, "invalid-request", "The request isn't valid. Check that the body is JSON and that no required field is missing."),
+        StatusCodes.Status400BadRequest => new(status, "invalid-request", "The request isn't valid. Check that the body is JSON, that no required field is missing, and that every field name is spelled right."),
         StatusCodes.Status404NotFound => new(status, "unknown-address", "The API has no such address."),
         StatusCodes.Status405MethodNotAllowed => new(status, "wrong-method", "This address doesn't support that HTTP method."),
         StatusCodes.Status413PayloadTooLarge => new(status, "too-large", "The request is too large."),

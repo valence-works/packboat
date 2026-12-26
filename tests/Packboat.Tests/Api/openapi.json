@@ -423,6 +423,26 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         }
       }
@@ -1090,6 +1110,26 @@
               }
             }
           },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "200": {
             "description": "OK",
             "content": {
@@ -1194,6 +1234,26 @@
               }
             }
           },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "202": {
             "description": "Accepted",
             "content": {
@@ -1212,7 +1272,7 @@
         "tags": [
           "Deployments"
         ],
-        "summary": "Goes back to the version before",
+        "summary": "Goes back to the deployment before",
         "parameters": [
           {
             "name": "application",
@@ -1290,6 +1350,26 @@
           },
           "409": {
             "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1394,6 +1474,26 @@
           },
           "409": {
             "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1579,6 +1679,7 @@
             "default": false
           }
         },
+        "additionalProperties": false,
         "description": "A version to bring to an environment. Checking it takes the same."
       },
       "DeployedService": {
@@ -1629,6 +1730,7 @@
         "required": [
           "environment",
           "version",
+          "broughtBy",
           "previousVersion",
           "address",
           "health",
@@ -1649,12 +1751,20 @@
             "description": "The version that should run now. Empty when nothing runs, such as after a first deployment that failed.",
             "format": "int32"
           },
+          "broughtBy": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The change that brought what should run now. A rollback can name it, so that it never undoes something else.",
+            "format": "uuid"
+          },
           "previousVersion": {
             "type": [
               "null",
               "integer"
             ],
-            "description": "The version that a rollback goes back to, if there is one.",
+            "description": "The version that a rollback goes back to, if there is one. It is the same version when that was deployed twice, such as with another secret.",
             "format": "int32"
           },
           "address": {
@@ -1982,6 +2092,7 @@
             "description": "The short names of the only environments that the key may reach, such as demo. Null for all of them."
           }
         },
+        "additionalProperties": false,
         "description": "A key to make."
       },
       "Organization": {
@@ -2191,6 +2302,7 @@
             "default": false
           }
         },
+        "additionalProperties": false,
         "description": "Takes an application away from an environment. Its saved versions stay, and so do its database and its kept folders."
       },
       "RollBackApplication": {
@@ -2199,10 +2311,10 @@
           "from": {
             "type": [
               "null",
-              "integer"
+              "string"
             ],
-            "description": "The version that you want to leave. Packboat then refuses when another one runs, so sending it twice is safe. Without it, a second rollback goes forward again.",
-            "format": "int32"
+            "description": "The change that you want to undo, such as the Id that a deployment gave. Packboat then refuses when something else runs, so sending it twice is safe. Without it, a second rollback goes forward again.",
+            "format": "uuid"
           },
           "replace": {
             "type": "boolean",
@@ -2210,7 +2322,8 @@
             "default": false
           }
         },
-        "description": "Goes back to the version before."
+        "additionalProperties": false,
+        "description": "Goes back to the deployment before, with the version, values and secrets that it had."
       },
       "SaveApplication": {
         "required": [
@@ -2227,7 +2340,7 @@
               "null",
               "string"
             ],
-            "description": "The short name. Without one it comes from the name in the file, such as my-shop for My Shop."
+            "description": "The short name. Without one, Packboat looks for the application with the same title. If there is none, a new one gets its short name from the title, such as my-shop for My Shop."
           },
           "basedOn": {
             "type": [
@@ -2238,6 +2351,7 @@
             "format": "int32"
           }
         },
+        "additionalProperties": false,
         "description": "An application to save. That makes it, or adds a version. When nothing changed, nothing is saved."
       },
       "SavedApplication": {
@@ -2307,6 +2421,7 @@
             "format": "int32"
           }
         },
+        "additionalProperties": false,
         "description": "What an environment should fill in from now on. It takes effect with the next deployment."
       },
       "ServiceProgress": {

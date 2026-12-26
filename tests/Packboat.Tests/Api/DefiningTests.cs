@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.EntityFrameworkCore;
 using Nuplane.Portal.Persistence;
 using Packboat.Client;
 using Packboat.Tests.Support;
@@ -49,8 +50,11 @@ public sealed class DefiningTests(PortalHost portal) : ApiTests(portal)
         await SaveAsync(http, Shop);
         Assert.False((await SaveAsync(http, """
             { "packboat": 1, "name": "My shop", "services": { "web": { "image": "acme/web:1", "port": 80, "path": "/",
-              "settings": { "Color": "blue", "Region": null }, "secrets": ["ApiKey"] } } }
+              "settings": { "Color": "blue", "Region": null }, "secrets": ["ApiKey"], "folder": null, "connections": null } }, "needs": null }
             """)).Changed);
+        // Some tools on Windows start a file with a mark that nobody sees.
+        Assert.False((await SaveAsync(http, "\uFEFF" + Shop)).Changed);
+        await RefusedAsync(await PostAsync(http, new("""{ "packboat": 1, "name": "My shop", "services": { "web": null } }""")), HttpStatusCode.BadRequest, "invalid-file");
     }
 
     [Fact]
@@ -79,12 +83,68 @@ public sealed class DefiningTests(PortalHost portal) : ApiTests(portal)
     }
 
     [Fact]
+    public async Task A_file_without_a_name_goes_to_the_application_with_that_title()
+    {
+        using var http = await EditorAsync();
+        await SaveAsync(http, Shop);
+        // Somebody gave it another title, for example in the portal.
+        await SaveAsync(http, Shop.Replace("My shop", "Webshop"), "my-shop");
+        Assert.Equal(new("my-shop", "Webshop", 3, true), await SaveAsync(http, Shop.Replace("My shop", "Webshop").Replace("blue", "red")));
+        await RefusedAsync(await PostAsync(http, new(Shop)), HttpStatusCode.Conflict, "name-taken");
+
+        await SaveAsync(http, Shop.Replace("My shop", "Webshop"), "webshop-nl");
+        await RefusedAsync(await PostAsync(http, new(Shop.Replace("My shop", "Webshop"))), HttpStatusCode.Conflict, "name-needed");
+        Assert.Equal(2, (await SaveAsync(http, Shop.Replace("My shop", "Webshop").Replace("blue", "red"), "webshop-nl")).Version);
+    }
+
+    [Fact]
+    public async Task Another_order_is_the_same_application()
+    {
+        using var http = await EditorAsync();
+        var shop = Shop + "\n  jobs:\n    image: acme/jobs:1\n    settings: { One: 1, Two: 2 }";
+        await SaveAsync(http, shop);
+        Assert.False((await SaveAsync(http, shop.Replace("{ One: 1, Two: 2 }", "{ Two: 2, One: 1 }"))).Changed);
+        // The canvas can save a secret before the other settings, and a file always writes it after them.
+        var row = await InDatabaseAsync(db => db.ApplicationVersions.AsNoTracking().SingleAsync(row => row.OrganizationId == Acme.Id, Stop));
+        var definition = PortalJson.Decode<ApplicationDefinition>(row.Document);
+        await Portal.SaveAsync(new Nuplane.Portal.Persistence.ApplicationVersion
+        {
+            OrganizationId = Acme.Id, DefinitionId = row.DefinitionId, Version = 2, Name = row.Name, CreatedUtc = DateTime.UtcNow,
+            Document = PortalJson.Encode(definition with { Services = [.. definition.Services.Reverse().Select(service => service with { Settings = [.. service.Settings.Reverse()] })] })
+        });
+        var file = (await http.GetFromJsonAsync<ApplicationContent>("/api/v1/applications/my-shop/versions/2", Stop))!.File;
+        Assert.Equal(new("my-shop", "My shop", 2, false), await SaveAsync(http, file));
+    }
+
+    [Fact]
+    public async Task A_registry_that_does_not_answer_is_not_a_mistake_in_the_file()
+    {
+        using var http = await EditorAsync();
+        foreach (var (registry, status, code) in RegistryTrouble)
+        {
+            Portal.Images.Trouble["acme/broken"] = registry;
+            await RefusedAsync(await PostAsync(http, new(Shop.Replace("acme/web", "acme/broken"))), status, code);
+        }
+    }
+
+    [Fact]
+    public async Task A_request_that_says_something_impossible_is_refused()
+    {
+        await EnvironmentAsync("Demo");
+        using var http = await EditorAsync();
+        await RefusedAsync(await PostAsync(http, new(Shop, BasedOn: -1)), HttpStatusCode.BadRequest, "invalid-version");
+        await RefusedAsync(await http.PostAsJsonAsync("/api/v1/applications", new { file = Shop, basedon = 0, based = 1 }, Stop), HttpStatusCode.BadRequest, "invalid-request");
+        await SaveAsync(http, Shop);
+        await RefusedAsync(await http.PutAsJsonAsync("/api/v1/applications/my-shop/environments/demo/settings", new SaveEnvironmentSettings("", -1), Stop), HttpStatusCode.BadRequest, "invalid-version");
+    }
+
+    [Fact]
     public async Task Scripts_at_the_same_moment_make_one_application()
     {
         using var http = await EditorAsync();
-        var saved = await Task.WhenAll(Enumerable.Range(0, 3).Select(number => SaveAsync(http, Shop.Replace("blue", "color" + number))));
+        var saved = await Task.WhenAll(Enumerable.Range(0, 6).Select(number => SaveAsync(http, Shop.Replace("blue", "color" + number))));
         Assert.All(saved, row => Assert.Equal("my-shop", row.Name));
-        Assert.Equal([1, 2, 3], saved.Select(row => row.Version).Order());
+        Assert.Equal([1, 2, 3, 4, 5, 6], saved.Select(row => row.Version).Order());
         Assert.Single((await http.GetFromJsonAsync<Application[]>("/api/v1/applications", Stop))!);
     }
 

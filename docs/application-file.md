@@ -1,6 +1,6 @@
 # The application file
 
-Packboat can show an application as YAML. Open a saved version or **Compose application** and choose **Code**. The canvas and the file show the same design, so you can switch between them and save from either one.
+Packboat can show an application as YAML. Open a saved version or **Compose application** and choose **Code**. The canvas and the file show the same design, so you can switch between them and save from either one. Programs can send the same file to [the API](public-api.md), also as JSON. There, `null` is the same as leaving something out.
 
 ```yaml
 packboat: 1
