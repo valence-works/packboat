@@ -89,8 +89,15 @@ internal sealed class Restic(string folder, BackupPlace place, string recoveryKe
     private async Task<CommandException> UnreachableAsync(string error, CancellationToken ct) => new($"Can't use {place.Address}: {Last(error)}" +
         (place.IsSftp ? $"\nThis server signs in with its own key. Add this line to ~/.ssh/authorized_keys of that user, check that the folder exists, and try again:\n{await File.ReadAllTextAsync(Path.Combine(Ssh, "id_ed25519.pub"), ct)}" : ""));
 
-    /// <summary>What it said last. While restic keeps trying, it repeats the same problem many times.</summary>
-    private static string Last(string error) => error.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? "it doesn't answer.";
+    /// <summary>What it said last. While restic keeps trying, it repeats the same problem many times. When SSH can't connect, only SSH itself says why.</summary>
+    internal static string Last(string error)
+    {
+        const string ssh = "subprocess ssh: ";
+        var lines = error.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var last = lines.LastOrDefault() ?? "it doesn't answer.";
+        return last.Contains("unable to start the sftp session", StringComparison.Ordinal) && lines.LastOrDefault(line => line.StartsWith(ssh, StringComparison.Ordinal)) is { } reason
+            ? reason[ssh.Length..] : last;
+    }
 
     private async Task<(int ExitCode, string Output, string Error)> RunAsync(string[] arguments, TimeSpan? limit, CancellationToken ct, params string[] container)
     {

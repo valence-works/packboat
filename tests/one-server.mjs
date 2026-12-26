@@ -268,6 +268,8 @@ try {
   const publicKey = /^ssh-ed25519 .+$/m.exec(refused(...sftp))[0]
   await writeFile(join(storage, 'authorized_keys'), publicKey + '\n')
   serve(servers[1], 'sftp', '/', '--addr', '127.0.0.1:9312', '--user', 'packboat', '--authorized-keys', '/storage/authorized_keys')
+  // It makes its own keys before it listens.
+  run('bash', ['-c', 'for _ in {1..100}; do (exec 3<>/dev/tcp/127.0.0.1/9312) 2>/dev/null && exit; sleep 0.1; done; exit 1'])
   assert.match(packboat(...sftp), /RECOVERY SHEET/)
   assert.match(packboat('status'), /last backup +\d{4}-.+ at sftp:/)
 } finally {

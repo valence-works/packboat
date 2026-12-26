@@ -54,4 +54,14 @@ public sealed class BackupTests
         Assert.Contains("bbbb2222  2026-12-25 10:00", Assert.Throws<CommandException>(() => RestoreCommand.Choose(backups, "cccc")).Message, StringComparison.Ordinal);
         Assert.Throws<CommandException>(() => RestoreCommand.Choose([], null));
     }
+
+    [Fact]
+    public void Says_why_the_backup_server_cannot_be_reached()
+    {
+        const string end = "Fatal: unable to open repository at sftp://a@b//c: unable to start the sftp session, error: unexpected EOF\n";
+        Assert.Equal("Connection refused", Restic.Last("subprocess ssh: Connection refused\n" + end));
+        Assert.Equal("a@b: Permission denied (publickey).", Restic.Last("subprocess ssh: Warning: Permanently added 'b'\nsubprocess ssh: a@b: Permission denied (publickey).\n" + end));
+        Assert.Equal(end.Trim(), Restic.Last(end));
+        Assert.Equal("Fatal: wrong", Restic.Last("Load failed, retrying\nFatal: wrong\n"));
+    }
 }
