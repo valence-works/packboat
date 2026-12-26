@@ -137,6 +137,13 @@ public sealed class AzureTests : IDisposable
             new("untagged", "Microsoft.App/containerApps", null)], new(["e1", "e3"], ["e1"], ["e1/a1"], ["known"])));
     }
 
+    [Fact]
+    public void Nobody_is_told_to_delete_what_another_Packboat_manages()
+    {
+        Assert.DoesNotContain("delete", AzureCommand.AboutUnknown(restored: false));
+        Assert.Contains("delete", AzureCommand.AboutUnknown(restored: true));
+    }
+
     private AzureConnections Connections() => new(new Packboat.Cli.Installation(folder));
 
     private const string Contributor = """{"actions":["*"],"notActions":["Microsoft.Authorization/*/Delete","Microsoft.Authorization/*/Write"]}""";

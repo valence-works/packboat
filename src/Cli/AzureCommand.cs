@@ -13,7 +13,7 @@ internal static class AzureCommand
     {
         // The questions come before the lock, because making a login can take a while and a backup shouldn't wait for that.
         var connections = new AzureConnections(Installation.Require());
-        if (given is null && !Console.IsInputRedirected) Console.WriteLine(Instructions(PublicAddress.From(Installation.Require().Settings).Name, connections.All));
+        if (given is null) Console.WriteLine(Instructions(PublicAddress.From(Installation.Require().Settings).Name, connections.All));
         var login = Questions.Ask(given, "--login", "Login:", AzureLogin.Parse);
         connections.Existing(login);
         var secret = Questions.Secret(SecretVariable, "Secret:");
@@ -52,7 +52,7 @@ internal static class AzureCommand
                 az ad app credential list --id {login.Client} --output table
                 az ad app credential delete --id {login.Client} --key-id <keyId of the old one>
                 """);
-        await ReportUnknownAsync(installation, ct);
+        await ReportUnknownAsync(installation, ct, restored: false);
     }
 
     /// <summary>Someone who just made the login would otherwise see an error that solves itself.</summary>
@@ -88,7 +88,7 @@ internal static class AzureCommand
     }
 
     /// <summary>After a restore, Azure can have what was made after the backup. Packboat doesn't manage that any more, and nobody else would tell.</summary>
-    public static async Task ReportUnknownAsync(Installation installation, CancellationToken ct)
+    public static async Task ReportUnknownAsync(Installation installation, CancellationToken ct, bool restored = true)
     {
         var connections = new AzureConnections(installation).All;
         if (connections.Length == 0) return;
@@ -103,7 +103,7 @@ internal static class AzureCommand
                 if (Unknown(await account.ListAsync(ct), known) is not { Length: > 0 } unknown) continue;
                 Console.WriteLine($"\nThe resource group {connection.Login.Group} in Azure has more than this Packboat knows about:");
                 foreach (var line in unknown) Console.WriteLine($"  {line}");
-                Console.WriteLine("Packboat doesn't manage these. They keep running and costing money. They were made after the backup that was restored, or by another Packboat. Look at them in the Azure portal, and delete there what you don't need. Everything of one environment has the same tag packboat-environment.");
+                Console.WriteLine(AboutUnknown(restored));
             }
             catch (AzureException error)
             {
@@ -111,6 +111,10 @@ internal static class AzureCommand
             }
         }
     }
+
+    internal static string AboutUnknown(bool restored) => "Packboat doesn't manage these and leaves them alone. " + (restored
+        ? "They were made after the backup that was restored, or another Packboat manages them. The first kind keeps running and costing money, so delete it in the Azure portal when you don't need it. Everything of one environment has the same tag packboat-environment."
+        : "Most likely another Packboat does.");
 
     internal static string[] Unknown(IEnumerable<AzureResource> resources, KnownInAzure known) => [.. resources.Select(resource =>
     {

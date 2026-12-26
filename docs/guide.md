@@ -111,7 +111,7 @@ Open **Container registries → Deploy from Docker Hub** to create a one-service
 
 For a first run, choose **Use MongoDB example**, set the root password under **Environment variables** and keep the other defaults. After deployment, connect to the displayed TCP address with username `admin`, your password and authentication database `admin`. Docker assigns the host port. Use the same volume name to retain data across replacements. An initialized database keeps its original credentials. See the [local pilot and limits](reviews/docker-hub/README.md).
 
-Public pulls are enabled by default on a local development registry setup without explicit source grants. To override this, set `Oci:PublicDockerHub` on both Portal and Runner. Existing operator allowlists continue to apply by default. This source is independent of publishing destinations.
+Public pulls are enabled by default on a local development registry setup without explicit source grants. To override this, set `Oci:PublicDockerHub` on both Portal and Runner. Existing operator allowlists continue to apply by default. This source is independent of publishing destinations. An application that runs in Azure can also use the registries under **Settings**, without a grant.
 
 Each **Service name** creates an independent deployment on the workspace Docker network. Named services share network access. Select **Connect to** to pass a running service’s DNS name in a host environment variable. Use the container’s internal port. No host port is needed for a database used only by other containers. Leave the service name blank for the original standalone deployment. Project deployments and templates keep their existing controls.
 

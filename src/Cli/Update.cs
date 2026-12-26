@@ -211,7 +211,7 @@ internal sealed class Update(Installation installation)
         Directory.CreateDirectory(Folder, OnlyRoot);
         var next = new Installation(Path.Combine(Folder, "next"), Settings.Parse(installation.Settings.ToString()));
         await next.WriteAsync(address, await Machine.DockerGroupAsync(ct), ct);
-        try { if (!await Shell.ShowAsync("docker", ["compose", "pull", "--policy", "missing"], next.Folder, ct)) throw new CommandException("The images of the new release couldn't be downloaded. Nothing was changed."); }
+        try { if (!await Shell.ShowAsync("docker", ["compose", "pull", .. Shell.Quiet("--quiet"), "--policy", "missing"], next.Folder, ct)) throw new CommandException("The images of the new release couldn't be downloaded. Nothing was changed."); }
         finally { Directory.Delete(next.Folder, recursive: true); }
     }
 }

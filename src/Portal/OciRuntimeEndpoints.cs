@@ -279,11 +279,25 @@ internal static partial class OciRuntimeEndpoints
         provider.CreateProtector("packboat.external-oci.review.v3", org.ToString("N"), http.User.FindFirstValue(PortalFeature.IssuerClaim)!,
             http.User.FindFirstValue("sub")!).ToTimeLimitedDataProtector();
 
-    // Deploying through the local runner needs a runner. Designing and saving use GrantedSourcesAsync.
+    /// <summary>What a runner may start. It has no database, so it only knows the sources in its own settings.</summary>
     internal static Task<OciSource[]> SourcesAsync(Guid org, LocalBerthClient runner, PortalDb db, IConfiguration config, CancellationToken ct) =>
-        runner.Enabled ? GrantedSourcesAsync(org, db, config, ct) : Task.FromResult(Array.Empty<OciSource>());
+        runner.Enabled ? ConfiguredSourcesAsync(org, db, config, ct) : Task.FromResult(Array.Empty<OciSource>());
 
+    /// <summary>What people can put in an application: the sources in the settings, and the registries that an owner added to the workspace.</summary>
     internal static async Task<OciSource[]> GrantedSourcesAsync(Guid org, PortalDb db, IConfiguration config, CancellationToken ct)
+    {
+        var configured = await ConfiguredSourcesAsync(org, db, config, ct);
+        // An operator who names a registry in the settings decides which part of it is open.
+        var named = config.GetSection("Oci:Sources").GetChildren().Select(source => Guid.TryParse(source["RegistryId"], out var id) ? id : Guid.Empty).ToHashSet();
+        var registries = await db.Resources.AsNoTracking().Where(resource => resource.OrganizationId == org && resource.Kind == ResourceKind.Registry)
+            .OrderBy(resource => resource.Name).ToListAsync(ct);
+        return [.. configured, .. registries.Where(registry => WorkspaceAddresses.IsRegistry(registry.Address) && !named.Contains(registry.Id))
+            .Select(registry => new OciSource(registry.Id.ToString("N"), registry.Name, registry.Address,
+                // Packboat's own access to a registry that it made ends at this folder.
+                registry.CloudConnectionId is null ? "" : InstallationNamespace.Of(config), registry.Id))];
+    }
+
+    private static async Task<OciSource[]> ConfiguredSourcesAsync(Guid org, PortalDb db, IConfiguration config, CancellationToken ct)
     {
         var grants = OciSources.For(org, config["Workspace:DevelopmentRegistry"], config).ToArray();
         if (grants.All(s => s.RegistryId is null)) return grants;
