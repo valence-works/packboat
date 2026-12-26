@@ -35,9 +35,10 @@ internal sealed record AzureApplicationPast(DateTime? LiveUtc, bool Deployed, bo
         }
         var troubles = current is null ? [] : periods.Where(period => period.Release == current.Release!.Id && period.UntilUtc is null && period.State != HealthState.Ready).Select(period =>
         {
-            var looked = periods.Where(earlier => earlier.Service == period.Service && earlier.Release == period.Release && earlier.UntilUtc <= period.SinceUtc).Max(earlier => earlier.UntilUtc) ?? live;
+            // The same release can have run before, when this is a rollback.
+            var looked = periods.Where(earlier => earlier.Service == period.Service && earlier.Release == period.Release && earlier.UntilUtc <= period.SinceUtc).Select(earlier => earlier.UntilUtc!.Value).Append(live).Max();
             var last = old.Where(earlier => earlier.Service == period.Service).MaxBy(earlier => earlier.SinceUtc);
-            return new Trouble(period.Service, period.SinceUtc, period.SinceUtc - looked > ApplicationHealth.Fresh, last is { State: not HealthState.Ready } && live - (last.UntilUtc ?? now) < Shortly);
+            return new Trouble(period.Service, period.SinceUtc, period.SinceUtc - looked > ApplicationHealth.Fresh, last is { State: not HealthState.Ready } && last.State >= period.State && live - (last.UntilUtc ?? now) < Shortly);
         }).ToArray();
         var deployed = current?.Action == AzureApplicationAction.Deploy;
         var watched = periods.Count == 0 ? (DateTime?)null : periods.Min(period => period.SinceUtc);
@@ -61,5 +62,5 @@ internal sealed record AzureApplicationPast(DateTime? LiveUtc, bool Deployed, bo
 /// <param name="SinceUtc">When it started, or when a check first saw it.</param>
 internal sealed record EarlierRun(int Version, DateTime SinceUtc);
 /// <param name="Found">Nobody looked just before <paramref name="SinceUtc"/>, so it can have begun earlier.</param>
-/// <param name="Already">The release before it had trouble with this service too, until the end.</param>
+/// <param name="Already">The release before it had trouble with this service until the end, and it was no milder.</param>
 internal sealed record Trouble(string Service, DateTime SinceUtc, bool Found, bool Already);

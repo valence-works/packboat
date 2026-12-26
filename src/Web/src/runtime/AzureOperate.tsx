@@ -61,11 +61,10 @@ export function AzureOperate({ row, root, token, canManage, history, location, n
   const steps = new Map(busy || !current ? operation.services.map(service => [service.service, service.state]) : [])
   const copies = new Map(current?.services.map(service => [service.name, service.copies]))
   const troubles = new Map(canvas?.troubles.map(trouble => [trouble.service, trouble]))
-  const since = (service: string) => troubles.has(service) ? short(between(troubles.get(service)!.sinceUtc)) : 'now'
   function meta(service: string) {
     const known = healths.get(service)
     if (!known) return steps.get(service) ?? health?.state ?? 'Not running'
-    return known.state + ' · ' + (known.state === 'Ready' ? copiesText(copies.get(service) ?? 1) : since(service))
+    return known.state + (known.state === 'Ready' ? ' · ' + copiesText(copies.get(service) ?? 1) : '')
   }
   const nodes: Node[] = canvas ? [...canvas.services.map(service => {
     const known = healths.get(service.name)
@@ -87,7 +86,8 @@ export function AzureOperate({ row, root, token, canManage, history, location, n
   const manage = canManage && !busy && !!row.environment
   // The question is about what ran when it was asked. A change by somebody else takes it away.
   const confirm = manage && asked?.release === row.release && asked.operation === operation.id ? asked.action : undefined
-  const ask = (action: Change) => setAsked({ action, release: row.release, operation: operation.id })
+  const ask = (action: Change) => { setError(''); setAsked({ action, release: row.release, operation: operation.id }) }
+  useEffect(() => setError(''), [row.release, operation.id])
   const problems = canvas?.problems ?? []
   const recent = problems.filter(problem => between(problem.untilUtc ?? problem.sinceUtc) < 7 * day || !problem.untilUtc)
 
@@ -136,9 +136,9 @@ export function AzureOperate({ row, root, token, canManage, history, location, n
       {troubled && <ChangeState row={row}/>}
       {!!canvas?.watchedUtc && <section className="pa-history" aria-label="Problems">
         <h3>Last 7 days</h3>
-        {recent.length ? <Problems rows={recent} now={healths}/> : <p>No problems seen{between(canvas.watchedUtc) < 7 * day && ` since the first check, ${time(canvas.watchedUtc)}`}.</p>}
+        {recent.length ? <Problems rows={recent}/> : <p>No problems seen{between(canvas.watchedUtc) < 7 * day && ` since the first check, ${time(canvas.watchedUtc)}`}.</p>}
         {canvas.missedMinutes > 0 && <small>Packboat didn’t check for {duration(canvas.missedMinutes * minute)} of this time.</small>}
-        {problems.length > recent.length && <details><summary>Earlier</summary><Problems rows={problems.filter(problem => !recent.includes(problem))} now={healths}/></details>}
+        {problems.length > recent.length && <details><summary>Earlier</summary><Problems rows={problems.filter(problem => !recent.includes(problem))}/></details>}
       </section>}
       {canManage && !!history.length && <section className="pa-history" aria-label="Versions">
         <h3>Versions</h3>
@@ -153,17 +153,16 @@ export function AzureOperate({ row, root, token, canManage, history, location, n
   </article>
 }
 
-const short = (ms: number) => ms < minute ? 'now' : ms < hour ? Math.floor(ms / minute) + ' min' : ms < 2 * day ? Math.floor(ms / hour) + ' h' : Math.floor(ms / day) + ' days'
-
 function Links({ edges, name }: { edges: Edge[]; name: string }) {
   const users = [...new Set(edges.filter(edge => edge.provider === name).map(edge => edge.consumer))]
   const uses = [...new Set(edges.filter(edge => edge.consumer === name).map(edge => edge.provider))]
   return <>{!!users.length && <p>Used by {names(users)}.</p>}{!!uses.length && <p>Uses {names(uses)}.</p>}</>
 }
 
-function Problems({ rows, now }: { rows: Problem[]; now: Map<string, { state: string }> }) {
+function Problems({ rows }: { rows: Problem[] }) {
+  // The time belongs to the whole problem. It wasn't down all that time.
   return <ul>{rows.map(row => <li key={row.service + row.sinceUtc}><strong>{row.service}</strong>{' '}
-    <small>{row.untilUtc ? `${row.state} for ${duration(between(row.sinceUtc, row.untilUtc))}, ${time(row.sinceUtc)}` : `${now.get(row.service)?.state ?? row.state} since ${time(row.sinceUtc)}`}, v{row.version}{row.reason && ` · ${row.reason}`}</small></li>)}</ul>
+    <small>{row.state === 'Down' ? 'Problems' : 'Degraded'} {row.untilUtc ? `for ${duration(between(row.sinceUtc, row.untilUtc))}, ${time(row.sinceUtc)}` : `since ${time(row.sinceUtc)}`}{row.state === 'Down' && ', down at worst'}, v{row.version}{row.reason && ` · ${row.reason}`}</small></li>)}</ul>
 }
 
 /** Since when a service has trouble, and what Packboat saw around the last deployment. It never says that one caused the other. */
@@ -172,6 +171,6 @@ function story(row: Application, { liveUtc, deployed, before }: Canvas, { sinceU
   const late = liveUtc ? between(liveUtc, sinceUtc) : 0
   const after = liveUtc && deployed ? `, ${late < 2 * minute ? 'right' : duration(late)} after ${again ? 'the last deployment' : `v${row.current?.version.version} went live`}` : ''
   const name = earlier(row).replace(/^the/, 'The')
-  return `${found ? 'Found at' : 'Since'} ${time(sinceUtc)}${after}.` + (already && row.previous ? ` ${name} had problems with it too.`
-    : before && liveUtc && row.previous && between(before.sinceUtc, liveUtc) > 5 * minute ? ` Packboat saw no problem with ${earlier(row)} in the ${duration(between(before.sinceUtc, liveUtc))} before.` : '')
+  return `Trouble ${found ? 'found at' : 'since'} ${time(sinceUtc)}${after}.` + (already && row.previous ? ` ${name} had problems with it too.`
+    : before && liveUtc && row.previous && between(before.sinceUtc, liveUtc) > 5 * minute ? ` Packboat saw no problem${again ? '' : ' with ' + earlier(row)} in the ${duration(between(before.sinceUtc, liveUtc))} before that.` : '')
 }

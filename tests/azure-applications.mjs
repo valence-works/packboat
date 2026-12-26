@@ -124,8 +124,8 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   // The panel opens on the service with the problem.
   await card('Production').getByText('Exit code 1.', { exact: true }).waitFor()
   await card('Production').getByText('Used by web.', { exact: true }).waitFor()
-  await card('Production').getByText(/^Since .+, right after v1 went live\.$/).waitFor()
-  await card('Production').getByRole('region', { name: 'Problems' }).getByText(/^Down since .+, v1 · Exit code 1\.$/).waitFor()
+  await card('Production').getByText(/^Trouble since .+, right after v1 went live\.$/).waitFor()
+  await card('Production').getByRole('region', { name: 'Problems' }).getByText(/^Problems since .+, down at worst, v1 · Exit code 1\.$/).waitFor()
   await screen('down')
   await open('')
   await page.getByRole('link', { name: /Shop on Production · Azure · v1\s*Down/ }).waitFor()
@@ -142,7 +142,7 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   await page.getByRole('link', { name: /Shop on Production/ }).click()
   await state('Ready')
   assert.equal(await page.locator('[data-signal]').count(), 0)
-  await card('Production').getByRole('region', { name: 'Problems' }).getByText(/^Down for less than a minute, .+, v1 · Exit code 1\.$/).waitFor()
+  await card('Production').getByRole('region', { name: 'Problems' }).getByText(/^Problems for less than a minute, .+, down at worst, v1 · Exit code 1\.$/).waitFor()
   // An answer from before Packboat was unreachable never stays green.
   await page.route('**/runtime/azure-applications', route => route.fulfill({ status: 503, json: { error: 'Unavailable' } }))
   await state('Unknown')

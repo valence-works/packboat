@@ -272,7 +272,7 @@ export default function Applications({ organization, route, token, navigate, web
           : operated ? <AzureOperate key={operated.environmentId + operated.definitionId} row={operated} root={root} token={token} canManage={sources.canManage} history={history}
               location={location} navigate={navigate} refresh={() => setRefresh(x => x+1)}/>
           : place ? <EmptyState title="Not running in this environment" icon="target" action={history[0] && <WorkspaceLink className="primary" route={location(deployRoute(history[0]))} navigate={navigate}>Deploy</WorkspaceLink>}>
-            It still runs in the other places above.</EmptyState>
+            See the other places above.</EmptyState>
           : <EmptyState title="Application unavailable">Check the destination or return to the deployment list.</EmptyState>}
       </>}
   </section>

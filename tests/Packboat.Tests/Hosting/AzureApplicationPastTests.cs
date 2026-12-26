@@ -29,6 +29,9 @@ public sealed class AzureApplicationPastTests
     {
         var already = From(Twice, [Period(Old, HealthState.Ready, 73, 3), Period(Old, HealthState.Down, 3, 1.1), Period(Current, HealthState.Down, 1, null)]);
         Assert.Equal((false, true, null), (already.Suspect, already.Troubles[0].Already, already.Before));
+        // It only smoked before, and now it burns.
+        var worse = From(Twice, [Period(Old, HealthState.Ready, 73, 1.1), Period(Old, HealthState.Degraded, 1.1, 1), Period(Current, HealthState.Down, 1, null)]);
+        Assert.Equal((true, false), (worse.Suspect, worse.Troubles[0].Already));
         var later = From([Deploy(Current, Old, hours: 5), Deploy(Old, null, hours: 73)], [Period(Old, HealthState.Ready, 73, 5), Period(Current, HealthState.Ready, 5, 3), Period(Current, HealthState.Down, 3, null)]);
         Assert.Equal((false, 1), (later.Suspect, later.Troubles.Length));
     }
@@ -59,6 +62,9 @@ public sealed class AzureApplicationPastTests
         var back = From([Change(AzureApplicationAction.Rollback, Old, Current, 1), Deploy(Current, Old, 2)], []);
         Assert.False(back.Deployed);
         Assert.Equal(Now.AddHours(-1), back.LiveUtc);
+        // That release ran before. Its earlier life says nothing about when somebody looked last.
+        var again = From([Change(AzureApplicationAction.Rollback, Old, Current, 1), Deploy(Current, Old, 2)], [Period(Old, HealthState.Ready, 73, 2), Period(Old, HealthState.Down, 1, null)]);
+        Assert.Equal((false, false), (again.Suspect, again.Troubles.Single().Found));
         var first = From([Deploy(Current, null, 1), Change(AzureApplicationAction.Remove, null, Old, 2)], []);
         Assert.Equal((true, null), (first.Deployed, first.Before));
         Assert.Null(From([], []).LiveUtc);
