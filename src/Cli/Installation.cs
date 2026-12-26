@@ -75,13 +75,13 @@ internal sealed class Installation
         foreach (var secret in new[] { "CLIENT_SECRET", "RUNNER_TOKEN", "PULUMI_PASSPHRASE", "KEYCLOAK_DATABASE_PASSWORD", "KEYCLOAK_ADMIN_SECRET" })
             Settings.Add("PACKBOAT_" + secret, Secrets.Random);
 
-        Directory.CreateDirectory(Folder);
+        NewFiles.CreateFolder(Folder);
         Save();
         foreach (var name in Files)
         {
             // In one step, so an interruption never leaves half a file.
             var target = Path.Combine(Folder, name);
-            await File.WriteAllTextAsync(target + ".new", Read(name), ct);
+            await NewFiles.WriteAsync(target + ".new", Read(name), ct);
             File.Move(target + ".new", target, overwrite: true);
         }
         CreateDataFolder();
@@ -92,10 +92,11 @@ internal sealed class Installation
     /// <summary>Waits until no other packboat command changes this installation. A command that stops always lets go.</summary>
     private static async Task<IDisposable> LockAsync(string folder, CancellationToken ct)
     {
-        Directory.CreateDirectory(folder);
+        NewFiles.CreateFolder(folder);
         for (var waited = false; ; waited = true)
         {
-            try { return new FileStream(Path.Combine(folder, ".lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            try { return new FileStream(Path.Combine(folder, ".lock"), new FileStreamOptions
+                { Mode = FileMode.OpenOrCreate, Access = FileAccess.ReadWrite, Share = FileShare.None, UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite }); }
             catch (IOException)
             {
                 if (!waited) Console.WriteLine("Waiting for another packboat command to finish.");

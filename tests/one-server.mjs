@@ -24,7 +24,7 @@ const building = !process.argv.includes('--no-build')
 const run = (program, args, options = {}) => execFileSync(program, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], ...options })
 const sudo = process.getuid() === 0 ? [] : ['sudo', '--preserve-env=PACKBOAT_BACKUP_SECRET,PACKBOAT_RECOVERY_KEY']
 const root = (...args) => run([...sudo, ...args][0], [...sudo, ...args].slice(1))
-/** Some servers make new files unreadable for everyone else. It is set after sudo, because sudo has its own setting. */
+/** Some servers make new files unreadable for everyone else. It is set after sudo, because sudo has its own setting. The empty server is the opposite. */
 const strictly = [...sudo, 'sh', '-c', 'umask 077; exec "$0" "$@"', command]
 const packboat = (...args) => {
   console.log('$ packboat ' + args.join(' '))
@@ -154,6 +154,7 @@ const backups = ['--backup-to', 's3:http://127.0.0.1:9311/packboat', '--backup-u
 process.env.PACKBOAT_BACKUP_SECRET = 'test-secret'
 
 try {
+  root('setfacl', '-k', '/opt')
   serve(servers[0], 's3', '/storage/data', '--addr', '127.0.0.1:9311', '--auth-key', 'test-key,test-secret')
   let address = 'https://packboat.localhost'
   const answers = ['--address', 'packboat.localhost', '--https', 'caddy', '--organization', 'Acme & Sons', '--name', 'Ann Smith', '--email', owner.email, ...backups]
@@ -259,6 +260,8 @@ try {
     root('rm', '-rf', base)
   }
   lose()
+  // On this one, everyone can change new files unless a program prevents it.
+  root('setfacl', '-d', '-m', 'u::rwx,g::rwx,o::rwx', '/opt')
   address = 'https://packboat.localhost'
   const restore = ['restore', '--from', backups[1], '--user', backups[3], '--address', 'packboat.localhost', '--old-server-is-off']
   process.env.PACKBOAT_RECOVERY_KEY = 'wrong'
@@ -287,6 +290,8 @@ try {
     assert.deepEqual((await get(page, '/organizations')).map(row => [row.id, row.role]), [[organization, 'Owner']])
     if (building) assert.deepEqual((await get(page, '/projects')).map(row => row.name), ['Hello'])
   })
+  assert.match(root('stat', '-c', '%A', base), /^drwx------/)
+  assert.equal(root('find', base, '-maxdepth', '1', '-type', 'f', '-perm', '/022'), '', 'Only root may change how Packboat runs.')
   console.log('After losing the server, everything is back on an empty one.')
 
   // Packboat makes its own key for SFTP and shows what to do with it.
@@ -304,4 +309,5 @@ try {
   await browser.close()
   for (const name of servers) spawnSync('docker', ['rm', '--force', name])
   root('rm', '-rf', storage)
+  root('setfacl', '-k', '/opt')
 }

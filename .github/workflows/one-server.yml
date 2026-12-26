@@ -21,8 +21,10 @@ jobs:
       - run: deploy/one-server/build.sh 0.0.0-dev "$RUNNER_TEMP/command"
       - run: npm ci && npx playwright install --with-deps chromium
         working-directory: src/Web
-      - name: Show what uses the ports of Packboat
-        run: sudo ss -tanp '( sport = :80 or sport = :443 )'
+      - name: Show what uses the ports of Packboat, and which permissions new files get
+        run: |
+          sudo ss -tanp '( sport = :80 or sport = :443 )'
+          sudo sh -c 'umask; getfacl /opt'
       - name: Install Packboat, sign in and build an image
         run: node tests/one-server.mjs
         env:

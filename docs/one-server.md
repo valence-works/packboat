@@ -86,6 +86,6 @@ If a restore stops halfway, run it again. It starts over. When only its very end
 
 ## What is where
 
-Everything is in `/opt/packboat`: a readable `compose.yaml`, the settings and passwords in `.env`, and the data in `data`. `.env` holds the key that protects your registry and feed credentials. Without a backup, that is the only copy. Put changes of your own in `compose.override.yaml`, because an update replaces the other files.
+Everything is in `/opt/packboat`: a readable `compose.yaml`, the settings and passwords in `.env`, and the data in `data`. Only root can open that folder. `.env` holds the key that protects your registry and feed credentials. Without a backup, that is the only copy. Put changes of your own in `compose.override.yaml`, because an update replaces the other files.
 
 To see what a service reports, run `sudo docker compose --project-directory /opt/packboat logs worker`.
