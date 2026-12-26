@@ -29,6 +29,7 @@ import { provePortalWorld } from './portal-world.mjs'
 import { proveHarborLaunchHistory } from './harbor-launch-history.mjs'
 import { checkRivetlineBuild } from './rivetline-build.mjs'
 import { proveWorkshopBuild } from './workshop-build.mjs'
+import { proveGitHubPipeline } from './github-pipeline.mjs'
 import { launchBrowser, screenText } from './browser.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
@@ -1697,6 +1698,21 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.equal((await automaticSettings()).baseline.buildId, explicitBuildId)
   localImages.push('nuplane-local/candidate:' + id(explicitBuildId))
   console.log(`${provider}: compatible automatic build, worker-crash deduplication, blocked dependency changes, and explicit baseline advancement passed.`)
+
+  // An application can only use images from the folder of its own organization in the local registry.
+  const { managedRepositoryPrefix } = await (await owner.context.request.get(portalUrl + managePath)).json()
+  const pipelineRepository = `${managedRepositoryPrefix}${id(owner.project.organizationId)}/greeter`
+  const beforePipeline = await readReleaseProject()
+  const pipelineProject = await owner.context.request.put(portalUrl + projectsPath + '/' + configured.id, {
+    data: { ...beforePipeline, repository: pipelineRepository }, headers: { 'X-CSRF': owner.csrfToken },
+  })
+  assert.equal(pipelineProject.status(), 200, await pipelineProject.text())
+  const firstImage = `${repositoryHost}/${pipelineRepository}:first`
+  docker('tag', managedImage, firstImage)
+  docker('push', firstImage)
+  localImages.push(firstImage, await proveGitHubPipeline({ root, portalUrl, environment: common,
+    organization: owner.project.organizationId, project: configured.name, firstImage, packageVersion: '0.1.4', run, docker }))
+  console.log(`${provider}: the example pipeline uploaded a package, built and published an image, and saved a version with it, through the public API.`)
   await managed.page.goto(portalUrl + '?project=' + configured.id + '&operation=' + managedPublish)
   await openPage(admin, 'Settings', 'People and access')
   await memberList.waitFor()

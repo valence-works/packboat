@@ -27,6 +27,23 @@ switch (builder.Configuration["Portal:Database"])
     default:
         throw new InvalidOperationException("Use a supported fixture database.");
 }
+if (args is ["--create-key", var organization])
+{
+    // The command for this is for a Packboat with one organization.
+    await using var host = builder.Build();
+    await using var scope = host.Services.CreateAsyncScope();
+    var db = scope.ServiceProvider.GetRequiredService<PortalDb>();
+    var id = Guid.NewGuid();
+    var (secret, hash) = KeySecret.Create(id);
+    db.ApiKeys.Add(new()
+    {
+        Id = id, OrganizationId = Guid.Parse(organization), Name = "pipeline", SecretHash = hash, CreatedBy = "the test", CreatedUtc = DateTime.UtcNow, ExpiresUtc = DateTime.UtcNow.AddDays(1),
+        Permissions = [Permission.ProjectsRead, Permission.ImagesBuild, Permission.ImagesPublish, Permission.ApplicationsRead, Permission.ApplicationsEdit, Permission.ApplicationsDeploy]
+    });
+    await db.SaveChangesAsync();
+    Console.WriteLine(secret);
+    return;
+}
 builder.Services.AddSingleton<CloudConnectionDefinition, AzureCloudConnectionDefinition>();
 builder.Services.AddSingleton<CloudConnections>();
 builder.Services.AddSingleton<WorkspaceCredentials>();

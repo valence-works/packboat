@@ -1,0 +1,21 @@
+# Deploy from GitHub
+
+Every push to `main` packs a feature, builds an image with it, and deploys the application. [`deploy.cs`](deploy.cs) does the work in one file of C#, and [`deploy.yml`](deploy.yml) runs it.
+
+1. **Make the project and the application in Packboat**, and deploy them once. After that, everything goes by itself. Secrets that you gave then stay.
+2. **Make a key** that can do this and nothing else:
+
+   ```sh
+   sudo packboat key create --name webshop-pipeline --project webshop-api --environment demo \
+     --permission projects:read --permission images:build --permission images:publish \
+     --permission applications:read --permission applications:edit --permission applications:deploy
+   ```
+
+3. **Save the key in GitHub** as the secret `PACKBOAT_KEY` of your repository.
+4. **Copy the two files**, and change the names at the top of `deploy.yml`.
+
+The log shows the image, the packages that changed along with yours, and the address where it runs. When a build or a deployment fails, it shows why, and the version that ran before keeps running.
+
+**GitHub has to reach your Packboat.** If it is on a private network, use a [runner of your own](https://docs.github.com/actions/how-tos/manage-runners/self-hosted-runners) in that network.
+
+[More about the API and the client](../../docs/public-api.md)

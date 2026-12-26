@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Nuplane.Portal.Persistence;
 using Packboat.Client;
 using Packboat.Tests.Support;
+using ApplicationDefinition = Nuplane.Portal.Persistence.ApplicationDefinition;
 
 namespace Packboat.Tests.Api;
 

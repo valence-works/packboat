@@ -54,3 +54,30 @@ jobs:
           cd "$RUNNER_TEMP/command"
           sha256sum packboat > packboat.sha256
           gh release create "v$VERSION" packboat packboat.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Packboat $VERSION" --generate-notes
+  client:
+    name: Publish the .NET client
+    needs: release
+    # The name of the nuget.org account that trusts this workflow. Without it, a release has no client.
+    if: vars.NUGET_USER != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet pack src/Client --output "$RUNNER_TEMP/client" -p:Version="$VERSION" -p:ContinuousIntegrationBuild=true
+      - uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        id: nuget
+        with:
+          user: ${{ vars.NUGET_USER }}
+      - run: dotnet nuget push "$RUNNER_TEMP/client/ValenceWorks.Packboat.Client.$VERSION.nupkg" --source https://api.nuget.org/v3/index.json --api-key "$KEY" --skip-duplicate
+        env:
+          KEY: ${{ steps.nuget.outputs.NUGET_API_KEY }}

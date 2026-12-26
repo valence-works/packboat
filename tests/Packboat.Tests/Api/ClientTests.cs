@@ -1,0 +1,190 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Nuplane.Portal.Persistence;
+using Packboat.Client;
+using Packboat.Tests.Support;
+using ApplicationDefinition = Packboat.Client.ApplicationDefinition;
+
+// The calls look as they do in a program, which has no test to stop them.
+#pragma warning disable xUnit1051
+
+namespace Packboat.Tests.Api;
+
+/// <summary>The client against the real API. The worker isn't here, so a test says itself how a change ends.</summary>
+public sealed class ClientTests(PortalHost portal) : ApiTests(portal)
+{
+    [Fact]
+    public async Task An_application_in_CSharp_is_the_same_as_its_file()
+    {
+        var packboat = await PackboatAsync();
+        var shop = new ApplicationDefinition("Webshop")
+        {
+            Services =
+            {
+                ["web"] = new("acme/web:1") { Port = 8080, Path = "/shop", Health = "/health", Folder = "/data", User = "1000", Restart = Restart.OnFailure,
+                    Settings = { ["Currency"] = "EUR", ["Region"] = null, ["Text"] = "null" }, Secrets = { "ApiKey" },
+                    Connections = { ["Services__Api"] = Connect.Http("api"), ["QUEUE_HOST"] = Connect.Host("queue"), ["QUEUE"] = Connect.HostAndPort("queue", 5672) } },
+                ["api"] = new("acme/api:1") { Port = 8080, Database = new("orders-db", "orders", prefix: "ORDERS_", connection: "ConnectionStrings__Orders") },
+                ["queue"] = new("acme/queue:1") { Restart = Restart.Never, Database = new("content", "pages", prefix: "CONTENT_") }
+            },
+            Needs = { ["orders-db"] = Database.PostgreSql, ["content"] = Database.MongoDb }
+        };
+        Assert.Equal(new("webshop", "Webshop", 1, true), await packboat.Applications.SaveAsync(shop, "webshop").OrThrow());
+        const string file = """
+            packboat: 1
+            name: Webshop
+            services:
+              web:
+                image: acme/web:1
+                port: 8080
+                path: /shop
+                health: /health
+                folder: /data
+                user: "1000"
+                restart: on-failure
+                settings: {Currency: EUR, Region: , Text: "null"}
+                secrets: [ApiKey]
+                connections:
+                  Services__Api: {to: api, as: http}
+                  QUEUE_HOST: {to: queue, as: host}
+                  QUEUE: {to: queue, as: host-port, port: 5672}
+              api:
+                image: acme/api:1
+                port: 8080
+                database: {server: orders-db, name: orders, prefix: ORDERS_, connection: ConnectionStrings__Orders}
+              queue:
+                image: acme/queue:1
+                restart: never
+                database: {server: content, name: pages, prefix: CONTENT_}
+            needs: {orders-db: postgresql, content: mongodb}
+            """;
+        Assert.False((await packboat.Applications.SaveFileAsync(file, "webshop").OrThrow()).Changed);
+        Assert.Contains("image: docker.io/acme/web:1@", (await packboat.Applications.GetVersionAsync("webshop", 1).OrThrow()).File);
+    }
+
+    [Fact]
+    public async Task A_deployment_waits_until_it_runs_and_a_failed_one_says_why()
+    {
+        var packboat = await PackboatAsync();
+        await EnvironmentAsync("Demo");
+        var deployment = packboat.Applications.SaveAsync(Shop()).Then(version => packboat.Applications.DeployAsync(version, "demo"));
+        await EndAsync(CloudOperationStatus.Succeeded, new([new("web", AzureServiceState.Serving)], "https://shop.example/"));
+        var done = await deployment.OrThrow();
+        Assert.Equal((1, "https://shop.example/", ChangeStatus.Succeeded), (done.Version, done.Address, done.LastChange.Status));
+
+        var broken = packboat.Applications.DeployAsync("shop", "demo");
+        await EndAsync(CloudOperationStatus.Failed, null, "web didn't start.");
+        Assert.Equal("deployment-failed: web didn't start.", await broken.Match(_ => "", error => $"{error.Code}: {error.Message}"));
+
+        var changed = packboat.Applications.RollBackAsync("shop", "demo");
+        Assert.Equal("no-previous-version", await changed.Match(_ => "", error => error.Code));
+        var removal = packboat.Applications.RemoveAsync("shop", "demo");
+        await EndAsync(CloudOperationStatus.Succeeded, null);
+        Assert.Equal(ChangeKind.Remove, (await removal.OrThrow()).Kind);
+        Assert.Equal(3, (await packboat.Applications.ListChangesAsync("shop", "demo").OrThrow()).Length);
+    }
+
+    [Fact]
+    public async Task The_first_failure_ends_a_chain_and_a_broken_connection_is_an_exception()
+    {
+        var packboat = await PackboatAsync();
+        var reached = false;
+        var result = await packboat.Projects.BuildAsync("nothing").Then(build =>
+        {
+            reached = true;
+            return packboat.Applications.UseImagesAsync("webshop", new() { ["api"] = build.Image });
+        });
+        Assert.False(reached);
+        Assert.Equal("unknown-project", Assert.IsType<Failure<SavedApplication>>(result).Error.Code);
+        Assert.Equal("unknown-project", Assert.Throws<PackboatException>(() => result.OrThrow()).Error.Code);
+        // A key without this permission is something that a program can explain. A key that Packboat doesn't know isn't.
+        var reader = new PackboatClient(await KeyAsync("reader", [Permission.ProjectsRead]));
+        Assert.Equal("missing-permission", await reader.Keys.ListAsync().Match(_ => "", error => error.Code));
+        Assert.Equal("reader", (await reader.MeAsync().OrThrow()).Key.Name);
+        await Assert.ThrowsAsync<PackboatException>(() => new PackboatClient(Client("packboat_wrong")).Projects.ListAsync());
+        var proxy = new PackboatClient(new HttpClient(new RoutingHandler(_ => new(HttpStatusCode.BadGateway) { Content = new StringContent("<html>") })) { BaseAddress = new("https://packboat.example/") });
+        Assert.Equal(HttpStatusCode.BadGateway, (await Assert.ThrowsAsync<HttpRequestException>(() => proxy.Projects.ListAsync())).StatusCode);
+        // This would otherwise lead to the list of all applications.
+        await Assert.ThrowsAsync<ArgumentException>(() => packboat.Applications.GetAsync(".."));
+    }
+
+    [Fact]
+    public async Task A_build_goes_on_while_Packboat_restarts_and_a_failure_shows_the_end_of_the_log()
+    {
+        var id = Guid.NewGuid();
+        var answers = new Queue<Func<HttpResponseMessage>>([
+            () => Answer(Row(BuildStatus.Running), HttpStatusCode.Accepted), () => Answer(Row(BuildStatus.Running)), () => new(HttpStatusCode.BadGateway), () => throw new HttpRequestException("Refused."),
+            () => Answer(new Problem("Internal Server Error", 500, "Broken.", "internal-error"), HttpStatusCode.InternalServerError), () => Answer(Row(BuildStatus.Failed) with { Error = "It failed." }),
+            () => new(HttpStatusCode.OK) { Content = new StringContent(string.Join('\n', Enumerable.Range(1, 30)) + "\nNU1101: Unable to find package\n") }]);
+        var packboat = Follow(new HttpClient(new RoutingHandler(_ => answers.Dequeue()())) { BaseAddress = new("https://packboat.example/") });
+        var error = Assert.IsType<Failure<PublishedBuild>>(await packboat.Projects.BuildAsync("webshop-api", new() { ["Webshop.Api"] = "2.4.0" })).Error;
+        Assert.Equal("build-failed", error.Code);
+        Assert.StartsWith("It failed.\n  12\n", error.Message);
+        Assert.EndsWith("\n  NU1101: Unable to find package", error.Message);
+
+        Build Row(BuildStatus status) => new(id, status, BuildStep.Resolve, "pipeline (key)", Noon, null, [], [], null, null);
+        static HttpResponseMessage Answer<T>(T body, HttpStatusCode status = HttpStatusCode.OK) =>
+            new(status) { Content = JsonContent.Create(body, status == HttpStatusCode.InternalServerError ? new MediaTypeHeaderValue("application/problem+json") : null) };
+    }
+
+    [Fact]
+    public async Task Keys_can_be_made_and_revoked()
+    {
+        var packboat = new PackboatClient(await KeyAsync("admin", Permission.All));
+        var made = await packboat.Keys.CreateAsync(new("pipeline", [Permission.ApplicationsRead])).OrThrow();
+        Assert.Equal("pipeline", (await new PackboatClient(Client(made.Secret)).MeAsync().OrThrow()).Key.Name);
+        await packboat.Keys.RevokeAsync("pipeline").OrThrow();
+        Assert.Equal(["admin"], (await packboat.Keys.ListAsync().OrThrow()).Select(key => key.Name));
+    }
+
+    [Fact]
+    public void Every_answer_can_be_read_without_reflection()
+    {
+        // The compiler doesn't notice when one is missing, and then a C# file without a project fails on it.
+        var answers = typeof(PackboatClient).Assembly.GetTypes().Where(type => type.Name.EndsWith("Calls", StringComparison.Ordinal))
+            .SelectMany(type => type.GetMethods()).Where(method => method.Name.EndsWith("Async", StringComparison.Ordinal))
+            .Select(method => method.ReturnType.GetGenericArguments()[0].GetGenericArguments()[0])
+            .Except([typeof(string), typeof(Nothing), typeof(PublishedBuild)]).ToArray();
+        Assert.True(answers.Length > 10);
+        Assert.All(answers, type => Assert.NotNull(JsonTypes.Default.GetTypeInfo(type)));
+    }
+
+    [Fact]
+    public void An_app_gets_a_client_that_only_sends_its_key_over_HTTPS()
+    {
+        Assert.NotNull(Create("https://packboat.example.com"));
+        Assert.NotNull(Create("http://localhost:5000"));
+        foreach (var wrong in new[] { "http://packboat.example.com", "packboat.example.com", "" }) Assert.Throws<ArgumentException>(() => Create(wrong));
+
+        static PackboatClient Create(string address)
+        {
+            var services = new ServiceCollection();
+            services.AddPackboat(options => (options.Address, options.Key) = (address, "packboat_x"));
+            using var provider = services.BuildServiceProvider();
+            return provider.GetRequiredService<PackboatClient>();
+        }
+    }
+
+    private static ApplicationDefinition Shop() => new("Shop") { Services = { ["web"] = new("acme/web:1") { Port = 80, Path = "/" } } };
+
+    private async Task<PackboatClient> PackboatAsync() =>
+        Follow(await KeyAsync("pipeline", [Permission.ApplicationsRead, Permission.ApplicationsEdit, Permission.ApplicationsDeploy, Permission.ImagesBuild, Permission.ImagesPublish]));
+
+    private static PackboatClient Follow(HttpClient http) => new(new Connection(http) { Pause = TimeSpan.FromMilliseconds(20) });
+
+    private async Task EndAsync(CloudOperationStatus status, AzureApplicationProgress? progress, string? error = null)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            var changed = await InDatabaseAsync(db => db.CloudOperations.Where(row => row.OrganizationId == Acme.Id && row.Kind == CloudOperationKind.Application && row.CompletedUtc == null)
+                .ExecuteUpdateAsync(set => set.SetProperty(row => row.Status, status).SetProperty(row => row.CompletedUtc, DateTime.UtcNow).SetProperty(row => row.ActiveTarget, (string?)null)
+                    .SetProperty(row => row.Error, error).SetProperty(row => row.Result, PortalJson.Encode(progress ?? new AzureApplicationProgress([], null))), Stop));
+            if (changed == 1) return;
+            Assert.True(attempt < 100, "The change never started.");
+            await Task.Delay(50, Stop);
+        }
+    }
+}

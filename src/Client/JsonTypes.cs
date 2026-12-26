@@ -1,0 +1,48 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Packboat.Client;
+
+// Programs in a single file and trimmed ones can't look at types while they run, so the compiler does it here.
+
+/// <summary>What goes to Packboat and comes back.</summary>
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSerializable(typeof(Problem))]
+[JsonSerializable(typeof(Me))]
+[JsonSerializable(typeof(Key[]))]
+[JsonSerializable(typeof(NewKey))]
+[JsonSerializable(typeof(CreatedKey))]
+[JsonSerializable(typeof(DeploymentEnvironment[]))]
+[JsonSerializable(typeof(Project[]))]
+[JsonSerializable(typeof(ProjectPackage))]
+[JsonSerializable(typeof(StartBuild))]
+[JsonSerializable(typeof(Build[]))]
+[JsonSerializable(typeof(Application[]))]
+[JsonSerializable(typeof(ApplicationVersion[]))]
+[JsonSerializable(typeof(ApplicationContent))]
+[JsonSerializable(typeof(SaveApplication))]
+[JsonSerializable(typeof(SavedApplication))]
+[JsonSerializable(typeof(UseImages))]
+[JsonSerializable(typeof(EnvironmentSettings))]
+[JsonSerializable(typeof(SaveEnvironmentSettings))]
+[JsonSerializable(typeof(SavedSettings))]
+[JsonSerializable(typeof(DeployApplication))]
+[JsonSerializable(typeof(RollBackApplication))]
+[JsonSerializable(typeof(RemoveApplication))]
+[JsonSerializable(typeof(PlannedDeployment))]
+[JsonSerializable(typeof(DeploymentChange[]))]
+internal sealed partial class JsonTypes : JsonSerializerContext;
+
+/// <summary>The application file. A part that is left out means the default. A setting with null is written, because every environment must fill it in.</summary>
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSerializable(typeof(FileOfApplication))]
+internal sealed partial class FileTypes : JsonSerializerContext;
+
+internal sealed record FileOfApplication(int Packboat, string Name, Dictionary<string, FileOfService> Services, Dictionary<string, string>? Needs);
+
+internal sealed record FileOfService(string Image, int? Port, string? Path, string? Health, string? Folder, string? User, string? Restart,
+    IDictionary<string, string?>? Settings, ICollection<string>? Secrets, Dictionary<string, FileOfConnection>? Connections, FileOfDatabase? Database);
+
+internal sealed record FileOfConnection(string To, string As, int? Port);
+
+internal sealed record FileOfDatabase(string Server, string Name, string Prefix, string? Connection);

@@ -1,0 +1,28 @@
+# Copy this to .github/workflows/deploy.yml, and deploy.cs to the root of your repository.
+name: Deploy
+on:
+  push:
+    branches: [main]
+concurrency: deploy
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      PACKBOAT_ADDRESS: https://packboat.example.com
+      PACKBOAT_PROJECT: webshop-api
+      PACKBOAT_APPLICATION: webshop
+      PACKBOAT_SERVICE: api
+      PACKBOAT_ENVIRONMENT: demo
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      # Another attempt gets another version, because Packboat never replaces a package that it has.
+      - run: dotnet pack src/Webshop.Api --output artifacts -p:Version=1.${{ github.run_number }}.${{ github.run_attempt }}
+      - run: dotnet run deploy.cs -- artifacts/*.nupkg
+        env:
+          PACKBOAT_KEY: ${{ secrets.PACKBOAT_KEY }}

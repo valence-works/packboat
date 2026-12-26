@@ -9,6 +9,7 @@ using Packboat.Tests.Hosting;
 using Packboat.Tests.Support;
 using ApplicationVersion = Nuplane.Portal.Persistence.ApplicationVersion;
 using Organization = Nuplane.Portal.Persistence.Organization;
+using ApplicationDefinition = Nuplane.Portal.Persistence.ApplicationDefinition;
 
 namespace Packboat.Tests.Api;
 
