@@ -41,7 +41,6 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
     /// <summary>Azure tells how a change ends at one of two addresses. This picks the "Location" one.</summary>
     public bool ByLocation { get; set; }
     public IReadOnlyDictionary<string, JsonObject> Apps => apps;
-    public void Add(JsonObject app) => apps[(string)app["name"]!] = app;
     /// <summary>The times of the snapshots of every file share.</summary>
     public Dictionary<string, List<string>> Shares { get; } = [];
     /// <summary>The shares that apps in the environment can use, with the storage key each was connected with.</summary>
@@ -70,7 +69,7 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
         if (path == Result) return looks++ == 0 ? new(HttpStatusCode.Accepted) : new(HttpStatusCode.BadRequest) {
             Content = JsonContent.Create(new JsonObject { ["error"] = new JsonObject { ["message"] = "No capacity." } }) };
         if (path.Contains("/storageAccounts/") || path.Contains("/storages/")) return await StoreAsync(request, path, ct);
-        if (path.Contains("/registries/") || path.Contains("/roleAssignments")) return await AdmitAsync(request, path, ct);
+        if (path.Contains("/registries/")) return await AdmitAsync(request, path, ct);
         if (path == "/identity") return Json(new JsonObject { ["properties"] = new JsonObject { ["principalId"] = "apps-principal" } });
         if (path.Contains("/jobs/")) return await WorkAsync(request, path[(path.IndexOf("/jobs/", StringComparison.Ordinal) + 6)..].Split('/'), ct);
         var parts = path[(path.IndexOf("/containerApps", StringComparison.Ordinal) + 14)..].Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
@@ -178,12 +177,9 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
     {
         if (Registry is null) return new(HttpStatusCode.NotFound);
         if (path.EndsWith("/registries/shop", StringComparison.Ordinal)) return Json(new JsonObject { ["properties"] = new JsonObject { ["roleAssignmentMode"] = Registry, ["loginServer"] = "shop.azurecr.io" } });
-        if (request.Method == HttpMethod.Get) return Json(new JsonObject { ["value"] = new JsonArray([.. Access.Select(row => row.DeepClone())]) });
+        if (request.Method != HttpMethod.Put) return Json(new JsonObject { ["value"] = new JsonArray([.. Access.Select(row => row.DeepClone())]) });
         if (!MayGiveAccess) return new(HttpStatusCode.Forbidden);
-        if (request.Method == HttpMethod.Delete) return new(Access.RemoveAll(row => (string?)row["id"] == path) > 0 ? HttpStatusCode.OK : HttpStatusCode.NoContent);
         var given = (await request.Content!.ReadFromJsonAsync<JsonObject>(ct))!;
-        given["id"] = path;
-        given["properties"]!["scope"] = path[..path.IndexOf("/providers/Microsoft.Authorization", StringComparison.Ordinal)];
         given["properties"]!["createdOn"] = DateTimeOffset.UtcNow;
         Access.Add(given);
         return Json(given);

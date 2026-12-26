@@ -596,69 +596,6 @@ public sealed class AzureApplicationRolloutTests
     }
 
     [Fact]
-    public async Task Pull_access_goes_away_with_the_last_version_that_can_need_it()
-    {
-        azure.Registry = "LegacyRegistryPermissions";
-        var first = Release();
-        await RunAsync(AzureApplicationAction.Deploy, first, null);
-        await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, FromAzure(Release("broken")), first));
-        // The app still names the image of the failed attempt, and Azure checks that at every change.
-        Assert.Single(azure.Access);
-
-        var second = Release();
-        await RunAsync(AzureApplicationAction.Deploy, second, first);
-        Assert.Empty(azure.Access);
-
-        var third = FromAzure(Release());
-        await RunAsync(AzureApplicationAction.Deploy, third, second);
-        var fourth = Release();
-        await RunAsync(AzureApplicationAction.Deploy, fourth, third);
-        // A rollback starts the third again.
-        Assert.Single(azure.Access);
-        await RunAsync(AzureApplicationAction.Remove, null, fourth);
-        Assert.Empty(azure.Access);
-    }
-
-    [Fact]
-    public async Task Pull_access_stays_while_another_application_in_the_environment_uses_the_registry()
-    {
-        azure.Registry = "LegacyRegistryPermissions";
-        var release = FromAzure(Release());
-        await RunAsync(AzureApplicationAction.Deploy, release, null);
-        var other = azure.Apps["orders-web"].DeepClone().AsObject();
-        other["name"] = "shop-web";
-        other["tags"]!["packboat-application"] = Guid.NewGuid().ToString("D");
-        azure.Add(other);
-        await RunAsync(AzureApplicationAction.Remove, null, release);
-        Assert.Equal(["shop-web"], azure.Apps.Keys);
-        Assert.Single(azure.Access);
-    }
-
-    [Fact]
-    public async Task Pull_access_that_a_person_gave_stays()
-    {
-        azure.Registry = "LegacyRegistryPermissions";
-        var release = FromAzure(Release());
-        await RunAsync(AzureApplicationAction.Deploy, release, null);
-        var given = azure.Access.Single();
-        given["id"] = ((string)given["id"]!)[..^36] + Guid.NewGuid().ToString("D");
-        await RunAsync(AzureApplicationAction.Remove, null, release);
-        Assert.Single(azure.Access);
-    }
-
-    [Fact]
-    public async Task An_application_is_also_gone_when_Azure_refuses_to_take_its_pull_access_away()
-    {
-        azure.Registry = "LegacyRegistryPermissions";
-        var release = FromAzure(Release());
-        await RunAsync(AzureApplicationAction.Deploy, release, null);
-        azure.MayGiveAccess = false;
-        await RunAsync(AzureApplicationAction.Remove, null, release);
-        Assert.Empty(azure.Apps);
-        Assert.Single(azure.Access);
-    }
-
-    [Fact]
     public async Task Secrets_that_only_older_versions_used_disappear()
     {
         AzureRelease? current = null;

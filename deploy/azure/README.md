@@ -33,6 +33,8 @@ The worker also moves the `stable` tag. The portal serializes promotions per rep
 
 `identity-host.bicep` names the Keycloak release. Deploying a newer one upgrades the `keycloak` database at its first start, and the older release can't use that database any more. Make sure that you can restore the database first. Nobody can sign in during the upgrade.
 
+Deploy the portal of the same Packboat version first. An older portal doesn't ask Keycloak 26.8 to confirm the email address, and then new people can't accept their invitation. Invitation links from before the upgrade have the same problem. They expire after 30 minutes, so wait that long between the two.
+
 From a release before 26.8.2, do this right after the upgrade when you use invitation emails: in the customer realm, open the client `nuplane-invitations`, choose **Client scopes** and add `kc-admin-api` as a default scope. Until then Keycloak answers its requests with 401 and Packboat can't send invitations. Do the same for every other client of your own that uses the Admin REST API. The scope doesn't exist before the upgrade. [Keycloak upgrading guide](https://www.keycloak.org/docs/26.8.4/upgrading/)
 
 ## Deliver organization invitations
@@ -128,7 +130,7 @@ An administrator registers these resource providers in the subscription once, be
 
 A portal with its own identity (`Azure:ReaderClientId` and `Azure:ReaderPrincipalId`) gets **Key Vault Secrets Officer** on each environment's Key Vault, because it writes the secret values that people type. [Decision 0021](../../docs/product/decisions/0021-azure-rollout.md) explains the rollout.
 
-Applications can use public images, and images from a private Azure container registry in the connection's resource group. A deployment gives the environment pull access to that one, and Packboat takes it back when no application there needs it any more. For an Azure registry somewhere else, or when the connection's identity may not give access, give the environment's identity (its name ends in `-apps`) pull access on that registry: **Container Registry Repository Reader** for a registry that Packboat created or that uses repository permissions, and **AcrPull** for any other. Azure ignores AcrPull on the first kind.
+Applications can use public images, and images from a private Azure container registry in the connection's resource group. A deployment gives the environment pull access to that one. Packboat doesn't take that access back. When no application there uses the registry any more, remove the role assignment of the environment's identity on it in Azure. For an Azure registry somewhere else, or when the connection's identity may not give access, give the environment's identity (its name ends in `-apps`) pull access on that registry: **Container Registry Repository Reader** for a registry that Packboat created or that uses repository permissions, and **AcrPull** for any other. Azure ignores AcrPull on the first kind.
 
 An environment costs money without any app: Azure bills a load balancer and at least one public IP address. A PostgreSQL server is billed for as long as it exists. Packboat doesn't remove environments yet. To remove one by hand, delete only the resources whose tag `packboat-environment` has its ID. Other environments and registries of the same connection share the resource group, so don't delete the group while they are in use. Azure keeps the name of a deleted Key Vault reserved until its retention period ends.
 

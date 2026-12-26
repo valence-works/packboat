@@ -24,12 +24,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
         limit.CancelAfter(pace.Limit);
         var ct = limit.Token;
-        if (input.Release is null)
-        {
-            var removed = await RemoveAsync(ct);
-            await TryAsync(WithdrawAccessAsync, stop);
-            return removed;
-        }
+        if (input.Release is null) return await RemoveAsync(ct);
         foreach (var service in input.Release.Services) progress[service.Name] = new(service.Name, AzureServiceState.Waiting);
         await RequireUnchangedAsync(ct);
         try
@@ -53,7 +48,6 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
         await SwitchAsync(input.Release, ct, stop);
         // Visitors are on the new version. What can't be stopped now, the next deployment stops.
         await TryAsync(StopOthersAsync, stop);
-        await TryAsync(WithdrawAccessAsync, stop);
         return Progress;
     }
 
@@ -500,12 +494,6 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
             if ((bool?)revision["properties"]?["active"] == true && !serving.Contains((string)revision["name"]!))
                 await apps.SetActiveAsync(app, (string)revision["name"]!, false, ct);
     }
-
-    /// <summary>An app names every registry that it can still need, also for the version before this one.</summary>
-    private async Task WithdrawAccessAsync(CancellationToken ct) => await registries.WithdrawAsync(
-        (await apps.ListAsync(ct)).SelectMany(app => app["properties"]?["configuration"]?["registries"]?.AsArray() ?? [])
-            .Where(registry => Same((string?)registry?["identity"], environment.AppsIdentityId))
-            .Select(registry => (string?)registry!["server"]).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase), ct);
 
     private async Task<string[]> MineAsync(CancellationToken ct) =>
         [.. (await apps.ListAsync(ct)).Where(app => (string?)app["tags"]?[Owner] == input.DefinitionId.ToString("D") &&
