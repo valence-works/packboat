@@ -25,6 +25,16 @@ It is built in six pull requests: production mode, the first release, backup and
 
 `Identity:Authority` must be HTTPS. The three internal addresses may use HTTP only when the host is a container name without a dot, or this machine. Such a name doesn't exist on the internet. Anything else needs HTTPS, because tokens travel over it.
 
+## The command
+
+`packboat` is one file that contains the .NET runtime, so the server needs only Docker. It carries the Compose file, the Caddyfile and the settings of the sign-in service, and installs images of its own version. The [installation page](../../one-server.md) lists its commands.
+
+- **Everything in `/opt/packboat`.** `.env` has the settings, passwords and keys. An installation that stops halfway continues with the same ones.
+- **Two sources of HTTPS.** Caddy gets a certificate, or a proxy in front of the server has one, such as Tailscale Serve.
+- **The administration of Keycloak stays inside the server.** Caddy forwards only the pages for signing in. The command uses Keycloak's own tool inside its container.
+- **An authenticator app for everyone.** Without mail, someone who loses a password or phone needs `packboat user reset`. That also ends their open sessions: the portal remembers the moment, and refuses everyone who signed in as this person before it. Keycloak restarts, because someone who only knows the password could otherwise finish a sign-in that they had begun, and add their own authenticator app.
+- **People are recognized by the address of the sign-in service.** `packboat address` therefore changes it for all members too. It assumes that Keycloak is the only sign-in service this Packboat ever had.
+
 ## Names
 
 An installation puts its name in front of repositories in registries, in Azure's access rules, in Pulumi state and in the session cookie. `Portal:Namespace` is `packboat` for new installations. An installation that sets nothing keeps `nuplane`, so its images, access rules and state still match. Never change the setting afterwards.
@@ -37,4 +47,6 @@ Invitation mail. It needs a mail server, and the code that sends it expects Keyc
 
 ## Evidence
 
-`dotnet test --project tests/Packboat.Tests` starts the runner in production mode and covers the internal addresses, the names in registries, access rules and Pulumi projects, and who publishes. Sending an image to a registry is not part of it. Before the design was approved, a throwaway setup ran all programs in production mode behind Caddy: signing in, backing up, deleting everything, restoring and signing in again worked. Building an image in that setup is part of the first release.
+`dotnet test --project tests/Packboat.Tests` starts the runner in production mode and covers the internal addresses, the names in registries, access rules and Pulumi projects, and who publishes. Sending an image to a registry is not part of it. Before the design was approved, a throwaway setup ran all programs in production mode behind Caddy: signing in, backing up, deleting everything, restoring and signing in again worked.
+
+`tests/one-server.mjs` installs Packboat with the released command and images, and uses it in a browser. [Testing](../../testing.md#packboat-on-one-server) says what it covers.

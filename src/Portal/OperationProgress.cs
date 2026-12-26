@@ -34,7 +34,7 @@ internal static class OperationProgress
         using var timer = new PeriodicTimer(RefreshInterval, clock);
         do
         {
-            if (clock.GetElapsedTime(start) >= ConnectionLifetime ||
+            if (clock.GetElapsedTime(start) >= ConnectionLifetime || await SignedIn.IsEndedAsync(db, user, ct) ||
                 !await PortalFeature.VisibleProjects(db, user).AnyAsync(
                     x => x.OrganizationId == project.OrganizationId && x.Id == project.Id, ct)) yield break;
 

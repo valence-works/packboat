@@ -46,6 +46,16 @@ The [Applications workflow](../.github/workflows/applications.yml) runs the comp
 
 On Linux the harness starts Chromium through [browser-without-netlink.py](../tests/browser-without-netlink.py), which needs Python 3. Chromium fails waiting requests with `ERR_NETWORK_CHANGED` whenever Docker adds a container or network, so the script hides those changes from it. Launch browsers in new journeys with `launchBrowser` from [browser.mjs](../tests/browser.mjs).
 
+## Packboat on one server
+
+The [One server workflow](../.github/workflows/one-server.yml) builds the images and the `packboat` command, installs Packboat with them and uses it as its first owner: signing in with an authenticator app, building an image, adding a person, moving to another name. The [Release workflow](../.github/workflows/release.yml) runs the same check on exactly what it publishes.
+
+`tests/one-server.mjs` uses ports 80 and 443 and `/opt/packboat`, so run it on a machine that you can throw away. First run `deploy/one-server/build.sh 0.0.0-dev <folder>`, then set `PACKBOAT_COMMAND` to `<folder>/packboat`.
+
+## Releasing
+
+Start the Release workflow on `main` with a new version, such as `0.1.0`. It publishes the three images on GitHub's registry and a GitHub release with the command. The command installs images of its own version.
+
 ## Opt-in journeys
 
 CI does not run the Kubernetes and Linux server journeys, such as `--local-kubernetes`. The review for each feature under [reviews](reviews) gives its exact command.

@@ -1,10 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <!-- The packboat command only runs on Linux. -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="xunit.v3" />
+    <ProjectReference Include="../../src/Cli/Cli.csproj" />
     <ProjectReference Include="../../src/Portal/Portal.csproj" />
     <ProjectReference Include="../../src/Runner/Runner.csproj" />
     <ProjectReference Include="../../src/Worker/Worker.csproj" />
