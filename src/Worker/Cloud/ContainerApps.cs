@@ -55,7 +55,7 @@ internal sealed class ContainerApps(AzureManagement azure, AzureCloudScope scope
         using var response = await azure.SendAsync(HttpMethod.Get, AzureManagement.Url($"{Apps}/{app}/providers/Microsoft.Insights/metrics", "2024-02-01") + query, null, ct);
         await AzureManagement.RequireAsync(response, "read the number of requests", ct);
         var (total, failed) = (0L, 0L);
-        foreach (var series in (await response.Content.ReadFromJsonAsync<JsonObject>(ct))?["value"]?[0]?["timeseries"]?.AsArray().OfType<JsonObject>() ?? [])
+        foreach (var series in (await response.Content.ReadFromJsonAsync<JsonObject>(ct))?["value"]?.AsArray().FirstOrDefault()?["timeseries"]?.AsArray().OfType<JsonObject>() ?? [])
         {
             var count = (long)(series["data"]?.AsArray().Sum(minute => (double?)minute?["total"]) ?? 0);
             var category = series["metadatavalues"]?.AsArray().FirstOrDefault(value => "statusCodeCategory".Equals((string?)value?["name"]?["value"], StringComparison.OrdinalIgnoreCase));

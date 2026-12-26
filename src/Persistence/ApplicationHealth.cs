@@ -38,8 +38,9 @@ public enum HealthReading { Ready = HealthState.Ready, Degraded = HealthState.De
 /// <param name="Reason">Why a copy isn't ready, when Azure tells.</param>
 /// <param name="Site">Why the public address doesn't work, if it doesn't.</param>
 /// <param name="Detour">Where visitors go instead of to this version. The address can still work.</param>
-/// <param name="Requests">What visitors and other services got lately. Empty when nobody can know.</param>
-public sealed record ServiceObservation(string Service, int Ready, Dictionary<string, int> Restarts, string? Reason = null, string? Site = null, string? Detour = null, RequestCount? Requests = null)
+/// <param name="Requests">What visitors and other services got lately. Empty for a service that doesn't speak HTTP.</param>
+/// <param name="Uncounted">Azure should know the requests, but didn't say. That is no sign that all is well.</param>
+public sealed record ServiceObservation(string Service, int Ready, Dictionary<string, int> Restarts, string? Reason = null, string? Site = null, string? Detour = null, RequestCount? Requests = null, bool Uncounted = false)
 {
     /// <summary>Stands for the server in the place of a service. The space keeps it apart, because a service can't have one in its name.</summary>
     public const string DatabaseServer = "database server";
@@ -57,7 +58,9 @@ public sealed record RequestCount(long Total, long Failed)
 
 /// <param name="Failed">Whether this check failed. The next one that fails makes the service down.</param>
 /// <param name="RestartedUtc">When a check last found that Azure had restarted a copy.</param>
-public sealed record ServiceHealth(string Service, HealthState State, string? Reason, bool Failed, DateTime? RestartedUtc, Dictionary<string, int> Restarts);
+/// <param name="Requests">The last count, and when that was. A later check that can't read it still uses this one for a while.</param>
+public sealed record ServiceHealth(string Service, HealthState State, string? Reason, bool Failed, DateTime? RestartedUtc, Dictionary<string, int> Restarts,
+    RequestCount? Requests = null, DateTime? CountedUtc = null, bool Uncounted = false);
 
 /// <summary>What the checks of one release add up to.</summary>
 public sealed record ApplicationHealthReport(Guid Release, ServiceHealth[] Services)
@@ -87,16 +90,17 @@ public sealed record ApplicationHealthReport(Guid Release, ServiceHealth[] Servi
         // The first check can't tell when the restarts were.
         var restarted = before is not null && seen.Restarts.Any(copy => copy.Value > before.Restarts.GetValueOrDefault(copy.Key))
             ? now : before?.RestartedUtc;
-        var (state, reason) = (failure, seen.Ready < copies, seen.Requests, seen.Detour, now - restarted < Remembered) switch
+        var (requests, counted) = !seen.Uncounted ? (seen.Requests, now) : now - before?.CountedUtc < Remembered ? (before!.Requests, before.CountedUtc) : (null, (DateTime?)null);
+        var (state, reason) = (failure, seen.Ready < copies, requests, seen.Detour, now - restarted < Remembered) switch
         {
             // One failed check can be a hiccup. The next one tells.
             (not null, _, _, _, _) => (before is { Failed: true } ? HealthState.Down : HealthState.Degraded, failure),
             (_, true, _, _, _) => (HealthState.Degraded, $"{seen.Ready} of {copies} copies {(seen.Ready == 1 ? "is" : "are")} ready. {seen.Reason}".Trim()),
-            (_, _, { TooMany: true } requests, _, _) => (HealthState.Degraded, $"{requests.Failed} of {requests.Total} requests failed in {RequestCount.Window.TotalMinutes:0} minutes."),
+            (_, _, { TooMany: true }, _, _) => (HealthState.Degraded, $"{requests!.Failed} of {requests.Total} requests failed in {RequestCount.Window.TotalMinutes:0} minutes."),
             (_, _, _, { } detour, _) => (HealthState.Degraded, detour),
             (_, _, _, _, true) => (HealthState.Degraded, "Azure restarted it in the last 15 minutes."),
             _ => (HealthState.Ready, (string?)null)
         };
-        return new(seen.Service, state, reason, failure is not null, restarted, seen.Restarts);
+        return new(seen.Service, state, reason, failure is not null, restarted, seen.Restarts, requests, counted, seen.Uncounted);
     }
 }

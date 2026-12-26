@@ -10,7 +10,8 @@ namespace Nuplane.Portal.Worker;
 /// </summary>
 internal sealed class AzureApplicationCheck(ContainerApps apps, AzureDatabases databases, HttpClient http, AzureEnvironment environment, TimeProvider clock, ILogger logger)
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
+    /// <summary>How long the public address and Azure Monitor may each take.</summary>
+    internal TimeSpan Patience { get; init; } = TimeSpan.FromSeconds(10);
 
     public Task<ServiceObservation[]> RunAsync(AzureRelease release, CancellationToken ct) =>
         Task.WhenAll([.. release.Services.Select(service => ObserveAsync(service, release.Revision(service), ct)),
@@ -31,10 +32,10 @@ internal sealed class AzureApplicationCheck(ContainerApps apps, AzureDatabases d
         var copies = await apps.CopiesAsync(service.App, revision, ct);
         var (site, detour) = service.Public ? await SiteAsync(service.App, revision, ct) : (null, null);
         return new(service.Name, copies.Count(copy => copy.Ready), copies.ToDictionary(copy => copy.Name, copy => copy.Restarts),
-            copies.Where(copy => !copy.Ready).Select(copy => Reason(service, copy)).FirstOrDefault(), site, detour, await requests);
+            copies.Where(copy => !copy.Ready).Select(copy => Reason(service, copy)).FirstOrDefault(), site, detour, await requests, service.Http && await requests is null);
     }
 
-    /// <summary>The numbers come from another part of Azure. When that doesn't answer, the rest of the check still counts.</summary>
+    /// <summary>The numbers come from another part of Azure. When that doesn't answer, this is null and the rest of the check still counts.</summary>
     private async Task<RequestCount?> RequestsAsync(string app, string revision, CancellationToken ct)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -42,7 +43,8 @@ internal sealed class AzureApplicationCheck(ContainerApps apps, AzureDatabases d
         try { return await apps.RequestsAsync(app, revision, clock.GetUtcNow(), limit.Token); }
         catch (Exception error) when (error is CloudOperationException or OperationCanceledException or JsonException && !ct.IsCancellationRequested)
         {
-            logger.LogWarning("Could not read the number of failed requests of {App} ({ErrorType}). {Reason}", app, error.GetType().Name, (error as CloudOperationException)?.Message);
+            logger.LogWarning("Could not read the number of failed requests of {App} ({ErrorType}). {Reason}", app, error.GetType().Name,
+                error is OperationCanceledException ? "Azure Monitor took too long." : (error as CloudOperationException)?.Message);
             return null;
         }
     }

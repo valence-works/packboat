@@ -21,7 +21,7 @@ A change that runs is shown first, then Degraded or Down, then a change that fai
 - **The worker does the checks,** because a hosted portal may not read Container Apps.
 - **The worker looks at every copy, not at Azure's own health value.** Azure calls a service healthy that hangs, fails its readiness check or answers every request with an error, and calls one unhealthy whose other copy still serves everybody.
 - **The public address is visited like a visitor would,** at `/`, without following redirects. The worker also reads whether the address is open and which version gets its visitors. Any answer below 500 counts, because a page that isn't found or needs a sign-in also shows that the program works.
-- **Failed requests are counted for this version only,** by Azure, for the public service and for every other service that speaks HTTP. This also shows a page that fails while `/` works, and an internal service that only returns errors. Only server errors count. The numbers run two minutes behind. When Azure Monitor doesn't answer, the rest of the check still counts and the worker logs it.
+- **Failed requests are counted for this version only,** by Azure, for the public service and for every other service that speaks HTTP. This also shows a page that fails while `/` works, and an internal service that only returns errors. Only server errors count. The numbers run two minutes behind. When Azure Monitor doesn't answer, the rest of the check still counts and the panel says that this number is missing. A service that was failing stays Degraded for 15 minutes then, because no number is no sign of a repair.
 - **The database server is one for all applications in an environment.** The worker reads whether Azure runs it, only for an application that uses it. It doesn't use Azure's "database is alive" measurement, because people report that it says 0 for servers that work. A server that Azure is changing counts as running, because most changes don't stop it.
 - **A check never changes anything.** Packboat doesn't restart, roll back or repair by itself.
 - **Several workers share the work.** A check starts with a claim in the database, so two workers never count one failure twice. One application that is slow or can't be read doesn't hold up the others.
@@ -34,7 +34,7 @@ A change that runs is shown first, then Degraded or Down, then a change that fai
 - **Smoke is Degraded and fire is Down.** They stay with the service that has the problem. A connection to a service that is down turns red.
 - **The panel says what is wrong, since when, and how long after which version.** It says "after v5", never "because of v5", because Packboat can't know that. It calls the version before it good only when the checks saw it and found nothing.
 - **Trouble that changes between smoke and fire is one problem,** also when a repair failed in between. After more than an hour without checks it counts as a new one, and the panel says when it was found instead of since when.
-- **Roll back is the main button when the trouble began within an hour after a deployment,** and the version before didn't have it. Trouble with the database server never makes it the main button, because every version uses the same server. Later, or after a rollback, it is an ordinary button. A person decides, because a rollback doesn't undo changes to the database.
+- **Roll back is the main button when the trouble began within an hour after a deployment,** and the version before didn't have it. It never is while the database server has trouble, because every version uses the same server. Later, or after a rollback, it is an ordinary button. A person decides, because a rollback doesn't undo changes to the database.
 - **People who may not deploy see the same canvas,** without the names of settings.
 - **A gap in the checks is a gap in the history.** Packboat never fills in what it didn't see, and the panel says how long nobody checked. Only a gap of up to an hour in the middle of one problem counts as part of that problem.
 
@@ -46,6 +46,7 @@ A change that runs is shown first, then Degraded or Down, then a change that fai
 - After a gap of more than three minutes the worker starts afresh, so it forgets earlier restarts and doesn't see those from during the gap.
 - A worker does at most 8 checks at the same time for each cloud connection, and starts new ones every 5 seconds. With one worker and more than about 90 applications on one connection, a check comes less than once a minute.
 - A database server that runs but refuses a login or is full doesn't show by itself. The service that uses it does, when it fails.
+- A service that was repaired can stay Degraded for about 8 minutes, until the failed requests are out of the count. One with about 20 requests in 5 minutes can go back and forth between Ready and Degraded.
 - A service that speaks something else than HTTP has no failed requests to count.
 - Azure charges for measurements that are read above a million a month. That is about 23 services that speak HTTP, checked every minute.
 - A service without a public address and without its own readiness check counts as ready when its port is open.
@@ -71,6 +72,6 @@ On 26 December 2026 services in a temporary environment in a real subscription w
 
 The copies showed a crash within 10 seconds, and a hanging program after about 40. The simulation in the tests uses the same answers.
 
-`ApplicationHealthTests.cs` covers the rules, `ApplicationHealthServiceTests.cs` the timing, several workers and an Azure that doesn't answer, and `AzureApplicationCheckTests.cs` what the worker reads from Container Apps. `--azure-environment` breaks and repairs services and follows them on the canvas, in the lists and in the history.
+`ApplicationHealthTests.cs` covers the rules, `ApplicationHealthServiceTests.cs` the timing, several workers and an Azure that doesn't answer, and `AzureApplicationCheckTests.cs` what the worker reads from Container Apps, Azure Monitor and the database server. `--azure-environment` breaks and repairs services and follows them on the canvas, in the lists and in the history.
 
 Not run yet: the worker's own check in a real subscription. `AzureApplicationProof` includes it for the next time.

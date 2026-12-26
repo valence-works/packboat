@@ -76,6 +76,20 @@ public sealed class ApplicationHealthReportTests
         Assert.Equal((reason is null ? HealthState.Ready : HealthState.Degraded, reason), (Of("web").State, Of("web").Reason));
     }
 
+    /// <summary>Otherwise a service that fails turns green because Azure Monitor doesn't answer.</summary>
+    [Fact]
+    public void Requests_that_nobody_counted_are_no_sign_of_a_repair()
+    {
+        Check(Cache(), Web() with { Requests = new(100, 100) });
+        Check(Cache(), Web() with { Uncounted = true });
+        Assert.Equal((HealthState.Degraded, "100 of 100 requests failed in 5 minutes.", true), (Of("web").State, Of("web").Reason, Of("web").Uncounted));
+        minute = 15;
+        Check(Cache(), Web() with { Uncounted = true });
+        Assert.Equal((HealthState.Ready, true), (Of("web").State, Of("web").Uncounted));
+        Check(Cache(), Web() with { Requests = new(100, 0) });
+        Assert.Equal((HealthState.Ready, false), (Of("web").State, Of("web").Uncounted));
+    }
+
     [Fact]
     public void A_database_server_that_stopped_takes_the_application_down()
     {

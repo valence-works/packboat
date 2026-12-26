@@ -80,10 +80,12 @@ export function AzureOperate({ row, root, token, canManage, history, location, n
     }
   }), ...canvas.resources.map(resource => ({
     id: resource.name, name: resource.name, image: resource.kind === 'postgresql' ? 'PostgreSQL' : resource.kind, kind: resourceKind(resource.kind),
-    warning: server?.state === 'Degraded', down: server?.state === 'Down', meta: server?.state ?? 'Database'
+    warning: server?.state === 'Degraded', down: server?.state === 'Down', meta: server?.state ?? (health && health.state !== 'Ready' ? health.state : 'Database')
   }))] : []
   const edges: Edge[] = canvas?.connections.map(link => ({ consumer: link.consumer, provider: link.provider, variable: link.variable ?? '', format: 'host', port: null })) ?? []
-  const troubled = health?.services.find(service => service.state === 'Down') ?? health?.services.find(service => service.state === 'Degraded')
+  // Without the database server, the services that use it fail too. So that one comes first.
+  const worst = (state: string) => health?.services.find(service => service.state === state)
+  const troubled = server && server.state !== 'Ready' ? server : worst('Down') ?? worst('Degraded')
   const tab = chosen && (nodes.some(node => node.id === chosen) || edges.some((_, i) => chosen === 'link-' + i)) ? chosen : (troubled?.service === databaseServer ? canvas?.resources[0]?.name : troubled?.service) ?? nodes[0]?.id
   const selected = nodes.find(node => node.id === tab)
   const edge = tab?.startsWith('link-') && !selected ? edges[Number(tab.slice(5))] : undefined
@@ -131,6 +133,7 @@ export function AzureOperate({ row, root, token, canManage, history, location, n
         {selected ? <div className="pa-facts">
           <h3>{selected.name} {state && badge(state.state)}</h3>
           {state?.reason && <strong>{state.reason}</strong>}
+          {state?.uncounted && <small>Azure doesn’t say how many requests failed.</small>}
           {trouble && <p>{story(row, canvas!, trouble)}</p>}
           <Links edges={edges} name={selected.name}/>
           {isDatabase(selected.name) && <small>One database server serves every application in {row.environment ?? 'this environment'}.</small>}

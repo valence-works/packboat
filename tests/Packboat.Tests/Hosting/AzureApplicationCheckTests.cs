@@ -125,7 +125,18 @@ public sealed class AzureApplicationCheckTests
     {
         azure.Requests = null;
         var (_, web) = await CheckAsync();
-        Assert.Equal((2, null, null), (web.Ready, web.Site, web.Requests));
+        Assert.Equal((2, null, null, true), (web.Ready, web.Site, web.Requests, web.Uncounted));
+        azure.Counting = Timeout.InfiniteTimeSpan;
+        (_, web) = await CheckAsync();
+        Assert.Equal((2, true), (web.Ready, web.Uncounted));
+    }
+
+    [Fact]
+    public async Task Only_a_service_that_speaks_HTTP_has_requests()
+    {
+        await StartAsync();
+        var seen = await Check().RunAsync(release with { Services = [release.Services[0] with { Http = false }] }, Stop);
+        Assert.Equal((null, false, null), (seen.Single().Requests, seen.Single().Uncounted, azure.Measured));
     }
 
     [Theory]
@@ -159,7 +170,7 @@ public sealed class AzureApplicationCheckTests
     {
         visits.Add(request.RequestUri!.AbsoluteUri);
         return site();
-    })), Place, new Clock { Now = Clock.Start.AddSeconds(30) }, NullLogger.Instance);
+    })), Place, new Clock { Now = Clock.Start.AddSeconds(30) }, NullLogger.Instance) { Patience = azure.Counting == default ? TimeSpan.FromSeconds(10) : TimeSpan.FromMilliseconds(50) };
 
     private async Task<(ServiceObservation Api, ServiceObservation Web)> CheckAsync(Action? happens = null)
     {

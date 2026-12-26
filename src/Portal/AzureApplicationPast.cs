@@ -5,7 +5,7 @@ namespace Nuplane.Portal;
 /// <summary>What came before the present state of an application in Azure, as far as the checks saw.</summary>
 /// <param name="LiveUtc">Since when the current release runs.</param>
 /// <param name="Deployed">Whether a deployment put it there, and not a rollback.</param>
-/// <param name="Suspect">Trouble with a service began shortly after that deployment, and wasn't there before it. A rollback can't start the database server.</param>
+/// <param name="Suspect">Trouble with a service began shortly after that deployment, and wasn't there before it. Not while the database server has trouble, because a rollback can't repair that.</param>
 /// <param name="Before">The release that ran until then, when the checks saw it and found nothing wrong with it.</param>
 /// <param name="WatchedUtc">The oldest check that Packboat still knows about.</param>
 /// <param name="Missed">How long nobody checked in the last seven days, or since the oldest check.</param>
@@ -38,11 +38,14 @@ internal sealed record AzureApplicationPast(DateTime? LiveUtc, bool Deployed, bo
             // The same release can have run before, when this is a rollback.
             var looked = periods.Where(earlier => earlier.Service == period.Service && earlier.Release == period.Release && earlier.UntilUtc <= period.SinceUtc).Select(earlier => earlier.UntilUtc!.Value).Append(live).Max();
             var last = old.Where(earlier => earlier.Service == period.Service).MaxBy(earlier => earlier.SinceUtc);
-            return new Trouble(period.Service, period.SinceUtc, period.SinceUtc - looked > ApplicationHealth.Fresh, last is { State: not HealthState.Ready } && last.State >= period.State && live - (last.UntilUtc ?? now) < Shortly);
+            var already = last is { State: not HealthState.Ready } && last.State >= period.State && live - (last.UntilUtc ?? now) < Shortly;
+            // Another release changes nothing about the server, so its trouble simply went on.
+            return already && period.Service == ServiceObservation.DatabaseServer ? new Trouble(period.Service, last!.SinceUtc, false, true)
+                : new Trouble(period.Service, period.SinceUtc, period.SinceUtc - looked > ApplicationHealth.Fresh, already);
         }).ToArray();
         var deployed = current?.Action == AzureApplicationAction.Deploy;
         var watched = periods.Count == 0 ? (DateTime?)null : periods.Min(period => period.SinceUtc);
-        return new(current is null ? null : live, deployed, deployed && troubles.Any(trouble => trouble.Service != ServiceObservation.DatabaseServer && trouble.SinceUtc - live < Shortly && !trouble.Already), before, watched,
+        return new(current is null ? null : live, deployed, deployed && troubles.All(trouble => trouble.Service != ServiceObservation.DatabaseServer) && troubles.Any(trouble => trouble.SinceUtc - live < Shortly && !trouble.Already), before, watched,
             watched is { } start ? Unwatched(periods, start > now.AddDays(-7) ? start : now.AddDays(-7), now) : default, troubles,
             [.. periods.Where(period => period.State != HealthState.Ready).OrderByDescending(period => period.SinceUtc).ThenBy(period => period.Service).Take(100)]);
     }

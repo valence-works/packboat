@@ -70,7 +70,11 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
             Content = JsonContent.Create(new JsonObject { ["error"] = new JsonObject { ["message"] = "No capacity." } }) };
         if (path.Contains("/storageAccounts/") || path.Contains("/storages/")) return await StoreAsync(request, path, ct);
         if (path.Contains("/flexibleServers/")) return DatabaseServer is null ? new(HttpStatusCode.NotFound) : Json(new JsonObject { ["properties"] = new JsonObject { ["state"] = DatabaseServer } });
-        if (path.EndsWith("/metrics", StringComparison.Ordinal)) return Measure(Uri.UnescapeDataString(request.RequestUri.Query));
+        if (path.EndsWith("/metrics", StringComparison.Ordinal))
+        {
+            await Task.Delay(Counting, ct);
+            return Measure(Uri.UnescapeDataString(request.RequestUri.Query));
+        }
         if (path.Contains("/registries/")) return await AdmitAsync(request, path, ct);
         if (path == "/identity") return Json(new JsonObject { ["properties"] = new JsonObject { ["principalId"] = "apps-principal" } });
         if (path.Contains("/jobs/")) return await WorkAsync(request, path[(path.IndexOf("/jobs/", StringComparison.Ordinal) + 6)..].Split('/'), ct);
@@ -179,6 +183,8 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
     public string? DatabaseServer { get; set; } = "Ready";
     /// <summary>What Azure Monitor counted in every minute, by revision and by category such as "5xx". Null when it doesn't answer.</summary>
     public Dictionary<(string Revision, string Category), int>? Requests { get; set; } = [];
+    /// <summary>How long Azure Monitor thinks.</summary>
+    public TimeSpan Counting { get; set; }
     /// <summary>The last question to Azure Monitor.</summary>
     public string? Measured { get; private set; }
 

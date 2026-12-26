@@ -35,7 +35,9 @@ public sealed class AzureApplicationPastTests
         var later = From([Deploy(Current, Old, hours: 5), Deploy(Old, null, hours: 73)], [Period(Old, HealthState.Ready, 73, 5), Period(Current, HealthState.Ready, 5, 3), Period(Current, HealthState.Down, 3, null)]);
         Assert.Equal((false, 1), (later.Suspect, later.Troubles.Length));
         // An older version uses the same database server.
-        Assert.False(From(Twice, [Period(Old, HealthState.Ready, 73, 1), Period(Current, HealthState.Down, 0.9, null, ServiceObservation.DatabaseServer)]).Suspect);
+        Assert.False(From(Twice, [Period(Old, HealthState.Ready, 73, 1), Period(Current, HealthState.Down, 0.9, null), Period(Current, HealthState.Down, 0.9, null, ServiceObservation.DatabaseServer)]).Suspect);
+        var server = From(Twice, [Period(Old, HealthState.Down, 3, 1.01, ServiceObservation.DatabaseServer), Period(Current, HealthState.Down, 1, null, ServiceObservation.DatabaseServer)]).Troubles.Single();
+        Assert.Equal(new(ServiceObservation.DatabaseServer, Now.AddHours(-3), Found: false, Already: true), server);
     }
 
     [Fact]
