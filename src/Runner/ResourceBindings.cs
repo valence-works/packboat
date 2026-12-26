@@ -74,20 +74,9 @@ internal sealed partial class LocalBerths
 
     private ApplicationReceipt BeginBinding(Guid org, ContainerApplication app, PendingBinding pending, bool recover)
     {
-        applicationJobs[org] = app;
-        try
-        {
-            var receipt = SaveGroup(org, app, "Changing");
-            _ = ExecuteBindingAsync(org, app, pending, recover);
-            return receipt;
-        }
-        catch { applicationJobs.TryRemove(org, out _); throw; }
-    }
-
-    private async Task ExecuteBindingAsync(Guid org, ContainerApplication app, PendingBinding pending, bool recover)
-    {
         var berth = Get(org, Guid.Empty, pending.Before.Consumer);
-        try
+        var committed = false;
+        return BeginJob(org, app, "Changing", async () =>
         {
             if (!recover)
             {
@@ -113,7 +102,7 @@ internal sealed partial class LocalBerths
             // This cleanup is idempotent on either side of the commit, including after a runner restart.
             using var cleanup = new CancellationTokenSource(TimeSpan.FromMinutes(1));
             var ct = cleanup.Token;
-            var committed = app.Revision == pending.Revision;
+            committed = app.Revision == pending.Revision;
             var keep = committed ? pending.Candidate : pending.Previous;
             var discard = committed ? pending.Previous : pending.Candidate;
             var revoke = committed ? pending.Before : pending.After;
@@ -131,15 +120,15 @@ internal sealed partial class LocalBerths
             }
             finally { berth.Gate.Release(); }
             await ConfigureResourceAsync(org, app, revoke.Provider, revoke.Binding, null, ct);
+        }, () =>
+        {
             SaveGroup(org, app, "Active", committed ? null : "The change did not complete. The previous container and binding were restored.");
             File.Delete(PendingFile(org, app.Id));
-        }
-        catch (Exception ex)
+        }, ex =>
         {
             logger.LogWarning("Application {Id} requires binding recovery ({Error})", app.Id, ex.GetType().Name);
             SaveGroup(org, app, "Recovery", "Check the database and local Docker, then retry recovery to finish cleaning up the change.");
-        }
-        finally { applicationJobs.TryRemove(org, out _); }
+        });
     }
 
     private async Task<BerthRun> ReplaceConsumerAsync(Guid org, Berth berth, ContainerApplication app, PendingBinding pending, CancellationToken ct)

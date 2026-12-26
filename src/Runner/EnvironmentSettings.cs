@@ -333,13 +333,15 @@ internal sealed partial class LocalBerths
                 ArchiveOutcome(org, outcome);
                 SaveSettings(SettingsFile(org), latest with { Last = outcome });
                 File.Delete(JournalFile(org));
+                // Whoever sees the outcome can start the next change at once.
+                changingSettings = false;
             }
             finally { gate.Release(); }
         }
         catch (Exception ex)
         {
             logger.LogWarning("Setting change {Operation} requires recovery ({Error}).", journal.Operation, ex.GetType().Name);
+            changingSettings = false;
         }
-        finally { changingSettings = false; }
     }
 }

@@ -39,7 +39,7 @@ internal sealed partial class LocalBerths
         }
     }
 
-    private ApplicationReceipt SaveGroup(Guid org, ContainerApplication app, string phase, string? error = null)
+    internal ApplicationReceipt SaveGroup(Guid org, ContainerApplication app, string phase, string? error = null)
     {
         Directory.CreateDirectory(ApplicationDir(org));
         var file = ReceiptFile(org, app.Id);
@@ -252,34 +252,55 @@ internal sealed partial class LocalBerths
         finally { gate.Release(); }
     }
 
+    private ApplicationReceipt BeginGroup(Guid org, ContainerApplication app, string phase, Func<CancellationToken, Task> work) =>
+        BeginJob(org, app, phase, async () =>
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping);
+            timeout.CancelAfter(TimeSpan.FromMinutes(7));
+            await work(timeout.Token);
+        }, () => SaveGroup(org, app, phase == "Removing" ? "Removed" : "Active"), ex =>
+        {
+            logger.LogWarning("Application {Id} could not finish {Phase} ({Error})", app.Id, phase, ex.GetType().Name);
+            SaveGroup(org, app, "Failed", ex is InvalidOperationException ? ex.Message : "Operation interrupted. Inspect the services and retained storage.");
+        });
+
     // One mutating group operation per workspace. Unrelated running services remain accessible.
-    private ApplicationReceipt BeginGroup(Guid org, ContainerApplication app, string phase, Func<CancellationToken, Task> work)
+    // The caller holds the admission gate.
+    internal ApplicationReceipt BeginJob(Guid org, ContainerApplication app, string phase, Func<Task> work, Action complete, Action<Exception> fail)
     {
         applicationJobs[org] = app;
         try
         {
             var saved = SaveGroup(org, app, phase);
-            _ = ExecuteGroupAsync(org, app, phase, work);
+            _ = ExecuteJobAsync(org, work, complete, fail);
             return saved;
         }
         catch { applicationJobs.TryRemove(org, out _); throw; }
     }
 
-    private async Task ExecuteGroupAsync(Guid org, ContainerApplication app, string phase, Func<CancellationToken, Task> work)
+    // Save the outcome and release the reservation under the admission gate. Whoever sees the outcome
+    // can start the next operation at once: it waits for the gate instead of being refused.
+    private async Task ExecuteJobAsync(Guid org, Func<Task> work, Action complete, Action<Exception> fail)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping);
-        timeout.CancelAfter(TimeSpan.FromMinutes(7));
+        Exception? error = null;
+        try { await work(); }
+        catch (Exception ex) { error = ex; }
+        var gate = admissions.GetOrAdd(org, _ => new(1, 1));
+        await gate.WaitAsync();
         try
         {
-            await work(timeout.Token);
-            SaveGroup(org, app, phase == "Removing" ? "Removed" : "Active");
+            if (error is null)
+            {
+                try { complete(); }
+                catch (Exception ex) { error = ex; }
+            }
+            if (error is not null) fail(error);
         }
-        catch (Exception ex)
+        finally
         {
-            logger.LogWarning("Application {Id} could not finish {Phase} ({Error})", app.Id, phase, ex.GetType().Name);
-            SaveGroup(org, app, "Failed", ex is InvalidOperationException ? ex.Message : "Operation interrupted. Inspect the services and retained storage.");
+            applicationJobs.TryRemove(org, out _);
+            gate.Release();
         }
-        finally { applicationJobs.TryRemove(org, out _); }
     }
 
     private async Task<BerthRun> WaitForServiceAsync(Guid org, ApplicationMember member, string expected, CancellationToken ct)
