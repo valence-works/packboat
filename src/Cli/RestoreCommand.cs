@@ -11,7 +11,7 @@ internal static class RestoreCommand
         using var _ = only;
         if (target.Orphaned) throw new CommandException(InstallCommand.OrphanedMessage(target));
         if (target.Started && !target.Settings.Has(Installation.Restoring))
-            throw new CommandException($"There is already a Packboat in {target.Folder}. Restore on an empty server, so nothing gets lost.");
+            throw new CommandException($"There is already a Packboat in {target.Folder}. Restore on an empty server, so nothing gets lost.\nIf a restore was cut short at its very end, everything is back already. Then run: {Start(target)}");
         await InstallCommand.RequireMachineAsync([], target, ct);
 
         var place = BackupPlace.Ask(Questions.Ask(given.From, "--from", $"Where are the backups? {BackupPlace.Forms}:", Questions.Text), given.User);
@@ -55,9 +55,9 @@ internal static class RestoreCommand
         installation.Save();
         await BackupCommand.PrepareAsync(installation, ct);
         try { await compose.StartAsync(ct); }
-        catch (CommandException error)
+        catch (Exception error) when (error is CommandException or OperationCanceledException)
         {
-            throw new CommandException($"{error.Message}\nEverything is restored, so don't restore again. Solve this, and then run: sudo docker compose --project-directory {installation.Folder} up --detach");
+            throw new CommandException($"{error.Message}\nEverything is restored, so don't restore again. To open Packboat, run: {Start(installation)}");
         }
         await Front.ReportAsync(address, ct);
         Console.WriteLine($"\nPackboat is back at {address.Url}. Everyone signs in with the same password and authenticator app.");
@@ -105,6 +105,8 @@ internal static class RestoreCommand
         if (File.Exists(changes)) File.Move(changes, Path.Combine(target.Folder, Installation.OverrideFile), overwrite: true);
         return installation;
     }
+
+    private static string Start(Installation installation) => $"sudo docker compose --project-directory {installation.Folder} up --detach";
 
     private static string Fetched(Installation target) => Path.Combine(Backup.FolderIn(target.Folder), "restored");
 }

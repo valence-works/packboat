@@ -24,18 +24,15 @@ const building = !process.argv.includes('--no-build')
 const run = (program, args, options = {}) => execFileSync(program, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], ...options })
 const sudo = process.getuid() === 0 ? [] : ['sudo', '--preserve-env=PACKBOAT_BACKUP_SECRET,PACKBOAT_RECOVERY_KEY']
 const root = (...args) => run([...sudo, ...args][0], [...sudo, ...args].slice(1))
-/** Some servers make new files unreadable for everyone else. */
-const strictly = action => {
-  const before = process.umask(0o077)
-  try { return action() } finally { process.umask(before) }
-}
+/** Some servers make new files unreadable for everyone else. It is set after sudo, because sudo has its own setting. */
+const strictly = [...sudo, 'sh', '-c', 'umask 077; exec "$0" "$@"', command]
 const packboat = (...args) => {
   console.log('$ packboat ' + args.join(' '))
-  return strictly(() => root(command, ...args))
+  return run(strictly[0], [...strictly, ...args].slice(1))
 }
 /** Returns why the command refuses to do this. */
 const refused = (...args) => {
-  const { status, stderr } = strictly(() => spawnSync([...sudo, command][0], [...sudo, command, ...args].slice(1), { encoding: 'utf8' }))
+  const { status, stderr } = spawnSync(strictly[0], [...strictly, ...args].slice(1), { encoding: 'utf8' })
   assert.equal(status, 1, 'This has to be refused: packboat ' + args.join(' '))
   return stderr
 }
@@ -257,15 +254,34 @@ try {
   // The server is lost, and an empty one gets the backup.
   packboat('backup')
   const recoveryKey = /Recovery key: +(\S+)/.exec(packboat('backup', '--sheet'))[1]
-  compose('down')
-  root('rm', '-rf', base)
+  const lose = () => {
+    compose('down')
+    root('rm', '-rf', base)
+  }
+  lose()
   address = 'https://packboat.localhost'
   const restore = ['restore', '--from', backups[1], '--user', backups[3], '--address', 'packboat.localhost', '--old-server-is-off']
   process.env.PACKBOAT_RECOVERY_KEY = 'wrong'
   assert.match(refused(...restore), /doesn't belong to these backups/)
   process.env.PACKBOAT_RECOVERY_KEY = recoveryKey
+
+  // Someone stops it at the very end. Restoring again would throw away what people do from then on.
+  const stopped = spawn(strictly[0], [...strictly, ...restore].slice(1), { stdio: ['ignore', 'pipe', 'pipe'] })
+  let shown = '', said = ''
+  stopped.stdout.setEncoding('utf8').on('data', text => {
+    if (!shown.includes('RECOVERY SHEET') && (shown += text).includes('RECOVERY SHEET')) root('pkill', '-INT', '-x', 'packboat')
+  })
+  stopped.stderr.setEncoding('utf8').on('data', text => { said += text })
+  await new Promise(resolve => stopped.on('close', resolve))
+  assert.match(said, /Everything is restored, so don't restore again/)
+  assert.equal(compose('ps', 'caddy', '--quiet').trim(), '')
+  const start = /run: sudo (docker compose .+ up --detach)$/m
+  assert.equal(start.exec(refused(...restore))[1], start.exec(said)[1])
+  root(...start.exec(said)[1].split(' '))
+  assert.ok(compose('ps', 'caddy', '--quiet').trim())
+  lose()
+
   packboat(...restore)
-  assert.match(refused(...restore), /already a Packboat/)
   await visit(address, async page => {
     await returnVisit(page, owner.email, owner.password, owner.secret)
     assert.deepEqual((await get(page, '/organizations')).map(row => [row.id, row.role]), [[organization, 'Owner']])

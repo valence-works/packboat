@@ -82,7 +82,7 @@ Everyone signs in with the same password and authenticator app. What happened af
 - A deployment that was going on is marked as failed. Check it, and start it again.
 - An application that was updated after the backup asks for a new review, and you choose **Replace** there. Packboat doesn't overwrite it by itself.
 
-If a restore stops halfway, run it again. It starts over.
+If a restore stops halfway, run it again. It starts over. When only its very end was cut short, it says so instead, with the command that opens Packboat.
 
 ## What is where
 

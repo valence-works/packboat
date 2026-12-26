@@ -52,7 +52,6 @@ internal sealed class Restic(string folder, BackupPlace place, string recoveryKe
     /// <summary>Backs up folders, each under its own name. It only counts as a backup when everything is in it.</summary>
     public async Task SaveAsync(string version, IReadOnlyDictionary<string, string> folders, CancellationToken ct)
     {
-        var started = DateTimeOffset.UtcNow;
         // Only this command writes here, one at a time, so every lock is one that an interrupted run left behind.
         await RequireAsync(["unlock", "--remove-all"], ct);
         await RequireAsync(["forget", "--quiet", "--host", Host, "--tag", Unfinished, "--unsafe-allow-remove-all"], ct);
@@ -60,9 +59,9 @@ internal sealed class Restic(string folder, BackupPlace place, string recoveryKe
             // Built images are large and can be built again. The others only exist while an image is being built.
             .. new[] { "verified-image.tar", "checked-image.tar", "*.tmp", "dependency-cache", "prepare-" + new string('?', 32) }.SelectMany(name => new[] { "--exclude", name }),
             "/source"], ct, folders.SelectMany(row => new[] { "--volume", $"{row.Value}:/source/{row.Key}:ro" }).ToArray());
-        await RequireAsync(["tag", "--quiet", "--host", Host, "--tag", Unfinished, "--set", "packboat-" + version, "latest"], ct);
+        var tagged = await RequireAsync(["tag", "--json", "--host", Host, "--tag", Unfinished, "--set", "packboat-" + version, "latest"], ct);
         // When restic can't write that last step, it only gives a warning. Nobody could restore the backup then.
-        if ((await ListAsync(ct)).LastOrDefault() is not { } newest || newest.Time < started)
+        if (!tagged.Contains("\"changed_snapshots\":1}", StringComparison.Ordinal))
             throw new CommandException($"The backup at {place.Address} was not finished, because its last step could not be saved. Run this again.");
     }
 
@@ -84,10 +83,10 @@ internal sealed class Restic(string folder, BackupPlace place, string recoveryKe
     public Task RestoreAsync(string id, string target, CancellationToken ct) =>
         RequireAsync(["restore", id + ":/source", "--quiet", "--no-lock", "--target", "/target"], ct, "--volume", target + ":/target");
 
-    private async Task RequireAsync(string[] arguments, CancellationToken ct, params string[] container)
+    private async Task<string> RequireAsync(string[] arguments, CancellationToken ct, params string[] container)
     {
-        var (exit, _, error) = await RunAsync(arguments, null, ct, container);
-        if (exit != 0) throw new CommandException($"The backup at {place.Address} failed: {error.Trim()}");
+        var (exit, output, error) = await RunAsync(arguments, null, ct, container);
+        return exit == 0 ? output : throw new CommandException($"The backup at {place.Address} failed: {error.Trim()}");
     }
 
     private async Task<CommandException> UnreachableAsync(string error, CancellationToken ct) => new($"Can't use {place.Address}: {Last(error)}" +
