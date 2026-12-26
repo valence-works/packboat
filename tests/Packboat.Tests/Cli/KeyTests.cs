@@ -19,4 +19,30 @@ public sealed class KeyTests
             "pipeline  until 2027-12-26, never used, made by admin: images:build, applications:deploy"
         ], KeyCommands.Lines(JsonSerializer.Deserialize<ApiKey[]>(PortalJson.Encode(keys), JsonSerializerOptions.Web)!, now));
     }
+
+    [Fact]
+    public async Task Waiting_for_another_command_never_ends_up_in_what_a_script_catches()
+    {
+        var folder = Directory.CreateTempSubdirectory().FullName;
+        var (output, error) = (Console.Out, Console.Error);
+        using StringWriter caught = new(), shown = new();
+        try
+        {
+            using var busy = await Packboat.Cli.Installation.LockAsync(folder, TestContext.Current.CancellationToken);
+            Console.SetOut(caught);
+            Console.SetError(shown);
+            using var stop = new CancellationTokenSource();
+            var waiting = Packboat.Cli.Installation.LockAsync(folder, stop.Token);
+            await stop.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+        }
+        finally
+        {
+            Console.SetOut(output);
+            Console.SetError(error);
+            Directory.Delete(folder, recursive: true);
+        }
+        Assert.Contains("Waiting for another packboat command", shown.ToString());
+        Assert.DoesNotContain("Waiting for another packboat command", caught.ToString());
+    }
 }

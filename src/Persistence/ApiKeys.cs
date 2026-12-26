@@ -50,7 +50,8 @@ public static class KeySecret
 
     public static (Guid Id, byte[] Hash)? Read(string text)
     {
-        if (!text.StartsWith(Prefix, StringComparison.Ordinal)) return null;
+        // Decoding throws at a character that doesn't belong there.
+        if (!text.StartsWith(Prefix, StringComparison.Ordinal) || !Base64Url.IsValid(text.AsSpan(Prefix.Length))) return null;
         Span<byte> bytes = stackalloc byte[IdLength + RandomLength];
         return Base64Url.TryDecodeFromChars(text.AsSpan(Prefix.Length), bytes, out var length) && length == bytes.Length
             ? (new Guid(bytes[..IdLength]), SHA256.HashData(bytes[IdLength..])) : null;

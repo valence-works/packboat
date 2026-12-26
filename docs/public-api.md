@@ -30,7 +30,7 @@ curl https://packboat.example.com/api/v1/me --header "Authorization: Bearer pack
 - **A key can only give permissions that it has itself.** That takes `access:manage`.
 - **A key works for one year**, unless you choose another date. With `access:manage` or `installation:manage` it works 90 days at most, because a thief doesn't need a second factor.
 - **A program can make its own successor.** With `access:manage`, it makes a new key and then revokes the old one.
-- **Revoking works at once**, with `sudo packboat key revoke <name>` or through the API. The keys that it made keep working. The list shows who made which.
+- **Revoking works at once**, with `sudo packboat key revoke <name>` or through the API. The keys that it made keep working. The list shows who made which. A key with `access:manage` can revoke every key of its organization, also one that may do more.
 - **A backup has the keys of that moment.** After a restore, keys that you revoked later work again. `packboat restore` lists them.
 
 [Decision 0025](product/decisions/0025-permissions.md) has all permissions.

@@ -28,6 +28,10 @@ reset.SetAction((input, ct) => UserCommands.ResetAsync(input.GetValue(email)!, c
 var keyName = new Option<string?>("--name") { Description = "A name to recognize the key by, such as pipeline" };
 var permission = new Option<string[]>("--permission") { Description = "What the key may do, such as applications:read. Give it more than once for more. Without it, the key may do everything.", DefaultValueFactory = _ => [] };
 var days = new Option<int?>("--days") { Description = "How long the key works. Normally 365 days, or 90 for a key that can manage access or the installation, which is also its maximum." };
+days.Validators.Add(result =>
+{
+    if (result.Tokens is [{ Value: var text }] && int.TryParse(text, out var count) && count is < 1 or > 3650) result.AddError("Choose 1 to 3650 days.");
+});
 var createKey = new Command("create", "Make a key and show it once") { keyName, permission, days };
 createKey.SetAction((input, ct) => KeyCommands.CreateAsync(input.GetValue(keyName), input.GetValue(permission)!, input.GetValue(days), ct));
 var listKeys = new Command("list", "Show the keys, without their secret");

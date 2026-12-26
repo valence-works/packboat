@@ -94,7 +94,7 @@ public sealed class KeyTests(PortalHost portal) : IClassFixture<PortalHost>, IAs
         await RefusedAsync(await old.GetAsync("/api/v1/me", Stop), HttpStatusCode.Unauthorized, "key-expired");
 
         var secret = admin.DefaultRequestHeaders.Authorization!.Parameter!;
-        foreach (var wrong in new[] { secret[..^2] + (secret[^2] == 'A' ? "BA" : "AA"), secret[..^4], "packboat_", "something" })
+        foreach (var wrong in new[] { secret[..^2] + (secret[^2] == 'A' ? "BA" : "AA"), secret[..^4], secret[..^1] + "+", "packboat_", "packboat_...", "something" })
         {
             admin.DefaultRequestHeaders.Authorization = new("Bearer", wrong);
             await RefusedAsync(await admin.GetAsync("/api/v1/me", Stop), HttpStatusCode.Unauthorized, "key-invalid");
