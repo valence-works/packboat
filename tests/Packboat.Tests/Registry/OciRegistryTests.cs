@@ -114,10 +114,13 @@ public sealed class OciRegistryTests : IAsyncLifetime
 
     [Theory]
     [InlineData("single", "linux/arm64")] // The only image is for another platform.
-    [InlineData("stable", "linux/arm64")] // The listed child has other content than its digest.
     [InlineData("stable", "linux/s390x")] // The index has no such platform.
     public async Task Rejects_a_platform_the_image_does_not_provide(string tag, string platform) =>
         await Assert.ThrowsAsync<UnsuitableImageException>(() => Review(_private, "team/api", tag, platform));
+
+    [Fact]
+    public async Task Rejects_a_listed_image_with_other_content_than_its_digest() =>
+        await Assert.ThrowsAsync<InvalidDataException>(() => Review(_private, "team/api", "stable", "linux/arm64"));
 
     // Designing has no deployment target, so it accepts any supported platform and still pins the index.
     [Fact]

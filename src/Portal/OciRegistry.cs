@@ -80,6 +80,16 @@ internal sealed partial class OciRegistry(IHttpClientFactory clients, ContainerR
         string platform, CancellationToken ct, Action<JsonElement>? inspect)
     {
         var connection = await OpenAsync(org, source, repository, reference, ct);
+        try { return await ReadAsync(connection, source, repository, reference, platform, ct, inspect); }
+        catch (Exception error) when (error is JsonException or KeyNotFoundException or FormatException or InvalidOperationException)
+        {
+            throw new InvalidDataException("The registry returned unsupported image metadata.", error);
+        }
+    }
+
+    private async Task<(OciArtifact? Artifact, string? Mismatch)> ReadAsync(ContainerRegistryReleases.Connection connection, OciSource source, string repository, string reference,
+        string platform, CancellationToken ct, Action<JsonElement>? inspect)
+    {
         var manifest = await connection.ReadAsync(reference, ct);
         if (manifest is null) return default;
         var sourceDigest = manifest.Digest;

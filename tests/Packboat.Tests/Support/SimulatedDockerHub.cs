@@ -12,7 +12,7 @@ internal sealed class SimulatedDockerHub : HttpMessageHandler
     private readonly ConcurrentDictionary<string, int> pushes = new();
     private readonly ConcurrentDictionary<string, byte[]> contents = new();
 
-    /// <summary>What the registry answers for a repository from now on, instead of the image. 0 is no answer at all.</summary>
+    /// <summary>What the registry answers for a repository from now on, instead of the image. 0 is no answer at all, and OK is something else than an image.</summary>
     public ConcurrentDictionary<string, HttpStatusCode> Trouble { get; } = new();
 
     public void Push(string repository, string tag) => pushes.AddOrUpdate($"{repository}:{tag}", 1, (_, count) => count + 1);
@@ -40,10 +40,15 @@ internal sealed class SimulatedDockerHub : HttpMessageHandler
         var parts = request.RequestUri!.AbsolutePath.Split('/');
         var (repository, reference) = (string.Join('/', parts[2..^2]), parts[^1]);
         if (Trouble.TryGetValue(repository, out var status))
-            return status == 0 ? throw new TaskCanceledException("The request timed out.") : Task.FromResult(new HttpResponseMessage(status));
+            return status == 0 ? throw new TaskCanceledException("The request timed out.") : Answer(status, "{}"u8.ToArray());
         var digest = reference.StartsWith("sha256:", StringComparison.Ordinal) ? reference : reference == "missing" ? "" : Digest(repository, reference);
         if (!contents.TryGetValue(digest, out var content)) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
-        var answer = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(content) };
+        return Answer(HttpStatusCode.OK, content);
+    }
+
+    private static Task<HttpResponseMessage> Answer(HttpStatusCode status, byte[] content)
+    {
+        var answer = new HttpResponseMessage(status) { Content = new ByteArrayContent(content) };
         answer.Content.Headers.ContentType = new MediaTypeHeaderValue("application/vnd.oci.image.manifest.v1+json");
         return Task.FromResult(answer);
     }
