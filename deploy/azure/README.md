@@ -33,7 +33,7 @@ The worker also moves the `stable` tag. The portal serializes promotions per rep
 
 `identity-host.bicep` names the Keycloak release. Deploying a newer one upgrades the `keycloak` database at its first start, and the older release can't use that database any more. Make sure that you can restore the database first. Nobody can sign in during the upgrade.
 
-Deploy the portal of the same Packboat version first. An older portal doesn't ask Keycloak 26.8 to confirm the email address, and then new people can't accept their invitation. Invitation links from before the upgrade have the same problem. They expire after 30 minutes, so wait that long between the two.
+Deploy the portal of the same Packboat version first. An older portal doesn't ask Keycloak 26.8 to confirm the email address, and then new people can't accept their invitation. Password-setup links that the older portal sent have the same problem. They expire after 30 minutes at most, so wait that long between the two.
 
 From a release before 26.8.2, do this right after the upgrade when you use invitation emails: in the customer realm, open the client `nuplane-invitations`, choose **Client scopes** and add `kc-admin-api` as a default scope. Until then Keycloak answers its requests with 401 and Packboat can't send invitations. Do the same for every other client of your own that uses the Admin REST API. The scope doesn't exist before the upgrade. [Keycloak upgrading guide](https://www.keycloak.org/docs/26.8.4/upgrading/)
 
