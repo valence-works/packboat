@@ -2,6 +2,7 @@ using System.CommandLine;
 using System.Runtime.InteropServices;
 using Packboat.Cli;
 
+NewFiles.UseNormalPermissions();
 var https = new Option<HttpsFrom?>("--https") { Description = "caddy: Packboat gets its own certificate. proxy: something in front of this server supplies HTTPS, such as Tailscale Serve." };
 var name = new Option<string?>("--name") { Description = "The name of the person" };
 var email = new Argument<string>("email") { Description = "The email address of the person" };
