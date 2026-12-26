@@ -71,7 +71,6 @@ internal static partial class OciRuntimeEndpoints
     {
         if (DeploymentTemplates.ById(templateId) is not { } template || !runner.Enabled) return Results.NotFound();
         var scope = PlacementContext(http);
-        if (scope is not null && !http.Can(Permission.ApplicationsDeploy)) return Access.Forbidden();
         var d = template.Definition;
         if (draft.Version != d.Version || draft.ContractDigest != template.ContractDigest)
         {

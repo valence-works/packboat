@@ -1,10 +1,14 @@
 using System.Reflection;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Nuplane.Portal.Persistence;
+using Packboat.Tests.Support;
 
 namespace Packboat.Tests.Permissions;
 
 public sealed class RightsTests
 {
+    private static readonly Guid Org = Guid.NewGuid();
     private static readonly string[] All = [.. typeof(Permission).GetFields(BindingFlags.Public | BindingFlags.Static).Select(field => (string)field.GetValue(null)!)];
 
     [Fact]
@@ -23,19 +27,19 @@ public sealed class RightsTests
     }
 
     [Fact]
-    public void A_check_inside_a_query_gives_the_same_answer()
+    public async Task A_check_inside_a_query_gives_the_same_answer()
     {
         bool[] choices = [true, false];
-        foreach (var role in Enum.GetValues<MembershipRole>())
-            foreach (var build in choices)
-                foreach (var publish in choices)
-                    foreach (var permission in All)
-                    {
-                        var member = Member(role, build, publish);
-                        Assert.Equal(Rights.Of(member).Contains(permission), new[] { member }.AsQueryable().Allowed(permission).Any());
-                    }
+        Membership[] members = [.. from role in Enum.GetValues<MembershipRole>() from build in choices from publish in choices select Member(role, build, publish)];
+        await using var portal = new PortalHost();
+        await portal.SaveAsync([new Organization { Id = Org, Name = "Acme", Slug = "acme" }, .. members]);
+        await using var scope = portal.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PortalDb>();
+        foreach (var permission in All)
+            Assert.Equal(members.Where(member => Rights.Of(member).Contains(permission)).Select(member => member.Id).Order(),
+                (await db.Memberships.Allowed(permission).Select(member => member.Id).ToListAsync(TestContext.Current.CancellationToken)).Order());
     }
 
     private static Membership Member(MembershipRole role, bool build, bool publish) =>
-        new() { Issuer = "https://identity.test", Subject = "someone", Role = role, CanBuild = build, CanPublish = publish };
+        new() { OrganizationId = Org, Issuer = PortalHost.Issuer, Subject = $"{role} {build} {publish}", Role = role, CanBuild = build, CanPublish = publish };
 }

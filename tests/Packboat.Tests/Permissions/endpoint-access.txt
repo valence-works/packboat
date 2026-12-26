@@ -122,9 +122,10 @@ POST   /api/orgs/{org:guid}/runtime/placements/{placement:guid}/berth/{id:guid}/
 GET    /api/orgs/{org:guid}/runtime/placements/{placement:guid}/berth/launches [applications:read] every member
 GET    /api/orgs/{org:guid}/runtime/placements/{placement:guid}/berth/launches/{id:guid} [applications:read] every member
 GET    /api/orgs/{org:guid}/runtime/placements/{placement:guid}/connection-change [applications:read] every member
-POST   /api/orgs/{org:guid}/runtime/placements/{placement:guid}/connection-change/{action} [applications:read] every member
+POST   /api/orgs/{org:guid}/runtime/placements/{placement:guid}/connection-change/apply [infrastructure:manage] owner
+POST   /api/orgs/{org:guid}/runtime/placements/{placement:guid}/connection-change/review [infrastructure:manage] owner
 GET    /api/orgs/{org:guid}/runtime/placements/{placement:guid}/templates/{templateId} [applications:read] every member
-POST   /api/orgs/{org:guid}/runtime/placements/{placement:guid}/templates/{templateId}/review [applications:read] every member
+POST   /api/orgs/{org:guid}/runtime/placements/{placement:guid}/templates/{templateId}/review [applications:deploy] owner, developer, builder
 POST   /api/orgs/{org:guid}/runtime/review [applications:deploy] owner, developer, builder
 GET    /api/orgs/{org:guid}/runtime/server [infrastructure:read] every member
 POST   /api/orgs/{org:guid}/runtime/server/{revision:guid}/forget [infrastructure:manage] owner

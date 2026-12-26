@@ -35,6 +35,8 @@ public sealed partial class EndpointAccessTests
             new ProjectMaintainer { OrganizationId = Org, ProjectId = Project, MemberId = Members.Single(member => member.Subject == "maintainer").Id }]);
         var people = await Task.WhenAll(Members.Select(async member => (member.Subject, Client: await portal.SignInAsync(member.Subject))));
         using var stranger = await portal.SignInAsync("stranger");
+        using var forged = await portal.SignInAsync("owner");
+        forged.DefaultRequestHeaders.Remove("X-CSRF");
 
         var lines = new List<string>();
         foreach (var (method, route, permissions) in Routes(portal))
@@ -47,6 +49,8 @@ public sealed partial class EndpointAccessTests
                 Assert.True(permissions.Length > 0, $"{method} {route} doesn't ask for a permission.");
                 var answer = await SendAsync(stranger, method, route);
                 Assert.True(answer == HttpStatusCode.NotFound, $"{method} {route} answers {answer} to someone from outside the organization.");
+                if (method != "GET")
+                    Assert.True(await SendAsync(forged, method, route) == HttpStatusCode.BadRequest, $"{method} {route} accepts a change without a verification token.");
             }
             lines.Add($"{method,-6} {route} [{string.Join(" + ", permissions)}] {(allowed.Count == people.Length ? "every member" : allowed.Count == 0 ? "no member" : string.Join(", ", allowed))}");
         }
@@ -80,6 +84,7 @@ public sealed partial class EndpointAccessTests
         if (method is not ("GET" or "DELETE"))
             request.Content = JsonContent.Create<object>(route.EndsWith("/system/placements/{id:guid}") ? new { projectId = (Guid?)null, hostedDeploymentId = (Guid?)null } : new { });
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, TestContext.Current.CancellationToken);
+        if (route.Contains("{org")) Assert.True(response.Headers.CacheControl?.NoStore, $"{method} {route} may be stored by a cache.");
         return response.StatusCode;
     }
 

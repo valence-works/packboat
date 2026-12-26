@@ -68,13 +68,15 @@ internal static partial class OciRuntimeEndpoints
         MapBerthOperations(group.MapGroup("/services/{serviceName}").AddEndpointFilter(async (context, next) =>
             ContainerSettings.ValidService(context.HttpContext.Request.RouteValues["serviceName"] as string)
                 ? await next(context) : Results.NotFound()));
-        MapTemplateBerth(group);
+        // Anyone may review a template for the organization's own berth, but launching it takes more.
+        MapTemplateBerth(group, Permission.ApplicationsRead);
         var scoped = group.MapGroup("/placements/{placement:guid}").AddEndpointFilter(RequirePlacementAsync);
-        MapTemplateBerth(scoped);
+        MapTemplateBerth(scoped, Permission.ApplicationsDeploy);
         scoped.MapGet("/connection-change", (Guid org, HttpContext http, LocalBerthClient client, CancellationToken ct) =>
             ConnectionChangeAsync(org, "status", null, null, null, http, client, ct));
-        scoped.MapPost("/connection-change/{action}", (Guid org, string action, ConfirmChange input, HttpContext http,
-            LocalBerthClient client, CancellationToken ct) => ConnectionChangeAsync(org, action, input.Review, input.Manifest, input.Selection, http, client, ct));
+        foreach (var action in new[] { "review", "apply" })
+            scoped.MapPost("/connection-change/" + action, (Guid org, ConfirmChange input, HttpContext http, LocalBerthClient client, CancellationToken ct) =>
+                ConnectionChangeAsync(org, action, input.Review, input.Manifest, input.Selection, http, client, ct)).RequirePermission(Permission.InfrastructureManage);
     }
 
     private sealed record ConfirmChange(string? Review, string? Manifest = null, ImportSelection? Selection = null);
@@ -83,11 +85,8 @@ internal static partial class OciRuntimeEndpoints
         LocalBerthClient client, CancellationToken ct)
     {
         if (!http.RequestServices.GetRequiredService<IConfiguration>().GetValue<bool>("Berth:RequirementsPilot") ||
-            PlacementContext(http) is not { CanReview: true, Placement.LocalLaunchId: null } scope ||
-            action is not ("status" or "review" or "apply")) return Task.FromResult(Results.NotFound());
+            PlacementContext(http) is not { CanReview: true, Placement.LocalLaunchId: null } scope) return Task.FromResult(Results.NotFound());
         var owner = http.Can(Permission.InfrastructureManage);
-        if (action != "status" && !owner)
-            return Task.FromResult(Access.Forbidden());
         if (selection is not null && (manifest is not null || action == "status") ||
             manifest is not null && (manifest.Length is 0 or > 16384 || action == "status"))
             return Task.FromResult(Results.BadRequest());
@@ -105,10 +104,10 @@ internal static partial class OciRuntimeEndpoints
                 value.Review is null ? value : value with { Review = tickets.Protect(value.Review, TimeSpan.FromMinutes(15)) }), ct);
     }
 
-    private static void MapTemplateBerth(RouteGroupBuilder group)
+    private static void MapTemplateBerth(RouteGroupBuilder group, string review)
     {
         group.MapGet("/templates/{templateId}", TemplateDescriptorAsync);
-        group.MapPost("/templates/{templateId}/review", ReviewTemplateAsync);
+        group.MapPost("/templates/{templateId}/review", ReviewTemplateAsync).RequirePermission(review);
         group.MapPost("/berth", LaunchAsync).RequirePermission(Permission.ApplicationsDeploy);
         MapBerthOperations(group);
     }

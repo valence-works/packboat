@@ -7,7 +7,7 @@
 Code asks for a permission, never for a role. A role is only a name for a set of permissions.
 
 - **The names are in [`Permission`](../../../src/Persistence/Permissions.cs)**, next to `Rights`, the only place that knows what each role allows.
-- **Every address of an organization states its permission** with `RequirePermission`. One filter checks it before anything else, in [`Access`](../../../src/Portal/Access.cs). An address that states nothing refuses everyone.
+- **Every address of an organization states its permission** with `RequirePermission`. One filter checks it before any other code of Packboat runs, in [`Access`](../../../src/Portal/Access.cs). An address that states nothing refuses everyone.
 - **The permission closest to the address counts**, so an address can ask for something else than its group.
 - **Someone from outside the organization gets 404**, someone without the permission gets 403.
 - **Packboat reads the rights again on every request.** Taking one away works at once.
@@ -30,7 +30,11 @@ Nobody gained or lost a right. Some addresses used to say that something doesn't
 
 ## Evidence
 
-A test calls every address as each kind of member and compares the result with [the recorded list](../../../tests/Packboat.Tests/Permissions/endpoint-access.txt). A new address, or a change in rights, therefore always shows up in a review. Before the change the same calls were recorded on `main`: of 930 answers, only the 403s described above differ.
+A test calls every address as each kind of member and compares the result with [the recorded list](../../../tests/Packboat.Tests/Permissions/endpoint-access.txt). A new address, or another permission on one, therefore shows up in a review. It also checks that an outsider gets 404, that a change without a verification token is refused, and that no answer may be cached.
+
+The list doesn't show what an address does only for some, inside its own code with `Can`. One example is the deployment in a publication's blueprint, which takes `infrastructure:manage`. The browser journeys cover those.
+
+Before the merge, an independent review ran `main` and this change side by side: 4662 answers each, with and without a token and a local runner. Every difference was a 403 that used to be a 400, 404 or 409.
 
 ## Later steps
 
