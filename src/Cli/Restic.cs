@@ -109,8 +109,7 @@ internal sealed class Restic(string folder, BackupPlace place, string recoveryKe
         if (place.IsSftp) await PrepareSshAsync(ct);
         await RemoveAsync();
         using var finished = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        // Removing the container ends the program, and what it said until then explains what is wrong.
-        var end = limit is { } time ? Task.Delay(time, finished.Token).ContinueWith(_ => RemoveAsync(), CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default) : null;
+        var end = limit is { } time ? EndAsync(time, finished.Token) : Task.CompletedTask;
         try
         {
             var environment = place.Environment(recoveryKey);
@@ -121,8 +120,17 @@ internal sealed class Restic(string folder, BackupPlace place, string recoveryKe
         finally
         {
             await finished.CancelAsync();
+            await end;
             if (ct.IsCancellationRequested) await RemoveAsync();
         }
+    }
+
+    /// <summary>Removing the container ends the program, and what it said until then explains what is wrong.</summary>
+    private static async Task EndAsync(TimeSpan limit, CancellationToken finished)
+    {
+        try { await Task.Delay(limit, finished); }
+        catch (OperationCanceledException) { return; }
+        await RemoveAsync();
     }
 
     private static Task RemoveAsync() => Shell.RunAsync("docker", ["rm", "--force", Container], null, null, null, CancellationToken.None);
@@ -131,10 +139,14 @@ internal sealed class Restic(string folder, BackupPlace place, string recoveryKe
     {
         if (File.Exists(Path.Combine(Ssh, "id_ed25519.pub"))) return;
         Directory.CreateDirectory(Ssh, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        File.Delete(Path.Combine(Ssh, "id_ed25519"));
+        File.Delete(Path.Combine(Ssh, "new"));
         // The first connection decides which server is the right one. A key that changes later is refused.
-        await File.WriteAllTextAsync(Path.Combine(Ssh, "config"), "Host *\n  StrictHostKeyChecking accept-new\n  BatchMode yes\n  ConnectTimeout 20\n  ServerAliveInterval 60\n", ct);
+        await NewFiles.WriteAsync(Path.Combine(Ssh, "config"), "Host *\n  StrictHostKeyChecking accept-new\n  BatchMode yes\n  ConnectTimeout 20\n  ServerAliveInterval 60\n", ct);
         await Shell.ReadAsync("docker", ["run", "--rm", "--network", "none", "--volume", Ssh + ":/root/.ssh", "--entrypoint", "ssh-keygen", Image,
-            "-q", "-t", "ed25519", "-N", "", "-C", "packboat", "-f", "/root/.ssh/id_ed25519"], ct: ct);
+            "-q", "-t", "ed25519", "-N", "", "-C", "packboat", "-f", "/root/.ssh/new"], ct: ct);
+        // SSH doesn't use a key that others can read.
+        File.SetUnixFileMode(Path.Combine(Ssh, "new"), UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        File.Move(Path.Combine(Ssh, "new"), Path.Combine(Ssh, "id_ed25519"), overwrite: true);
+        File.Move(Path.Combine(Ssh, "new.pub"), Path.Combine(Ssh, "id_ed25519.pub"), overwrite: true);
     }
 }

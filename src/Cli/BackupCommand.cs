@@ -108,7 +108,7 @@ internal static class BackupCommand
             Console.WriteLine("Warning: this server has no systemd, so backups don't happen by themselves. Run \"packboat backup\" every hour, for example with cron.");
             return;
         }
-        foreach (var name in new[] { "packboat-backup.service", Timer }) await File.WriteAllTextAsync("/etc/systemd/system/" + name, Installation.Read(name), ct);
+        foreach (var name in new[] { "packboat-backup.service", Timer }) await NewFiles.WriteAsync("/etc/systemd/system/" + name, Installation.Read(name), ct);
         await Shell.ReadAsync("systemctl", ["daemon-reload"], ct: ct);
         await Shell.ReadAsync("systemctl", ["enable", "--now", Timer], ct: ct);
     }
