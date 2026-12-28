@@ -39,6 +39,29 @@ public sealed class CloudOperationServiceTests
         Task<CloudOperation> ReadAsync() => workspace.WithAsync(db => db.CloudOperations.AsNoTracking().SingleAsync(row => row.Id == job.Id, Stop));
     }
 
+    /// <summary>The next person who deploys it chooses again who gets an e-mail.</summary>
+    [Fact]
+    public async Task A_removal_switches_the_e_mail_off_at_once()
+    {
+        await using var workspace = await CloudWorkspace.CreateAsync();
+        var definition = Guid.NewGuid();
+        var job = workspace.Rollout(CloudOperationStatus.DeployQueued, new(definition, workspace.Environment, "Orders", AzureApplicationAction.Remove, null,
+            new(Guid.NewGuid(), new(definition, 1), "Orders", null, [])), DateTime.UtcNow);
+        await workspace.WithAsync(db =>
+        {
+            foreach (var target in new[] { job.Target, "other" })
+                db.Add(new ApplicationMail { OrganizationId = workspace.Organization, Target = target, Name = "down", Actor = "owner", Email = "ops@example.com" });
+            db.Add(job);
+            return db.SaveChangesAsync(Stop);
+        });
+        using var worker = new CloudOperationService(workspace.Scopes, [new FakeCloudProvider()], workspace.Connections,
+            new HostingEnvironment { EnvironmentName = Environments.Production }, NullLogger<CloudOperationService>.Instance);
+        await worker.StartAsync(Stop);
+        await UntilAsync(() => workspace.WithAsync(db => db.CloudOperations.AnyAsync(row => row.Id == job.Id && row.Status == CloudOperationStatus.Succeeded, Stop)));
+        await worker.StopAsync(Stop);
+        Assert.Equal(["other"], await workspace.WithAsync(db => db.ApplicationMails.Where(row => row.Email != null).Select(row => row.Target).ToArrayAsync(Stop)));
+    }
+
     private static async Task UntilAsync(Func<Task<bool>> done)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(Stop);

@@ -14,6 +14,8 @@ One test creates an environment in a real subscription, stops the worker halfway
 
 `Packboat.Tests.Hosting.AzureDatabaseServerProof` stops the PostgreSQL server of that environment, waits until Packboat notices and starts it again. Every application in the environment loses its database meanwhile. If the test fails, check that the server runs, and start it in the Azure portal if it doesn't.
 
+`Packboat.Tests.Hosting.AzureMailProof` switches on the e-mail for a small site, takes the site away and brings it back. It takes up to two hours, because Azure tests every 15 minutes. Set `Environment:Email` to get the e-mails. A new address first gets a code from Azure. Enter it within 30 minutes, or no other e-mail comes.
+
 Another test runs only on request because it reads the published Orchard Core image from Docker Hub: `dotnet test --project tests/Packboat.Tests --explicit only --filter-class Packboat.Tests.Registry.OciRegistryTests`.
 
 ## End-to-end check
@@ -53,6 +55,8 @@ On Linux the harness starts Chromium through [browser-without-netlink.py](../tes
 The [One server workflow](../.github/workflows/one-server.yml) builds the images and the `packboat` command, installs Packboat with them and uses it as its first owner: signing in with an authenticator app, building an image, adding a person, moving to another name. It runs the hourly backup once through systemd. It updates to releases that don't start, which has to be undone, stops an update halfway, and updates to a good release. Then it deletes the installation and restores it from its backup. A container plays the server with the backups, once as S3 storage and once over SFTP. Azure Blob Storage is not in it. The [Release workflow](../.github/workflows/release.yml) runs the same check on exactly what it publishes.
 
 `tests/one-server.mjs` uses ports 80 and 443 and `/opt/packboat`, so run it on a machine that you can throw away. It needs `setfacl`, and removes the default ACL of `/opt`. First run `deploy/one-server/build.sh 0.0.1-dev <folder>`, then set `PACKBOAT_COMMAND` to `<folder>/packboat`.
+
+Some GitHub runners have a program of GitHub itself on port 443, and the installer refuses to share that port. The workflows therefore start the check with [own-network.sh](../tests/own-network.sh), which gives Packboat and Docker a network of their own on the same machine. The installer and its check of the ports are the released ones. That script needs systemd and restarts Docker. You don't need it on a server where both ports are free.
 
 ## Releasing
 

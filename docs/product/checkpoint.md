@@ -16,11 +16,11 @@ A program can also save an application from its file, fill in values for an envi
 
 The .NET tests use the real portal with simulated images and a simulated Key Vault. The vertical slice runs the example against the real portal, worker and runner, up to the deployment. No program has deployed to a real Azure through the API yet.
 
-## The real status of applications in Azure · step 3 of 4
+## The real status of applications in Azure · step 4 of 4
 
 The worker checks every application in Azure once a minute: its copies, their restarts, the public address, the requests that failed and the database server. **Applications**, **Environments** and **Operate** show Ready, Degraded, Down or Unknown instead of "Deployed". Operate draws the application as it was designed, with smoke or fire on the service that has the problem, the reason, since when and after which version, and the problems of the last 30 days. It has Roll back, Remove and Deploy, so the separate page with applications in Azure is gone. [Decision 0024](decisions/0024-application-health.md)
 
-The .NET tests cover the rules, the timing, the history and several workers. `--azure-environment` breaks and repairs services in the browser, for an owner and for somebody who may not deploy. Next is an optional e-mail. The worker's own check has not run in a real subscription yet.
+The .NET tests cover the rules, the timing, the history and several workers. `--azure-environment` breaks and repairs services in the browser, for an owner and for somebody who may not deploy. `ApplicationMailServiceTests.cs` and `AzureMailTests.cs` cover the e-mail that Azure sends when a public address is down, which is off until somebody turns it on. The worker's own check and the rule for the e-mail also ran against a real environment in Azure. Nobody received a real e-mail yet.
 
 ## One menu on the left
 
