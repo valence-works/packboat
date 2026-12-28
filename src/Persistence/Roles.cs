@@ -121,7 +121,7 @@ public static class Rights
         return member;
     }
 
-    /// <summary>Lets one change of access through at a time, until the transaction of the caller ends.</summary>
+    /// <summary>Lets one change through at a time in an organization, until the transaction of the caller ends.</summary>
     public static Task LockAsync(PortalDb db, Guid organization, CancellationToken ct) => db.Organizations.Where(row => row.Id == organization)
         .ExecuteUpdateAsync(set => set.SetProperty(row => row.AccessRevision, row => row.AccessRevision + 1), ct);
 

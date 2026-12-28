@@ -36,7 +36,7 @@ jobs:
           node-version: '22'
       - name: Check that programs for an earlier release keep working
         run: |
-          cmp tests/Packboat.Tests/Api/openapi.json tests/Packboat.Tests/Api/openapi-released.json || { echo "Copy openapi.json over openapi-released.json first, in a pull request. From then on, nothing in it can disappear."; exit 1; }
+          deploy/check-api.sh "$VERSION"
           deploy/pack-client.sh "$VERSION" "$RUNNER_TEMP/client"
       - run: deploy/one-server/build.sh "$VERSION" "$RUNNER_TEMP/command"
       - run: npm ci && npx playwright install --with-deps chromium

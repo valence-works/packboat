@@ -18,7 +18,9 @@ public sealed class CompatibilityTests
     [InlineData("""{"get":{}}""", """{"post":{}}""", "/get")]
     [InlineData("""{"parameters":[{"name":"a"}]}""", """{"parameters":[{"name":"b","required":true}]}""", "/parameters/a", "/parameters/b")]
     [InlineData("""{"parameters":[{"name":"a"}]}""", """{"parameters":[{"name":"b"},{"name":"a"}]}""")]
+    [InlineData("""{"parameters":[{"name":"a"}]}""", """{"parameters":[{"name":"a","required":true}]}""", "/parameters/a")]
     [InlineData("""{"properties":{"a":{"type":"string"}}}""", """{"properties":{"a":{"type":"integer"}}}""", "/properties/a/type")]
+    [InlineData("""{"properties":{"tags":{},"type":{"type":"string"}}}""", """{"properties":{"type":{"type":"string"}}}""", "/properties/tags")]
     // What Packboat always sends stays, and more of it is fine.
     [InlineData("""{"required":["a"],"properties":{"a":{"type":"string"}}}""", """{"required":["a","b"],"properties":{"a":{"type":"string"},"b":{}}}""")]
     [InlineData("""{"required":["a"],"properties":{"a":{"type":"string"}}}""", """{"required":[],"properties":{"a":{"type":["null","string"]}}}""", "/required/a", "/properties/a/type")]
@@ -26,6 +28,7 @@ public sealed class CompatibilityTests
     [InlineData("""{"additionalProperties":false,"required":["a"],"properties":{"a":{"type":"string"}}}""", """{"additionalProperties":false,"required":[],"properties":{"a":{"type":["null","string"]}}}""")]
     [InlineData("""{"additionalProperties":false,"required":["a"],"properties":{"a":{}}}""", """{"additionalProperties":false,"required":["a","b"],"properties":{"a":{},"b":{}}}""", "/required/b")]
     [InlineData("""{"additionalProperties":false,"properties":{"a":{}}}""", """{"additionalProperties":false,"required":["a"],"properties":{"a":{}}}""", "/required/a")]
+    [InlineData("""{"post":{"requestBody":{}}}""", """{"post":{"requestBody":{"required":true}}}""", "/post/requestBody")]
     [InlineData("""{"post":{}}""", """{"post":{"requestBody":{"required":true}}}""", "/post/requestBody")]
     [InlineData("""{"description":"One of queued, done. A newer version can add words."}""", """{"description":"One of done, failed. A newer version can add words."}""", "/description/queued")]
     [InlineData("""{"summary":"Old","responses":{"200":{},"404":{}}}""", """{"summary":"New","responses":{"200":{}}}""")]
@@ -62,7 +65,7 @@ public sealed class CompatibilityTests
         request |= old["additionalProperties"] is JsonValue more && more.GetValueKind() == JsonValueKind.False;
         // What a request needs now, while it needed nothing.
         if (request && !old.ContainsKey("required")) gone.AddRange(Words(current["required"]).Select(word => $"{path}/required/{word}"));
-        if (!old.ContainsKey("requestBody") && current["requestBody"]?["required"]?.GetValue<bool>() is true) gone.Add($"{path}/requestBody");
+        if (!IsRequired(old["requestBody"]) && IsRequired(current["requestBody"])) gone.Add($"{path}/requestBody");
         foreach (var (name, value) in old)
         {
             var here = $"{path}/{name}";
@@ -71,13 +74,19 @@ public sealed class CompatibilityTests
                 case "required" when value is JsonArray fields: Missing(request ? Words(current[name]) : Words(fields), request ? Words(fields) : Words(current[name]), here); break;
                 case "type": if ((request ? Words(value).Except(Words(current[name])) : Words(current[name]).Except(Words(value))).Any() || current[name] is null) gone.Add(here); break;
                 case "description" when value?.GetValueKind() == JsonValueKind.String: Missing(Choices(value), Choices(current[name]), here); break;
-                case "summary" or "tags": break;
+                case "summary" or "tags" or "required": break;
+                // These are names, and one of them can be summary or type.
+                case "properties" or "paths" or "schemas" when value is JsonObject named:
+                    foreach (var (key, was) in named)
+                        if (current[name]?[key] is { } known) Compare(was, known, $"{here}/{key}", request, gone);
+                        else gone.Add($"{here}/{key}");
+                    break;
                 case "parameters" when value is JsonArray parameters:
                     var (before, after) = (ByName(parameters), ByName(current[name]));
                     foreach (var (parameter, was) in before)
-                        if (after.TryGetValue(parameter, out var known)) Compare(was, known, $"{here}/{parameter}", true, gone);
+                        if (after.TryGetValue(parameter, out var known) && (IsRequired(was) || !IsRequired(known))) Compare(was, known, $"{here}/{parameter}", true, gone);
                         else gone.Add($"{here}/{parameter}");
-                    gone.AddRange(after.Where(row => !before.ContainsKey(row.Key) && row.Value["required"]?.GetValue<bool>() is true).Select(row => $"{here}/{row.Key}"));
+                    gone.AddRange(after.Where(row => !before.ContainsKey(row.Key) && IsRequired(row.Value)).Select(row => $"{here}/{row.Key}"));
                     break;
                 case "responses" when value is JsonObject responses:
                     foreach (var (status, was) in responses.Where(row => row.Key.StartsWith('2')))
@@ -94,6 +103,7 @@ public sealed class CompatibilityTests
         void Missing(IEnumerable<string> needed, IEnumerable<string> there, string here) => gone.AddRange(needed.Except(there).Select(word => $"{here}/{word}"));
     }
 
+    private static bool IsRequired(JsonNode? sent) => sent?["required"] is JsonValue required && required.GetValueKind() == JsonValueKind.True;
     private static string[] Words(JsonNode? node) => node is JsonArray words ? [.. words.Select(word => word!.GetValue<string>())] : node is null ? [] : [node.GetValue<string>()];
     private static Dictionary<string, JsonNode> ByName(JsonNode? parameters) => (parameters as JsonArray ?? []).ToDictionary(row => row!["name"]!.GetValue<string>(), row => row!);
 

@@ -41,7 +41,7 @@ internal static class ProjectSetup
         // Refusing the project also takes back a base image that is new.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // One project at a time. Otherwise two of them could both find a repository free.
-        await db.Organizations.Where(row => row.Id == organization).ExecuteUpdateAsync(set => set.SetProperty(row => row.Name, row => row.Name), ct);
+        await Rights.LockAsync(db, organization, ct);
         if (known is null && await db.ShortNames.AnyAsync(row => row.OrganizationId == organization && row.Kind == NamedKind.Project && row.Name == input.Name, ct)) return Changed(input.Name);
         var baseImage = project.BaseImageId;
         if ((input.BaseImage ?? (known is null ? Seed.BaseImage : null)) is { } image && (baseImage is null || image.Trim() != project.BaseImage))

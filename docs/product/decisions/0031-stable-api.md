@@ -6,9 +6,9 @@
 
 - **`v1` only grows.** `openapi-released.json` in the tests is the description that the last release had. A test fails when something in it disappears or gets another type, when a request needs more than it did, or when an answer leaves out what it always had.
 - **New addresses, fields and words can always come.** So a program has to accept a word that it doesn't know, and the descriptions say that too.
-- **A release needs the newest description in that file.** Its workflow stops when somebody forgot, so nothing gets published without this protection.
+- **A release needs the newest description in that file.** Its workflow stops when somebody forgot. From 1.0, it also compares with the file of the release before, so a pull request can't take something away by changing both files.
 - **Until 1.0 that file may also lose something.** That shows up in the pull request, and the release notes have to name it. After 1.0, a change that breaks programs needs a `v2`.
-- **The test doesn't see behaviour.** Another code for the same mistake, or another permission for the same address, still needs an eye in the review.
+- **The test doesn't see behaviour.** A lower limit for a field, another code for the same mistake, or another permission for the same address, still needs an eye in the review.
 
 ## The client
 
