@@ -14,7 +14,8 @@ public static class InstallationData
     public static async Task RequireUnusedAsync(PortalDb db, CancellationToken ct)
     {
         // An installation can also stop before the database has all its tables.
-        var tables = await db.Database.SqlQuery<string>($"SELECT name AS Value FROM sqlite_master WHERE type = 'table'").ToListAsync(ct);
+        var tables = await (db.Database.IsSqlite() ? db.Database.SqlQuery<string>($"SELECT name AS Value FROM sqlite_master WHERE type = 'table'")
+            : db.Database.SqlQuery<string>($"SELECT name AS Value FROM sys.tables")).ToListAsync(ct);
         if (await HasAsync(db.Memberships, 1) || await HasAsync(db.ApiKeys) || await HasAsync(db.Invitations) || await HasAsync(db.Projects) || await HasAsync(db.Resources) ||
             await HasAsync(db.ServiceEnvironments) || await HasAsync(db.ApplicationVersions) || await HasAsync(db.CloudOperations))
             throw new InvalidOperationException("This Packboat is already in use, so it can't be installed again.");
@@ -34,7 +35,9 @@ public static class InstallationData
     /// <summary>One server holds one organization. When an installation is repeated, the last answers count.</summary>
     public static async Task CreateOrganizationAsync(PortalDb db, string? issuer, NewOrganization asked, CancellationToken ct)
     {
+        if (string.IsNullOrWhiteSpace(asked.Organization)) throw new InvalidOperationException("Give the organization a name.");
         await RequireUnusedAsync(db, ct);
+        if (asked.Subject is null && await db.Memberships.AnyAsync(ct)) throw new InvalidOperationException("This Packboat already has an owner.");
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var (name, slug) = (asked.Organization, Slug(asked.Organization));
         var organization = await db.Organizations.Select(row => (Guid?)row.Id).SingleOrDefaultAsync(ct);

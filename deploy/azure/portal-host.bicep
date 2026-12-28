@@ -27,6 +27,7 @@ param invitationSmtpHost string = 'smtp.azurecomm.net'
 param invitationSmtpUsername string = ''
 @secure()
 param invitationSmtpPassword string = ''
+@description('Needed when people sign in with Keycloak. Without it nobody makes accounts, and people get an invitation that they cannot use.')
 @secure()
 param invitationKeycloakSecret string = ''
 @secure()

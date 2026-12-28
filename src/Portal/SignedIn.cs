@@ -24,7 +24,7 @@ internal static class SignedIn
     }
 
     /// <summary>Whoever may no longer sign in with the provider of before must not stay signed in. A session from before this was remembered only has the issuer.</summary>
-    private static bool IsWith(ClaimsPrincipal person, string authority) =>
+    internal static bool IsWith(ClaimsPrincipal person, string authority) =>
         (person.FindFirstValue(With) ?? person.FindFirstValue(PortalFeature.IssuerClaim))?.TrimEnd('/') == authority;
 
     internal static async Task<bool> IsEndedAsync(PortalDb db, ClaimsPrincipal person, CancellationToken ct)

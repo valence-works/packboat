@@ -17,7 +17,8 @@ public sealed class KeycloakFeature : IShellFeature
     /// <summary>Without this check, people get an invitation but no account, and nobody notices.</summary>
     internal static void RequireWhenConfigured(IServiceProvider shell, IConfiguration configuration)
     {
-        if (configuration["InvitationEmail:KeycloakClientSecret"] is { Length: > 0 } && !shell.GetRequiredService<IServiceProviderIsService>().IsService(typeof(IInvitationAccounts)))
+        if (configuration["InvitationEmail:KeycloakClientSecret"] is { Length: > 0 } && configuration["InvitationEmail:PortalOrigin"] is { Length: > 0 } &&
+            !shell.GetRequiredService<IServiceProviderIsService>().IsService(typeof(IInvitationAccounts)))
             throw new InvalidOperationException("Set CShells:Shells:api:Features:Keycloak to true to make accounts for people who are invited, or remove InvitationEmail:KeycloakClientSecret.");
     }
 }

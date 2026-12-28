@@ -19,7 +19,7 @@ Register Packboat as a web application with a secret at your provider. Allow the
 
 Packboat recognizes people by the provider together with their ID there, never by their email address.
 
-**Changing to another provider** signs everyone out and makes them strangers. While the old one still works, an owner invites everyone again, themselves too, and copies the links. After the change everyone opens their own link, within seven days. Without that, nobody can get into the organization any more.
+**Changing to another provider** signs everyone out and makes them strangers. While the old one still works, an owner invites everyone again, themselves too, so that everyone has a link. After the change everyone opens their own link, within seven days. When nobody can get into the organization any more, [let an owner in from the server](#let-an-owner-in-from-the-server).
 
 An invitation also needs the email address it was sent to, and a provider that says it checked that address. The secret link alone isn't enough.
 
@@ -54,7 +54,7 @@ People need an account at your provider before they can accept an invitation. In
 
 Set `Portal:Website` to `false` when you only use the API. Packboat then has no pages, nobody can sign in, and it needs none of the settings above.
 
-An empty Packboat first needs an organization and a key. Its own program makes both. In the folder of the portal, with the same settings as the running one:
+An empty Packboat first needs an organization and a key. Start it once, so that it makes its database. Then its own program makes both. In the folder of the portal, with the same settings as the running one:
 
 ```sh
 echo '{"organization":"Acme"}' | dotnet Nuplane.Portal.dll --installation create-organization
@@ -62,3 +62,13 @@ echo '{"name":"first-key"}' | dotnet Nuplane.Portal.dll --installation create-ke
 ```
 
 The second one shows the key once. It may do everything, so use it to make [keys that can do less](public-api.md#get-a-key).
+
+## Let an owner in from the server
+
+For a Packboat with one organization, when you turn the website on later, or when no owner can sign in any more:
+
+```sh
+echo '"ann@example.com"' | dotnet Nuplane.Portal.dll --installation invite-owner
+```
+
+It shows a secret. Within seven days, open `https://packboat.example.com/#invite=` followed by that secret, and sign in with this email address.

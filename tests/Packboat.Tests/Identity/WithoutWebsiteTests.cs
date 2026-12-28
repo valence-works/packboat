@@ -20,6 +20,8 @@ public sealed class WithoutWebsiteTests
         // An empty Packboat gets its first organization and key from its own program.
         var early = await Assert.ThrowsAsync<InvalidOperationException>(() => CommandAsync(portal, "create-key", """{"name":"robot"}"""));
         Assert.Contains("no organization", early.Message);
+        var misspelled = await Assert.ThrowsAsync<InvalidOperationException>(() => CommandAsync(portal, "create-organization", """{"organisation":"Acme"}"""));
+        Assert.Contains("name", misspelled.Message);
         await CommandAsync(portal, "create-organization", """{"organization":"Acme"}""");
         var key = JsonDocument.Parse(await CommandAsync(portal, "create-key", """{"name":"robot"}""")).RootElement.GetProperty("secret").GetString();
 
@@ -34,7 +36,23 @@ public sealed class WithoutWebsiteTests
         Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync("/api/v1/keys", new { name = "second", permissions = new[] { Permission.ApplicationsRead } }, Stop)).StatusCode);
     }
 
-    private static async Task<string> CommandAsync(PortalHost portal, string command, string input)
+    [Fact]
+    public async Task The_server_lets_an_owner_in_when_nobody_can_sign_in_any_more()
+    {
+        using var provider = new SimulatedProvider(new() { ["email"] = "bo@example.com", ["email_verified"] = true });
+        await using var portal = new PortalHost { Provider = provider };
+        await CommandAsync(portal, "create-organization", """{"organization":"Acme"}""");
+        var secret = (await CommandAsync(portal, "invite-owner", "\"bo@example.com\"")).Trim();
+
+        var browser = await provider.SignInAsync(portal);
+        browser.DefaultRequestHeaders.Add("X-CSRF", (await browser.GetFromJsonAsync<JsonElement>("/api/session", Stop)).GetProperty("csrfToken").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await browser.PostAsJsonAsync("/api/invitations/redeem", new { Token = secret }, Stop)).StatusCode);
+
+        var organization = (await browser.GetFromJsonAsync<JsonElement>("/api/organizations", Stop)).EnumerateArray().Single();
+        Assert.Equal(("Acme", "Owner"), (organization.GetProperty("name").GetString(), organization.GetProperty("role").GetString()));
+    }
+
+    internal static async Task<string> CommandAsync(PortalHost portal, string command, string input)
     {
         await using var scope = portal.Services.CreateAsyncScope();
         using var said = new StringWriter();

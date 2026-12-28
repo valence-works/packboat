@@ -177,6 +177,17 @@ internal static partial class OnboardingEndpoints
         return Results.Ok(new { OrganizationId = org });
     }
 
+    /// <summary>Whoever controls the server controls Packboat, so it can always let an owner in. Also when nobody can sign in any more.</summary>
+    /// <returns>The secret of the link.</returns>
+    internal static async Task<string> InviteOwnerAsync(PortalDb db, Guid org, string? address, DateTime now, CancellationToken ct)
+    {
+        var email = ParseEmail(address) ?? throw new InvalidOperationException("Enter a valid email address.");
+        var (invitation, token) = Issue(org, email, MembershipRole.Owner, ("packboat", "the server"), now);
+        db.Invitations.Add(invitation);
+        await db.SaveChangesAsync(ct);
+        return token;
+    }
+
     private static Task<OrganizationInvitation?> FindAsync(InviteToken request, PortalDb db, CancellationToken ct) =>
         request.Token is { } token && IsInvitationToken(token)
             ? db.Invitations.SingleOrDefaultAsync(x => x.TokenHash == Hash(token), ct)
@@ -195,12 +206,17 @@ internal static partial class OnboardingEndpoints
     private static (OrganizationInvitation Invite, string Token) Issue(Guid org, string email,
         MembershipRole role, ClaimsPrincipal user, TimeProvider clock, bool isFirstOwner = false)
     {
+        var by = (user.FindFirstValue(PortalFeature.IssuerClaim)!, user.FindFirstValue("sub")!);
+        return Issue(org, email, role, by, clock.GetUtcNow().UtcDateTime, isFirstOwner);
+    }
+
+    private static (OrganizationInvitation Invite, string Token) Issue(Guid org, string email, MembershipRole role, (string Issuer, string Subject) by, DateTime now, bool isFirstOwner = false)
+    {
         var token = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
-        var now = clock.GetUtcNow().UtcDateTime;
         return (new OrganizationInvitation
         {
             Id = Guid.NewGuid(), OrganizationId = org, Email = email, Role = role, TokenHash = Hash(token), IsFirstOwner = isFirstOwner,
-            InvitedByIssuer = user.FindFirstValue(PortalFeature.IssuerClaim)!, InvitedBySubject = user.FindFirstValue("sub")!,
+            InvitedByIssuer = by.Issuer, InvitedBySubject = by.Subject,
             CreatedUtc = now, ExpiresUtc = now + Lifetime
         }, token);
     }

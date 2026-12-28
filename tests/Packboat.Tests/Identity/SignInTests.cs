@@ -1,10 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Nuplane.Portal;
 using Nuplane.Portal.Persistence;
 using Packboat.Tests.Support;
 
@@ -66,6 +68,14 @@ public sealed class SignInTests
         portal.Services.GetRequiredService<IConfiguration>()["Identity:Authority"] = "https://another.test";
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await browser.GetAsync("/api/session", Stop)).StatusCode);
+    }
+
+    [Fact]
+    public void A_session_from_before_packboat_remembered_the_provider_goes_on()
+    {
+        var person = new ClaimsPrincipal(new ClaimsIdentity([new(PortalFeature.IssuerClaim, "https://id.example/realms/acme")]));
+        Assert.True(SignedIn.IsWith(person, "https://id.example/realms/acme"));
+        Assert.False(SignedIn.IsWith(person, "https://id.example/realms/other"));
     }
 
     private static async Task<string> InviteAsync(PortalHost portal)
