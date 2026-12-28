@@ -84,7 +84,7 @@ public sealed class PortalFeature : IWebShellFeature
         var issuer = user.FindFirstValue(IssuerClaim);
         var subject = user.FindFirstValue("sub");
         return db.Projects.AsNoTracking().Where(project => db.Memberships.Any(member =>
-            member.OrganizationId == project.OrganizationId && member.Issuer == issuer && member.Subject == subject));
+            member.OrganizationId == project.OrganizationId && member.Issuer == issuer && member.Subject == subject && member.Permissions.Contains(Permission.ProjectsRead)));
     }
 
     private static async Task<IResult> ProjectsAsync(PortalDb db, ClaimsPrincipal user, CancellationToken ct) =>

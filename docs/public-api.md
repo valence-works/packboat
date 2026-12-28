@@ -195,10 +195,10 @@ dotnet add package ValenceWorks.Packboat.Client
 
 It works with .NET 10 and later, also in a trimmed app and in a [C# file without a project](../samples/github-pipeline/deploy.cs). [What it looks like](../src/Client/README.md).
 
-- **Every call gives a result**, with either the value or an `Error` with a `code` as below. The client has a few of its own: `build-failed`, `deployment-failed`, `rollback-failed`, `removal-failed`, `creation-failed`, `discarded`, `changed-outside` and, for a package that isn't on your disk, `no-file`. `Then` goes on after a success, `Match` handles both, and `OrThrow` is for a script that has to stop.
+- **Every call gives a result**, with either the value or an `Error` with a `code` as below. The client has a few of its own: `build-failed`, `deployment-failed`, `rollback-failed`, `removal-failed`, `creation-failed`, `discarded`, `changed-outside` and, for a package that isn't on your disk, `no-file`. `Then` goes on after a success, `Match` handles both, and `OrThrow` is for a script that has to stop. In an app on .NET 11, a `switch` over `Success` and `Failure` works too, and the compiler warns when you forget one.
 - **An exception means that something is broken:** Packboat can't be reached, it doesn't accept the key, or it has an error inside.
 - **`BuildAsync`, `DeployAsync`, `RollBackAsync` and `RemoveAsync` wait until the work is done.** So do `CreateAsync` for an environment and `CreateInAzureAsync` for a registry, or until their plan waits for a yes. They wait up to five minutes for a Packboat that restarts in between. The ones that begin with `Start` don't wait.
-- **It has the version number of Packboat.** Until 1.0, a new one can change what you call, so use the version that you installed.
+- **It has the version number of Packboat.** Until 1.0, a new one can change what you call, so use the version that you installed. From 1.0, [nothing disappears](product/decisions/0031-stable-api.md) from the client or from `/api/v1`, so an older client works with a newer Packboat.
 - **It never sends a change twice.** If your app does that for every request, turn it off for this client.
 
 ## Limit a key
@@ -213,6 +213,12 @@ sudo packboat key create --name pipeline --permission applications:deploy --perm
 - **A key without a limit also reaches what is made later.** A limited one doesn't.
 - **An application has no limit of its own.** This key can deploy every application of the organization, but only to Demo.
 - **`access:manage`, `installation:manage` and `infrastructure:manage` don't go together with a limit**, because they are about the whole organization.
+
+The role of [an organization](access.md#roles) saves you the list: `--role pipeline` instead of every `--permission`.
+
+## Members, roles and organizations
+
+A program can do everything that an administrator does: invite people, give roles to them or to a group at your provider, and make organizations. [Who may do what](access.md)
 
 ## Rules for keys
 

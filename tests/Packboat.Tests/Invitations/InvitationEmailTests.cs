@@ -47,7 +47,7 @@ public sealed class InvitationEmailTests
                 options.HttpMessageHandlerBuilderActions.Add(handler => handler.PrimaryHandler = keycloak))
         };
         var organization = new Organization { Id = Guid.NewGuid(), Name = "Acme", Slug = "acme" };
-        await portal.SaveAsync(organization, new Membership { OrganizationId = organization.Id, Issuer = PortalHost.Issuer, Subject = "owner", Role = MembershipRole.Owner });
+        await portal.SaveAsync(organization, new Membership { OrganizationId = organization.Id, Issuer = PortalHost.Issuer, Subject = "owner" }.Give([BuiltInRole.Owner]));
         var owner = await portal.SignInAsync("owner");
 
         var answer = await owner.PostAsJsonAsync($"/api/orgs/{organization.Id}/invitations", new { email = "bo@example.com" }, TestContext.Current.CancellationToken);

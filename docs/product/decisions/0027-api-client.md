@@ -20,7 +20,7 @@
 - **Broken plumbing is an exception:** no connection, a key that isn't accepted, an error inside Packboat, or a request that the client should never have sent. A program can't do anything useful with those in every call.
 - **A missing permission is a result.** The key works, and the program can say what it lacks.
 - **Only waiting survives a restart of Packboat.** Sending a change again could do it twice, so the client doesn't.
-- **It is for .NET 10**, which .NET 11 also runs. C# 15 can check in a `switch` that you handled both outcomes. That needs .NET 11, and comes before 1.0.
+- **It is for .NET 10 and 11.** In an app on .NET 11, C# 15 also checks in a `switch` that you handled both outcomes. [Only the release builds the part for .NET 11](0031-stable-api.md).
 - **The compiler prepares the JSON.** A C# file without a project has reflection for JSON turned off, and the client failed there at first.
 - **It gets the version of the Packboat release**, so nobody has to look up which ones fit together. nuget.org trusts the release workflow, so there is no key to keep.
 

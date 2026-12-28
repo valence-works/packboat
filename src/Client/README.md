@@ -39,7 +39,16 @@ await packboat.Feeds.SaveAsync(new("company", "https://nuget.example.com/v3/inde
 await packboat.Projects.SaveAsync(new("webshop-api", "images", Feed: "company")).OrThrow();
 ```
 
-- **Every call gives a result.** `Then` goes on with the next call and skips the rest after a failure. `Match` makes you handle both outcomes.
+Decide who may do what:
+
+```csharp
+await packboat.Roles.SaveAsync(new("deployer", ["applications:read", "applications:deploy"])).OrThrow();
+await packboat.Groups.SetRolesAsync("developers", ["developer"]).OrThrow(); // A group at the provider that signs people in
+var invited = await packboat.Invitations.CreateAsync(new("ann@example.com", ["owner"])).OrThrow(); // invited.Link
+var pipeline = await packboat.Keys.CreateAsync(new("pipeline", Role: "pipeline")).OrThrow(); // pipeline.Secret
+```
+
+- **Every call gives a result.** `Then` goes on with the next call and skips the rest after a failure. `Match` makes you handle both outcomes. On .NET 11, a `switch` over `Success` and `Failure` does too.
 - **`OrThrow()` is for scripts.** C# doesn't warn when you ignore a result, so end every chain with `Match` or `OrThrow`.
 - **You get an exception when something is broken:** Packboat can't be reached, it doesn't accept the key, or it has an error inside.
 - **Until 1.0, use the version of your Packboat.** `sudo packboat status` shows it.

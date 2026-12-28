@@ -13,10 +13,17 @@ namespace Nuplane.Portal.Identity;
 /// </summary>
 internal static class SignIn
 {
-    private const string EmailVerified = "email_verified", UserName = "preferred_username";
+    public const string EmailVerified = "email_verified";
+    private const string UserName = "preferred_username";
 
     /// <summary>The address of the provider. Memberships refer to the issuer in its tokens, which some providers write differently.</summary>
     public static string? Authority(this IConfiguration configuration) => configuration["Identity:Authority"]?.TrimEnd('/') is { Length: > 0 } authority ? authority : null;
+
+    /// <summary>What the provider calls this Packboat.</summary>
+    private static string Client(this IConfiguration configuration) => configuration["Identity:ClientId"] is { Length: > 0 } client ? client : "nuplane-portal";
+
+    /// <summary>What Packboat signs people in with now. After another provider or registration, everybody is a stranger.</summary>
+    public static string Registration(this IConfiguration configuration) => $"{configuration.Authority()} {configuration.Client()}";
 
     public static void AddSignIn(this WebApplicationBuilder builder)
     {
@@ -26,7 +33,9 @@ internal static class SignIn
         if (!local && !authority.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Identity:Authority must be an HTTPS address.");
         // Not every provider says this in the standard claim. Entra has xms_edov.
-        var verified = settings["VerifiedEmailClaim"] is { Length: > 0 } claim ? claim : EmailVerified;
+        var verified = settings["VerifiedEmailClaim"] is { Length: > 0 } other ? other : EmailVerified;
+
+        var groups = settings["GroupsClaim"] is { Length: > 0 } name ? name : "groups";
 
         builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
             .AddCookie(options =>
@@ -34,7 +43,7 @@ internal static class SignIn
                 options.Cookie.Name = InstallationNamespace.Of(builder.Configuration) + ".session";
                 options.Cookie.HttpOnly = true;
                 options.Cookie.SecurePolicy = local ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
-                options.Events.OnValidatePrincipal = context => SignedIn.RejectEndedAsync(context, builder.Configuration.Authority()!);
+                options.Events.OnValidatePrincipal = context => SignedIn.RejectEndedAsync(context, builder.Configuration.Authority()!, builder.Configuration.Client());
                 options.Events.OnRedirectToLogin = context =>
                 {
                     context.Response.StatusCode = StatusCodes.Status401Unauthorized;
@@ -49,7 +58,7 @@ internal static class SignIn
             .AddOpenIdConnect(options =>
             {
                 options.Authority = authority;
-                options.ClientId = settings["ClientId"] ?? "nuplane-portal";
+                options.ClientId = builder.Configuration.Client();
                 options.ClientSecret = settings["ClientSecret"] ?? throw new InvalidOperationException("Set Identity:ClientSecret.");
                 options.RequireHttpsMetadata = !(local && new Uri(authority).IsLoopback);
                 if (settings["MetadataAddress"] is { Length: > 0 })
@@ -64,20 +73,22 @@ internal static class SignIn
                 options.MapInboundClaims = false;
                 options.SaveTokens = true;
                 options.Scope.Add("email");
+                if (settings["GroupsScope"] is { Length: > 0 } scope) options.Scope.Add(scope);
                 // Some providers, such as Duende IdentityServer, leave the email address out of the ID token.
                 options.GetClaimsFromUserInfoEndpoint = settings.GetValue<bool>("ReadUserInfo");
                 options.ClaimActions.MapUniqueJsonKey(UserName, UserName);
                 options.ClaimActions.MapUniqueJsonKey(verified, verified);
+                options.ClaimActions.MapJsonKey(groups, groups);
                 options.Events.OnTokenValidated = context =>
                 {
                     if (context.Principal?.Identity is ClaimsIdentity identity)
                     {
                         identity.AddClaim(new Claim(PortalFeature.IssuerClaim, context.SecurityToken.Issuer));
-                        SignedIn.Mark(identity, builder.Configuration.Authority()!, TimeProvider.System.GetUtcNow());
+                        SignedIn.Mark(identity, builder.Configuration.Authority()!, builder.Configuration.Client(), TimeProvider.System.GetUtcNow());
                     }
                     return Task.CompletedTask;
                 };
-                options.Events.OnTicketReceived = context =>
+                options.Events.OnTicketReceived = async context =>
                 {
                     // Keep the ID token for single sign-out. The portal itself uses its session cookie.
                     if (context.Properties is { } properties)
@@ -85,8 +96,12 @@ internal static class SignIn
                         var idToken = properties.GetTokens().Where(token => token.Name == "id_token").ToArray();
                         properties.StoreTokens(idToken);
                     }
-                    if (context.Principal?.Identity is ClaimsIdentity identity) SayWhetherVerified(identity, verified);
-                    return Task.CompletedTask;
+                    if (context.Principal?.Identity is not ClaimsIdentity identity) return;
+                    SayWhetherVerified(identity, verified);
+                    // Packboat writes them down, so they don't have to travel along with every request.
+                    var claims = identity.FindAll(groups).ToArray();
+                    foreach (var claim in claims) identity.RemoveClaim(claim);
+                    await context.HttpContext.RequestServices.GetRequiredService<AccessControl>().SignInAsync(context.Principal, [.. claims.Select(claim => claim.Value)], context.HttpContext.RequestAborted);
                 };
                 options.Events.OnRedirectToIdentityProviderForSignOut = context =>
                 {

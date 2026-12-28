@@ -1,18 +1,24 @@
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using Nuplane.Portal.Api;
 using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal;
 
+/// <summary>The page with members and invitations. It knows owners, and developers with two switches; programs can use every role.</summary>
 internal static class OrganizationAccess
 {
+    internal const string OwnerName = "Owner", DeveloperName = "Developer";
+
     public static void MapOrganizationAccess(this RouteGroupBuilder api)
     {
         var access = api.MapOrganization("/access").RequirePermission(Permission.AccessManage).AddEndpointFilter(SerializeAsync);
         access.MapGet("", ReadAsync);
         access.MapPut("/members/{member:guid}", UpdateMemberAsync);
-        access.MapDelete("/members/{member:guid}", RemoveMemberAsync);
-        access.MapDelete("/invitations/{invitation:guid}", RevokeInvitationAsync);
+        access.MapDelete("/members/{member:guid}", async (Guid org, Guid member, int revision, HttpContext http, AccessControl control, CancellationToken ct) =>
+            (await control.RemoveAsync(org, member, revision, Giver(http), ct))?.AsError() ?? Results.Ok(new { Id = member }));
+        access.MapDelete("/invitations/{invitation:guid}", async (Guid org, Guid invitation, HttpContext http, AccessControl control, CancellationToken ct) =>
+            (await control.RevokeInvitationAsync(org, invitation, Giver(http), ct))?.AsError() ?? Results.Ok(new { Id = invitation }));
         access.MapPost("/invitations/{invitation:guid}/resend", OnboardingEndpoints.ResendAsync);
     }
 
@@ -26,122 +32,69 @@ internal static class OrganizationAccess
         var ct = http.RequestAborted;
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        // Serialize owner changes within this organization, including the last-owner check.
-        await db.Organizations.Where(row => row.Id == org)
-            .ExecuteUpdateAsync(set => set.SetProperty(row => row.AccessRevision, row => row.AccessRevision + 1), ct);
-        if (!await OnboardingEndpoints.MembershipsFor(db, http.User).Where(row => row.OrganizationId == org).Allowed(Permission.AccessManage).AnyAsync(ct))
+        await Rights.LockAsync(db, org, ct);
+        if (await OnboardingEndpoints.MembershipsFor(db, http.User).AsNoTracking().Where(row => row.OrganizationId == org).Allowed(Permission.AccessManage).SingleOrDefaultAsync(ct) is not { } sender)
             return Access.Forbidden();
+        http.Items[typeof(AccessGiver)] = new AccessGiver(sender.Issuer, sender.Subject, sender.Permissions);
         var result = await next(context);
         if (result is IStatusCodeHttpResult { StatusCode: >= 200 and < 300 }) await tx.CommitAsync(ct);
         return result;
     }
 
-    internal static string? DisplayName(ClaimsPrincipal user) => user.FindFirstValue("preferred_username") is { Length: > 0 and <= 160 } name
-        ? name : null;
+    /// <summary>The sender of a change, with the rights that they have at this moment.</summary>
+    internal static AccessGiver Giver(HttpContext http) => (AccessGiver)http.Items[typeof(AccessGiver)]!;
 
-    internal static bool TryRole(string? value, out MembershipRole role)
+    /// <summary>The name from the provider. A name that ends like that of a key would make the history unclear, so it doesn't count.</summary>
+    internal static string? DisplayName(ClaimsPrincipal user) => user.FindFirstValue("preferred_username") is { Length: > 0 and <= 160 } name &&
+        !name.TrimEnd().EndsWith(PublicApi.KeyMark.Trim(), StringComparison.OrdinalIgnoreCase) ? name : null;
+
+    /// <summary>What the pages call this member. Owners see and do more there, also when a group made them one.</summary>
+    internal static string Role(Membership member) => BuiltInRole.All[BuiltInRole.Owner].All(member.Permissions.Contains) ? OwnerName : DeveloperName;
+
+    /// <summary>These roles in words, for whoever gets them.</summary>
+    internal static string Describe(string[] roles) => roles is [BuiltInRole.Owner] ? OwnerName : roles is [BuiltInRole.Developer] ? DeveloperName : string.Join(", ", roles);
+
+    /// <summary>The role that the page asks for. Nothing when it doesn't exist.</summary>
+    internal static string[]? Roles(string? name, bool build = true, bool publish = true) => name switch
     {
-        role = value == nameof(MembershipRole.Owner) ? MembershipRole.Owner : MembershipRole.Developer;
-        return value is nameof(MembershipRole.Owner) or nameof(MembershipRole.Developer);
-    }
+        OwnerName => [BuiltInRole.Owner],
+        DeveloperName => [(build, publish) switch { (true, true) => BuiltInRole.Developer, (true, false) => BuiltInRole.Builder, (false, true) => BuiltInRole.Publisher, _ => BuiltInRole.Reader }],
+        _ => null
+    };
 
-    private static async Task<IResult> ReadAsync(Guid org, HttpContext http, PortalDb db, TimeProvider clock, CancellationToken ct)
+    private static async Task<IResult> ReadAsync(Guid org, HttpContext http, PortalDb db, AccessControl control, CancellationToken ct)
     {
         var members = await db.Memberships.AsNoTracking().Where(row => row.OrganizationId == org)
             .OrderBy(row => row.DisplayName ?? row.Email).ThenBy(row => row.Id).ToListAsync(ct);
-        var invitations = await PendingInvitations(db, org, clock).OrderByDescending(row => row.CreatedUtc).ToListAsync(ct);
+        var invitations = await control.Pending(org).AsNoTracking().OrderByDescending(row => row.CreatedUtc).ToListAsync(ct);
         return Results.Ok(new
         {
             Self = http.Member().Id, Members = members.Select(PublicMember),
             EmailDeliveryEnabled = http.Features.Get<PortalHostServices>()!.Provider.GetRequiredService<InvitationEmail>().Enabled,
-            Invitations = invitations.Select(row => new { row.Id, row.Email, Role = row.Role.ToString(), row.EmailSentUtc,
+            Invitations = invitations.Select(row => new { row.Id, row.Email, Role = Describe(row.Roles), row.EmailSentUtc,
                 ExpiresUtc = DateTime.SpecifyKind(row.ExpiresUtc, DateTimeKind.Utc) })
         });
     }
 
-    private static async Task<IResult> UpdateMemberAsync(Guid org, Guid member, MemberChange request, PortalDb db, TimeProvider clock, CancellationToken ct)
+    private static async Task<IResult> UpdateMemberAsync(Guid org, Guid member, MemberChange request, HttpContext http, PortalDb db, AccessControl control, CancellationToken ct)
     {
-        if (!TryRole(request.Role, out var role) || request is not { Revision: not null, CanBuild: not null, CanPublish: not null })
+        if (request is not { Revision: { } revision, CanBuild: { } build, CanPublish: { } publish } || Roles(request.Role, build, publish) is not { } roles)
             return Results.BadRequest(new { error = "Choose an organization role and permissions." });
-        var target = await FindMemberAsync(db, org, member, ct);
-        if (target is null) return Results.NotFound();
-        if (target.Revision != request.Revision) return MemberChanged();
-        if (role != MembershipRole.Owner && await IsLastOwnerAsync(db, target, ct)) return LastOwner();
-
-        if (target.Role == MembershipRole.Owner && role != MembershipRole.Owner)
-        {
-            target.OwnerGeneration++;
-            await EndServerLinksAsync(db, org, clock, ct);
-        }
-        target.Role = role;
-        target.CanBuild = role == MembershipRole.Owner || request.CanBuild.Value;
-        target.CanPublish = role == MembershipRole.Owner || request.CanPublish.Value;
-        target.Revision++;
-        try { await db.SaveChangesAsync(ct); }
-        catch (DbUpdateConcurrencyException) { return MemberChanged(); }
-        return Results.Ok(PublicMember(target));
+        // This page would throw away what it doesn't show.
+        if (await db.Memberships.AsNoTracking().SingleOrDefaultAsync(row => row.OrganizationId == org && row.Id == member, ct) is { } current && !IsShown(current))
+            return Refusal.Conflict("other-roles", "This member has roles that only a program can change.").AsError();
+        var (changed, refusal) = await control.SetRolesAsync(org, member, roles, revision, Giver(http), ct);
+        return changed is null ? refusal!.AsError() : Results.Ok(PublicMember(changed));
     }
 
-    private static async Task<IResult> RemoveMemberAsync(Guid org, Guid member, int revision, PortalDb db, TimeProvider clock, CancellationToken ct)
+    // Whether the two switches say everything about this member.
+    private static bool IsShown(Membership member) => member is { Groups.Length: 0, Roles: [BuiltInRole.Owner or BuiltInRole.Developer or BuiltInRole.Builder or BuiltInRole.Publisher or BuiltInRole.Reader] };
+
+    private static object PublicMember(Membership row) => new
     {
-        var target = await FindMemberAsync(db, org, member, ct);
-        if (target is null) return Results.NotFound();
-        if (target.Revision != revision) return MemberChanged();
-        if (await IsLastOwnerAsync(db, target, ct)) return LastOwner();
-
-        if (target.Role == MembershipRole.Owner) await EndServerLinksAsync(db, org, clock, ct);
-        if (target.Email is { } email)
-        {
-            // Consume outstanding links for this email along with the membership removal.
-            var normalized = email.ToUpperInvariant();
-            var now = clock.GetUtcNow().UtcDateTime;
-            await PendingInvitations(db, org, clock).Where(row => row.Email.ToUpper() == normalized)
-                .ExecuteUpdateAsync(set => set.SetProperty(row => row.RevokedUtc, now), ct);
-        }
-        db.Memberships.Remove(target);
-        try { await db.SaveChangesAsync(ct); }
-        catch (DbUpdateConcurrencyException) { return MemberChanged(); }
-        return Results.Ok(new { Id = member });
-    }
-
-    private static async Task<IResult> RevokeInvitationAsync(Guid org, Guid invitation, PortalDb db, TimeProvider clock, CancellationToken ct)
-    {
-        var target = await PendingInvitations(db, org, clock).SingleOrDefaultAsync(row => row.Id == invitation, ct);
-        if (target is null) return Results.NotFound(new { error = "This invitation is no longer pending." });
-        target.RevokedUtc = clock.GetUtcNow().UtcDateTime;
-        try { await db.SaveChangesAsync(ct); }
-        catch (DbUpdateConcurrencyException) { return Results.Conflict(new { error = "This invitation just changed. Refresh the list and try again." }); }
-        return Results.Ok(new { Id = invitation });
-    }
-
-    internal static IQueryable<OrganizationInvitation> PendingInvitations(PortalDb db, Guid org, TimeProvider clock) =>
-        db.Invitations.Where(row => row.OrganizationId == org && row.RevokedUtc == null && row.RedeemedUtc == null &&
-            row.ExpiresUtc > clock.GetUtcNow().UtcDateTime);
-
-    /// <summary>A link from the server makes an owner, also of a member. One that is still open must not bring an owner back. The server can always make another.</summary>
-    private static Task EndServerLinksAsync(PortalDb db, Guid org, TimeProvider clock, CancellationToken ct)
-    {
-        var now = clock.GetUtcNow().UtcDateTime;
-        return PendingInvitations(db, org, clock).Where(row => row.InvitedByIssuer == InstallationData.ByServer)
-            .ExecuteUpdateAsync(set => set.SetProperty(row => row.RevokedUtc, now), ct);
-    }
-
-    private static Task<Membership?> FindMemberAsync(PortalDb db, Guid org, Guid id, CancellationToken ct) =>
-        db.Memberships.SingleOrDefaultAsync(row => row.OrganizationId == org && row.Id == id, ct);
-
-    private static async Task<bool> IsLastOwnerAsync(PortalDb db, Membership target, CancellationToken ct) =>
-        target.Role == MembershipRole.Owner && !await db.Memberships.AnyAsync(row => row.OrganizationId == target.OrganizationId &&
-            row.Id != target.Id && row.Role == MembershipRole.Owner, ct);
-
-    private static object PublicMember(Membership row)
-    {
-        var rights = Rights.Of(row);
-        return new { row.Id, row.DisplayName, row.Email, Role = row.Role.ToString(),
-            CanBuild = rights.Contains(Permission.ImagesBuild), CanPublish = rights.Contains(Permission.ImagesPublish), row.Revision };
-    }
-
-    private static IResult LastOwner() => Results.Conflict(new { error = "The organization must have at least one owner." });
-    private static IResult MemberChanged() => Results.Conflict(new { error = "This membership changed. Refresh the list and try again." });
+        row.Id, row.DisplayName, row.Email, Role = Role(row), OtherRoles = IsShown(row) ? null : row.Roles.Concat(row.Groups.Select(group => $"Group {group}")),
+        CanBuild = row.Permissions.Contains(Permission.ImagesBuild), CanPublish = row.Permissions.Contains(Permission.ImagesPublish), row.Revision
+    };
 
     private sealed record MemberChange(string? Role, bool? CanBuild, bool? CanPublish, int? Revision);
 }

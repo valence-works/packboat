@@ -54,7 +54,7 @@ internal static class InstallCommand
         // Their ID at the provider isn't known before they sign in. After this moment the invitation can be made again, and before it a repeated installation would be refused.
         if (signIn is SignInWith.Provider)
         {
-            try { await UserCommands.InviteAsync(installation, email!, ct); }
+            try { await UserCommands.InviteAsync(installation, email!, null, ct); }
             catch (Exception error) when (error is CommandException or OperationCanceledException) { Console.WriteLine($"\nWarning: Packboat works, but nobody can sign in yet. {error.Message}\nTo try that again, run: sudo ./packboat user invite {email}"); }
         }
         if (signIn is SignInWith.Nobody) Console.WriteLine($"\nPackboat has no website. Programs use its API at {address.Url}/api/v1. To make the first key, run: sudo packboat key create --name first-key");

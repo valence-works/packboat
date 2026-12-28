@@ -8,8 +8,13 @@ public sealed record Error(string Code, string Message);
 /// <summary>
 /// What a call gave: a <see cref="Success{T}"/> or a <see cref="Failure{T}"/>. Use <see cref="Match"/> to handle both, or OrThrow in a script.
 /// C# doesn't warn when you ignore a result, so end every chain with one of them.
+/// On .NET 11, a switch over both of them is complete.
 /// </summary>
+#if NET11_0_OR_GREATER
+public closed record Result<T>
+#else
 public abstract record Result<T>
+#endif
 {
     private protected Result() { }
 

@@ -379,6 +379,24 @@ namespace Persistence.Migrations.Sqlite
                     b.ToTable("EndedSessions");
                 });
 
+            modelBuilder.Entity("Nuplane.Portal.Persistence.GroupRoles", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Group")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.PrimitiveCollection<string>("Roles")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("OrganizationId", "Group");
+
+                    b.ToTable("GroupRoles");
+                });
+
             modelBuilder.Entity("Nuplane.Portal.Persistence.HostedResourceRegistration", b =>
                 {
                     b.Property<Guid>("OrganizationId")
@@ -541,12 +559,6 @@ namespace Persistence.Migrations.Sqlite
                         .HasMaxLength(120)
                         .HasColumnType("TEXT");
 
-                    b.Property<bool>("CanBuild")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<bool>("CanPublish")
-                        .HasColumnType("INTEGER");
-
                     b.Property<string>("DisplayName")
                         .HasMaxLength(160)
                         .HasColumnType("TEXT");
@@ -555,18 +567,27 @@ namespace Persistence.Migrations.Sqlite
                         .HasMaxLength(254)
                         .HasColumnType("TEXT");
 
+                    b.PrimitiveCollection<string>("Groups")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid>("Id")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("OwnerGeneration")
                         .HasColumnType("INTEGER");
 
+                    b.PrimitiveCollection<string>("Permissions")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Revision")
                         .IsConcurrencyToken()
                         .HasColumnType("INTEGER");
 
-                    b.Property<int>("Role")
-                        .HasColumnType("INTEGER");
+                    b.PrimitiveCollection<string>("Roles")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
 
                     b.HasKey("OrganizationId", "Issuer", "Subject");
 
@@ -817,6 +838,9 @@ namespace Persistence.Migrations.Sqlite
                     b.Property<bool>("IsFirstOwner")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("NotForRegistration")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("TEXT");
 
@@ -836,8 +860,9 @@ namespace Persistence.Migrations.Sqlite
                         .IsConcurrencyToken()
                         .HasColumnType("TEXT");
 
-                    b.Property<int>("Role")
-                        .HasColumnType("INTEGER");
+                    b.PrimitiveCollection<string>("Roles")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("TokenHash")
                         .IsRequired()
@@ -853,6 +878,30 @@ namespace Persistence.Migrations.Sqlite
                         .IsUnique();
 
                     b.ToTable("Invitations");
+                });
+
+            modelBuilder.Entity("Nuplane.Portal.Persistence.OrganizationRole", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(60)
+                        .HasColumnType("TEXT");
+
+                    b.PrimitiveCollection<string>("Environments")
+                        .HasColumnType("TEXT");
+
+                    b.PrimitiveCollection<string>("Permissions")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.PrimitiveCollection<string>("Projects")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("OrganizationId", "Name");
+
+                    b.ToTable("Roles");
                 });
 
             modelBuilder.Entity("Nuplane.Portal.Persistence.PackageVersion", b =>
@@ -1378,6 +1427,15 @@ namespace Persistence.Migrations.Sqlite
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Nuplane.Portal.Persistence.GroupRoles", b =>
+                {
+                    b.HasOne("Nuplane.Portal.Persistence.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Nuplane.Portal.Persistence.HostedResourceRegistration", b =>
                 {
                     b.HasOne("Nuplane.Portal.Persistence.ImageProject", null)
@@ -1468,6 +1526,15 @@ namespace Persistence.Migrations.Sqlite
                 });
 
             modelBuilder.Entity("Nuplane.Portal.Persistence.OrganizationInvitation", b =>
+                {
+                    b.HasOne("Nuplane.Portal.Persistence.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Nuplane.Portal.Persistence.OrganizationRole", b =>
                 {
                     b.HasOne("Nuplane.Portal.Persistence.Organization", null)
                         .WithMany()

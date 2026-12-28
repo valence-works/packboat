@@ -10,22 +10,25 @@ namespace Nuplane.Portal;
 /// <summary>Remembers when someone signed in, so a session can be ended from the server. The time of the cookie itself moves along while it is used.</summary>
 internal static class SignedIn
 {
-    private const string At = "signed_in_at", With = "signed_in_with";
+    private const string At = "signed_in_at", With = "signed_in_with", As = "signed_in_as";
 
-    public static void Mark(ClaimsIdentity identity, string authority, DateTimeOffset now) =>
-        identity.AddClaims([new(At, now.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture)), new(With, authority)]);
+    public static void Mark(ClaimsIdentity identity, string authority, string client, DateTimeOffset now) =>
+        identity.AddClaims([new(At, now.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture)), new(With, authority), new(As, client)]);
 
-    public static async Task RejectEndedAsync(CookieValidatePrincipalContext context, string authority)
+    public static async Task RejectEndedAsync(CookieValidatePrincipalContext context, string authority, string client)
     {
         var db = context.HttpContext.RequestServices.GetRequiredService<PortalDb>();
-        if (context.Principal is null || IsWith(context.Principal, authority) && !await IsEndedAsync(db, context.Principal, context.HttpContext.RequestAborted)) return;
+        if (context.Principal is null || IsWith(context.Principal, authority, client) && !await IsEndedAsync(db, context.Principal, context.HttpContext.RequestAborted)) return;
         context.RejectPrincipal();
         await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
     }
 
-    /// <summary>Whoever may no longer sign in with the provider of before must not stay signed in. A session from before this was remembered only has the issuer.</summary>
-    internal static bool IsWith(ClaimsPrincipal person, string authority) =>
-        (person.FindFirstValue(With) ?? person.FindFirstValue(PortalFeature.IssuerClaim))?.TrimEnd('/') == authority;
+    /// <summary>
+    /// Whoever may no longer sign in with the provider of before must not stay signed in. The same goes for another registration there, because some providers
+    /// then give everyone another ID. A session from before Packboat remembered these ends too, because nobody knows which registration it came from.
+    /// </summary>
+    internal static bool IsWith(ClaimsPrincipal person, string authority, string client) =>
+        person.FindFirstValue(With) == authority && person.FindFirstValue(As) == client;
 
     internal static async Task<bool> IsEndedAsync(PortalDb db, ClaimsPrincipal person, CancellationToken ct)
     {

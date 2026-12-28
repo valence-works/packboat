@@ -33,7 +33,7 @@ public static class Seed
                 db.Projects.Add(CreateSampleProject(org, project));
             }
             if (!await db.Memberships.AnyAsync(x => x.OrganizationId == org && x.Issuer == issuer && x.Subject == subject))
-                db.Memberships.Add(new Membership { OrganizationId = org, Issuer = issuer, Subject = subject });
+                db.Memberships.Add(new Membership { OrganizationId = org, Issuer = issuer, Subject = subject }.Give([BuiltInRole.Developer]));
         }
         await db.SaveChangesAsync();
     }

@@ -11,8 +11,6 @@ public sealed class Organization
     public int AccessRevision { get; set; }
 }
 
-public enum MembershipRole { Developer, Owner }
-
 public sealed class Membership
 {
     public int OwnerGeneration { get; set; }
@@ -21,10 +19,12 @@ public sealed class Membership
     public required string Subject { get; init; }
     public Guid Id { get; init; } = Guid.NewGuid();
     public string? DisplayName { get; set; }
-    public string? Email { get; init; }
-    public MembershipRole Role { get; set; }
-    public bool CanBuild { get; set; } = true;
-    public bool CanPublish { get; set; } = true;
+    public string? Email { get; set; }
+    public string[] Roles { get; internal set; } = [];
+    /// <summary>The groups at the provider that gave them a role, the last time that they signed in.</summary>
+    public string[] Groups { get; internal set; } = [];
+    /// <summary>What the roles allow. <see cref="Rights"/> keeps it up to date.</summary>
+    public string[] Permissions { get; internal set; } = [];
     public int Revision { get; set; }
 }
 
@@ -41,8 +41,10 @@ public sealed class OrganizationInvitation
     public Guid OrganizationId { get; init; }
     public required string Email { get; init; }
     public required string TokenHash { get; init; }
-    public MembershipRole Role { get; init; }
+    public required string[] Roles { get; init; }
     public bool IsFirstOwner { get; init; }
+    /// <summary>The registration at a provider that it doesn't work with, because a member needs it for the next one.</summary>
+    public string? NotForRegistration { get; init; }
     public required string InvitedByIssuer { get; init; }
     public required string InvitedBySubject { get; init; }
     public DateTime CreatedUtc { get; init; }
@@ -159,10 +161,15 @@ public sealed class Operation
 
 public abstract class PortalDb(DbContextOptions options) : DbContext(options)
 {
+    /// <summary>Lets SQL Server compare text exactly, as SQLite and .NET do. Otherwise it ignores capitals.</summary>
+    internal const string Exact = "Latin1_General_100_BIN2";
+
     public DbSet<ApplicationVersion> ApplicationVersions => Set<ApplicationVersion>();
     public DbSet<ApplicationSettingsVersion> ApplicationSettings => Set<ApplicationSettingsVersion>();
     public DbSet<Organization> Organizations => Set<Organization>();
     public DbSet<Membership> Memberships => Set<Membership>();
+    public DbSet<OrganizationRole> Roles => Set<OrganizationRole>();
+    public DbSet<GroupRoles> GroupRoles => Set<GroupRoles>();
     public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
     public DbSet<ShortName> ShortNames => Set<ShortName>();
     public DbSet<SavedCloudConnection> CloudConnections => Set<SavedCloudConnection>();
@@ -204,6 +211,8 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
         MonitoringModel.Configure(model);
         ConnectedSystemModel.Configure(model, Database.IsSqlServer());
         ApiKey.Configure(model);
+        OrganizationRole.Configure(model, Database.IsSqlServer());
+        Persistence.GroupRoles.Configure(model, Database.IsSqlServer());
         ShortName.Configure(model);
         SavedCloudConnection.Configure(model);
         ProjectBuild.Configure(model);
@@ -225,8 +234,8 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
             entity.Property(x => x.Revision).IsConcurrencyToken();
             if (Database.IsSqlServer())
             {
-                entity.Property(x => x.Issuer).UseCollation("Latin1_General_100_BIN2");
-                entity.Property(x => x.Subject).UseCollation("Latin1_General_100_BIN2");
+                entity.Property(x => x.Issuer).UseCollation(Exact);
+                entity.Property(x => x.Subject).UseCollation(Exact);
             }
             entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId)
                 .OnDelete(DeleteBehavior.Restrict);

@@ -47,7 +47,7 @@ public sealed class KeyTests(PortalHost portal) : ApiTests(portal)
     public async Task Every_address_refuses_a_sender_without_the_right_key()
     {
         using var nobody = Portal.CreateClient();
-        await Portal.SaveAsync(new Membership { OrganizationId = Acme.Id, Issuer = PortalHost.Issuer, Subject = "owner", Role = MembershipRole.Owner });
+        await Portal.SaveAsync(new Membership { OrganizationId = Acme.Id, Issuer = PortalHost.Issuer, Subject = "owner" }.Give([BuiltInRole.Owner]));
         using var owner = await Portal.SignInAsync("owner");
         var seen = 0;
         foreach (var endpoint in Portal.Services.GetServices<EndpointDataSource>().SelectMany(source => source.Endpoints).OfType<RouteEndpoint>())
@@ -106,19 +106,19 @@ public sealed class KeyTests(PortalHost portal) : ApiTests(portal)
     public async Task A_key_can_make_its_successor_but_never_a_stronger_one()
     {
         using var admin = await KeyAsync("admin", [Permission.AccessManage, Permission.ApplicationsRead]);
-        var answer = await admin.PostAsJsonAsync("/api/v1/keys", new NewKey("admin-2", [Permission.AccessManage]), Stop);
+        var answer = await admin.PostAsJsonAsync("/api/v1/keys", new CreateKey("admin-2", [Permission.AccessManage]), Stop);
         Assert.Equal(HttpStatusCode.Created, answer.StatusCode);
         var created = (await answer.Content.ReadFromJsonAsync<CreatedKey>(Stop))!;
         Assert.Equal(("admin-2", "admin"), (created.Key.Name, created.Key.CreatedBy));
         using var successor = Client(created.Secret);
         Assert.Equal(["admin", "admin-2"], (await successor.GetFromJsonAsync<Key[]>("/api/v1/keys", Stop))!.Select(key => key.Name));
 
-        await RefusedAsync(await admin.PostAsJsonAsync("/api/v1/keys", new NewKey("strong", [Permission.ApplicationsDeploy]), Stop), HttpStatusCode.Forbidden, "missing-permission");
-        await RefusedAsync(await admin.PostAsJsonAsync("/api/v1/keys", new NewKey("admin", [Permission.ApplicationsRead]), Stop), HttpStatusCode.Conflict, "name-taken");
+        await RefusedAsync(await admin.PostAsJsonAsync("/api/v1/keys", new CreateKey("strong", [Permission.ApplicationsDeploy]), Stop), HttpStatusCode.Forbidden, "missing-permission");
+        await RefusedAsync(await admin.PostAsJsonAsync("/api/v1/keys", new CreateKey("admin", [Permission.ApplicationsRead]), Stop), HttpStatusCode.Conflict, "name-taken");
 
         // After revoking, the name is free again.
         await successor.DeleteAsync("/api/v1/keys/admin", Stop);
-        Assert.Equal(HttpStatusCode.Created, (await successor.PostAsJsonAsync("/api/v1/keys", new NewKey("admin", [Permission.AccessManage]), Stop)).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await successor.PostAsJsonAsync("/api/v1/keys", new CreateKey("admin", [Permission.AccessManage]), Stop)).StatusCode);
     }
 
     [Fact]
@@ -126,7 +126,7 @@ public sealed class KeyTests(PortalHost portal) : ApiTests(portal)
     {
         using var admin = await KeyAsync("admin", [Permission.AccessManage, Permission.ApplicationsRead]);
         async Task<HttpResponseMessage> CreateAsync(string name, string permission, int? days) =>
-            await admin.PostAsJsonAsync("/api/v1/keys", new NewKey(name, [permission], days is { } count ? DateTimeOffset.UtcNow.AddDays(count) : null), Stop);
+            await admin.PostAsJsonAsync("/api/v1/keys", new CreateKey(name, [permission], days is { } count ? DateTimeOffset.UtcNow.AddDays(count) : null), Stop);
 
         var normal = (await (await CreateAsync("strong", Permission.AccessManage, null)).Content.ReadFromJsonAsync<CreatedKey>(Stop))!;
         Assert.Equal(90, Math.Round((normal.Key.ExpiresAt - normal.Key.CreatedAt).TotalDays));

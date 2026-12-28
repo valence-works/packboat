@@ -52,6 +52,8 @@ internal static class PublicApi
             .Refuses(StatusCodes.Status401Unauthorized, StatusCodes.Status403Forbidden);
         api.AddEndpointFilter(Names.ResolveAsync);
         api.MapKeys();
+        api.MapPeople();
+        api.MapInstallation();
         api.MapReading();
         api.MapAzureConnecting();
         api.MapCreating();
@@ -67,8 +69,11 @@ internal static class PublicApi
     /// <summary>The key that sent this request.</summary>
     public static ApiKey Key(this HttpContext http) => (ApiKey)http.Items[typeof(ApiKey)]!;
 
+    /// <summary>What the history writes after the name of a key. No person gets a name that ends like this.</summary>
+    public const string KeyMark = " (key)";
+
     /// <summary>How the history shows this key. People and keys choose their own names, and it must not mix them up.</summary>
-    public static string Actor(this HttpContext http) => $"{http.Key().Name} (key)";
+    public static string Actor(this HttpContext http) => http.Key().Name + KeyMark;
 
     /// <summary>The permissions that this address asks for and the key doesn't have.</summary>
     public static string[] Missing(HttpContext http) => [.. (Access.RequiredBy(http.GetEndpoint()!) ?? []).Except(http.Items[typeof(ApiKey)] is ApiKey key ? key.Permissions : [])];

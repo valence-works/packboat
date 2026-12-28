@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using CShells.AspNetCore.Configuration;
 using CShells.AspNetCore.Extensions;
 using CShells.DependencyInjection;
@@ -9,9 +8,15 @@ using Nuplane.Portal.Api;
 using Nuplane.Portal.Identity;
 using Nuplane.Portal.Persistence;
 
-if (args is ["--installation", var command])
+if (args is ["--installation", .. var words])
 {
-    Environment.ExitCode = await InstallationCommands.RunAsync(command, Console.In);
+    if (words is [var command, .. { Length: <= 1 } which]) Environment.ExitCode = await InstallationCommands.RunAsync(command, which.FirstOrDefault(), Console.In);
+    else
+    {
+        // A mistake must not start a second portal on the same database.
+        await Console.Error.WriteLineAsync("Write it as: --installation <command> [<organization>]");
+        Environment.ExitCode = 1;
+    }
     return;
 }
 
@@ -26,6 +31,7 @@ builder.Services.AddScoped<AzureDeployments>();
 builder.Services.AddScoped<ProjectBuilds>();
 builder.Services.AddScoped<CloudRequests>();
 builder.Services.AddScoped<ResourceRegistration>();
+builder.Services.AddScoped<AccessControl>();
 builder.Services.AddScoped<IApplicationTarget, LocalDockerTarget>();
 builder.Services.AddScoped<IApplicationTarget, KubernetesTarget>();
 builder.Services.AddHttpClient<IHostedBerthObserver, AzureHostedBerthObserver>(client => client.Timeout = TimeSpan.FromSeconds(10))
@@ -63,10 +69,7 @@ if (website)
     builder.Services.AddSingleton<InvitationEmail>();
     builder.Services.AddAntiforgery(options => options.HeaderName = "X-CSRF");
     builder.AddSignIn();
-    var operatorSubjects = builder.Configuration.GetSection("Identity:OperatorSubjects").Get<string[]>() ?? [];
-    builder.Services.AddAuthorization(options => options.AddPolicy(Permission.InstallationManage, policy => policy
-        .RequireAuthenticatedUser()
-        .RequireAssertion(context => operatorSubjects.Contains(context.User.FindFirstValue("sub"), StringComparer.Ordinal))));
+    builder.Services.AddInstallationManagers();
 }
 
 builder.Services.AddHttpClient(AzureConnecting.Client, client => client.Timeout = TimeSpan.FromSeconds(30))

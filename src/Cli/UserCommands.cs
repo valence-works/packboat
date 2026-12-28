@@ -36,19 +36,19 @@ internal static class UserCommands
     }
 
     /// <summary>For the first owner at a provider of your own, and for when no owner can sign in any more.</summary>
-    public static async Task InviteAsync(string value, CancellationToken ct)
+    public static async Task InviteAsync(string value, string? organization, CancellationToken ct)
     {
         var email = KeycloakAccounts.Email(value);
         var (only, installation) = await Installation.ChangeAsync(finished: true, ct);
         using var _ = only;
         if (installation.Settings.SignInWith() is SignInWith.Nobody) throw new CommandException(NoWebsite);
-        await InviteAsync(installation, email, ct);
+        await InviteAsync(installation, email, organization, ct);
     }
 
-    public static async Task InviteAsync(Installation installation, string email, CancellationToken ct)
+    public static async Task InviteAsync(Installation installation, string email, string? organization, CancellationToken ct)
     {
-        var secret = (await new Compose(installation).ChangeDatabaseAsync("invite-owner", email, ct)).Trim();
-        await Console.Error.WriteLineAsync($"\nWith this link, {email} becomes an owner of your organization. It works once, within seven days. Sign in with that email address:");
+        var secret = (await new Compose(installation).ChangeDatabaseAsync("invite-owner", email, ct, organization)).Trim();
+        await Console.Error.WriteLineAsync($"\nWith this link, {email} becomes an owner of {(organization is null ? "your organization" : $"the organization {organization}")}. It works once, within seven days. Sign in with that email address:");
         if (installation.Settings.SignInWith() is SignInWith.Keycloak) await Console.Error.WriteLineAsync($"Without an account they can't sign in. To make one, run: sudo packboat user add {email}");
         Console.WriteLine($"{PublicAddress.From(installation.Settings).Url}/#invite={secret}");
     }

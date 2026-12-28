@@ -27,12 +27,13 @@ public sealed record Key(string Name, string Start, string[] Permissions, string
 
 /// <summary>A key to make.</summary>
 /// <param name="Name">Lowercase letters, digits and hyphens, at most 60 characters.</param>
-/// <param name="Permissions">What the key may do. You can only give permissions that you have yourself.</param>
+/// <param name="Permissions">What the key may do. You can only give permissions that you have yourself. Leave it out when you choose a role.</param>
 /// <param name="ExpiresAt">One year from now when empty. A key with access:manage or installation:manage lasts 90 days at most.</param>
 /// <param name="Projects">The short names of the only projects that the key may reach. Null for all of them.</param>
 /// <param name="Environments">The short names of the only environments that the key may reach, such as demo. Null for all of them.</param>
+/// <param name="Role">Gives the key what this role allows now, such as pipeline. A later change of the role doesn't change the key.</param>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record NewKey(string Name, string[] Permissions, DateTimeOffset? ExpiresAt = null, string[]? Projects = null, string[]? Environments = null);
+public sealed record CreateKey(string Name, string[]? Permissions = null, DateTimeOffset? ExpiresAt = null, string[]? Projects = null, string[]? Environments = null, string? Role = null);
 
 /// <summary>A key that was just made.</summary>
 /// <param name="Key">The key.</param>

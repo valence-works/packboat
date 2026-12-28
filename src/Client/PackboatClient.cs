@@ -23,7 +23,9 @@ public sealed class PackboatClient
     internal PackboatClient(Connection connection)
     {
         this.connection = connection;
-        (Applications, Projects, Keys) = (new(connection), new(connection), new(connection));
+        (Applications, Projects) = (new(connection), new(connection));
+        (Members, Invitations, Roles, Groups, Keys) = (new(connection), new(connection), new(connection), new(connection), new(connection));
+        Installation = new(connection);
         (Environments, Registries, Feeds, AzureConnections, Infrastructure) = (new(connection), new(connection), new(connection), new(connection), new(connection));
     }
 
@@ -48,8 +50,23 @@ public sealed class PackboatClient
     /// <summary>Where in Azure this Packboat can work.</summary>
     public AzureConnectionCalls AzureConnections { get; }
 
+    /// <summary>The people who work in the organization.</summary>
+    public MemberCalls Members { get; }
+
+    /// <summary>Links with which people become members.</summary>
+    public InvitationCalls Invitations { get; }
+
+    /// <summary>Roles, for people and keys.</summary>
+    public RoleCalls Roles { get; }
+
+    /// <summary>Groups at the provider that signs people in, and the roles that they give.</summary>
+    public GroupCalls Groups { get; }
+
     /// <summary>Keys for programs.</summary>
     public KeyCalls Keys { get; }
+
+    /// <summary>The whole Packboat, with all its organizations.</summary>
+    public InstallationCalls Installation { get; }
 
     /// <summary>Shows which key this is and what it may do.</summary>
     public Task<Result<Me>> MeAsync(CancellationToken ct = default) => connection.GetAsync<Me>("me", ct);

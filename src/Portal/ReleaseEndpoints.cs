@@ -17,7 +17,8 @@ internal static class ReleaseEndpoints
         releases.MapGet("/candidates/{id:guid}/availability", CandidateAvailabilityAsync);
         releases.MapPost("/promotions", PromoteAsync).RequirePermission(Permission.ProjectsMaintain);
         releases.MapGet("/maintainers", MaintainersAsync).RequirePermission(Permission.ProjectsManage);
-        releases.MapPut("/maintainers/{id:guid}", SetMaintainerAsync).RequirePermission(Permission.ProjectsManage);
+        // Nobody hands out or takes away more than they have.
+        releases.MapPut("/maintainers/{id:guid}", SetMaintainerAsync).RequirePermission(Permission.ProjectsManage, Permission.ProjectsMaintain);
     }
 
     private static async Task<IResult> CandidateAvailabilityAsync(Guid id, HttpContext http, PortalDb db,
@@ -134,7 +135,7 @@ internal static class ReleaseEndpoints
             .OrderBy(row => row.DisplayName ?? row.Email).ThenBy(row => row.Id).Select(row => new
             {
                 row.Id, Name = row.DisplayName ?? row.Email,
-                IsOwner = row.Role == MembershipRole.Owner,
+                IsOwner = row.Permissions.Contains(Permission.ProjectsMaintain),
                 Assigned = assigned.Any(grant => grant.MemberId == row.Id)
             }).ToListAsync(ct);
         return Results.Ok(members);
@@ -146,7 +147,7 @@ internal static class ReleaseEndpoints
         var member = await db.Memberships.AsNoTracking().SingleOrDefaultAsync(row =>
             row.OrganizationId == project.OrganizationId && row.Id == id, ct);
         if (member is null) return Results.NotFound();
-        if (member.Role == MembershipRole.Owner) return Conflict("Organization owners already maintain every project.");
+        if (member.Permissions.Contains(Permission.ProjectsMaintain)) return Conflict("Organization owners already maintain every project.");
         var assigned = Maintainers(db, project).Where(row => row.MemberId == id);
         if (request.Enabled is not { } enabled)
             return Results.BadRequest(new { error = "Choose whether this member maintains the project." });

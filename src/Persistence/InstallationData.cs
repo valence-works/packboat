@@ -12,6 +12,8 @@ public static class InstallationData
 {
     /// <summary>The issuer of an invitation that the server itself made. No provider can have this name, because an issuer is a web address.</summary>
     public const string ByServer = "packboat";
+    /// <summary>The same for a key, next to its name.</summary>
+    public const string ByKey = "key";
 
     /// <summary>Refuses when people already work with this Packboat. Until then, an installation can be repeated.</summary>
     public static async Task RequireUnusedAsync(PortalDb db, CancellationToken ct)
@@ -51,8 +53,8 @@ public static class InstallationData
             db.Memberships.Add(new Membership
             {
                 OrganizationId = organization.Value, Issuer = issuer ?? throw new InvalidOperationException("Set Identity:Authority, because a member belongs to a provider."),
-                Subject = subject, Role = MembershipRole.Owner, DisplayName = asked.Name, Email = asked.Email
-            });
+                Subject = subject, DisplayName = asked.Name, Email = asked.Email
+            }.Give([BuiltInRole.Owner]));
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }
@@ -62,7 +64,7 @@ public static class InstallationData
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.Memberships.Where(row => row.Issuer != issuer).ExecuteUpdateAsync(set => set.SetProperty(row => row.Issuer, issuer), ct);
-        await db.Invitations.Where(row => row.InvitedByIssuer != issuer && row.InvitedByIssuer != ByServer).ExecuteUpdateAsync(set => set.SetProperty(row => row.InvitedByIssuer, issuer), ct);
+        await db.Invitations.Where(row => row.InvitedByIssuer != issuer && row.InvitedByIssuer != ByServer && row.InvitedByIssuer != ByKey).ExecuteUpdateAsync(set => set.SetProperty(row => row.InvitedByIssuer, issuer), ct);
         await db.Invitations.Where(row => row.RedeemedByIssuer != null && row.RedeemedByIssuer != issuer)
             .ExecuteUpdateAsync(set => set.SetProperty(row => row.RedeemedByIssuer, issuer), ct);
         await transaction.CommitAsync(ct);
@@ -71,12 +73,14 @@ public static class InstallationData
     /// <summary>Whether a worker changes something in the cloud right now. A worker that was stopped keeps its claim for two minutes.</summary>
     public static Task<bool> IsDeployingAsync(PortalDb db, DateTime now, CancellationToken ct) => db.CloudOperations.AnyAsync(row => row.LeaseUntilUtc > now, ct);
 
-    public static async Task<Guid> OrganizationAsync(PortalDb db, CancellationToken ct) => await db.Organizations.OrderBy(row => row.Id).Select(row => row.Id).Take(2).ToArrayAsync(ct) switch
+    /// <param name="name">Its short name. Only needed when there are more organizations.</param>
+    public static async Task<Guid> OrganizationAsync(PortalDb db, CancellationToken ct, string? name = null)
     {
-        [var only] => only,
-        [] => throw new InvalidOperationException("This Packboat has no organization yet."),
-        _ => throw new InvalidOperationException("This only works for a Packboat with one organization.")
-    };
+        var all = await db.Organizations.OrderBy(row => row.Slug).Select(row => new { row.Id, row.Slug }).ToListAsync(ct);
+        if (all.Count == 0) throw new InvalidOperationException("This Packboat has no organization yet.");
+        if (name is null) return all.Count == 1 ? all[0].Id : throw new InvalidOperationException($"This Packboat has more organizations. Say which one: {string.Join(", ", all.Select(row => row.Slug))}.");
+        return all.Find(row => row.Slug == name)?.Id ?? throw new InvalidOperationException($"There is no organization {name}. These exist: {string.Join(", ", all.Select(row => row.Slug))}.");
+    }
 
     /// <summary>What this Packboat made in the cloud, as far as its database knows.</summary>
     public static async Task<KnownInCloud> ListCloudAsync(PortalDb db, CancellationToken ct)

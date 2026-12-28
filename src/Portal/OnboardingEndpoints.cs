@@ -52,7 +52,7 @@ internal static partial class OnboardingEndpoints
             select new { org, membership }).AsNoTracking().ToListAsync(ct);
         return Results.Ok(from row in organizations
             let rights = Rights.Of(row.membership)
-            select new { row.org.Id, row.org.Name, row.org.Slug, Role = row.membership.Role.ToString(),
+            select new { row.org.Id, row.org.Name, row.org.Slug, Role = OrganizationAccess.Role(row.membership),
                 CanBuild = rights.Contains(Permission.ImagesBuild), CanPublish = rights.Contains(Permission.ImagesPublish) });
     }
 
@@ -67,7 +67,7 @@ internal static partial class OnboardingEndpoints
         if (await db.Organizations.AnyAsync(x => x.Slug == slug, ct)) return SlugTaken();
 
         var org = new Organization { Id = Guid.NewGuid(), Name = name, Slug = slug };
-        var (invitation, token) = Issue(org.Id, email, MembershipRole.Owner, user, clock, isFirstOwner: true);
+        var (invitation, token) = Issue(org.Id, email, [BuiltInRole.Owner], user, clock, isFirstOwner: true);
         db.AddRange(org, invitation);
         if (request.IncludeSampleProject is not false) db.Projects.Add(Seed.CreateSampleProject(org.Id));
         try { await db.SaveChangesAsync(ct); }
@@ -93,7 +93,7 @@ internal static partial class OnboardingEndpoints
         if (previous is null)
             return Results.NotFound(new { error = "This organization has no first-owner invitation to replace." });
 
-        var (replacement, token) = Issue(previous.Invitation.OrganizationId, email, MembershipRole.Owner, user, clock, isFirstOwner: true);
+        var (replacement, token) = Issue(previous.Invitation.OrganizationId, email, [BuiltInRole.Owner], user, clock, isFirstOwner: true);
         previous.Invitation.RevokedUtc = replacement.CreatedUtc;
         db.Invitations.Add(replacement);
         try { await db.SaveChangesAsync(ct); }
@@ -104,33 +104,29 @@ internal static partial class OnboardingEndpoints
         return new InvitationResponse(db, replacement, previous.Name, token);
     }
 
-    private static async Task<IResult> InviteAsync(Guid org, InviteRequest request, ClaimsPrincipal user,
-        PortalDb db, TimeProvider clock, CancellationToken ct)
+    private static async Task<IResult> InviteAsync(Guid org, InviteRequest request, HttpContext http, PortalDb db, AccessControl access, CancellationToken ct)
     {
-        var email = ParseEmail(request.Email);
-        if (email is null || !OrganizationAccess.TryRole(request.Role ?? nameof(MembershipRole.Developer), out var role))
+        if (OrganizationAccess.Roles(request.Role ?? OrganizationAccess.DeveloperName) is not { } roles)
             return Results.BadRequest(new { error = "Enter a valid email address and organization role." });
-
-        var (invitation, token) = Issue(org, email, role, user, clock);
+        var (invitation, token, refusal) = await access.InviteAsync(org, request.Email, roles, replace: false, evenIfMember: false, OrganizationAccess.Giver(http), ct);
+        if (invitation is null) return refusal!.AsError();
         var organization = await db.Organizations.Where(row => row.Id == org).Select(row => row.Name).SingleAsync(ct);
-        db.Invitations.Add(invitation);
-        await db.SaveChangesAsync(ct);
-        return new InvitationResponse(db, invitation, organization, token);
+        return new InvitationResponse(db, invitation, organization, token!);
     }
 
     internal static async Task<IResult> ResendAsync(Guid org, Guid invitation, HttpContext http, PortalDb db,
-        TimeProvider clock, CancellationToken ct)
+        AccessControl access, TimeProvider clock, CancellationToken ct)
     {
         var email = http.Features.Get<PortalHostServices>()!.Provider.GetRequiredService<InvitationEmail>();
         if (!email.Enabled) return Results.NotFound();
-        var previous = await OrganizationAccess.PendingInvitations(db, org, clock)
-            .SingleOrDefaultAsync(row => row.Id == invitation, ct);
+        var previous = await access.Pending(org).SingleOrDefaultAsync(row => row.Id == invitation, ct);
         if (previous is null) return NoLongerActive();
+        if (await access.CheckAsync(org, previous.Roles, OrganizationAccess.Giver(http), ct) is { } refusal) return refusal.AsError();
 
         var organization = await db.Organizations.Where(row => row.Id == org).Select(row => row.Name).SingleAsync(ct);
         // Only a link from the server can make an owner of a member, so it stays one from the server.
         var by = previous.InvitedByIssuer == InstallationData.ByServer ? (previous.InvitedByIssuer, previous.InvitedBySubject) : Sender(http.User);
-        var (replacement, token) = Issue(org, previous.Email, previous.Role, by, clock.GetUtcNow().UtcDateTime, previous.IsFirstOwner);
+        var (replacement, token) = Issue(org, previous.Email, previous.Roles, by, clock.GetUtcNow().UtcDateTime, previous.IsFirstOwner, previous.NotForRegistration);
         previous.RevokedUtc = replacement.CreatedUtc;
         db.Invitations.Add(replacement);
         try { await db.SaveChangesAsync(ct); }
@@ -141,17 +137,20 @@ internal static partial class OnboardingEndpoints
     private static async Task<IResult> PreviewAsync(InviteToken request, ClaimsPrincipal user, PortalDb db,
         TimeProvider clock, CancellationToken ct)
     {
-        var invitation = await FindAsync(request, db, ct);
+        var invitation = await FindAsync(request, db.Invitations, ct);
         var failure = Validate(invitation, user, clock.GetUtcNow().UtcDateTime);
         if (failure is not null) return failure;
         var org = await db.Organizations.FindAsync([invitation!.OrganizationId], ct);
-        return Results.Ok(new { Organization = org!.Name, Role = invitation.Role.ToString(), ExpiresUtc = DateTime.SpecifyKind(invitation.ExpiresUtc, DateTimeKind.Utc) });
+        return Results.Ok(new { Organization = org!.Name, Role = OrganizationAccess.Describe(invitation.Roles), ExpiresUtc = DateTime.SpecifyKind(invitation.ExpiresUtc, DateTimeKind.Utc) });
     }
 
-    private static async Task<IResult> RedeemAsync(InviteToken request, ClaimsPrincipal user, PortalDb db,
+    private static async Task<IResult> RedeemAsync(InviteToken request, ClaimsPrincipal user, PortalDb db, IConfiguration configuration,
         TimeProvider clock, CancellationToken ct)
     {
-        var invitation = await FindAsync(request, db, ct);
+        // A role that changes at this moment must also count for this new member.
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (await FindAsync(request, db.Invitations.AsNoTracking(), ct) is { } found) await Rights.LockAsync(db, found.OrganizationId, ct);
+        var invitation = await FindAsync(request, db.Invitations, ct);
         var now = clock.GetUtcNow().UtcDateTime;
         var failure = Validate(invitation, user, now);
         if (failure is not null) return failure;
@@ -159,19 +158,26 @@ internal static partial class OnboardingEndpoints
         var subject = user.FindFirstValue("sub")!;
         var org = invitation!.OrganizationId;
         var member = await MembershipsFor(db, user).AsTracking().SingleOrDefaultAsync(x => x.OrganizationId == org, ct);
-        // Only the server makes an owner of someone who is a member already. In the portal, owners change a role themselves.
-        if (member is not null && (invitation.InvitedByIssuer != InstallationData.ByServer || member.Role == MembershipRole.Owner)) return AlreadyMember();
+        // Signing in can make somebody a member because of a group, and then the invitation adds its roles.
+        // With a role of their own, only the server still makes somebody an owner. In the portal, owners change a role themselves.
+        if (member is { Roles.Length: > 0 } && (invitation.InvitedByIssuer != InstallationData.ByServer || Rights.IsOwner(member.Roles))) return AlreadyMember();
+        if (invitation.NotForRegistration == configuration.Registration())
+            return Results.Conflict(new { error = "This link is for when Packboat changes to another sign-in provider. Keep it, and open it again after that." });
 
         invitation.RedeemedUtc = now;
         invitation.RedeemedByIssuer = issuer;
         invitation.RedeemedBySubject = subject;
-        if (member is not null) (member.Role, member.CanBuild, member.CanPublish, member.Revision) = (invitation.Role, true, true, member.Revision + 1);
-        else db.Memberships.Add(new Membership
+        if (member is not null) (member.Email, member.Revision) = (invitation.Email, member.Revision + 1);
+        else db.Memberships.Add(member = new()
         {
-            OrganizationId = org, Issuer = issuer, Subject = subject, Role = invitation.Role,
-            Email = invitation.Email, DisplayName = OrganizationAccess.DisplayName(user)
+            OrganizationId = org, Issuer = issuer, Subject = subject, Email = invitation.Email, DisplayName = OrganizationAccess.DisplayName(user)
         });
-        try { await db.SaveChangesAsync(ct); }
+        member.Give(invitation.Roles, await AccessRules.ReadAsync(db, org, ct));
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
         catch (DbUpdateException)
         {
             db.ChangeTracker.Clear();
@@ -187,15 +193,15 @@ internal static partial class OnboardingEndpoints
     internal static async Task<string> InviteOwnerAsync(PortalDb db, Guid org, string? address, DateTime now, CancellationToken ct)
     {
         var email = ParseEmail(address) ?? throw new InvalidOperationException("Enter a valid email address.");
-        var (invitation, token) = Issue(org, email, MembershipRole.Owner, (InstallationData.ByServer, "the server"), now);
+        var (invitation, token) = Issue(org, email, [BuiltInRole.Owner], (InstallationData.ByServer, "the server"), now);
         db.Invitations.Add(invitation);
         await db.SaveChangesAsync(ct);
         return token;
     }
 
-    private static Task<OrganizationInvitation?> FindAsync(InviteToken request, PortalDb db, CancellationToken ct) =>
+    private static Task<OrganizationInvitation?> FindAsync(InviteToken request, IQueryable<OrganizationInvitation> invitations, CancellationToken ct) =>
         request.Token is { } token && IsInvitationToken(token)
-            ? db.Invitations.SingleOrDefaultAsync(x => x.TokenHash == Hash(token), ct)
+            ? invitations.SingleOrDefaultAsync(x => x.TokenHash == Hash(token), ct)
             : Task.FromResult<OrganizationInvitation?>(null);
 
     private static IResult? Validate(OrganizationInvitation? invitation, ClaimsPrincipal user, DateTime now)
@@ -209,17 +215,17 @@ internal static partial class OnboardingEndpoints
     }
 
     private static (OrganizationInvitation Invite, string Token) Issue(Guid org, string email,
-        MembershipRole role, ClaimsPrincipal user, TimeProvider clock, bool isFirstOwner = false) =>
-        Issue(org, email, role, Sender(user), clock.GetUtcNow().UtcDateTime, isFirstOwner);
+        string[] roles, ClaimsPrincipal user, TimeProvider clock, bool isFirstOwner = false) =>
+        Issue(org, email, roles, Sender(user), clock.GetUtcNow().UtcDateTime, isFirstOwner);
 
     private static (string Issuer, string Subject) Sender(ClaimsPrincipal user) => (user.FindFirstValue(PortalFeature.IssuerClaim)!, user.FindFirstValue("sub")!);
 
-    private static (OrganizationInvitation Invite, string Token) Issue(Guid org, string email, MembershipRole role, (string Issuer, string Subject) by, DateTime now, bool isFirstOwner = false)
+    internal static (OrganizationInvitation Invite, string Token) Issue(Guid org, string email, string[] roles, (string Issuer, string Subject) by, DateTime now, bool isFirstOwner = false, string? notFor = null)
     {
         var token = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
         return (new OrganizationInvitation
         {
-            Id = Guid.NewGuid(), OrganizationId = org, Email = email, Role = role, TokenHash = Hash(token), IsFirstOwner = isFirstOwner,
+            Id = Guid.NewGuid(), OrganizationId = org, Email = email, Roles = roles, TokenHash = Hash(token), IsFirstOwner = isFirstOwner, NotForRegistration = notFor,
             InvitedByIssuer = by.Issuer, InvitedBySubject = by.Subject,
             CreatedUtc = now, ExpiresUtc = now + Lifetime
         }, token);
@@ -227,7 +233,7 @@ internal static partial class OnboardingEndpoints
 
     private static string Hash(string token) => Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(token)));
 
-    private static string? ParseEmail(string? input)
+    internal static string? ParseEmail(string? input)
     {
         var email = input?.Trim();
         return email is { Length: > 0 and <= 254 } && MailAddress.TryCreate(email, out var parsed)
@@ -246,22 +252,8 @@ internal static partial class OnboardingEndpoints
             // Execute after the owner authorization filter has committed the invitation.
             var host = http.Features.Get<PortalHostServices>()!.Provider;
             var delivery = host.GetRequiredService<InvitationEmail>();
-            var sent = delivery.Enabled && await delivery.SendAsync(invite, organization, token, http.RequestServices.GetService<IInvitationAccounts>(), http.RequestAborted);
-            if (sent)
-            {
-                var now = host.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime;
-                try
-                {
-                    await db.Invitations.Where(row => row.Id == invite.Id)
-                        .ExecuteUpdateAsync(set => set.SetProperty(row => row.EmailSentUtc, now), CancellationToken.None);
-                }
-                catch (Exception error) when (error is System.Data.Common.DbException or TimeoutException)
-                {
-                    host.GetRequiredService<ILogger<InvitationResponse>>()
-                        .LogWarning("Could not save the send time for invitation {InvitationId} ({ErrorType}).", invite.Id, error.GetType().Name);
-                }
-            }
-            await Results.Json(new { invite.Id, invite.OrganizationId, invite.Email, Role = invite.Role.ToString(),
+            var sent = await delivery.SendAsync(db, invite, organization, token, http.RequestServices.GetService<IInvitationAccounts>(), http.RequestAborted);
+            await Results.Json(new { invite.Id, invite.OrganizationId, invite.Email, Role = OrganizationAccess.Describe(invite.Roles),
                 invite.ExpiresUtc, Token = sent ? null : token, EmailDelivery = !delivery.Enabled ? "manual" : sent ? "sent" : "unconfirmed" },
                 statusCode: StatusCode).ExecuteAsync(http);
         }

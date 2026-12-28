@@ -208,6 +208,6 @@ The provider reader verifies the configured app, tenant, identity and container.
 2. Copy the invitation link and open it in a separate browser profile. Sign in as `pilot-owner` and accept the invitation.
 3. As the owner, open **Settings → People and access** and use **Invite a member** with `pilot-dev@example.invalid`. Open that invite as `pilot-dev` and accept it to get access to the project. The local accounts use the password `nuplane-local-only`.
 
-Owners can review members and pending invitations, revoke links, switch members between Owner and Developer, and remove memberships. Developers have **Build images** and **Publish candidates** permissions by default. Owners can change each permission independently. The final owner keeps their role and membership.
+Owners can review members and pending invitations, revoke links, switch members between Owner and Developer, and remove memberships. Developers have **Build images** and **Publish candidates** permissions by default. Owners can change each permission independently. The final owner keeps their role and membership. Through the API there are [more roles, also your own](access.md).
 
 For a pilot, [choose a provider for signing in](sign-in.md), and set `Identity:OperatorSubjects` to the approved subject IDs there. Invite issuers copy links and share them privately. Recipients must sign in with the verified email on the link. An invitation expires after seven days and can be accepted once. An operator can replace a pending first-owner invitation before it is used, which invalidates the old link.

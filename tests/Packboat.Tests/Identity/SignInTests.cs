@@ -57,26 +57,37 @@ public sealed class SignInTests
         Assert.Equal(HttpStatusCode.Unauthorized, (await browser.GetAsync("/api/session", Stop)).StatusCode);
     }
 
-    [Fact]
-    public async Task Another_provider_ends_the_sessions_of_the_one_before()
+    [Theory]
+    [InlineData("Authority", "https://another.test", HttpStatusCode.Unauthorized)]
+    [InlineData("ClientId", "another-registration", HttpStatusCode.Unauthorized)]
+    [InlineData("ClientSecret", "a-new-secret", HttpStatusCode.OK)]
+    public async Task Another_provider_or_registration_ends_the_sessions_of_the_one_before(string setting, string value, HttpStatusCode after)
     {
         using var provider = new SimulatedProvider(Claims("{}")!);
         await using var portal = new PortalHost { Provider = provider };
         var browser = await provider.SignInAsync(portal);
         Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync("/api/session", Stop)).StatusCode);
 
-        portal.Services.GetRequiredService<IConfiguration>()["Identity:Authority"] = "https://another.test";
+        portal.Services.GetRequiredService<IConfiguration>()["Identity:" + setting] = value;
 
-        Assert.Equal(HttpStatusCode.Unauthorized, (await browser.GetAsync("/api/session", Stop)).StatusCode);
+        Assert.Equal(after, (await browser.GetAsync("/api/session", Stop)).StatusCode);
     }
 
     [Fact]
-    public void A_session_from_before_packboat_remembered_the_provider_goes_on()
+    public void A_session_from_before_packboat_remembered_the_registration_ends()
     {
         var person = new ClaimsPrincipal(new ClaimsIdentity([new(PortalFeature.IssuerClaim, "https://id.example/realms/acme")]));
-        Assert.True(SignedIn.IsWith(person, "https://id.example/realms/acme"));
-        Assert.False(SignedIn.IsWith(person, "https://id.example/realms/other"));
+        Assert.False(SignedIn.IsWith(person, "https://id.example/realms/acme", "packboat"));
+        SignedIn.Mark((ClaimsIdentity)person.Identity!, "https://id.example/realms/acme", "packboat", DateTimeOffset.UtcNow);
+        Assert.True(SignedIn.IsWith(person, "https://id.example/realms/acme", "packboat"));
     }
+
+    [Theory]
+    [InlineData("Bo", "Bo")]
+    [InlineData("pipeline (key)", null)]
+    [InlineData("pipeline (KEY) ", null)]
+    public void A_name_like_that_of_a_key_doesnt_get_into_the_history(string name, string? shown) =>
+        Assert.Equal(shown, OrganizationAccess.DisplayName(new(new ClaimsIdentity([new("preferred_username", name)]))));
 
     private static async Task<string> InviteAsync(PortalHost portal)
     {
@@ -84,7 +95,7 @@ public sealed class SignInTests
         var organization = new Organization { Id = Guid.NewGuid(), Name = "Acme", Slug = "acme" };
         await portal.SaveAsync(organization, new OrganizationInvitation
         {
-            Id = Guid.NewGuid(), OrganizationId = organization.Id, Email = "bo@example.com", Role = MembershipRole.Developer, InvitedByIssuer = PortalHost.Issuer, InvitedBySubject = "owner",
+            Id = Guid.NewGuid(), OrganizationId = organization.Id, Email = "bo@example.com", Roles = [BuiltInRole.Developer], InvitedByIssuer = PortalHost.Issuer, InvitedBySubject = "owner",
             TokenHash = Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(secret))), CreatedUtc = DateTime.UtcNow, ExpiresUtc = DateTime.UtcNow.AddDays(7)
         });
         return secret;
