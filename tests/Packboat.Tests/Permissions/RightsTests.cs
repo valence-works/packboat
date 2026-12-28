@@ -9,7 +9,10 @@ namespace Packboat.Tests.Permissions;
 public sealed class RightsTests
 {
     private static readonly Guid Org = Guid.NewGuid();
-    private static readonly string[] All = [.. typeof(Permission).GetFields(BindingFlags.Public | BindingFlags.Static).Select(field => (string)field.GetValue(null)!)];
+    private static readonly string[] All = [.. typeof(Permission).GetFields(BindingFlags.Public | BindingFlags.Static).Where(field => field.IsLiteral).Select(field => (string)field.GetValue(null)!)];
+
+    [Fact]
+    public void The_list_of_permissions_is_complete() => Assert.Equal(All.Order(), Permission.All.Order());
 
     [Fact]
     public void An_owner_may_do_everything_except_manage_the_installation() =>

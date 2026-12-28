@@ -4,9 +4,11 @@
     <InternalsVisibleTo Include="Packboat.Tests" />
     <InternalsVisibleTo Include="Packboat.ProtectedReaderCheck" />
     <EmbeddedResource Include="../../deploy/server/packboat-server.py" LogicalName="packboat-server.py" />
+    <ProjectReference Include="../Client/Client.csproj" />
     <ProjectReference Include="../Persistence/Persistence.csproj" />
     <PackageReference Include="CShells.AspNetCore" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
     <PackageReference Include="NuGet.Packaging" />
     <PackageReference Include="YamlDotNet" />

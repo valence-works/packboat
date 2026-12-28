@@ -118,7 +118,7 @@ internal sealed class Installation
                 { Mode = FileMode.OpenOrCreate, Access = FileAccess.ReadWrite, Share = FileShare.None, UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite }); }
             catch (IOException)
             {
-                if (!waited) Console.WriteLine("Waiting for another packboat command to finish.");
+                if (!waited) Console.Error.WriteLine("Waiting for another packboat command to finish.");
                 await Task.Delay(TimeSpan.FromSeconds(2), ct);
             }
         }

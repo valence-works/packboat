@@ -1,0 +1,77 @@
+using System.Text.Json;
+
+namespace Packboat.Cli;
+
+/// <summary>What the portal's own program tells about a key.</summary>
+internal sealed record ApiKey(string Name, string[] Permissions, string[]? Projects, string[]? Environments, string CreatedBy, DateTimeOffset ExpiresAt, DateTimeOffset? LastUsedAt);
+internal sealed record CreatedApiKey(ApiKey Key, string Secret);
+
+/// <summary>Keys for the API. Whoever is root here can always make one, so nobody gets locked out.</summary>
+internal static class KeyCommands
+{
+    /// <summary>Only the key itself goes to the standard output, so a script can catch it.</summary>
+    public static async Task CreateAsync(string? givenName, string[] permissions, string[] projects, string[] environments, int? days, CancellationToken ct)
+    {
+        var name = Questions.Ask(givenName, "--name", "Name of the key, such as first-key:", Questions.Text);
+        var (compose, only) = await OpenAsync(ct);
+        using var _ = only;
+        var created = Read<CreatedApiKey>(await compose.ChangeDatabaseAsync("create-key",
+            new
+            {
+                name, permissions, expiresAt = days is { } count ? DateTimeOffset.UtcNow.AddDays(count) : (DateTimeOffset?)null,
+                projects = projects.Length > 0 ? projects : null, environments = environments.Length > 0 ? environments : null
+            }, ct));
+        await Console.Error.WriteLineAsync($"The key {created.Key.Name} works until {created.Key.ExpiresAt:yyyy-MM-dd}. Keep it like a password. Packboat doesn't show it again:");
+        Console.WriteLine(created.Secret);
+    }
+
+    public static async Task ListAsync(CancellationToken ct)
+    {
+        var keys = await ReadAsync(new Compose(Installation.Require()), ct);
+        Console.WriteLine(keys.Length == 0 ? "There are no keys." : string.Join('\n', Lines(keys, DateTimeOffset.UtcNow)));
+    }
+
+    public static async Task RevokeAsync(string name, CancellationToken ct)
+    {
+        var (compose, only) = await OpenAsync(ct);
+        using var _ = only;
+        await compose.ChangeDatabaseAsync("revoke-key", name, ct);
+        Console.WriteLine($"The key {name} doesn't work any more.");
+    }
+
+    /// <summary>A backup also has the keys that were revoked after it was made.</summary>
+    public static async Task ReportRestoredAsync(Installation installation, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var keys = (await ReadAsync(new Compose(installation), ct)).Where(key => key.ExpiresAt > now).ToArray();
+        if (keys.Length == 0) return;
+        Console.WriteLine("\nThese keys work again, also when you revoked one after this backup:");
+        foreach (var line in Lines(keys, now)) Console.WriteLine($"  {line}");
+        Console.WriteLine("Check them. To revoke one, run: sudo packboat key revoke <name>");
+    }
+
+    internal static IEnumerable<string> Lines(ApiKey[] keys, DateTimeOffset now)
+    {
+        var width = keys.Max(key => key.Name.Length);
+        return keys.Select(key => $"{key.Name.PadRight(width)}  {(key.ExpiresAt > now ? "until" : "expired")} {key.ExpiresAt:yyyy-MM-dd}, " +
+            $"{(key.LastUsedAt is { } used ? $"last used {used:yyyy-MM-dd}" : "never used")}, made by {key.CreatedBy}: {string.Join(", ", key.Permissions)}{Only("project", key.Projects)}{Only("environment", key.Environments)}");
+
+        static string Only(string kind, string[]? names) => names switch
+        {
+            null => "",
+            [] => $", but no {kind}, because it no longer exists",
+            _ => $", only {kind} {string.Join(" and ", names)}"
+        };
+    }
+
+    private static async Task<ApiKey[]> ReadAsync(Compose compose, CancellationToken ct) => Read<ApiKey[]>(await compose.ChangeDatabaseAsync("list-keys", null, ct));
+
+    private static T Read<T>(string output) => JsonSerializer.Deserialize<T>(output, JsonSerializerOptions.Web)!;
+
+    /// <summary>Never during an update, because one that goes back would undo the change.</summary>
+    private static async Task<(Compose Compose, IDisposable Lock)> OpenAsync(CancellationToken ct)
+    {
+        var (only, installation) = await Installation.ChangeAsync(finished: true, ct);
+        return (new(installation), only);
+    }
+}

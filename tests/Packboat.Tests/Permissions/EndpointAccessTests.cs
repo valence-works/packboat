@@ -10,7 +10,7 @@ using Packboat.Tests.Support;
 namespace Packboat.Tests.Permissions;
 
 /// <summary>
-/// Calls every address of the portal as every kind of member. endpoint-access.txt records the permission it asks for and who isn't refused, so a change in rights always shows up in a review.
+/// Calls every address of the portal's pages as every kind of member. endpoint-access.txt records the permission it asks for and who isn't refused, so a change in rights always shows up in a review.
 /// </summary>
 public sealed partial class EndpointAccessTests
 {
@@ -66,9 +66,9 @@ public sealed partial class EndpointAccessTests
         from endpoint in portal.Services.GetServices<EndpointDataSource>().SelectMany(source => source.Endpoints).OfType<RouteEndpoint>()
         from method in endpoint.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? []
         let route = "/" + endpoint.RoutePattern.RawText!.Trim('/')
-        where route.StartsWith("/api/")
+        where route.StartsWith("/api/") && !route.StartsWith("/api/v1/")
         orderby route, method
-        select (method, route, Access.RequiredBy(endpoint));
+        select (method, route, Access.RequiredBy(endpoint) ?? []);
 
     private static async Task<(HttpStatusCode Status, string Error)> SendAsync(HttpClient client, string method, string route)
     {

@@ -27,7 +27,7 @@ Open `http://localhost:5315` and sign in as `acme-dev` with password `nuplane-lo
 3. Choose **Build image**, then **Publish candidate**.
 4. Copy the Docker run command from the published candidate, run it, and open `http://127.0.0.1:8080/demo/hello`.
 
-To deploy an image you already have, open **Applications → Deploy an image**. The [user guide](docs/guide.md) covers every other task.
+To deploy an image you already have, open **Applications → Deploy an image**. The [user guide](docs/guide.md) covers every other task. Programs use the [API](docs/public-api.md).
 
 ## How it fits together
 
@@ -40,6 +40,7 @@ To deploy an image you already have, open **Applications → Deploy an image**. 
 | [Runner](src/Runner) | Builds images and runs containers on local Docker or Kubernetes |
 | [Persistence](src/Persistence) | EF Core model and migrations, plus contracts shared by the other projects |
 | [Cli](src/Cli) | The `packboat` command that installs and maintains Packboat on one server |
+| [Client](src/Client) | The types of the API for programs, which become the .NET SDK |
 | [HelloFeature](src/HelloFeature) | Sample package for the walkthrough above |
 
 Local data and build artifacts live under `.artifacts/dev`. EF Core uses SQLite by default and also supports SQL Server. The local runner shares your Docker daemon, so build only inputs you trust.

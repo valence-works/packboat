@@ -1,0 +1,86 @@
+using Microsoft.EntityFrameworkCore;
+using Nuplane.Portal.Persistence;
+
+namespace Nuplane.Portal.Api;
+
+/// <summary>Something that programs call by its short name.</summary>
+internal sealed record Named(Guid Id, string Name, string Title);
+
+/// <summary>
+/// Finds things by their short name. An address says which one it is about with {application}, {project} or {environment}, and only gets to run
+/// when that exists and the key reaches it. So an address can't forget to check that.
+/// </summary>
+internal static class Names
+{
+    private static readonly Dictionary<string, NamedKind> Parameters = Enum.GetValues<NamedKind>().ToDictionary(kind => kind.ToString().ToLowerInvariant());
+
+    public static async ValueTask<object?> ResolveAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        var http = context.HttpContext;
+        foreach (var (parameter, kind) in Parameters)
+        {
+            if (http.Request.RouteValues[parameter] is not string name) continue;
+            if ((await http.NamesAsync(kind)).Find(row => row.Name == name) is not { } found)
+                return new Refusal(StatusCodes.Status404NotFound, "unknown-" + parameter, $"There is no {parameter} {name} that this key can reach.").AsResult();
+            http.Items[kind] = found;
+        }
+        return await next(context);
+    }
+
+    /// <summary>What the address of this request is about.</summary>
+    public static Named Named(this HttpContext http, NamedKind kind) => (Named)http.Items[kind]!;
+
+    /// <summary>Everything of this kind that the key of this request reaches.</summary>
+    public static async Task<List<Named>> NamesAsync(this HttpContext http, NamedKind kind)
+    {
+        var key = http.Key();
+        var all = await ReadAsync(http.RequestServices.GetRequiredService<PortalDb>(), key.OrganizationId, kind, http.RequestAborted);
+        return all.FindAll(row => key.Reaches(kind, row.Id));
+    }
+
+    /// <summary>Everything of this kind in the organization, by title. What has no short name yet gets one here, so nothing that creates them has to think of it.</summary>
+    public static async Task<List<Named>> ReadAsync(PortalDb db, Guid organization, NamedKind kind, CancellationToken ct)
+    {
+        var titles = await TitlesAsync(db, organization, kind, ct);
+        for (var attempt = 1; ; attempt++)
+        {
+            var names = await db.ShortNames.AsNoTracking().Where(row => row.OrganizationId == organization && row.Kind == kind).ToDictionaryAsync(row => row.TargetId, row => row.Name, ct);
+            var taken = names.Values.ToHashSet();
+            foreach (var (id, title) in titles.Where(row => !names.ContainsKey(row.Id)))
+            {
+                var name = ShortName.From(title, kind, taken);
+                taken.Add(name);
+                names.Add(id, name);
+                db.ShortNames.Add(new() { OrganizationId = organization, Kind = kind, TargetId = id, Name = name });
+            }
+            try
+            {
+                await db.SaveChangesAsync(ct);
+                return [.. titles.Select(row => new Named(row.Id, names[row.Id], row.Title)).OrderBy(row => row.Title, StringComparer.OrdinalIgnoreCase).ThenBy(row => row.Name, StringComparer.Ordinal)];
+            }
+            // Another request gave the names at the same moment, so look again.
+            catch (DbUpdateException) when (attempt < 3) { db.ChangeTracker.Clear(); }
+        }
+    }
+
+    // The oldest comes first where that is known, so it gets the name without a number.
+    private static async Task<List<(Guid Id, string Title)>> TitlesAsync(PortalDb db, Guid organization, NamedKind kind, CancellationToken ct)
+    {
+        switch (kind)
+        {
+            case NamedKind.Application:
+                var versions = await db.ApplicationVersions.AsNoTracking().Where(row => row.OrganizationId == organization)
+                    .Select(row => new { row.DefinitionId, row.Version, row.Name, row.CreatedUtc }).ToListAsync(ct);
+                return [.. versions.GroupBy(row => row.DefinitionId).OrderBy(group => group.Min(row => row.CreatedUtc)).ThenBy(group => group.Key)
+                    .Select(group => (group.Key, group.MaxBy(row => row.Version)!.Name))];
+            case NamedKind.Project:
+                return [.. (await db.Projects.AsNoTracking().Where(row => row.OrganizationId == organization).OrderBy(row => row.Name).ThenBy(row => row.Id)
+                    .Select(row => new { row.Id, row.Name }).ToListAsync(ct)).Select(row => (row.Id, row.Name))];
+            default:
+                // The business map also has environments, and nothing can be deployed to those.
+                return [.. (await db.ServiceEnvironments.AsNoTracking().Where(row => row.OrganizationId == organization && row.ExecutionTargetId != null).OrderBy(row => row.NameKey)
+                    .Select(row => new { row.Id, row.Name, row.ExecutionTargetId }).ToListAsync(ct))
+                    .Where(row => row.ExecutionTargetId == AzureEnvironment.TargetId(row.Id)).Select(row => (row.Id, row.Name))];
+        }
+    }
+}

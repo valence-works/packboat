@@ -63,6 +63,7 @@ internal static class RestoreCommand
         await Front.ReportAsync(address, ct);
         Console.WriteLine($"\nPackboat is back at {address.Url}. Everyone signs in with the same password and authenticator app.");
         Console.WriteLine("Images that were built but not published are not in a backup. Build those again.");
+        await KeyCommands.ReportRestoredAsync(installation, ct);
         await AzureCommand.ReportUnknownAsync(installation, ct);
         await BackupCommand.FirstAsync(installation, ct);
     }

@@ -96,19 +96,10 @@ internal static partial class OciRuntimeEndpoints
     private static async Task<IResult> PublishedBuildsAsync(Guid org, LocalBerthClient runner, PortalDb db, IConfiguration config, CancellationToken ct)
     {
         var sources = await GrantedSourcesAsync(org, runner.Enabled, db, config, ct);
-        var projects = await db.Projects.AsNoTracking().Where(p => p.OrganizationId == org)
-            .OrderBy(p => p.Name).Select(p => new
-            {
-                p.Id, p.Name, p.RegistryId,
-                Result = db.Operations.Where(o => o.OrganizationId == org && o.ProjectId == p.Id &&
-                        o.Kind == OperationKind.Publish && o.Status == OperationStatus.Succeeded && o.ResultJson != null)
-                    .OrderByDescending(o => o.CompletedUtc).ThenByDescending(o => o.Id).Select(o => o.ResultJson).FirstOrDefault()
-            }).ToListAsync(ct);
         var builds = new List<object>();
-        foreach (var project in projects)
+        foreach (var project in await PublishedImagesAsync(db, org, ct))
         {
-            if (project.Result is null || PortalJson.Decode<OperationResult>(project.Result) is not { Image: { } image, Digest: { } digest } ||
-                !image.EndsWith("@" + digest, StringComparison.Ordinal)) continue;
+            if (project is not { Image: { } image, Digest: { } digest }) continue;
             var name = image[..^(digest.Length + 1)];
             // The registry of the service has the right token, when the same one is in the workspace twice.
             if (sources.OrderByDescending(s => s.RegistryId == project.RegistryId).FirstOrDefault(s => name.StartsWith(s.Registry + "/", StringComparison.Ordinal) &&
@@ -116,6 +107,26 @@ internal static partial class OciRuntimeEndpoints
                 builds.Add(new { project.Id, project.Name, SourceId = source.Id, Repository = name[(source.Registry.Length + 1)..], Digest = digest });
         }
         return Results.Ok(builds);
+    }
+
+    /// <param name="Image">The newest published image, with its digest. Null when nothing was published yet.</param>
+    internal sealed record PublishedImage(Guid Id, string Name, Guid? RegistryId, string? Image, string? Digest, DateTime? PublishedUtc);
+
+    /// <summary>All projects, with the newest image of each.</summary>
+    internal static async Task<List<PublishedImage>> PublishedImagesAsync(PortalDb db, Guid org, CancellationToken ct)
+    {
+        var projects = await db.Projects.AsNoTracking().Where(p => p.OrganizationId == org)
+            .OrderBy(p => p.Name).Select(p => new
+            {
+                p.Id, p.Name, p.RegistryId,
+                Last = db.Operations.Where(o => o.OrganizationId == org && o.ProjectId == p.Id &&
+                        o.Kind == OperationKind.Publish && o.Status == OperationStatus.Succeeded && o.ResultJson != null)
+                    .OrderByDescending(o => o.CompletedUtc).ThenByDescending(o => o.Id).Select(o => new { o.ResultJson, o.CompletedUtc }).FirstOrDefault()
+            }).ToListAsync(ct);
+        return [.. projects.Select(project => project.Last is { ResultJson: { } result } && PortalJson.Decode<OperationResult>(result) is { Image: { } image, Digest: { } digest } &&
+            image.EndsWith("@" + digest, StringComparison.Ordinal)
+                ? new PublishedImage(project.Id, project.Name, project.RegistryId, image, digest, project.Last.CompletedUtc)
+                : new(project.Id, project.Name, project.RegistryId, null, null, null))];
     }
 
     // Positions follow names. Entries for services that no longer exist are dropped.

@@ -1,0 +1,56 @@
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text.Encodings.Web;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Nuplane.Portal.Persistence;
+
+namespace Nuplane.Portal.Api;
+
+/// <summary>Recognizes a program by the key in its Authorization header.</summary>
+internal sealed class KeySignIn(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder, PortalDb db)
+    : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+{
+    public new const string Scheme = "Key";
+    private const string Bearer = "Bearer ";
+    private Refusal refusal = new(StatusCodes.Status401Unauthorized, "key-required", "Send a key in the header Authorization: Bearer packboat_…");
+
+    protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
+    {
+        if (Request.Headers.Authorization.ToString() is not { Length: > 0 } header) return AuthenticateResult.NoResult();
+        var sent = header.StartsWith(Bearer, StringComparison.OrdinalIgnoreCase) ? KeySecret.Read(header[Bearer.Length..].Trim()) : null;
+        var key = sent is null ? null : await db.ApiKeys.AsNoTracking().SingleOrDefaultAsync(row => row.Id == sent.Value.Id, Context.RequestAborted);
+        if (key is null || !CryptographicOperations.FixedTimeEquals(key.SecretHash, sent!.Value.Hash)) return Refuse("key-invalid", "This key doesn't exist.");
+
+        var now = TimeProvider.GetUtcNow().UtcDateTime;
+        if (key.RevokedUtc is not null) return Refuse("key-revoked", $"The key {key.Name} was revoked.");
+        if (key.ExpiresUtc <= now) return Refuse("key-expired", $"The key {key.Name} expired on {key.ExpiresUtc:yyyy-MM-dd}.");
+
+        // Writing it down for every request would cost more than most requests do.
+        var minuteAgo = now.AddMinutes(-1);
+        if (key.LastUsedUtc is null || key.LastUsedUtc < minuteAgo)
+            await db.ApiKeys.Where(row => row.Id == key.Id).ExecuteUpdateAsync(set => set.SetProperty(row => row.LastUsedUtc, now), Context.RequestAborted);
+
+        Context.Items[typeof(ApiKey)] = key;
+        return AuthenticateResult.Success(new(new ClaimsPrincipal(new ClaimsIdentity([new(ClaimTypes.Name, key.Name)], Scheme)), Scheme));
+    }
+
+    protected override Task HandleChallengeAsync(AuthenticationProperties properties)
+    {
+        Response.Headers.WWWAuthenticate = "Bearer";
+        return refusal.AsResult().ExecuteAsync(Context);
+    }
+
+    protected override Task HandleForbiddenAsync(AuthenticationProperties properties) =>
+        MissingPermission(PublicApi.Missing(Context)).AsResult().ExecuteAsync(Context);
+
+    public static Refusal MissingPermission(IEnumerable<string> permissions) =>
+        new(StatusCodes.Status403Forbidden, "missing-permission", $"The key doesn't have {string.Join(" and ", permissions)}.");
+
+    private AuthenticateResult Refuse(string code, string message)
+    {
+        refusal = refusal with { Code = code, Message = message };
+        return AuthenticateResult.Fail(message);
+    }
+}

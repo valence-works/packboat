@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace Packboat.Cli;
 
-/// <summary>Asks for what wasn't given as an option.</summary>
+/// <summary>Asks for what wasn't given as an option. Questions go to the error output, because a script can catch the other one.</summary>
 internal static class Questions
 {
     public static T Ask<T>(string? given, string option, string question, Func<string, T> read)
@@ -12,10 +12,10 @@ internal static class Questions
         using var _ = StopAtOnce();
         while (true)
         {
-            Console.Write(question + " ");
+            Console.Error.Write(question + " ");
             var answer = Console.ReadLine() ?? throw new CommandException("Stopped.");
             try { return read(answer); }
-            catch (CommandException error) { Console.WriteLine(error.Message); }
+            catch (CommandException error) { Console.Error.WriteLine(error.Message); }
         }
     }
 
@@ -27,12 +27,12 @@ internal static class Questions
         using var _ = StopAtOnce();
         while (true)
         {
-            Console.Write(question + " (not shown) ");
+            Console.Error.Write(question + " (not shown) ");
             var answer = new System.Text.StringBuilder();
             while (Console.ReadKey(intercept: true) is { Key: not ConsoleKey.Enter } key)
                 if (key.Key == ConsoleKey.Backspace) answer.Length = Math.Max(0, answer.Length - 1);
                 else if (!char.IsControl(key.KeyChar)) answer.Append(key.KeyChar);
-            Console.WriteLine();
+            Console.Error.WriteLine();
             if (answer.ToString().Trim() is { Length: > 0 } secret) return secret;
         }
     }
