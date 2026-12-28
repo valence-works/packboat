@@ -173,7 +173,7 @@ curl https://packboat.example.com/api/v1/applications/webshop/environments/demo/
   --header "Authorization: Bearer $KEY" --json '{ "version": 3, "secrets": { "api": { "ApiKey": "..." } } }'
 ```
 
-**A change takes minutes, so the answer comes before it is done.** It is `202` with the change, and `Location` has its address. Ask that address every few seconds until `status` is no longer `running`. If it is `failed`, `error` says why. After a failed deployment or rollback, the old version keeps serving. A failed removal can have taken away a part, and you can send it again.
+**A change takes minutes, so the answer comes before it is done.** It is `202` with the change, and `Location` has its address. Ask that address every few seconds until `status` is no longer `running`. If it is `failed`, `error` says why. After a failed deployment or rollback, Packboat brings back the old version. If Azure refuses that too, `error` says so, and you deploy again. A failed removal can have taken away a part, and you can send it again.
 
 - **Without `version`, you deploy the newest.**
 - **A secret goes to the Key Vault of the environment and never comes out.** Send it the first time, or when it changes. `/check` shows which ones still need a value.

@@ -9,7 +9,10 @@ public sealed class PackboatClient
     /// <param name="key">A key, from sudo packboat key create or from <see cref="KeyCalls.CreateAsync"/>.</param>
     public PackboatClient(string address, string key) : this(Prepare(new HttpClient(Handler()), new() { Address = address, Key = key })) { }
 
-    /// <param name="http">Has the address of Packboat with a slash at the end, and sends the key with every request.</param>
+    /// <param name="http">
+    /// Has the address of Packboat with a slash at the end, and sends the key with every request. Set AllowAutoRedirect of its handler to false:
+    /// a request can hold secrets, and .NET would send those along to another address.
+    /// </param>
     public PackboatClient(HttpClient http) : this(new Connection(http))
     {
         Check(http.BaseAddress?.OriginalString);

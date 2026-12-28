@@ -155,10 +155,11 @@ internal sealed class ProjectBuilds(PortalDb db, ArtifactStore artifacts, Config
     {
         var step = await db.Operations.AsNoTracking().SingleAsync(row => row.OrganizationId == build.OrganizationId && row.ProjectId == build.ProjectId && row.Id == build.OperationId, ct);
         var result = step is { Status: OperationStatus.Succeeded, ResultJson: { } json } ? PortalJson.Decode<OperationResult>(json) : null;
+        var late = DateTime.UtcNow - build.RequestedUtc < Patience ? null
+            : $"This took more than {Patience.TotalHours:0} hours. Check on the server whether everything works, with sudo packboat status, and start again.";
         if (result is null && step.Status is not OperationStatus.Failed)
         {
-            if (DateTime.UtcNow - build.RequestedUtc < Patience) return;
-            var late = $"This took more than {Patience.TotalHours:0} hours. Check on the server whether everything works, with sudo packboat status, and start again.";
+            if (late is null) return;
             // Otherwise a step that still waits could publish its image later, over a newer one.
             var stopped = await db.Operations.Where(row => row.OrganizationId == step.OrganizationId && row.ProjectId == step.ProjectId && row.Id == step.Id && row.Status == step.Status)
                 .ExecuteUpdateAsync(set => set.SetProperty(row => row.Status, OperationStatus.Failed).SetProperty(row => row.CompletedUtc, DateTime.UtcNow).SetProperty(row => row.Error, late), ct);
@@ -173,16 +174,21 @@ internal sealed class ProjectBuilds(PortalDb db, ArtifactStore artifacts, Config
         }
         if (step.Kind == OperationKind.Plan) build.OtherChanges = PortalJson.Encode(await CompareAsync(build, PortalJson.Decode<OperationInput>(step.InputJson), result, ct));
         build.Step = step.Kind == OperationKind.Plan ? OperationKind.Build : OperationKind.Publish;
+        // Nobody can publish between this look and the next step. Queueing that step also commits this.
+        await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
         // Somebody can be faster in the portal.
         if (await BuildEndpoints.FindChildAsync(db, build.OrganizationId, build.ProjectId, step.Id, build.Step, ct) is { } started)
         {
             build.OperationId = started.Id;
             await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
             return;
         }
-        if (await OvertakenAsync(build, step, ct) is { } reason)
+        // The portal can have been away for hours. Whoever waited for this has given up.
+        if ((late ?? await OvertakenAsync(build, step, ct)) is { } reason)
         {
             await EndAsync(build, DateTime.UtcNow, null, reason, ct);
+            await transaction.CommitAsync(ct);
             return;
         }
         var next = PortalJson.Decode<OperationInput>(step.InputJson) with { OperationId = Guid.NewGuid(), ParentId = step.Id, Kind = build.Step };
@@ -240,7 +246,7 @@ internal sealed class ProjectBuildService(IServiceScopeFactory scopes, ILogger<P
                 await scope.ServiceProvider.GetRequiredService<ProjectBuilds>().ContinueAsync(build, ct);
             }
             // Another portal was first, or somebody started this step at the same moment. The next look finds that.
-            catch (DbUpdateException error) when (error is DbUpdateConcurrencyException || error.InnerException is Microsoft.Data.SqlClient.SqlException { Number: 2601 or 2627 } or
+            catch (DbUpdateException error) when (error is DbUpdateConcurrencyException || error.InnerException is Microsoft.Data.SqlClient.SqlException { Number: 1205 or 2601 or 2627 } or
                 Microsoft.Data.Sqlite.SqliteException { SqliteExtendedErrorCode: 1555 or 2067 }) { }
             catch (Exception error) when (!ct.IsCancellationRequested)
             {
