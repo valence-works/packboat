@@ -49,17 +49,17 @@ needs:
 
 - `packboat: 1`, `name` and `services` are required. Use no other names than the ones here.
 - **`template`**: `summary` has up to 200 characters, `category` up to 40, and `website` starts with `https://`. Under `ask`, name a service, then a setting without a default or a secret, and explain it in one sentence of up to 300 characters.
-- **`services`**: 1 to 32 services and databases together. A name has lowercase letters, digits and hyphens.
+- **`services`**: 1 to 32 services and databases together. The name of a service or a database server has up to 48 lowercase letters, digits and hyphens. It starts with a letter and doesn't end with a hyphen.
 - **`image`** is the registry, the name and the tag. Without a registry it is Docker Hub.
 - **`port`** is the port in the container. Leave it out for a program that nobody connects to.
 - **`path`** is the first page. Leave out `path` and `health` for a program that doesn't speak HTTP.
 - **`health`** is a path that answers 200 when the service is ready. It has no `?` or `#`.
 - **`folder`** is one folder whose files are kept, such as `/app/data`. No part of it starts with a dot. Don't put the files of SQLite or another database in it when the program can use PostgreSQL, because an update runs the old and the new version at the same time.
 - **`user`** and **`restart`** (`always`, `on-failure` or `never`) are seldom needed.
-- **`settings`** are environment variables with letters, digits and underscores in their names. Nothing after the colon means that somebody has to fill it in. Write `""` for an empty text.
+- **`settings`** are environment variables with letters, digits and underscores in their names. A name doesn't start with a digit. A value is one line of up to 2048 characters. Nothing after the colon means that somebody has to fill it in. Write `""` for an empty text.
 - **`secrets`** is a list of names, without values.
 - **`connections`**: the setting that gets an address, the service it goes `to`, and `as`: `http` for a complete address, or `host`, `port`, `host-port`, `https` or `tcp`. Services can't refer to each other in a circle.
-- **`database`** gives a service a database of its own. `server` is a name under `needs`, and `name` is the database. The settings `HOST`, `DATABASE`, `USER` and `PASSWORD` start with the `prefix`. With PostgreSQL, `connection` names a setting that gets a complete .NET connection string.
+- **`database`** gives a service a database of its own. `server` is a name under `needs`, and `name` is the database: up to 24 lowercase letters, digits and underscores, starting with a letter. The settings `HOST`, `DATABASE`, `USER` and `PASSWORD` start with the `prefix`. With PostgreSQL, `connection` names a setting that gets a complete .NET connection string.
 - **`needs`** lists database servers: `postgresql` or `mongodb`. Never add a database as a service when one of these fits.
 - A service can have at most 24 settings, including secrets, connections and the ones of its database.
 

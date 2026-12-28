@@ -3,7 +3,7 @@ import { request } from '../api'
 import { Panel } from '../design/Primitives'
 import { versionRoute, type SavedDefinition } from '../runtime/definitions'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
-import { useSaving } from './saving'
+import { useSaving, withTitle } from './saving'
 import { Heading, type TemplatePage } from './Templates'
 import { byService, questionKey, text, type Question, type Template } from './templates'
 
@@ -13,32 +13,35 @@ const local = (registry: string) => /^(127\.|localhost(:|$)|\[?::1)/.test(regist
 export function SaveAsTemplate({ page, version, token }: { page: TemplatePage; version: string; token: string }) {
   const path = `/api/orgs/${page.organization.id}/runtime/applications/definitions/` + version.replace(/-(\d+)$/, '/$1')
   const [saved, setSaved] = useState<SavedDefinition>()
-  // What the organization's template with this name already says, so that a newer version doesn't start over.
+  // What a template already says about this application, so that a newer version doesn't start over.
   const [before, setBefore] = useState<Partial<Template> & { questions: Question[]; secrets: Question[] }>()
   const [failed, setFailed] = useState('')
+  const [attempt, retry] = useState(0)
   // The settings with a value that somebody else has to choose.
   const [asked, ask] = useState<string[]>([])
   const [writing, setWriting] = useState(false)
-  const { busy, error, clear, setError, save, question } = useSaving(page)
+  const { busy, error, clear, setError, save, question, button } = useSaving(page)
   const alert = useRef<HTMLParagraphElement>(null)
   useEffect(() => {
     const abort = new AbortController()
-    const existing = async (title: string) => {
-      const row = (await page.calls.list(abort.signal)).find(row => row.source === 'organization' && row.title === title && !row.problem)
-      if (!row) return
-      const content = await page.calls.read(row.name, abort.signal)
-      setBefore({ ...row, ...content })
-      ask(content.questions.map(questionKey))
+    async function read() {
+      const next = await request<SavedDefinition>(path, { signal: abort.signal })
+      const templates = await page.calls.list(abort.signal)
+      // The one that it was saved as, or else the one that it was made from.
+      const row = withTitle(templates, next.definition.name) ?? templates.find(row => row.name === next.origin?.name)
+      const content = row && !row.problem ? await page.calls.read(row.name, abort.signal) : undefined
+      if (abort.signal.aborted) return
+      if (content) setBefore({ ...row, ...content })
+      // What a template asked for holds somebody's own answers now, so they must not go along unnoticed.
+      ask([...content?.questions.map(questionKey) ?? [], ...Object.entries(next.origin?.ask ?? {}).flatMap(([service, names]) => Object.keys(names).map(name => questionKey({ service, name })))])
+      setSaved(next)
+      setFailed('')
     }
-    request<SavedDefinition>(path, { signal: abort.signal }).then(async next => {
-      // Without it, somebody only has more to fill in.
-      await existing(next.definition.name).catch(() => {})
-      if (!abort.signal.aborted) setSaved(next)
-    }).catch(reason => { if (!abort.signal.aborted) setFailed(text(reason)) })
+    read().catch(reason => { if (!abort.signal.aborted) setFailed(text(reason)) })
     return () => abort.abort()
-  }, [path])
+  }, [path, attempt])
   useEffect(() => { if (error) alert.current?.focus() }, [error])
-  if (!saved) return <><Heading page={page} title="Save as template"/>{failed ? <p role="alert" className="notice">{failed}</p> : <p role="status">Opening version…</p>}</>
+  if (!saved) return <><Heading page={page} title="Save as template"/>{failed ? <p role="alert" className="notice">{failed} <button className="pc-text" onClick={() => retry(attempt + 1)}>Retry</button></p> : <p role="status">Opening version…</p>}</>
 
   const { definition, reference, origin } = saved
   const settings = definition.services.flatMap(service => service.settings.map(setting => ({ service: service.name, ...setting })))
@@ -57,7 +60,7 @@ export function SaveAsTemplate({ page, version, token }: { page: TemplatePage; v
         body: JSON.stringify({ name: form.get('name'), summary: form.get('summary'), category: form.get('category'), website: form.get('website'),
           ask: byService(open.map(row => ({ ...row, value: String(form.get('ask ' + questionKey(row)) ?? '') }))) })
       })
-      await save(file)
+      await save({ file, title: String(form.get('name')), asks: open.map(questionKey) })
     } catch (reason) { setError(text(reason)) }
     finally { setWriting(false) }
   }
@@ -67,7 +70,7 @@ export function SaveAsTemplate({ page, version, token }: { page: TemplatePage; v
     {error && <p ref={alert} tabIndex={-1} role="alert" className="notice">{error}</p>}
     {!!here.length && <p className="notice">The images from {here.join(' and ')} are only on this computer. To use this template on another Packboat, publish them to a registry that it can reach.</p>}
     {!!elsewhere.length && <p className="notice">Whoever uses this template needs access to {elsewhere.join(' and ')}.</p>}
-    <form className="pa-form" onSubmit={submit} onChange={clear}>
+    <form className="pa-form" onSubmit={submit} onChange={() => { clear(); page.onDraft(true) }}>
       <Panel className="pc-fields" title="About the template">
         <label>Name<input className="field" name="name" required maxLength={80} defaultValue={definition.name} disabled={pending}/></label>
         <label>What it is, in one sentence<input className="field" name="summary" maxLength={200} defaultValue={before?.summary ?? ''} disabled={pending}/></label>
@@ -89,8 +92,8 @@ export function SaveAsTemplate({ page, version, token }: { page: TemplatePage; v
         })}</ul>
       </Panel>}
       {question}
-      <div className="pa-actions"><button className="primary" disabled={pending}>{pending ? 'Saving…' : 'Save template'}</button>
-        <WorkspaceLink route={{ view: 'applications', organization: page.organization.id, runtimeApplication: versionRoute(reference) }} navigate={page.navigate} className="secondary">Cancel</WorkspaceLink></div>
+      <div className="pa-actions"><button ref={button} className="primary" disabled={pending}>{pending ? 'Saving…' : 'Save template'}</button>
+        <WorkspaceLink route={{ view: 'applications', organization: page.organization.id, runtimeApplication: versionRoute(reference) }} navigate={page.leave} className="secondary">Cancel</WorkspaceLink></div>
     </form>
   </>
 }

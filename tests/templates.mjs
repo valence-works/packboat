@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 
 // Save an application as a template, take the file along, and start an application from it. Then write one as an AI would.
-export async function proveTemplates({page,other,org,portalUrl,root,post,image,screen}) {
+export async function proveTemplates({page,owner,other,org,portalUrl,root,post,image,screen}) {
   const button=name=>page.getByRole('button',{name,exact:true})
   const link=name=>page.getByRole('link',{name,exact:true})
   const field=name=>page.getByLabel(name,{exact:true})
@@ -75,6 +75,48 @@ export async function proveTemplates({page,other,org,portalUrl,root,post,image,s
   const {definition,origin}=await (await page.request.get(root+'/applications/definitions/'+made.id+'/1')).json()
   assert.deepEqual(definition.services.map(row=>row.settings.map(setting=>setting.value)),[['Pier 12','dark',null],[null]])
   assert.equal(origin.name,'lighthouse')
+
+  // What a template asked for is somebody's own answer now. A template that is made from this application asks for it again.
+  await page.goto(portalUrl+'/?view=marketplace&organization='+org+'&task=save&version='+made.id+'-1')
+  assert.ok(await field('Ask for SITE_NAME').isChecked())
+  assert.ok(!await field('Ask for THEME').isChecked())
+  await field('Ask for SITE_NAME').uncheck()
+  await field('Name').fill('LIGHTHOUSE')
+  await button('Save template').click()
+  await page.getByRole('alertdialog').getByText('It asks for site/SITE_NAME, and yours doesn’t.',{exact:false}).waitFor()
+  await button('Keep it').press('Enter')
+  assert.equal(await page.evaluate(()=>document.activeElement.textContent),'Save template')
+  await link('← Templates').click()
+  await button('Keep editing').press('Enter')
+  assert.equal(await field('Name').inputValue(),'LIGHTHOUSE')
+  await link('← Templates').click()
+  await button('Leave').click()
+  await title('Templates').waitFor()
+
+  // Two people edit the same file. The second one sees what saving would change.
+  await own.getByRole('link',{name:'Lighthouse',exact:true}).click()
+  await link('Edit').click()
+  await field('Template file').fill(file.replace('THEME: dark','THEME: light'))
+  const {slug}=(await (await page.request.get(portalUrl+'/api/organizations')).json()).find(row=>row.id===org)
+  const theirs=await page.request.post(portalUrl+'/api/v1/templates',{headers:{'X-CSRF':owner.csrfToken,'X-Organization':slug},
+    data:{name:'lighthouse',file:file.replace('A site for a harbor.','A site for every harbor.')}})
+  assert.equal(theirs.status(),200,await theirs.text())
+  await button('Save template').click()
+  const difference=page.getByRole('region',{name:'What saving yours would change'})
+  assert.match(await difference.innerText(),/- .*every harbor/)
+  await screen('template-conflict')
+  await button('Save mine').click()
+
+  // An unreachable registry doesn't hide the way to choose another image.
+  await page.route('**/api/v1/templates/lighthouse/images',route=>route.fulfill({status:502,contentType:'application/json',body:'{"code":"trouble","message":"No answer."}'}))
+  await title('Lighthouse').waitFor()
+  await page.reload()
+  await page.getByText('couldn’t check whether you can use the images',{exact:false}).waitFor()
+  await page.unroute('**/api/v1/templates/lighthouse/images')
+  await page.route('**/api/v1/templates/lighthouse/images',route=>route.fulfill({json:[{service:'site',image:'registry.example/site:1@sha256:0',problem:'Sign in first.'}]}))
+  await button('Retry').click()
+  await page.getByLabel('Another image for site').waitFor()
+  await page.unroute('**/api/v1/templates/lighthouse/images')
 
   // Without a clipboard, somebody can still copy the instructions. The example in them is a template that works.
   await list()

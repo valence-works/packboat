@@ -70,7 +70,7 @@ export type EnvironmentListLocation = {
 /** One template, or a task: writing a file, or making a template from a saved version of an application. */
 export type TemplatesLocation = { name?: string; task?: 'file' | 'save'; version?: string }
 function readTemplates(query: URLSearchParams): TemplatesLocation | undefined {
-  const name = query.get('template') ?? undefined, version = /^[a-f0-9-]{36}-[1-9][0-9]*$/.exec(query.get('version') ?? '')?.[0]
+  const name = /^[a-z0-9-]{1,60}$/.exec(query.get('template') ?? '')?.[0], version = /^[a-f0-9-]{36}-[1-9][0-9]*$/.exec(query.get('version') ?? '')?.[0]
   if (query.get('task') === 'save' && version) return { task: 'save', version }
   return query.get('task') === 'file' ? { task: 'file', name } : name ? { name } : undefined
 }

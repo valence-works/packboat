@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Organization } from '../api'
 import { EmptyState, EntityIcon, Panel, StatusBadge } from '../design/Primitives'
 import { downloadFile } from '../runtime/CodeFile'
+import { useLeaving } from '../workspace/LeaveQuestion'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { TemplatesLocation, WorkspaceLocation } from '../workspace/navigation'
 import instructions from './instructions.md?raw'
@@ -15,17 +16,25 @@ import '../runtime/webServer.css'
 export type TemplatePage = {
   organization: Organization; calls: TemplateCalls; canEdit: boolean
   at: (templates?: TemplatesLocation) => WorkspaceLocation; navigate: (next: WorkspaceLocation, replace?: boolean) => void
+  /** For links on a page where somebody can type. It asks before their work is lost. */
+  leave: (next: WorkspaceLocation) => void
+  onDraft: (draft: boolean) => void
 }
 
 /** Templates of the organization and of Packboat: use one, move one as a file, or write a new one. */
 export default function Templates({ organization, token, route, navigate }: {
   organization: Organization; token: string; route?: TemplatesLocation; navigate: TemplatePage['navigate']
 }) {
+  const [draft, onDraft] = useState(false)
+  const open = [route?.task, route?.name, route?.version].join(' ')
+  const { leave, question } = useLeaving(draft, open, navigate)
+  useEffect(() => onDraft(false), [open])
   const page: TemplatePage = {
-    organization, navigate, calls: templateCalls(organization, token), canEdit: organization.permissions.includes('applications:edit'),
+    organization, navigate, leave, onDraft, calls: templateCalls(organization, token), canEdit: organization.permissions.includes('applications:edit'),
     at: templates => ({ view: 'marketplace', organization: organization.id, templates })
   }
   return <section className={'pb-applications' + (route ? ' pt-page' : '')} aria-label="Templates">
+    {question}
     {!route ? <TemplateList {...page}/>
       : !page.canEdit ? <><Heading page={page} title="Templates"/><EmptyState title="You can’t use templates yet">Ask an owner of this workspace for permission to edit applications.</EmptyState></>
       : route.task === 'save' ? <SaveAsTemplate key={route.version} page={page} version={route.version!} token={token}/>
@@ -36,7 +45,7 @@ export default function Templates({ organization, token, route, navigate }: {
 
 export function Heading({ page, title, children }: { page: TemplatePage; title: string; children?: React.ReactNode }) {
   return <header className="pa-row pc-heading"><div>
-    <WorkspaceLink route={page.at()} navigate={page.navigate} className="pc-text">← Templates</WorkspaceLink>
+    <WorkspaceLink route={page.at()} navigate={page.leave} className="pc-text">← Templates</WorkspaceLink>
     <h1>{title}</h1>{children}
   </div></header>
 }
