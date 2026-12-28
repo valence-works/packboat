@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
+using Nuplane.Portal.Identity;
 using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal;
@@ -127,7 +128,9 @@ internal static partial class OnboardingEndpoints
         if (previous is null) return NoLongerActive();
 
         var organization = await db.Organizations.Where(row => row.Id == org).Select(row => row.Name).SingleAsync(ct);
-        var (replacement, token) = Issue(org, previous.Email, previous.Role, http.User, clock, previous.IsFirstOwner);
+        // Only a link from the server can make an owner of a member, so it stays one from the server.
+        var by = previous.InvitedByIssuer == InstallationData.ByServer ? (previous.InvitedByIssuer, previous.InvitedBySubject) : Sender(http.User);
+        var (replacement, token) = Issue(org, previous.Email, previous.Role, by, clock.GetUtcNow().UtcDateTime, previous.IsFirstOwner);
         previous.RevokedUtc = replacement.CreatedUtc;
         db.Invitations.Add(replacement);
         try { await db.SaveChangesAsync(ct); }
@@ -155,12 +158,15 @@ internal static partial class OnboardingEndpoints
         var issuer = user.FindFirstValue(PortalFeature.IssuerClaim)!;
         var subject = user.FindFirstValue("sub")!;
         var org = invitation!.OrganizationId;
-        if (await MembershipsFor(db, user).AnyAsync(x => x.OrganizationId == org, ct)) return AlreadyMember();
+        var member = await MembershipsFor(db, user).AsTracking().SingleOrDefaultAsync(x => x.OrganizationId == org, ct);
+        // Only the server makes an owner of someone who is a member already. In the portal, owners change a role themselves.
+        if (member is not null && (invitation.InvitedByIssuer != InstallationData.ByServer || member.Role == MembershipRole.Owner)) return AlreadyMember();
 
         invitation.RedeemedUtc = now;
         invitation.RedeemedByIssuer = issuer;
         invitation.RedeemedBySubject = subject;
-        db.Memberships.Add(new Membership
+        if (member is not null) (member.Role, member.CanBuild, member.CanPublish, member.Revision) = (invitation.Role, true, true, member.Revision + 1);
+        else db.Memberships.Add(new Membership
         {
             OrganizationId = org, Issuer = issuer, Subject = subject, Role = invitation.Role,
             Email = invitation.Email, DisplayName = OrganizationAccess.DisplayName(user)
@@ -174,6 +180,17 @@ internal static partial class OnboardingEndpoints
             throw;
         }
         return Results.Ok(new { OrganizationId = org });
+    }
+
+    /// <summary>Whoever controls the server controls Packboat, so it can always let an owner in. Also when nobody can sign in any more.</summary>
+    /// <returns>The secret of the link.</returns>
+    internal static async Task<string> InviteOwnerAsync(PortalDb db, Guid org, string? address, DateTime now, CancellationToken ct)
+    {
+        var email = ParseEmail(address) ?? throw new InvalidOperationException("Enter a valid email address.");
+        var (invitation, token) = Issue(org, email, MembershipRole.Owner, (InstallationData.ByServer, "the server"), now);
+        db.Invitations.Add(invitation);
+        await db.SaveChangesAsync(ct);
+        return token;
     }
 
     private static Task<OrganizationInvitation?> FindAsync(InviteToken request, PortalDb db, CancellationToken ct) =>
@@ -192,14 +209,18 @@ internal static partial class OnboardingEndpoints
     }
 
     private static (OrganizationInvitation Invite, string Token) Issue(Guid org, string email,
-        MembershipRole role, ClaimsPrincipal user, TimeProvider clock, bool isFirstOwner = false)
+        MembershipRole role, ClaimsPrincipal user, TimeProvider clock, bool isFirstOwner = false) =>
+        Issue(org, email, role, Sender(user), clock.GetUtcNow().UtcDateTime, isFirstOwner);
+
+    private static (string Issuer, string Subject) Sender(ClaimsPrincipal user) => (user.FindFirstValue(PortalFeature.IssuerClaim)!, user.FindFirstValue("sub")!);
+
+    private static (OrganizationInvitation Invite, string Token) Issue(Guid org, string email, MembershipRole role, (string Issuer, string Subject) by, DateTime now, bool isFirstOwner = false)
     {
         var token = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
-        var now = clock.GetUtcNow().UtcDateTime;
         return (new OrganizationInvitation
         {
             Id = Guid.NewGuid(), OrganizationId = org, Email = email, Role = role, TokenHash = Hash(token), IsFirstOwner = isFirstOwner,
-            InvitedByIssuer = user.FindFirstValue(PortalFeature.IssuerClaim)!, InvitedBySubject = user.FindFirstValue("sub")!,
+            InvitedByIssuer = by.Issuer, InvitedBySubject = by.Subject,
             CreatedUtc = now, ExpiresUtc = now + Lifetime
         }, token);
     }
@@ -225,7 +246,7 @@ internal static partial class OnboardingEndpoints
             // Execute after the owner authorization filter has committed the invitation.
             var host = http.Features.Get<PortalHostServices>()!.Provider;
             var delivery = host.GetRequiredService<InvitationEmail>();
-            var sent = delivery.Enabled && await delivery.SendAsync(invite, organization, token, http.RequestAborted);
+            var sent = delivery.Enabled && await delivery.SendAsync(invite, organization, token, http.RequestServices.GetService<IInvitationAccounts>(), http.RequestAborted);
             if (sent)
             {
                 var now = host.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime;

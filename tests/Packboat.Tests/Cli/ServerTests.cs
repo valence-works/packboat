@@ -97,6 +97,8 @@ public sealed class ServerTests
         Assert.Equal(address, PublicAddress.From(settings));
     }
 
+    private static readonly string[] Services = ["keycloak-database", "keycloak", "runner", "portal", "worker", "caddy"];
+
     [Fact]
     public void A_service_that_was_never_created_counts_as_broken()
     {
@@ -104,7 +106,7 @@ public sealed class ServerTests
             {"Service":"portal","State":"running","Health":"healthy"}
             {"Service":"worker","State":"running","Health":"unhealthy"}
             {"Service":"caddy","State":"running","Health":""}
-            """);
+            """, Services);
         Assert.Equal(["portal", "caddy"], services.Where(service => service.Works).Select(service => service.Name));
         Assert.Equal("missing", services.Single(service => service.Name == "keycloak").State);
     }
@@ -115,7 +117,7 @@ public sealed class ServerTests
         var portal = Compose.Parse("""
             {"Service":"portal","State":"exited","Health":"","Labels":"com.docker.compose.project=packboat,com.docker.compose.oneoff=True"}
             {"Service":"portal","State":"running","Health":"healthy","Labels":"com.docker.compose.project=packboat,com.docker.compose.oneoff=False"}
-            """).Single(service => service.Name == "portal");
+            """, Services).Single(service => service.Name == "portal");
         Assert.True(portal.Works);
     }
 
@@ -127,7 +129,7 @@ public sealed class ServerTests
         var runner = Compose.Parse($$"""
             {"Name":"b9c3df83dc0d_packboat-runner-1","Service":"runner","State":"created","Health":""}
             {"Name":"packboat-runner-1","Service":"runner","State":"running","Health":"{{health}}"}
-            """).Single(service => service.Name == "runner");
+            """, Services).Single(service => service.Name == "runner");
         Assert.Equal(new("runner", "running", health), runner);
     }
 
@@ -140,7 +142,7 @@ public sealed class ServerTests
             {"Service":"keycloak","State":"running","Health":"healthy"}
             {"Service":"keycloak-database","State":"running","Health":"healthy"}
             {"Service":"runner","State":"running","Health":"healthy"}
-            """);
+            """, Services);
         Assert.Equal("portal", services.First(service => !service.Works).Name);
     }
 
@@ -148,5 +150,5 @@ public sealed class ServerTests
     [InlineData("Ann <ann@example.com>")]
     [InlineData("ann")]
     [InlineData("")]
-    public void Only_a_plain_email_address_becomes_an_account(string value) => Assert.Throws<CommandException>(() => SignIn.Email(value));
+    public void Only_a_plain_email_address_becomes_an_account(string value) => Assert.Throws<CommandException>(() => KeycloakAccounts.Email(value));
 }

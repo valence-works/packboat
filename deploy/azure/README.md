@@ -47,7 +47,7 @@ Add `nuplane-invite-provisioned` under the realm's user profile attributes. Give
 
 Assign the client scope `kc-admin-api` to `nuplane-invitations` as a default scope. Keycloak 26.8.2 and later refuse its requests without that scope.
 
-Pass `invitationSmtpSender`, `invitationSmtpUsername`, and the secure `invitationSmtpPassword` and `invitationKeycloakSecret` to `portal-host.bicep`. Update the SMTP secret in both services when rotating it. Organization owners can send or resend from **Organization access**. Resending replaces the previous link. The app records submission to the mail provider, and owners can retry if the submission fails. Keycloak password-setup links expire after 30 minutes at most, while portal invitations expire after seven days.
+Pass `invitationSmtpSender`, `invitationSmtpUsername`, and the secure `invitationSmtpPassword` and `invitationKeycloakSecret` to `portal-host.bicep`. It then turns on the portal's `Keycloak` feature, which makes these accounts. A portal that you configure yourself needs `CShells__Shells__api__Features__Keycloak=true` from this version on, and doesn't start when it sends invitations and has the Keycloak secret alone. With another provider, leave `invitationKeycloakSecret` out. Never leave it out with Keycloak: since this version Packboat then still sends invitations, also to people without an account. Update the SMTP secret in both services when rotating it. Organization owners can send or resend from **Organization access**. Resending replaces the previous link. The app records submission to the mail provider, and owners can retry if the submission fails. Keycloak password-setup links expire after 30 minutes at most, while portal invitations expire after seven days.
 
 ## Package the runner
 

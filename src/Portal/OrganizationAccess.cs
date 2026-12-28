@@ -59,7 +59,7 @@ internal static class OrganizationAccess
         });
     }
 
-    private static async Task<IResult> UpdateMemberAsync(Guid org, Guid member, MemberChange request, PortalDb db, CancellationToken ct)
+    private static async Task<IResult> UpdateMemberAsync(Guid org, Guid member, MemberChange request, PortalDb db, TimeProvider clock, CancellationToken ct)
     {
         if (!TryRole(request.Role, out var role) || request is not { Revision: not null, CanBuild: not null, CanPublish: not null })
             return Results.BadRequest(new { error = "Choose an organization role and permissions." });
@@ -68,7 +68,11 @@ internal static class OrganizationAccess
         if (target.Revision != request.Revision) return MemberChanged();
         if (role != MembershipRole.Owner && await IsLastOwnerAsync(db, target, ct)) return LastOwner();
 
-        if (target.Role == MembershipRole.Owner && role != MembershipRole.Owner) target.OwnerGeneration++;
+        if (target.Role == MembershipRole.Owner && role != MembershipRole.Owner)
+        {
+            target.OwnerGeneration++;
+            await EndServerLinksAsync(db, org, clock, ct);
+        }
         target.Role = role;
         target.CanBuild = role == MembershipRole.Owner || request.CanBuild.Value;
         target.CanPublish = role == MembershipRole.Owner || request.CanPublish.Value;
@@ -85,6 +89,7 @@ internal static class OrganizationAccess
         if (target.Revision != revision) return MemberChanged();
         if (await IsLastOwnerAsync(db, target, ct)) return LastOwner();
 
+        if (target.Role == MembershipRole.Owner) await EndServerLinksAsync(db, org, clock, ct);
         if (target.Email is { } email)
         {
             // Consume outstanding links for this email along with the membership removal.
@@ -112,6 +117,14 @@ internal static class OrganizationAccess
     internal static IQueryable<OrganizationInvitation> PendingInvitations(PortalDb db, Guid org, TimeProvider clock) =>
         db.Invitations.Where(row => row.OrganizationId == org && row.RevokedUtc == null && row.RedeemedUtc == null &&
             row.ExpiresUtc > clock.GetUtcNow().UtcDateTime);
+
+    /// <summary>A link from the server makes an owner, also of a member. One that is still open must not bring an owner back. The server can always make another.</summary>
+    private static Task EndServerLinksAsync(PortalDb db, Guid org, TimeProvider clock, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow().UtcDateTime;
+        return PendingInvitations(db, org, clock).Where(row => row.InvitedByIssuer == InstallationData.ByServer)
+            .ExecuteUpdateAsync(set => set.SetProperty(row => row.RevokedUtc, now), ct);
+    }
 
     private static Task<Membership?> FindMemberAsync(PortalDb db, Guid org, Guid id, CancellationToken ct) =>
         db.Memberships.SingleOrDefaultAsync(row => row.OrganizationId == org && row.Id == id, ct);

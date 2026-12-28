@@ -25,8 +25,8 @@ jobs:
         run: |
           sudo ss -tanp '( sport = :80 or sport = :443 )'
           sudo sh -c 'umask; getfacl /opt'
-      - name: Install Packboat, sign in and build an image
-        run: tests/own-network.sh node tests/one-server.mjs
+      - name: Install Packboat, sign in and build an image, and install it without its Keycloak
+        run: tests/own-network.sh sh -c 'node tests/one-server.mjs && node tests/one-server-headless.mjs'
         env:
           PACKBOAT_COMMAND: ${{ runner.temp }}/command/packboat
       - name: Show the logs

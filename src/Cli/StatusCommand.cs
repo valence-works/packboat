@@ -26,6 +26,7 @@ internal static class StatusCommand
             (null, _) => $"  Packboat works. Your proxy supplies {address.Url}, which is not checked here.",
             _ => $"  {address.Url} doesn't work: {problem}"
         });
+        Console.WriteLine($"  {"signing in",-18} {installation.Settings.Describe()}");
         foreach (var service in services)
             Console.WriteLine($"  {service.Name,-18} {(service.Works ? "running" : Fine(service, busy) ? "off for a moment, because a backup or another packboat command is busy" : service.Health is "" ? service.State : service.Health)}");
         var backups = new Backup(installation);

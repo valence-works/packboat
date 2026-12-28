@@ -44,14 +44,16 @@ services:
     environment:
       PACKBOAT_ADDRESS: ${PACKBOAT_ADDRESS}
       PACKBOAT_SITE: ${PACKBOAT_SITE}
+      PACKBOAT_SIGN_IN: ${COMPOSE_PROFILES}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./data/caddy:/data
     depends_on:
       portal: { condition: service_healthy }
-      keycloak: { condition: service_healthy }
+      # Only there when it signs people in.
+      keycloak: { condition: service_healthy, required: false }
 
-  # The website.
+  # The website and the API.
   portal:
     <<: *packboat
     image: ${PACKBOAT_IMAGES}/packboat-portal:${PACKBOAT_VERSION}
@@ -63,10 +65,14 @@ services:
       <<: *shared
       HOME: /data/home
       ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
-      Identity__Authority: https://${PACKBOAT_ADDRESS}/identity/realms/packboat
-      Identity__MetadataAddress: http://keycloak:8080/identity/realms/packboat/.well-known/openid-configuration
-      Identity__ClientId: packboat
+      Portal__Website: ${PACKBOAT_WEBSITE}
+      # Without a provider of your own, this is the included Keycloak.
+      Identity__Authority: ${PACKBOAT_PROVIDER:-https://${PACKBOAT_ADDRESS}/identity/realms/packboat}
+      Identity__MetadataAddress: ${PACKBOAT_PROVIDER_METADATA-http://keycloak:8080/identity/realms/packboat/.well-known/openid-configuration}
+      Identity__ClientId: ${PACKBOAT_CLIENT_ID:-packboat}
       Identity__ClientSecret: ${PACKBOAT_CLIENT_SECRET}
+      Identity__VerifiedEmailClaim: ${PACKBOAT_VERIFIED_EMAIL_CLAIM:-email_verified}
+      Identity__ReadUserInfo: ${PACKBOAT_READ_USER_INFO:-false}
       Portal__BackupStatus: /data/backup/status.json
       # Images for an application come from Docker Hub and from the registries under Settings.
       Oci__PublicDockerHub: "true"
@@ -124,6 +130,7 @@ services:
   # Signs people in. Caddy only shows the pages they need, so nobody outside this server can reach its administration.
   keycloak:
     <<: *service
+    profiles: [keycloak]
     image: quay.io/keycloak/keycloak:26.8.4
     command: ["start", "--import-realm"]
     environment:
@@ -156,6 +163,7 @@ services:
 
   keycloak-database:
     <<: *service
+    profiles: [keycloak]
     image: postgres:17-alpine
     environment:
       POSTGRES_USER: keycloak

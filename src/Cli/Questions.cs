@@ -20,9 +20,9 @@ internal static class Questions
     }
 
     /// <summary>Reads something that nobody may see on the screen. A script supplies it in an environment variable.</summary>
-    public static string Secret(string variable, string question)
+    public static string Secret(string variable, string question, Func<string, string>? read = null)
     {
-        if (Environment.GetEnvironmentVariable(variable) is { Length: > 0 } given) return given.Trim();
+        if (Environment.GetEnvironmentVariable(variable) is { Length: > 0 } given) return read is null ? given.Trim() : read(given.Trim());
         if (Console.IsInputRedirected) throw new CommandException($"Set the environment variable {variable}, because nobody can answer questions here.");
         using var _ = StopAtOnce();
         while (true)
@@ -33,7 +33,10 @@ internal static class Questions
                 if (key.Key == ConsoleKey.Backspace) answer.Length = Math.Max(0, answer.Length - 1);
                 else if (!char.IsControl(key.KeyChar)) answer.Append(key.KeyChar);
             Console.Error.WriteLine();
-            if (answer.ToString().Trim() is { Length: > 0 } secret) return secret;
+            if (answer.ToString().Trim() is not { Length: > 0 } secret) continue;
+            if (read is null) return secret;
+            try { return read(secret); }
+            catch (CommandException error) { Console.Error.WriteLine(error.Message); }
         }
     }
 

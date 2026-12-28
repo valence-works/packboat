@@ -11,9 +11,13 @@ internal sealed class Settings : IEnumerable<KeyValuePair<string, string>>
     {
         get => values.TryGetValue(name, out var value) ? value : throw new CommandException($"The setting {name} is missing from .env.");
         // Compose gives these characters a meaning of their own.
-        set => values[name] = value.All(letter => char.IsAsciiLetterOrDigit(letter) || "-_.:/+=@?&%~,".Contains(letter)) ? value
-            : throw new CommandException($"The value of {name} contains a character that .env can't hold.");
+        set => values[name] = Check($"the value of {name} for .env", value);
     }
+
+    /// <summary>Refuses what .env can't hold. A question does this itself, so somebody can answer it again.</summary>
+    public static string Check(string what, string value) => value.All(letter => char.IsAsciiLetterOrDigit(letter) || Others.Contains(letter)) ? value
+        : throw new CommandException($"Packboat can't use {what}, because it can only have letters, digits and {string.Join(' ', Others.ToCharArray())}");
+    private const string Others = "-_.:/+=@?&%~,";
 
     public bool Has(string name) => values.ContainsKey(name);
 

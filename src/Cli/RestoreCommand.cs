@@ -39,17 +39,21 @@ internal static class RestoreCommand
         await installation.ProtectDataAsync(ct);
 
         var compose = new Compose(installation);
-        await compose.StartAsync(ct, "keycloak-database");
-        var accounts = Path.Combine(Fetched(target), "copy", "keycloak.sql");
-        await compose.RunAsync(ct, await File.ReadAllTextAsync(accounts, ct), "exec", "-T", "keycloak-database", "psql", "--quiet", "--set", "ON_ERROR_STOP=1", "--output", "/dev/null", "-U", "keycloak", "keycloak");
-        await compose.StartAsync(ct, "keycloak");
-        await new SignIn(compose).MoveAsync(address, ct);
-        await compose.ChangeDatabaseAsync("move-members", null, ct);
+        var signIn = installation.Settings.SignInWith();
+        if (signIn is SignInWith.Keycloak)
+        {
+            await compose.StartAsync(ct, "keycloak-database");
+            var accounts = Path.Combine(Fetched(target), "copy", "keycloak.sql");
+            await compose.RunAsync(ct, await File.ReadAllTextAsync(accounts, ct), "exec", "-T", "keycloak-database", "psql", "--quiet", "--set", "ON_ERROR_STOP=1", "--output", "/dev/null", "-U", "keycloak", "keycloak");
+            await compose.StartAsync(ct, "keycloak");
+            await new KeycloakAccounts(compose).MoveAsync(address, ct);
+            await compose.ChangeDatabaseAsync("move-members", null, ct);
+        }
         await compose.ChangeDatabaseAsync("stop-unfinished-work", null, ct);
         // Caddy comes last. Until then nobody can save something that a repeated restore would throw away.
         await compose.StartAsync(ct, "runner", "portal", "worker");
         Directory.Delete(Fetched(target), recursive: true);
-        await BackupCommand.PrepareAsync(installation, ct);
+        await BackupCommand.PrepareAsync(installation);
 
         // From here on, restoring again is refused.
         installation.Settings.Remove(Installation.Restoring);
@@ -61,7 +65,13 @@ internal static class RestoreCommand
             throw new CommandException($"{error.Message}\nEverything is restored, so don't restore again. To open Packboat, run: {Start(installation)}");
         }
         await Front.ReportAsync(address, ct);
-        Console.WriteLine($"\nPackboat is back at {address.Url}. Everyone signs in with the same password and authenticator app.");
+        Console.WriteLine($"\nPackboat is back at {address.Url}." + signIn switch
+        {
+            SignInWith.Keycloak => " Everyone signs in with the same password and authenticator app.",
+            SignInWith.Provider when address.Name != old.Name => $" Nobody can sign in until your provider allows these two addresses:\n{Provider.Addresses(address)}\n{Renewed}",
+            SignInWith.Provider => $" Everyone signs in like before. {Renewed}",
+            _ => ""
+        });
         Console.WriteLine("Images that were built but not published are not in a backup. Build those again.");
         await KeyCommands.ReportRestoredAsync(installation, ct);
         await AzureCommand.ReportUnknownAsync(installation, ct);
@@ -83,8 +93,10 @@ internal static class RestoreCommand
         await restic.RestoreAsync(backup.Id, fetched, ct);
         var copy = Path.Combine(fetched, "copy");
 
-        foreach (var name in new[] { Installation.SettingsFile, "portal.db", "keycloak.sql", "pulumi" })
-            if (!Path.Exists(Path.Combine(copy, name))) throw new CommandException($"This backup is not complete: {name} is missing. Choose another one with --backup.");
+        Require(Installation.SettingsFile);
+        var settings = Settings.Parse(await File.ReadAllTextAsync(Path.Combine(copy, Installation.SettingsFile), ct));
+        foreach (var name in new[] { "portal.db", "pulumi" }) Require(name);
+        if (settings.SignInWith() is SignInWith.Keycloak) Require("keycloak.sql");
 
         // What an earlier attempt left behind is a half restored copy of the same data.
         if (target.Settings.Has(Installation.Restoring))
@@ -93,7 +105,6 @@ internal static class RestoreCommand
             if (Directory.Exists(target.Data(""))) Directory.Delete(target.Data(""), recursive: true);
             foreach (var name in new[] { Installation.OverrideFile, AzureConnections.FileName }) File.Delete(Path.Combine(target.Folder, name));
         }
-        var settings = Settings.Parse(await File.ReadAllTextAsync(Path.Combine(copy, Installation.SettingsFile), ct));
         settings.Remove("PACKBOAT_INSTALLED");
         settings[Installation.Restoring] = "yes";
         var installation = new Installation(target.Folder, settings);
@@ -107,9 +118,16 @@ internal static class RestoreCommand
         foreach (var name in new[] { Installation.OverrideFile, AzureConnections.FileName })
             if (File.Exists(Path.Combine(copy, name))) File.Move(Path.Combine(copy, name), Path.Combine(target.Folder, name), overwrite: true);
         return installation;
+
+        void Require(string name)
+        {
+            if (!Path.Exists(Path.Combine(copy, name))) throw new CommandException($"This backup is not complete: {name} is missing. Choose another one with --backup.");
+        }
     }
 
     private static string Start(Installation installation) => $"sudo docker compose --project-directory {installation.Folder} up --detach";
 
     private static string Fetched(Installation target) => Path.Combine(Backup.FolderIn(target.Folder), "restored");
+
+    private const string Renewed = "If you renewed the client secret after this backup, run: sudo packboat provider";
 }
