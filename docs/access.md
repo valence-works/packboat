@@ -42,7 +42,7 @@ curl https://packboat.example.com/api/v1/roles --header "Authorization: Bearer $
 | `POST /invitations` | Invites somebody: `email` and `roles`. For a member, see [another provider](sign-in.md#settings) |
 | `DELETE /invitations/{id}` | Makes the link stop working |
 
-The answer to an invitation has the `link`, once. Packboat also mails it when [email is set up](sign-in.md#invitations-by-email), and `sentAt` says whether that worked. The link works once, within seven days, for somebody who signs in with that email address. When you invite the same address again, the earlier link stops working. So does a link for a member who gets fewer rights or is removed. Somebody who is in because of a group can also accept one, and then has the roles of both.
+The answer to an invitation has the `link`, once. Packboat also mails it when [email is set up](sign-in.md#invitations-by-email), and `sentAt` says whether that worked. The link works once, within seven days, for somebody who signs in with that email address. When you invite the same address again, the earlier link stops working. So does a link for a member when somebody gives them roles that allow less, or removes them. A change of what a role or a group allows ends no links, because somebody chose the roles of an invitation separately. Look at `GET /invitations` then, and revoke what should end too. Somebody who is in because of a group can also accept one, and then has the roles of both.
 
 A member who came in through a group has an email address here only when the provider says that it checked it.
 
@@ -77,6 +77,6 @@ A Packboat can hold more than one organization. They share the server and the pr
 | `POST /organizations` | Makes one: `name` and `title` |
 | `GET /installation` | Shows the version of Packboat, whether it has a website, and what is wrong with its backup |
 
-The answer to a new organization has the first key for it, which owns the organization for 90 days. A key works in one organization, so go on with that one: invite people, or make a key for a pipeline. Then revoke it. When you lose that answer, make another key on the server with `sudo packboat key create --organization acme`.
+The answer to a new organization has the first key for it, which owns the organization for 90 days. A key works in one organization, so go on with that one: invite people, or make a key for a pipeline. Then revoke it. When you lose that answer, make another key with `sudo packboat key create --organization acme` on [one server](one-server.md), or with [the same command as without the website](sign-in.md#without-the-website) and `--organization acme` on another Packboat.
 
 On [one server](one-server.md), add `--organization acme` to `sudo packboat key`, `user invite` and `azure connect` when there is more than one.

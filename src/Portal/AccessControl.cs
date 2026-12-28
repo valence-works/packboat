@@ -118,8 +118,9 @@ internal sealed class AccessControl(PortalDb db, TimeProvider clock, IConfigurat
     /// <param name="roles">Empty when the group gives nothing any more.</param>
     public async Task<Refusal?> SetGroupAsync(Guid organization, string group, string[] roles, AccessGiver giver, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(group) || group.Length > GroupRoles.MaxLength || group.Any(char.IsControl))
-            return Refusal.Invalid("invalid-group", $"Send the group as your provider writes it, at most {GroupRoles.MaxLength} characters.");
+        // SQL Server ignores spaces at the end, so it would take one group for another.
+        if (string.IsNullOrWhiteSpace(group) || group.Length > GroupRoles.MaxLength || group.Any(char.IsControl) || group.Trim().Length != group.Length)
+            return Refusal.Invalid("invalid-group", $"Send the group as your provider writes it, at most {GroupRoles.MaxLength} characters and without spaces around it.");
         if (roles.Length > 0 && await CheckAsync(organization, roles, giver, ct) is { } refusal) return refusal;
         var known = await db.GroupRoles.SingleOrDefaultAsync(row => row.OrganizationId == organization && row.Group == group, ct);
         if (known is not null && await CheckAsync(organization, known.Roles, giver, ct) is { } more) return more;
