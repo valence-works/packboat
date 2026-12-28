@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.IO.Compression;
 using System.Net;
+using System.Text;
 using System.Text.Json;
 
 namespace Packboat.Tests.Support;
@@ -14,6 +15,9 @@ internal sealed class SimulatedFeed : HttpMessageHandler
     private readonly ConcurrentDictionary<string, Held> held = new();
 
     public bool Broken { get; set; }
+
+    /// <summary>What a registry here accepts. The feed is public.</summary>
+    public string Password { get; set; } = "secret";
 
     /// <summary>Keeps everybody waiting who asks for this package, until the result is disposed.</summary>
     public Held Hold(string id, string version) => held[File(id, version)] = new();
@@ -46,6 +50,8 @@ internal sealed class SimulatedFeed : HttpMessageHandler
     {
         if (Broken) return new(HttpStatusCode.BadGateway);
         var address = request.RequestUri!;
+        if (address.AbsolutePath == "/oauth2/token")
+            return new(Encoding.UTF8.GetString(Convert.FromBase64String(request.Headers.Authorization!.Parameter!)).EndsWith(":" + Password, StringComparison.Ordinal) ? HttpStatusCode.OK : HttpStatusCode.Unauthorized);
         if (held.TryGetValue(address.AbsoluteUri, out var pause)) await pause.PassAsync(cancellationToken);
         var content = address.AbsolutePath == "/index.json"
             ? JsonSerializer.SerializeToUtf8Bytes(new { resources = new[] { new Dictionary<string, string> { ["@id"] = new Uri(address, "/").AbsoluteUri, ["@type"] = "PackageBaseAddress/3.0.0" } } })

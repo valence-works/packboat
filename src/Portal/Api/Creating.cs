@@ -17,8 +17,6 @@ internal static class Creating
             .WithSummary("Creates an environment in Azure, or adds a PostgreSQL server to one. Follow the change in the answer").Creates();
         api.MapPost("/azure-registries", CreateRegistryAsync).WithTags("Registries").RequirePermission(Permission.InfrastructureManage)
             .WithSummary("Creates a registry in Azure. Follow the change in the answer").Creates();
-        api.MapGet("/registries", RegistriesAsync).WithTags("Registries").RequirePermission(Permission.InfrastructureRead)
-            .WithSummary("Lists the registries for images").Produces<Registry[]>();
 
         var changes = api.MapGroup("/infrastructure-changes").WithTags("Infrastructure changes");
         changes.MapGet("", async (HttpContext http, PortalDb db, CancellationToken ct) => Results.Ok(await DescribeAsync(http, await Changes(http, db).OrderByDescending(row => row.RequestedUtc).Take(History).ToListAsync(ct), ct)))
@@ -100,7 +98,7 @@ internal static class Creating
 
     private static async Task<(Named? Connection, Refusal? Refusal)> CheckAsync(HttpContext http, string? name, string? connection)
     {
-        if (name is null || !ShortName.IsValid(name)) return (null, Refusal.Invalid("invalid-name", $"Send a name with lowercase letters, digits and hyphens, at most {ShortName.MaxLength} characters."));
+        if (name is null || !ShortName.IsValid(name)) return (null, PublicApi.InvalidName);
         return (await http.NamesAsync(NamedKind.Connection)).Find(row => row.Name == connection) is { } found ? (found, null)
             : (null, new(StatusCodes.Status404NotFound, "unknown-connection", $"There is no Azure connection {connection} that this key can reach."));
     }
@@ -135,14 +133,6 @@ internal static class Creating
 
     private static async Task<IResult> FollowAsync((Guid? Operation, Refusal? Refusal) queued, HttpContext http, PortalDb db, CancellationToken ct) =>
         queued.Refusal?.AsResult() ?? Results.Accepted($"{PublicApi.Path}/infrastructure-changes/{queued.Operation}", await FindAsync(http, db, queued.Operation!.Value, ct));
-
-    private static async Task<IResult> RegistriesAsync(HttpContext http, PortalDb db, CancellationToken ct)
-    {
-        var organization = http.Key().OrganizationId;
-        var connections = (await http.NamesAsync(NamedKind.Connection)).ToDictionary(row => row.Id, row => row.Name);
-        var rows = await db.Resources.AsNoTracking().Where(row => row.OrganizationId == organization && row.Kind == ResourceKind.Registry).ToDictionaryAsync(row => row.Id, ct);
-        return Results.Ok((await http.NamesAsync(NamedKind.Registry)).Select(row => new Registry(row.Name, row.Title, rows[row.Id].Address, connections.GetValueOrDefault(rows[row.Id].CloudConnectionId ?? Guid.Empty))));
-    }
 
     private static IQueryable<CloudOperation> Changes(HttpContext http, PortalDb db)
     {

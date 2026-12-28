@@ -10,3 +10,19 @@
 - **One login for each resource group.** Azure roles, Key Vault access and approved plans belong to the login that made them. So a connection can get a new secret, but not another login.
 - **Packboat asks Azure before it saves.** The mistakes that people make, such as a missing role, are then clear at once, and not halfway a new environment.
 - **`packboat status` and the check after a restore don't look at these logins.** `packboat status` and `packboat restore` work from the files on the server, also when the database can't be read.
+
+## Environments and registries in Azure
+
+- **A program gets the same plan as a person in the portal**, and the same worker does the work. `approve` only says yes in advance.
+- **Saying yes in advance is safe enough for a script**, because a plan that changes or deletes something is always refused. What is left is the bill, and that is why it isn't the default.
+- **The name belongs to the request, not to what comes out of it.** So sending it again finds the same change, also when it failed halfway. Nobody gets two environments because a pipeline ran twice.
+- **`/azure-registries` creates a registry and `/registries` adds one that exists.** They need other fields and give another answer, so one address would need a page of exceptions.
+- **Deleting isn't part of this.** It can destroy databases, so it gets a design of its own.
+
+## Feeds, registries and projects
+
+- **Sending again only gives a new login.** An address that could change would send the packages or images of every project to another place, at once and without a warning.
+- **A project only changes where the request says so.** A pipeline that sets the feed then doesn't undo the title that somebody gave it in the portal.
+- **A program sends the address of a base image**, and not the name that the portal has for it. Packboat adds it to that list when it isn't there yet.
+- **A key with a limit can change its projects, but not make others.** A new project would be outside its limit.
+- **Automatic builds are the same ones as in the portal**, and nobody has to publish what they make.

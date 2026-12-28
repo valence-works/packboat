@@ -1,0 +1,111 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Nuplane.Portal.Persistence;
+using Packboat.Client;
+using Packboat.Tests.Support;
+
+namespace Packboat.Tests.Api;
+
+public sealed class ProjectSetupTests : ApiTests
+{
+    private const string Registries = "/api/v1/registries", Feeds = "/api/v1/feeds", Projects = "/api/v1/projects";
+    private static readonly SaveRegistry Company = new("company", "acmeimages.azurecr.io", "pusher", "secret", "Company");
+
+    public ProjectSetupTests(PortalHost portal) : base(portal)
+    {
+        var configuration = portal.Services.GetRequiredService<IConfiguration>();
+        configuration["Workspace:CredentialKey"] = Convert.ToBase64String(new byte[32]);
+        configuration["Workspace:AzureRegistries"] = "true";
+        (portal.Packages.Broken, portal.Packages.Password) = (false, "secret");
+    }
+
+    private Task<HttpClient> ManagerAsync() => KeyAsync("manager", [Permission.InfrastructureRead, Permission.InfrastructureManage, Permission.ProjectsRead, Permission.ProjectsManage, Permission.ProjectsMaintain]);
+
+    [Fact]
+    public async Task A_script_sets_up_everything_for_a_build_and_can_run_again()
+    {
+        var packboat = new PackboatClient(await ManagerAsync());
+        for (var run = 0; run < 2; run++)
+        {
+            Assert.Equal(new Packboat.Client.Registry("company", "Company", "acmeimages.azurecr.io", null), await packboat.Registries.SaveAsync(Company, Stop).OrThrow());
+            Assert.Equal(new Feed("packages", "packages", SimulatedFeed.Address, true), await packboat.Feeds.SaveAsync(new("packages", SimulatedFeed.Address, "reader", "secret"), Stop).OrThrow());
+            var project = await packboat.Projects.SaveAsync(new("webshop-api", "company", "Webshop API", Feed: "packages", Settings: JsonSerializer.SerializeToElement(new { CShells = new { } })), Stop).OrThrow();
+            Assert.Equal(("webshop-api", "Webshop API", "company", "webshop-api", "packages", Seed.BaseImage), (project.Name, project.Title, project.Registry, project.Repository, project.Feed, project.BaseImage));
+            Assert.Equal("""{"CShells":{}}""", project.Settings.GetRawText());
+            await packboat.Projects.BuildAutomaticallyAsync("webshop-api", new("Webshop.Api", "[1.0,2.0)"), Stop).OrThrow();
+        }
+        Assert.Equal(new AutomaticBuilds("webshop.api", "[1.0,2.0)"), (await packboat.Projects.GetSettingsAsync("webshop-api", Stop).OrThrow()).AutomaticBuilds);
+        // Another revision would end the builds that are going on.
+        Assert.Equal(0, await InDatabaseAsync(db => db.Projects.Where(row => row.OrganizationId == Acme.Id).Select(row => row.Revision).SingleAsync(Stop)));
+        Assert.Equal(["packages"], (await packboat.Feeds.ListAsync(Stop).OrThrow()).Select(row => row.Name));
+
+        await packboat.Projects.StopBuildingAutomaticallyAsync("webshop-api", Stop).OrThrow();
+        var changed = await packboat.Projects.SaveAsync(new("webshop-api", BaseImage: "mcr.microsoft.com/dotnet/aspnet:10.0", Feed: ""), Stop).OrThrow();
+        Assert.Equal(("Webshop API", "company", null, "mcr.microsoft.com/dotnet/aspnet:10.0", null), (changed.Title, changed.Registry, changed.Feed, changed.BaseImage, changed.AutomaticBuilds));
+        Assert.Equal(1, await InDatabaseAsync(db => db.Projects.Where(row => row.OrganizationId == Acme.Id).Select(row => row.Revision).SingleAsync(Stop)));
+    }
+
+    [Fact]
+    public async Task A_new_password_replaces_the_old_one_only_when_it_works()
+    {
+        using var http = await ManagerAsync();
+        Assert.Equal(HttpStatusCode.Created, (await http.PostAsJsonAsync(Registries, Company, Stop)).StatusCode);
+        Portal.Packages.Password = "renewed";
+        await RefusedAsync(await http.PostAsJsonAsync(Registries, Company, Stop), HttpStatusCode.Conflict, "refused");
+        Assert.Equal("secret", await PasswordAsync());
+        var answer = await http.PostAsJsonAsync(Registries, Company with { Password = "renewed" }, Stop);
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        Assert.DoesNotContain("renewed", await answer.Content.ReadAsStringAsync(Stop));
+        Assert.Equal("renewed", await PasswordAsync());
+        Portal.Packages.Broken = true;
+        await RefusedAsync(await http.PostAsJsonAsync(Registries, Company, Stop), HttpStatusCode.ServiceUnavailable, "unreachable");
+
+        async Task<string> PasswordAsync()
+        {
+            var row = await InDatabaseAsync(db => db.Resources.AsNoTracking().SingleAsync(row => row.OrganizationId == Acme.Id && row.Kind == ResourceKind.Registry, Stop));
+            return Portal.Services.GetRequiredService<WorkspaceCredentials>().Read(row).Password;
+        }
+    }
+
+    [Fact]
+    public async Task A_mistake_gets_a_code()
+    {
+        using var http = await ManagerAsync();
+        await http.PostAsJsonAsync(Registries, Company, Stop);
+        await RefusedAsync(await http.PostAsJsonAsync(Registries, Company with { Address = "other.azurecr.io" }, Stop), HttpStatusCode.Conflict, "other-address");
+        await RefusedAsync(await http.PostAsJsonAsync(Registries, Company with { Name = "second" }, Stop), HttpStatusCode.Conflict, "title-taken");
+        await RefusedAsync(await http.PostAsJsonAsync(Registries, Company with { Name = "second", Title = null, Address = "ghcr.io" }, Stop), HttpStatusCode.BadRequest, "invalid-registry");
+        await RefusedAsync(await http.PostAsJsonAsync(Feeds, new SaveFeed("Packages", SimulatedFeed.Address), Stop), HttpStatusCode.BadRequest, "invalid-name");
+        await RefusedAsync(await http.PostAsJsonAsync(Feeds, new SaveFeed("packages", SimulatedFeed.Address, "reader"), Stop), HttpStatusCode.BadRequest, "invalid-login");
+        await RefusedAsync(await http.PostAsJsonAsync(Projects, new SaveProject("api"), Stop), HttpStatusCode.BadRequest, "no-registry");
+        await RefusedAsync(await http.PostAsJsonAsync(Projects, new SaveProject("api", "nowhere"), Stop), HttpStatusCode.NotFound, "unknown-registry");
+        await RefusedAsync(await http.PostAsJsonAsync(Projects, new SaveProject("api", "company", Feed: "nowhere"), Stop), HttpStatusCode.NotFound, "unknown-feed");
+        await RefusedAsync(await http.PostAsJsonAsync(Projects, new SaveProject("api", "company", BaseImage: "example.com/base:1"), Stop), HttpStatusCode.BadRequest, "invalid-base-image");
+        await RefusedAsync(await http.PostAsJsonAsync(Projects, new SaveProject("api", "company", Repository: "Not Valid"), Stop), HttpStatusCode.BadRequest, "invalid-project");
+        Assert.Equal(HttpStatusCode.Created, (await http.PostAsJsonAsync(Projects, new SaveProject("api", "company"), Stop)).StatusCode);
+        await RefusedAsync(await http.PutAsJsonAsync(Projects + "/api/automatic-builds", new AutomaticBuilds("Webshop.Api", "[1.0,2.0)"), Stop), HttpStatusCode.Conflict, "no-feed");
+        await RefusedAsync(await http.PutAsJsonAsync(Projects + "/api/automatic-builds", new AutomaticBuilds("Webshop.Api", "1.*"), Stop), HttpStatusCode.BadRequest, "invalid-package");
+    }
+
+    [Fact]
+    public async Task A_key_for_one_project_sees_what_that_one_uses_and_makes_no_others()
+    {
+        using var http = await ManagerAsync();
+        await http.PostAsJsonAsync(Registries, Company, Stop);
+        await http.PostAsJsonAsync(Registries, Company with { Name = "other", Title = null, Address = "other.azurecr.io" }, Stop);
+        await http.PostAsJsonAsync(Projects, new SaveProject("api", "company"), Stop);
+        await http.PostAsJsonAsync(Projects, new SaveProject("blog", "other"), Stop);
+        using var limited = await KeyAsync("limited", [Permission.InfrastructureRead, Permission.ProjectsRead, Permission.ProjectsManage], projects: ["api"]);
+        Assert.Equal("company", Assert.Single((await limited.GetFromJsonAsync<Packboat.Client.Registry[]>(Registries, Stop))!).Name);
+        Assert.Equal(HttpStatusCode.OK, (await limited.PostAsJsonAsync(Projects, new SaveProject("api", Title: "The API"), Stop)).StatusCode);
+        foreach (var name in new[] { "blog", "new" })
+            await RefusedAsync(await limited.PostAsJsonAsync(Projects, new SaveProject(name, "company"), Stop), HttpStatusCode.NotFound, "unknown-project");
+        await RefusedAsync(await limited.GetAsync(Projects + "/blog/settings", Stop), HttpStatusCode.NotFound, "unknown-project");
+        using var stranger = await KeyAsync("stranger", [Permission.InfrastructureRead], organization: Contoso);
+        Assert.Empty((await stranger.GetFromJsonAsync<Packboat.Client.Registry[]>(Registries, Stop))!);
+    }
+}

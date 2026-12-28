@@ -25,6 +25,7 @@ builder.Services.AddScoped<OciRegistry>();
 builder.Services.AddScoped<AzureDeployments>();
 builder.Services.AddScoped<ProjectBuilds>();
 builder.Services.AddScoped<CloudRequests>();
+builder.Services.AddScoped<ResourceRegistration>();
 builder.Services.AddScoped<IApplicationTarget, LocalDockerTarget>();
 builder.Services.AddScoped<IApplicationTarget, KubernetesTarget>();
 builder.Services.AddHttpClient<IHostedBerthObserver, AzureHostedBerthObserver>(client => client.Timeout = TimeSpan.FromSeconds(10))

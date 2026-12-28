@@ -30,6 +30,15 @@ return await packboat.Projects.BuildAsync("webshop-api", new() { ["Webshop.Api"]
         error => { Console.Error.WriteLine($"{error.Code}: {error.Message}"); return 1; });
 ```
 
+Set up everything that such a build needs. You can run this again, because it only changes what is different:
+
+```csharp
+await packboat.Environments.CreateAsync(new("demo", "production", Postgres: true, Approve: true)).OrThrow();
+await packboat.Registries.CreateInAzureAsync(new("images", "production", Approve: true)).OrThrow();
+await packboat.Feeds.SaveAsync(new("company", "https://nuget.example.com/v3/index.json", username, password)).OrThrow();
+await packboat.Projects.SaveAsync(new("webshop-api", "images", Feed: "company")).OrThrow();
+```
+
 - **Every call gives a result.** `Then` goes on with the next call and skips the rest after a failure. `Match` makes you handle both outcomes.
 - **`OrThrow()` is for scripts.** C# doesn't warn when you ignore a result, so end every chain with `Match` or `OrThrow`.
 - **You get an exception when something is broken:** Packboat can't be reached, it doesn't accept the key, or it has an error inside.

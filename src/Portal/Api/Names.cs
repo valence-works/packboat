@@ -35,9 +35,9 @@ internal static class Names
     {
         var key = http.Key();
         var db = http.RequestServices.GetRequiredService<PortalDb>();
-        if (kind == NamedKind.Registry && key.Projects is { } projects)
+        if (kind is NamedKind.Registry or NamedKind.Feed && key.Projects is { } projects)
         {
-            var needed = await db.Projects.Where(row => row.OrganizationId == key.OrganizationId && projects.Contains(row.Id)).Select(row => row.RegistryId).ToListAsync(http.RequestAborted);
+            var needed = await db.Projects.Where(row => row.OrganizationId == key.OrganizationId && projects.Contains(row.Id)).Select(row => kind == NamedKind.Feed ? row.FeedId : row.RegistryId).ToListAsync(http.RequestAborted);
             return (await ReadAsync(db, key.OrganizationId, kind, http.RequestAborted)).FindAll(row => needed.Contains(row.Id));
         }
         if (kind != NamedKind.Connection) return (await ReadAsync(db, key.OrganizationId, kind, http.RequestAborted)).FindAll(row => key.Reaches(kind, row.Id));
@@ -97,8 +97,9 @@ internal static class Names
                 return [.. (await db.ServiceEnvironments.AsNoTracking().Where(row => row.OrganizationId == organization && row.ExecutionTargetId != null).OrderBy(row => row.NameKey)
                     .Select(row => new { row.Id, row.Name, row.ExecutionTargetId }).ToListAsync(ct))
                     .Where(row => row.ExecutionTargetId == AzureEnvironment.TargetId(row.Id)).Select(row => (row.Id, row.Name))];
-            case NamedKind.Registry:
-                return [.. (await db.Resources.AsNoTracking().Where(row => row.OrganizationId == organization && row.Kind == ResourceKind.Registry).OrderBy(row => row.NameKey)
+            case NamedKind.Registry or NamedKind.Feed:
+                var wanted = kind == NamedKind.Feed ? ResourceKind.Feed : ResourceKind.Registry;
+                return [.. (await db.Resources.AsNoTracking().Where(row => row.OrganizationId == organization && row.Kind == wanted).OrderBy(row => row.NameKey)
                     .Select(row => new { row.Id, row.Name }).ToListAsync(ct)).Select(row => (row.Id, row.Name))];
             default: throw new ArgumentOutOfRangeException(nameof(kind));
         }

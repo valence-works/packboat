@@ -28,6 +28,9 @@ public sealed class RegistryCalls
     /// <summary>Lists the registries.</summary>
     public Task<Result<Registry[]>> ListAsync(CancellationToken ct = default) => connection.GetAsync<Registry[]>("registries", ct);
 
+    /// <summary>Tries a registry that already exists and saves it. When Packboat already has it, it gets this username and password.</summary>
+    public Task<Result<Registry>> SaveAsync(SaveRegistry registry, CancellationToken ct = default) => connection.SendAsync<Registry>(HttpMethod.Post, "registries", registry, ct);
+
     /// <summary>
     /// Creates a registry in Azure, and waits. With Approve it waits until the registry is ready. Without it, until the plan is ready for
     /// <see cref="InfrastructureCalls.ApproveAsync"/>. When the registry already exists, nothing happens.
@@ -36,6 +39,19 @@ public sealed class RegistryCalls
     /// <param name="ct">Stops waiting. The work goes on.</param>
     public Task<Result<InfrastructureChange>> CreateInAzureAsync(CreateRegistry registry, CancellationToken ct = default) =>
         connection.SendAsync<InfrastructureChange>(HttpMethod.Post, "azure-registries", registry, ct).Then(change => InfrastructureCalls.FollowAsync(connection, change, ct));
+}
+
+/// <summary>NuGet feeds that projects get packages from.</summary>
+public sealed class FeedCalls
+{
+    private readonly Connection connection;
+    internal FeedCalls(Connection connection) => this.connection = connection;
+
+    /// <summary>Lists the feeds.</summary>
+    public Task<Result<Feed[]>> ListAsync(CancellationToken ct = default) => connection.GetAsync<Feed[]>("feeds", ct);
+
+    /// <summary>Tries a feed and saves it. When it already exists, it gets this username and password.</summary>
+    public Task<Result<Feed>> SaveAsync(SaveFeed feed, CancellationToken ct = default) => connection.SendAsync<Feed>(HttpMethod.Post, "feeds", feed, ct);
 }
 
 /// <summary>What Packboat creates in Azure, from the plan to the end.</summary>

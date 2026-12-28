@@ -36,12 +36,16 @@ curl https://packboat.example.com/api/v1/me --header "Authorization: Bearer pack
 | `/applications/webshop/versions/3` | One version as an [application file](application-file.md) | `applications:edit` |
 | `/azure-connections` | Where in Azure Packboat can work, without secrets | `infrastructure:read` |
 | `/environments` | The environments in Azure | `infrastructure:read` |
+| `/registries` | The registries for images | `infrastructure:read` |
+| `/feeds` | The NuGet feeds that projects get packages from | `infrastructure:read` |
+| `/infrastructure-changes` | The last 100 environments and registries that somebody asked for, and how far they are | `infrastructure:read` |
 | `/projects` | The projects, with the newest published image of each | `projects:read` |
+| `/projects/webshop-api/settings` | How it makes its images | `projects:read` |
 | `/projects/webshop-api/builds` | The last 100 builds that programs started | `projects:read` |
 | `/applications/webshop/environments/demo` | What runs in Demo, how it runs, and the last change | `applications:read` |
 | `/applications/webshop/environments/demo/changes` | The last 100 deployments, rollbacks and removals | `applications:read` |
 
-**Applications, projects, environments and connections have a short name**, such as `webshop`. Packboat makes it from the title, the first time that a program asks. It is unique in the organization, and stays the same when somebody changes the title. A second "Webshop" becomes `webshop-2`.
+**Applications, projects, environments, connections, registries and feeds have a short name**, such as `webshop`. Packboat makes it from the title, the first time that a program asks. It is unique in the organization, and stays the same when somebody changes the title. A second "Webshop" becomes `webshop-2`.
 
 ## Connect Azure
 
@@ -59,6 +63,49 @@ curl https://packboat.example.com/api/v1/azure-connections --header "Authorizati
 - **A connection from `packboat azure connect` is in the list too**, with `fromServer`. It only changes on the server.
 - **`DELETE /azure-connections/production` forgets a connection** that Packboat made nothing with. The login stays in Azure.
 - **`packboat status` doesn't check these connections**, and after a restore Packboat doesn't look in their resource groups for things that are newer than the backup.
+
+## Create an environment or a registry in Azure
+
+```sh
+curl https://packboat.example.com/api/v1/environments --header "Authorization: Bearer $KEY" --json '{
+  "name": "demo", "connection": "production", "postgres": true
+}'
+```
+
+A registry goes to `/azure-registries`, with a `name` and a `connection`. Both take `infrastructure:manage`.
+
+**First you see what Azure will create.** The answer is `202` with the change, and `Location` has its address. When its `status` is `waiting`, `creates` lists every resource and nothing exists yet. Say yes with `POST /infrastructure-changes/{id}/approve`, or no with `/discard`. A plan only creates things. Packboat refuses one that would change or delete something.
+
+- **A script can say yes in advance** with `"approve": true`. An environment then takes about ten minutes.
+- **Azure sends a bill for what it creates**, also for an environment without applications.
+- **Sending the same request again is safe.** It shows what is going on or ready, and goes on where it failed.
+- **For a PostgreSQL server later, send the request again** with `"postgres": true`.
+- **If `status` is `failed`, `error` says why.** What Azure already created stays there. With `/discard` you give up and the name is free again.
+- **Packboat can't delete an environment or a registry yet.** Delete it in Azure.
+
+## Set up a project
+
+A project turns packages into images. It needs a registry for them, and usually a feed that has your packages.
+
+| Address | What it does | Permission |
+| --- | --- | --- |
+| `POST /registries` | Adds a registry in Azure that already exists: `name`, `address`, `username`, `password` | `infrastructure:manage` |
+| `POST /feeds` | Adds a NuGet feed: `name`, `address`, and for a private one `username` and `password` | `infrastructure:manage` |
+| `POST /projects` | Makes a project, or changes what you send | `projects:manage` |
+| `PUT /projects/webshop-api/automatic-builds` | Builds an image when the feed has a new version: `package`, `versions`, `prereleases`. `DELETE` stops that. | `projects:maintain` |
+
+```sh
+curl https://packboat.example.com/api/v1/projects --header "Authorization: Bearer $KEY" --json '{
+  "name": "webshop-api", "registry": "images", "feed": "company"
+}'
+```
+
+- **Packboat tries a registry or feed before it saves it.** It encrypts the password, and the API never shows it. For a new password, send the same request again. The address can't change, because projects use it.
+- **What you leave out of a project stays as it is.** A new project gets the path `repository` from its name, and as `baseImage` the CShells host. An empty `feed` takes the feed away.
+- **`settings` is a JSON object with the settings of the CShells host.** Everybody who can see the project can read them, so keep secrets out. [Values for an environment](#save-an-application) are the place for those.
+- **When nothing changed, nothing happens.** A real change ends a build that is going on.
+- **Automatic builds start from the last image that you built with the current settings.** So build one yourself first, and again after you change the settings of the project.
+- **An automatic build doesn't publish its image.** Somebody does that in the portal, after a look at what changed.
 
 ## Save an application
 
@@ -88,7 +135,7 @@ What an environment fills in itself, such as values and copies, is at `/applicat
 
 ## Build an image
 
-These are under `/projects/webshop-api`. Make the project in the portal first, with its base image, registry and package feed. To follow a build, a key also needs `projects:read`.
+These are under `/projects/webshop-api`. [Set up the project](#set-up-a-project) first. To follow a build, a key also needs `projects:read`.
 
 | Address | What it does | Permission |
 | --- | --- | --- |
@@ -145,9 +192,9 @@ dotnet add package ValenceWorks.Packboat.Client
 
 It works with .NET 10 and later, also in a trimmed app and in a [C# file without a project](../samples/github-pipeline/deploy.cs). [What it looks like](../src/Client/README.md).
 
-- **Every call gives a result**, with either the value or an `Error` with a `code` as below. The client has a few of its own: `build-failed`, `deployment-failed`, `rollback-failed`, `removal-failed`, `changed-outside` and, for a package that isn't on your disk, `no-file`. `Then` goes on after a success, `Match` handles both, and `OrThrow` is for a script that has to stop.
+- **Every call gives a result**, with either the value or an `Error` with a `code` as below. The client has a few of its own: `build-failed`, `deployment-failed`, `rollback-failed`, `removal-failed`, `creation-failed`, `discarded`, `changed-outside` and, for a package that isn't on your disk, `no-file`. `Then` goes on after a success, `Match` handles both, and `OrThrow` is for a script that has to stop.
 - **An exception means that something is broken:** Packboat can't be reached, it doesn't accept the key, or it has an error inside.
-- **`BuildAsync`, `DeployAsync`, `RollBackAsync` and `RemoveAsync` wait until the work is done.** They wait up to five minutes for a Packboat that restarts in between. The ones that begin with `Start` don't wait.
+- **`BuildAsync`, `DeployAsync`, `RollBackAsync` and `RemoveAsync` wait until the work is done.** So do `CreateAsync` for an environment and `CreateInAzureAsync` for a registry, or until their plan waits for a yes. They wait up to five minutes for a Packboat that restarts in between. The ones that begin with `Start` don't wait.
 - **It has the version number of Packboat.** Until 1.0, a new one can change what you call, so use the version that you installed.
 - **It never sends a change twice.** If your app does that for every request, turn it off for this client.
 
@@ -159,7 +206,7 @@ A pipeline that deploys to Demo has no business in Production:
 sudo packboat key create --name pipeline --permission applications:deploy --permission applications:read --environment demo --project webshop-api
 ```
 
-- **Everything else doesn't exist for this key.** Lists leave it out, and asking for it by name gives `404`. The key also sees only the Azure connections of its environments.
+- **Everything else doesn't exist for this key.** Lists leave it out, and asking for it by name gives `404`. The key also sees only the Azure connections of its environments, and only the registries and feeds of its projects.
 - **A key without a limit also reaches what is made later.** A limited one doesn't.
 - **An application has no limit of its own.** This key can deploy every application of the organization, but only to Demo.
 - **`access:manage`, `installation:manage` and `infrastructure:manage` don't go together with a limit**, because they are about the whole organization.

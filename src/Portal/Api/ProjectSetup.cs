@@ -1,0 +1,132 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Nuplane.Portal.Persistence;
+using Packboat.Client;
+
+namespace Nuplane.Portal.Api;
+
+/// <summary>Sets up projects, which turn packages into images.</summary>
+internal static class ProjectSetup
+{
+    public static void MapProjectSetup(this IEndpointRouteBuilder api)
+    {
+        var projects = api.MapGroup("/projects").WithTags("Projects");
+        projects.MapPost("", SaveAsync).RequirePermission(Permission.ProjectsManage)
+            .WithSummary("Makes a project, or changes what you send. What you leave out stays as it is").Produces<ProjectSettings>().Produces<ProjectSettings>(StatusCodes.Status201Created)
+            .Refuses(StatusCodes.Status400BadRequest, StatusCodes.Status404NotFound, StatusCodes.Status409Conflict);
+        projects.MapGet("/{project}/settings", async (string project, HttpContext http, PortalDb db, CancellationToken ct) => Results.Ok(await DescribeAsync(http, db, http.Named(NamedKind.Project).Id, ct)))
+            .RequirePermission(Permission.ProjectsRead).WithSummary("Shows how a project makes its images").Produces<ProjectSettings>().Refuses(StatusCodes.Status404NotFound);
+        projects.MapPut("/{project}/automatic-builds", AutomateAsync).RequirePermission(Permission.ProjectsMaintain)
+            .WithSummary("Builds an image when the feed has a new version of a package").Produces<AutomaticBuilds>()
+            .Refuses(StatusCodes.Status400BadRequest, StatusCodes.Status404NotFound, StatusCodes.Status409Conflict);
+        projects.MapDelete("/{project}/automatic-builds", StopAsync).RequirePermission(Permission.ProjectsMaintain)
+            .WithSummary("Stops the automatic builds").Produces(StatusCodes.Status204NoContent).Refuses(StatusCodes.Status404NotFound);
+    }
+
+    private static async Task<IResult> SaveAsync(SaveProject input, HttpContext http, PortalDb db, IConfiguration configuration, CancellationToken ct)
+    {
+        if (input.Name is null || !ShortName.IsValid(input.Name)) return PublicApi.InvalidName.AsResult();
+        var key = http.Key();
+        var organization = key.OrganizationId;
+        var known = (await http.NamesAsync(NamedKind.Project)).Find(row => row.Name == input.Name);
+        if (known is null && key.Projects is not null)
+            return new Refusal(StatusCodes.Status404NotFound, "unknown-project", $"There is no project {input.Name} that this key can reach, and a key with a limit can't make projects.").AsResult();
+        var (feeds, registries) = (await http.NamesAsync(NamedKind.Feed), await http.NamesAsync(NamedKind.Registry));
+        if (input.Registry is not null && !registries.Exists(row => row.Name == input.Registry)) return Unknown("registry", input.Registry);
+        if (input.Feed is { Length: > 0 } && !feeds.Exists(row => row.Name == input.Feed)) return Unknown("feed", input.Feed);
+
+        var project = known is null ? new ImageProject { OrganizationId = organization, Id = Guid.NewGuid(), Name = input.Title ?? input.Name, BaseImage = "", ShellSettings = "{}" }
+            : await db.Projects.SingleAsync(row => row.OrganizationId == organization && row.Id == known.Id, ct);
+        if (known is null && input.Registry is null) return Refusal.Invalid("no-registry", "A new project needs a registry for its images. Send its short name.").AsResult();
+        var baseImage = project.BaseImageId;
+        if ((input.BaseImage ?? (known is null ? Seed.BaseImage : null)) is { } image)
+        {
+            (baseImage, var refusal) = await BaseImageAsync(db, organization, image.Trim(), ct);
+            if (refusal is not null) return refusal.AsResult();
+        }
+        var registry = input.Registry is null ? project.RegistryId : registries.Find(row => row.Name == input.Registry)!.Id;
+        var repository = input.Repository ?? project.Repository ?? await RepositoryAsync(db, configuration, organization, registry, input.Name, ct);
+        var wanted = new WorkspaceEndpoints.ProjectInput(input.Title ?? project.Name, baseImage, input.Feed switch { null => project.FeedId, "" => null, var feed => feeds.Find(row => row.Name == feed)!.Id },
+            registry, repository, Settings(input.Settings, project.ShellSettings), null);
+        if (await WorkspaceEndpoints.ApplyAsync(project, wanted, db, configuration, ct) is { } wrong) return wrong.AsResult();
+
+        if (known is null)
+        {
+            db.Projects.Add(project);
+            db.ShortNames.Add(new() { OrganizationId = organization, Kind = NamedKind.Project, TargetId = project.Id, Name = input.Name });
+        }
+        // A new revision ends the builds that are going on, so nothing may look like a change when it isn't.
+        else if (db.Entry(project).State == EntityState.Modified) project.Revision++;
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException error) when (error is DbUpdateConcurrencyException || known is null)
+        {
+            db.ChangeTracker.Clear();
+            if (error is not DbUpdateConcurrencyException && !await db.ShortNames.AnyAsync(row => row.OrganizationId == organization && row.Kind == NamedKind.Project && row.Name == input.Name, ct)) throw;
+            return Refusal.Conflict(AzureDeployments.Busy, $"Somebody else changed {input.Name} at the same moment. Try again.").AsResult();
+        }
+        return Results.Json(await DescribeAsync(http, db, project.Id, ct), statusCode: known is null ? StatusCodes.Status201Created : StatusCodes.Status200OK);
+    }
+
+    // Other spaces are no other settings.
+    private static string Settings(JsonElement? wanted, string current)
+    {
+        using var known = JsonDocument.Parse(current);
+        return wanted is { } sent && !JsonElement.DeepEquals(sent, known.RootElement) ? sent.GetRawText() : current;
+    }
+
+    private static async Task<string> RepositoryAsync(PortalDb db, IConfiguration configuration, Guid organization, Guid? registry, string name, CancellationToken ct) =>
+        await db.Resources.AnyAsync(row => row.OrganizationId == organization && row.Id == registry && row.CloudConnectionId != null, ct) ? ManagedRegistry.RepositoryPrefix(configuration) + name : name;
+
+    /// <summary>The portal keeps a list of base images to choose from. A program only sends the image.</summary>
+    private static async Task<(Guid? Id, Refusal? Refusal)> BaseImageAsync(PortalDb db, Guid organization, string image, CancellationToken ct)
+    {
+        var rows = db.Resources.AsNoTracking().Where(row => row.OrganizationId == organization && row.Kind == ResourceKind.BaseImage);
+        if (await rows.Where(row => row.Address == image).OrderBy(row => row.NameKey).Select(row => (Guid?)row.Id).FirstOrDefaultAsync(ct) is { } known) return (known, null);
+        if (!WorkspaceAddresses.IsBaseImage(image)) return (null, Refusal.Invalid("invalid-base-image", "Send a public image from ghcr.io, mcr.microsoft.com or docker.io, with a tag or a digest."));
+        // Its name is only for the list in the portal. The end says most, because that has the version.
+        var name = image[Math.Max(0, image.Length - 100)..];
+        var row = new WorkspaceResource { Id = Guid.NewGuid(), OrganizationId = organization, Kind = ResourceKind.BaseImage, Name = name, NameKey = name.ToUpperInvariant(), Address = image };
+        db.Resources.Add(row);
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException)
+        {
+            db.ChangeTracker.Clear();
+            return (null, Refusal.Conflict(AzureDeployments.Busy, "Somebody else saved a base image with this name. Try again."));
+        }
+        return (row.Id, null);
+    }
+
+    private static async Task<IResult> AutomateAsync(string project, AutomaticBuilds input, HttpContext http, PortalDb db, CancellationToken ct)
+    {
+        var (watch, refusal) = await AutomaticBuildEndpoints.StoreAsync(await ProjectAsync(http, db, http.Named(NamedKind.Project).Id, ct), new(true, input.Package, input.Versions, input.Prereleases, null), db, ct);
+        return watch is null ? refusal!.AsResult() : Results.Ok(Describe(watch));
+    }
+
+    private static async Task<IResult> StopAsync(string project, HttpContext http, PortalDb db, CancellationToken ct)
+    {
+        var (organization, id) = (http.Key().OrganizationId, http.Named(NamedKind.Project).Id);
+        await db.PackageWatches.Where(row => row.OrganizationId == organization && row.ProjectId == id && row.Enabled)
+            .ExecuteUpdateAsync(set => set.SetProperty(row => row.Enabled, false).SetProperty(row => row.Revision, row => row.Revision + 1), ct);
+        return Results.NoContent();
+    }
+
+    private static Task<ImageProject> ProjectAsync(HttpContext http, PortalDb db, Guid id, CancellationToken ct)
+    {
+        var organization = http.Key().OrganizationId;
+        return db.Projects.AsNoTracking().SingleAsync(row => row.OrganizationId == organization && row.Id == id, ct);
+    }
+
+    private static async Task<ProjectSettings> DescribeAsync(HttpContext http, PortalDb db, Guid id, CancellationToken ct)
+    {
+        var project = await ProjectAsync(http, db, id, ct);
+        var watch = await db.PackageWatches.AsNoTracking().SingleOrDefaultAsync(row => row.OrganizationId == project.OrganizationId && row.ProjectId == id && row.Enabled, ct);
+        using var settings = JsonDocument.Parse(project.ShellSettings);
+        return new((await http.NamesAsync(NamedKind.Project)).Single(row => row.Id == id).Name, project.Name, await NameAsync(NamedKind.Registry, project.RegistryId), project.Repository,
+            await NameAsync(NamedKind.Feed, project.FeedId), project.BaseImage.Length > 0 ? project.BaseImage : null, settings.RootElement.Clone(), watch is null ? null : Describe(watch));
+
+        async Task<string?> NameAsync(NamedKind kind, Guid? target) => (await http.NamesAsync(kind)).Find(row => row.Id == target)?.Name;
+    }
+
+    private static AutomaticBuilds Describe(ProjectPackageWatch watch) => new(watch.PackageId, watch.VersionRange, watch.IncludePrerelease);
+    private static IResult Unknown(string kind, string name) => new Refusal(StatusCodes.Status404NotFound, "unknown-" + kind, $"There is no {kind} {name} that this key can reach.").AsResult();
+}

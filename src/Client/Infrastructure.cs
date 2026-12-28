@@ -27,6 +27,39 @@ public sealed record CreateRegistry(string Name, string Connection, string? Titl
 /// <param name="Connection">The Azure connection that Packboat made it with. Empty for a registry that already existed.</param>
 public sealed record Registry(string Name, string Title, string Address, string? Connection);
 
+/// <summary>A registry that already exists, such as one that your company uses.</summary>
+/// <param name="Name">The short name, such as company. It never changes.</param>
+/// <param name="Address">Where it is, such as acmeimages.azurecr.io. It has to be a registry in Azure.</param>
+/// <param name="Username">The name of a token that may push and pull in the repositories of your projects.</param>
+/// <param name="Password">The password of that token. Packboat encrypts it, and nobody can read it again.</param>
+/// <param name="Title">The name as people read it. It only counts for a new one. Without it, that is the short name.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SaveRegistry(string Name, string Address, string Username, string Password, string? Title = null)
+{
+    /// <summary>Leaves out the password, so that it can't end up in a log.</summary>
+    public override string ToString() => $"{Name} ({Address})";
+}
+
+/// <summary>A NuGet feed that projects get packages from.</summary>
+/// <param name="Name">The short name, such as company. It never changes.</param>
+/// <param name="Address">The address of its index, such as https://api.nuget.org/v3/index.json.</param>
+/// <param name="Username">The name to sign in with. A public feed needs none.</param>
+/// <param name="Password">The password or token. Packboat encrypts it, and nobody can read it again.</param>
+/// <param name="Title">The name as people read it. It only counts for a new one. Without it, that is the short name.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SaveFeed(string Name, string Address, string? Username = null, string? Password = null, string? Title = null)
+{
+    /// <summary>Leaves out the password, so that it can't end up in a log.</summary>
+    public override string ToString() => $"{Name} ({Address})";
+}
+
+/// <summary>A NuGet feed that projects get packages from.</summary>
+/// <param name="Name">The short name, such as company. It never changes.</param>
+/// <param name="Title">The name as people read it.</param>
+/// <param name="Address">The address of its index.</param>
+/// <param name="HasLogin">Whether Packboat signs in there.</param>
+public sealed record Feed(string Name, string Title, string Address, bool HasLogin);
+
 /// <summary>Something that Packboat creates in Azure.</summary>
 /// <param name="Id">Follow it, approve it or discard it with this.</param>
 /// <param name="Kind">What it is.</param>

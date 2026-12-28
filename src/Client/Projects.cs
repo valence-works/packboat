@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Packboat.Client;
@@ -8,6 +9,35 @@ namespace Packboat.Client;
 /// <param name="Image">The newest published image, with its digest. Empty when nothing was published yet.</param>
 /// <param name="PublishedAt">When that was.</param>
 public sealed record Project(string Name, string Title, string? Image, DateTimeOffset? PublishedAt);
+
+/// <summary>A project to save. That makes it, or changes what you send. What you leave out stays as it is.</summary>
+/// <param name="Name">The short name, such as webshop-api. It never changes.</param>
+/// <param name="Registry">The short name of the registry where the images go. A new project needs one.</param>
+/// <param name="Title">The name as people read it. Without it, a new project gets its short name.</param>
+/// <param name="Repository">The path in the registry, such as acme/webshop-api. A new project gets one from its short name.</param>
+/// <param name="Feed">The short name of the feed that has its packages. An empty text takes the feed away.</param>
+/// <param name="BaseImage">The image that every build starts from, with a tag or a digest. A new project gets the CShells host.</param>
+/// <param name="Settings">The settings of the CShells host, as a JSON object.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SaveProject(string Name, string? Registry = null, string? Title = null, string? Repository = null, string? Feed = null, string? BaseImage = null, JsonElement? Settings = null);
+
+/// <summary>How a project makes its images.</summary>
+/// <param name="Name">The short name.</param>
+/// <param name="Title">The name as people read it.</param>
+/// <param name="Registry">The short name of the registry where the images go.</param>
+/// <param name="Repository">The path in the registry.</param>
+/// <param name="Feed">The short name of the feed that has its packages.</param>
+/// <param name="BaseImage">The image that every build starts from.</param>
+/// <param name="Settings">The settings of the CShells host.</param>
+/// <param name="AutomaticBuilds">What starts a build by itself. Empty when nothing does.</param>
+public sealed record ProjectSettings(string Name, string Title, string? Registry, string? Repository, string? Feed, string? BaseImage, JsonElement Settings, AutomaticBuilds? AutomaticBuilds);
+
+/// <summary>Builds an image when the feed of the project has a new version of a package. Publishing stays a separate step.</summary>
+/// <param name="Package">The package ID, such as Webshop.Api. It is the first package of the project.</param>
+/// <param name="Versions">Which versions count, as a NuGet version range such as [1.0,2.0).</param>
+/// <param name="Prereleases">Whether prereleases count too.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record AutomaticBuilds(string Package, string Versions, bool Prereleases = false);
 
 /// <summary>A NuGet package of a project.</summary>
 /// <param name="Id">The package ID, in lowercase.</param>

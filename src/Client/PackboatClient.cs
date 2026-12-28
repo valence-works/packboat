@@ -21,7 +21,7 @@ public sealed class PackboatClient
     {
         this.connection = connection;
         (Applications, Projects, Keys) = (new(connection), new(connection), new(connection));
-        (Environments, Registries, AzureConnections, Infrastructure) = (new(connection), new(connection), new(connection), new(connection));
+        (Environments, Registries, Feeds, AzureConnections, Infrastructure) = (new(connection), new(connection), new(connection), new(connection), new(connection));
     }
 
     /// <summary>Applications: what they are made of, and where they run.</summary>
@@ -35,6 +35,9 @@ public sealed class PackboatClient
 
     /// <summary>Registries, which hold images.</summary>
     public RegistryCalls Registries { get; }
+
+    /// <summary>NuGet feeds that projects get packages from.</summary>
+    public FeedCalls Feeds { get; }
 
     /// <summary>What Packboat creates in Azure, from the plan to the end.</summary>
     public InfrastructureCalls Infrastructure { get; }
