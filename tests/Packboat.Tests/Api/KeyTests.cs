@@ -54,7 +54,7 @@ public sealed class KeyTests(PortalHost portal) : ApiTests(portal)
             var route = "/" + endpoint.RoutePattern.RawText!.Trim('/');
             if (!route.StartsWith("/api/v1/") || route == "/api/v1/openapi.json") continue;
             var method = Assert.Single(endpoint.Metadata.GetRequiredMetadata<HttpMethodMetadata>().HttpMethods);
-            var address = System.Text.RegularExpressions.Regex.Replace(route.Replace("{version:int}", "1"), @"\{\w+\}", "nobody");
+            var address = System.Text.RegularExpressions.Regex.Replace(route.Replace("{version:int}", "1").Replace("{change:guid}", Guid.Empty.ToString()), @"\{\w+\}", "nobody");
             var needed = Access.RequiredBy(endpoint);
             Assert.True(needed is not null, $"{method} {route} doesn't say which permission it needs.");
             seen++;

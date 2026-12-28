@@ -34,15 +34,64 @@ curl https://packboat.example.com/api/v1/me --header "Authorization: Bearer pack
 | `/applications/webshop/versions/3` | One version as an [application file](application-file.md) | `applications:edit` |
 | `/environments` | The environments in Azure | `infrastructure:read` |
 | `/projects` | The projects, with the newest published image of each | `projects:read` |
+| `/applications/webshop/environments/demo` | What runs in Demo, how it runs, and the last change | `applications:read` |
+| `/applications/webshop/environments/demo/changes` | The last 100 deployments, rollbacks and removals | `applications:read` |
 
 **Applications, projects and environments have a short name**, such as `webshop`. Packboat makes it from the title, the first time that a program asks. It is unique in the organization, and stays the same when somebody changes the title. A second "Webshop" becomes `webshop-2`.
+
+## Save an application
+
+Send the complete [application file](application-file.md) to `/applications`, in YAML or in JSON. This takes `applications:edit`.
+
+```sh
+jq --null-input --rawfile file webshop.yaml '{ name: "webshop", file: $file }' |
+  curl https://packboat.example.com/api/v1/applications --header "Authorization: Bearer $KEY" --json @-
+```
+
+```json
+{ "name": "webshop", "title": "Webshop", "version": 3, "changed": true }
+```
+
+- **The first time makes the application, and later ones add a version.** When nothing changed, `changed` is `false` and there is no new version. So a pipeline can always send the file.
+- **`name` is the short name**, and says which application this is, also when somebody changes its title. Without it, Packboat looks for the application with the title in the file. A pipeline should always send it.
+- **The order in the file doesn't matter.** A tag that refers to another image now does make a new version.
+- **Send `basedOn` with the version that you edited**, and Packboat refuses with `newer-version` when somebody saved another one in the meantime. Without it, yours becomes the newest.
+
+What an environment fills in itself, such as values and copies, is at `/applications/webshop/environments/demo/settings`. Read it with `GET` and replace it with `PUT`. Both take `settings:edit`. It takes effect with the next deployment.
+
+## Deploy an application
+
+These four are under `/applications/webshop/environments/demo` and take `applications:deploy`. To follow what you started, a key also needs `applications:read`. Send them with `POST`. Every field is optional.
+
+| Address | What it does | Fields |
+| --- | --- | --- |
+| `/check` | Shows what a deployment would do, and changes nothing | The same as `/deploy` |
+| `/deploy` | Brings a version to the environment | `version`, `publicService`, `private`, `secrets`, `replace` |
+| `/rollback` | Goes back to the deployment before, with the version, values and secrets that it had | `from`, `replace` |
+| `/remove` | Takes the application away. Its versions, secrets and files stay. The e-mail for when it is down is off after that, and somebody turns it on again in the portal. | `replace` |
+
+```sh
+curl https://packboat.example.com/api/v1/applications/webshop/environments/demo/deploy \
+  --header "Authorization: Bearer $KEY" --json '{ "version": 3, "secrets": { "api": { "ApiKey": "..." } } }'
+```
+
+**A change takes minutes, so the answer comes before it is done.** It is `202` with the change, and `Location` has its address. Ask that address every few seconds until `status` is no longer `running`. If it is `failed`, `error` says why. After a failed deployment or rollback, the old version keeps serving. A failed removal can have taken away a part, and you can send it again.
+
+- **Without `version`, you deploy the newest.**
+- **A secret goes to the Key Vault of the environment and never comes out.** Send it the first time, or when it changes. `/check` shows which ones still need a value.
+- **The public address stays where it is.** The first time, Packboat gives it to the only HTTP service that no other service calls. If there are more, the application gets none until you send `publicService`.
+- **Send `from` with a rollback, and sending it twice is safe.** It is the `id` of the change that you want to undo, such as the deployment that your pipeline just did. Without it, a second rollback goes forward again.
+- **Every deployment counts for a rollback, also one of the same version.** Deploying version 2 twice and then rolling back leaves you on version 2.
+- **One change at a time.** Until it is done, others are refused with `busy`.
+- **Packboat doesn't overwrite what somebody changed in Azure.** The change then fails, and `changedOutside` names the services. Send `replace` to overwrite them.
+- **The history shows the name of the key** with `(key)` after it.
 
 ## Limit a key
 
 A pipeline that deploys to Demo has no business in Production:
 
 ```sh
-sudo packboat key create --name pipeline --permission applications:deploy --environment demo --project webshop-api
+sudo packboat key create --name pipeline --permission applications:deploy --permission applications:read --environment demo --project webshop-api
 ```
 
 - **Everything else doesn't exist for this key.** Lists leave it out, and asking for it by name gives `404`.
@@ -68,3 +117,5 @@ The answer has the form of [problem details](https://www.rfc-editor.org/rfc/rfc9
 ```json
 { "title": "Forbidden", "status": 403, "detail": "The key doesn't have access:manage.", "code": "missing-permission" }
 ```
+
+**Try again later** after `429` and `503`, and after `409` with `busy`. Those say that a registry, Azure or another change is in the way, not that your request is wrong. Packboat refuses a field that it doesn't know, so a typing mistake never deploys something else.

@@ -20,18 +20,24 @@ public sealed class PortalHost : WebApplicationFactory<PortalFeature>
     internal const string Issuer = "https://identity.test";
     private readonly string _folder = Directory.CreateTempSubdirectory("packboat-portal-").FullName;
 
+    /// <summary>Where the portal looks up images.</summary>
+    internal SimulatedDockerHub Images { get; } = new();
+    internal SimulatedKeyVault Vault { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
         builder.UseSetting("ConnectionStrings:Portal", $"Data Source={Path.Combine(_folder, "portal.db")}");
         builder.UseSetting("Portal:Artifacts", Path.Combine(_folder, "artifacts"));
+        builder.UseSetting("Oci:PublicDockerHub", "true");
         builder.UseSetting("Identity:Authority", Issuer);
         builder.UseSetting("Identity:ClientSecret", "unused");
         builder.UseSetting("Identity:OperatorSubjects:0", "operator");
         builder.ConfigureLogging(logging => logging.ClearProviders());
-        builder.ConfigureTestServices(services => services
+        builder.ConfigureTestServices(services => services.AddSingleton<IAzureApplicationAccess>(Vault)
             .AddAuthentication(options => options.DefaultScheme = options.DefaultAuthenticateScheme = options.DefaultChallengeScheme = HeaderSignIn.Scheme)
-            .AddScheme<AuthenticationSchemeOptions, HeaderSignIn>(HeaderSignIn.Scheme, null));
+            .AddScheme<AuthenticationSchemeOptions, HeaderSignIn>(HeaderSignIn.Scheme, null).Services
+            .AddHttpClient(OciRegistry.PublicClient).ConfigurePrimaryHttpMessageHandler(() => Images));
     }
 
     internal async Task SaveAsync(params object[] rows)

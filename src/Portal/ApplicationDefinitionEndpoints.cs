@@ -156,40 +156,52 @@ internal static partial class OciRuntimeEndpoints
         IConfiguration config, CancellationToken ct)
     {
         if (input.Definition is not { } definition) return Results.BadRequest();
-        if ((definition.Validate() ?? KnownImages.Problem(definition)) is { } error) return Results.BadRequest(new { error });
-        if (!ValidLayout(input.Layout)) return Results.BadRequest(new { error = "Place each service inside the canvas." });
+        if (input.Parent is { } parent && !await db.ApplicationVersions.AnyAsync(x => x.OrganizationId == org && x.DefinitionId == parent.Id, ct)) return Results.NotFound();
+        var (saved, refusal) = await StoreVersionAsync(org, definition, input.Parent, input.Layout, null, runner, db, config, ct);
+        return refusal?.AsError() ?? Results.Ok(saved);
+    }
+
+    public const string NewerVersion = "newer-version";
+
+    /// <summary>Checks and saves a version, for the canvas and for the API.</summary>
+    /// <param name="parent">The version that was edited. It has to be the newest one. Null makes a new application.</param>
+    /// <param name="name">The short name that a new application gets, if it is known already.</param>
+    internal static async Task<(SavedDefinition? Saved, Refusal? Refusal)> StoreVersionAsync(Guid org, ApplicationDefinition definition, DefinitionReference? parent,
+        Dictionary<string, CanvasPosition>? newLayout, string? name, LocalBerthClient runner, PortalDb db, IConfiguration config, CancellationToken ct)
+    {
+        static (SavedDefinition?, Refusal?) Invalid(string message) => (null, Refusal.Invalid("invalid-application", message));
+        if ((definition.Validate() ?? KnownImages.Problem(definition)) is { } error) return Invalid(error);
+        if (!ValidLayout(newLayout)) return Invalid("Place each service inside the canvas.");
         var catalog = ComposerCatalog.Read(config, org);
         foreach (var service in definition.Services)
-            if (catalog.CheckSettings(service.Image, service.Settings) is { } problem)
-                return Results.BadRequest(new { error = $"{service.Name} · {problem}" });
+            if (catalog.CheckSettings(service.Image, service.Settings) is { } problem) return Invalid($"{service.Name} · {problem}");
         var document = PortalJson.Encode(definition);
-        if (document.Length > 256000) return Results.BadRequest(new { error = "This application exceeds the definition size limit." });
+        if (document.Length > 256000) return Invalid("This application exceeds the definition size limit.");
         var sources = await GrantedSourcesAsync(org, runner.Enabled, db, config, ct);
         if (definition.Services.Any(s => !sources.Any(r => r.Registry == s.Image.Registry && r.Contains(s.Image.Repository))))
-            return Results.Conflict(new { error = "Choose an authorized registry for each image." });
+            return (null, Refusal.Conflict("unknown-registry", "Choose an authorized registry for each image."));
 
-        var id = input.Parent?.Id ?? Guid.NewGuid();
+        var id = parent?.Id ?? Guid.NewGuid();
         var versions = db.ApplicationVersions.Where(x => x.OrganizationId == org && x.DefinitionId == id);
-        static IResult Changed() => Results.Conflict(new { error = "A newer version was saved. Your edits are still here. Open the latest version before saving again." });
-        if (input.Parent is { } parent)
-        {
-            var latest = await versions.MaxAsync(x => (int?)x.Version, ct);
-            if (latest is null) return Results.NotFound();
-            if (parent.Version != latest) return Changed();
-        }
-        var version = (input.Parent?.Version ?? 0) + 1;
+        static (SavedDefinition?, Refusal?) Changed() =>
+            (null, Refusal.Conflict(NewerVersion, "A newer version was saved. Your edits are still here. Open the latest version before saving again."));
+        if (parent is not null && parent.Version != await versions.MaxAsync(x => (int?)x.Version, ct)) return Changed();
+        var version = (parent?.Version ?? 0) + 1;
         // A caller that knows nothing about the canvas keeps the positions of the version it edited.
-        var layout = input.Layout ?? (input.Parent is null ? null : (await LoadDefinition(org, id, version - 1, db, ct))?.Layout);
+        var layout = newLayout ?? (parent is null ? null : (await LoadDefinition(org, id, version - 1, db, ct))?.Layout);
         var positions = EncodeLayout(definition, layout);
         db.ApplicationVersions.Add(new() { OrganizationId = org, DefinitionId = id, Version = version,
             Name = definition.Name, Document = document, Layout = positions, CreatedUtc = DateTime.UtcNow });
+        // Together, so two scripts that create the same application at the same moment don't make two.
+        if (name is not null) db.ShortNames.Add(new() { OrganizationId = org, Kind = NamedKind.Application, TargetId = id, Name = name });
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException)
         {
-            if (await versions.AnyAsync(v => v.Version == version, ct)) return Changed();
+            db.ChangeTracker.Clear();
+            if (await versions.AnyAsync(v => v.Version == version, ct) ||
+                name is not null && await db.ShortNames.AnyAsync(row => row.OrganizationId == org && row.Kind == NamedKind.Application && row.Name == name, ct)) return Changed();
             throw;
         }
-        return Results.Ok(new SavedDefinition(new(id, version), definition,
-            positions is null ? null : PortalJson.Decode<Dictionary<string, CanvasPosition>>(positions)));
+        return (new(new(id, version), definition, positions is null ? null : PortalJson.Decode<Dictionary<string, CanvasPosition>>(positions)), null);
     }
 }

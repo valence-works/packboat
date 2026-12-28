@@ -26,12 +26,13 @@ public sealed record ApplicationContent(int Version, string Title, DateTimeOffse
 /// <summary>One application in one environment.</summary>
 /// <param name="Environment">The short name of the environment.</param>
 /// <param name="Version">The version that should run now. Empty when nothing runs, such as after a first deployment that failed.</param>
-/// <param name="PreviousVersion">The version that a rollback goes back to, if there is one.</param>
+/// <param name="BroughtBy">The change that brought what should run now. A rollback can name it, so that it never undoes something else.</param>
+/// <param name="PreviousVersion">The version that a rollback goes back to, if there is one. It is the same version when that was deployed twice, such as with another secret.</param>
 /// <param name="Address">The public address, if it has one.</param>
 /// <param name="Health">How it runs. Empty when nothing should run, or while a change is going on.</param>
 /// <param name="LastChange">The last deployment, rollback or removal.</param>
 /// <param name="Services">The services that should run now.</param>
-public sealed record Deployment(string Environment, int? Version, int? PreviousVersion, string? Address, Health? Health, DeploymentChange LastChange, DeployedService[] Services);
+public sealed record Deployment(string Environment, int? Version, Guid? BroughtBy, int? PreviousVersion, string? Address, Health? Health, DeploymentChange LastChange, DeployedService[] Services);
 
 /// <summary>A service of a deployed application.</summary>
 /// <param name="Name">The name in the application file.</param>
@@ -42,6 +43,7 @@ public sealed record Deployment(string Environment, int? Version, int? PreviousV
 public sealed record DeployedService(string Name, string Image, int Copies, Health? Health, string? Problem);
 
 /// <summary>A change of what runs in an environment.</summary>
+/// <param name="Id">Follow the change with this.</param>
 /// <param name="Kind">What was asked for.</param>
 /// <param name="Version">The version it brings. Empty for a removal.</param>
 /// <param name="Status">How far it is.</param>
@@ -49,9 +51,16 @@ public sealed record DeployedService(string Name, string Image, int Copies, Heal
 /// <param name="RequestedAt">When it was asked for.</param>
 /// <param name="CompletedAt">When it ended, also when it failed.</param>
 /// <param name="Error">Why it failed.</param>
-/// <param name="ChangedOutside">Services that somebody changed in Azure, outside Packboat. The change then stopped before it did anything.</param>
-public sealed record DeploymentChange(ChangeKind Kind, int? Version, ChangeStatus Status, string RequestedBy, DateTimeOffset RequestedAt, DateTimeOffset? CompletedAt,
-    string? Error, string[] ChangedOutside);
+/// <param name="ChangedOutside">Services that somebody changed in Azure, outside Packboat. The change then stopped before it did anything. Ask again with Replace to overwrite them.</param>
+/// <param name="Services">How far each service is. Empty until the change starts.</param>
+public sealed record DeploymentChange(Guid Id, ChangeKind Kind, int? Version, ChangeStatus Status, string RequestedBy, DateTimeOffset RequestedAt, DateTimeOffset? CompletedAt,
+    string? Error, string[] ChangedOutside, ServiceProgress[] Services);
+
+/// <summary>How far a change is with one service.</summary>
+/// <param name="Name">The name in the application file.</param>
+/// <param name="State">What happens with it.</param>
+/// <param name="Detail">What Azure says about it, if it says something.</param>
+public sealed record ServiceProgress(string Name, ServiceState State, string? Detail);
 
 /// <summary>What a change does.</summary>
 [JsonConverter(typeof(JsonText<ChangeKind>))]
@@ -81,6 +90,26 @@ public enum ChangeStatus
     Failed
 }
 
+/// <summary>What a change does with a service.</summary>
+[JsonConverter(typeof(JsonText<ServiceState>))]
+public enum ServiceState
+{
+    /// <summary>Something that this version of the client doesn't know yet.</summary>
+    Unknown,
+    /// <summary>Its turn comes later.</summary>
+    Waiting,
+    /// <summary>The new version starts.</summary>
+    Starting,
+    /// <summary>The new version works, but the old one still gets the visitors.</summary>
+    Healthy,
+    /// <summary>The new version gets the visitors.</summary>
+    Serving,
+    /// <summary>It was taken away.</summary>
+    Stopped,
+    /// <summary>It didn't start.</summary>
+    Failed
+}
+
 /// <summary>How something runs.</summary>
 [JsonConverter(typeof(JsonText<Health>))]
 public enum Health
@@ -96,3 +125,81 @@ public enum Health
     /// <summary>It was just changed, and the first check isn't done.</summary>
     Checking
 }
+
+/// <summary>An application to save. That makes it, or adds a version. When nothing changed, nothing is saved.</summary>
+/// <param name="File">The application file, in YAML or in JSON.</param>
+/// <param name="Name">The short name. Without one, Packboat looks for the application with the same title. If there is none, a new one gets its short name from the title, such as my-shop for My Shop.</param>
+/// <param name="BasedOn">The version that you edited. Packboat then refuses when somebody saved a newer one. 0 means that the application must not exist yet.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SaveApplication(string File, string? Name = null, int? BasedOn = null);
+
+/// <summary>What saving did.</summary>
+/// <param name="Name">The short name.</param>
+/// <param name="Title">The name as people read it.</param>
+/// <param name="Version">The newest version, which is what you sent.</param>
+/// <param name="Changed">False when the newest version already was the same.</param>
+public sealed record SavedApplication(string Name, string Title, int Version, bool Changed);
+
+/// <summary>What an environment fills in for an application: values, copies and sizes.</summary>
+/// <param name="Version">Counted from 1. It is 0 when nothing was filled in yet.</param>
+/// <param name="File">The file of the environment, in YAML. It never has secrets.</param>
+public sealed record EnvironmentSettings(int Version, string File);
+
+/// <summary>What an environment should fill in from now on. It takes effect with the next deployment.</summary>
+/// <param name="File">The complete file of the environment, in YAML or in JSON. What it leaves out uses the default.</param>
+/// <param name="BasedOn">The version that you edited. Packboat then refuses when somebody saved a newer one.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SaveEnvironmentSettings(string File, int? BasedOn = null);
+
+/// <summary>What saving settings did.</summary>
+/// <param name="Version">The newest version, which is what you sent.</param>
+/// <param name="Changed">False when the newest version already was the same.</param>
+public sealed record SavedSettings(int Version, bool Changed);
+
+/// <summary>A version to bring to an environment. Checking it takes the same.</summary>
+/// <param name="Version">The saved version. Without one, it is the newest.</param>
+/// <param name="PublicService">The service that gets the public address. Without one, the address stays where it is. For a first deployment, Packboat then takes the only HTTP service that no other service calls.</param>
+/// <param name="Private">Gives no service a public address.</param>
+/// <param name="Secrets">Values by service and then by name. They go to the Key Vault of the environment, and nothing shows them again. A secret that already has a value there can be left out.</param>
+/// <param name="Replace">Overwrites what somebody changed in Azure, outside Packboat.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record DeployApplication(int? Version = null, string? PublicService = null, bool Private = false,
+    Dictionary<string, Dictionary<string, string>>? Secrets = null, bool Replace = false);
+
+/// <summary>Goes back to the deployment before, with the version, values and secrets that it had.</summary>
+/// <param name="From">The change that you want to undo, such as the Id that a deployment gave. Packboat then refuses when something else runs, so sending it twice is safe. Without it, a second rollback goes forward again.</param>
+/// <param name="Replace">Overwrites what somebody changed in Azure, outside Packboat.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record RollBackApplication(Guid? From = null, bool Replace = false);
+
+/// <summary>Takes an application away from an environment. Its saved versions stay, and so do its database and its kept folders.</summary>
+/// <param name="Replace">Goes on when somebody changed the application in Azure, outside Packboat.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record RemoveApplication(bool Replace = false);
+
+/// <summary>What a deployment would do.</summary>
+/// <param name="Version">The version that it brings.</param>
+/// <param name="CurrentVersion">The version that runs now, if one does.</param>
+/// <param name="PublicService">The service with the public address, if there is one.</param>
+/// <param name="PublicServices">The services that could have the public address.</param>
+/// <param name="Address">The public address, if there is one.</param>
+/// <param name="Services">The services that run afterwards.</param>
+/// <param name="Stops">The services that run now and won't afterwards.</param>
+/// <param name="Secrets">The secrets that this version needs.</param>
+/// <param name="ChangedOutside">Services that somebody changed in Azure, as far as the last change noticed. Deploying needs Replace to overwrite them.</param>
+public sealed record PlannedDeployment(int Version, int? CurrentVersion, string? PublicService, string[] PublicServices, string? Address, PlannedService[] Services,
+    string[] Stops, NeededSecret[] Secrets, string[] ChangedOutside);
+
+/// <summary>A service that a deployment would bring.</summary>
+/// <param name="Name">The name in the application file.</param>
+/// <param name="Image">The exact image, with its digest.</param>
+/// <param name="Copies">How many copies would run.</param>
+/// <param name="New">Whether it doesn't run yet.</param>
+/// <param name="Changes">What would be different, in words, such as image or settings. Empty for a new service.</param>
+public sealed record PlannedService(string Name, string Image, int Copies, bool New, string[] Changes);
+
+/// <summary>A secret that a version needs.</summary>
+/// <param name="Service">The service that gets it.</param>
+/// <param name="Name">The name of the setting.</param>
+/// <param name="Saved">Whether the environment already has a value. If not, send one with the deployment.</param>
+public sealed record NeededSecret(string Service, string Name, bool Saved);

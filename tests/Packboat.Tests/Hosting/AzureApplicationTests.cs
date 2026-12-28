@@ -722,7 +722,7 @@ public sealed class AzureApplicationRolloutTests
         await RunAsync(AzureApplicationAction.Deploy, later, backedUp);
 
         var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, next, backedUp));
-        Assert.Contains("Review again to replace", error.Message, StringComparison.Ordinal);
+        Assert.Contains("let Packboat replace those changes", error.Message, StringComparison.Ordinal);
         AssertServes(later);
         await RunAsync(AzureApplicationAction.Deploy, next, backedUp, replace: true);
         AssertServes(next);

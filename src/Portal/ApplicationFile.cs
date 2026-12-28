@@ -7,7 +7,13 @@ using YamlDotNet.RepresentationModel;
 namespace Nuplane.Portal;
 
 /// <summary>Something in the file is wrong. The message says what to change and starts with the line, if there is one.</summary>
-internal sealed class ApplicationFileException(string message, long? line = null) : Exception(line is null ? message : $"Line {line}: {message}");
+internal sealed class ApplicationFileException(string message, long? line = null) : Exception(line is null ? message : $"Line {line}: {message}")
+{
+    /// <summary>What the API answers. The file itself can be fine while a registry isn't.</summary>
+    public Refusal Refusal => new(Status, Code, Message);
+    public int Status { get; init; } = StatusCodes.Status400BadRequest;
+    public string Code { get; init; } = "invalid-file";
+}
 
 /// <param name="Definition">An image without a digest has an empty one. Packboat still has to look it up.</param>
 /// <param name="ImageLines">Where the image of each service is, for an error that only shows up later.</param>
@@ -137,12 +143,14 @@ internal static class ApplicationFile
         service.Name == value.Service && service.Settings.Any(setting => setting.Secret && setting.Name == value.Name));
 
     /// <param name="previous">What this environment has now. It may keep names that the newest version dropped.</param>
-    public static ApplicationSettings ReadSettings(string? text, ApplicationDefinition definition, string environment, ApplicationSettings previous)
+    /// <param name="names">The short names of the application and the environment, which a program may write instead of the titles.</param>
+    public static ApplicationSettings ReadSettings(string? text, ApplicationDefinition definition, string environment, ApplicationSettings previous,
+        (string Application, string Environment)? names = null)
     {
         var file = Open(text, "app", "environment", "services");
         // Values of Staging in Production would be an expensive mistake, so the file has to say where it belongs.
-        Expect(file.Required("app"), definition.Name);
-        Expect(file.Required("environment"), environment);
+        Expect(file.Required("app"), definition.Name, names?.Application);
+        Expect(file.Required("environment"), environment, names?.Environment);
         var services = file.Optional("services")?.Map().All().ToArray() ?? [];
         var values = new List<SettingValue>();
         var scales = new List<ServiceScale>();
@@ -238,9 +246,9 @@ internal static class ApplicationFile
         return new(Read(cpu, cpu.Value()), Read(memory, memory.Value() is var text && text.EndsWith(Gigabytes, StringComparison.Ordinal) ? text[..^2] : ""));
     }
 
-    private static void Expect(Field field, string expected)
+    private static void Expect(Field field, string expected, string? shortName)
     {
-        if (field.Value() != expected) throw new ApplicationFileException($"This file is for {field.Value()}, not for {expected}.", field.Line);
+        if (field.Value() is var value && value != expected && value != shortName) throw new ApplicationFileException($"This file is for {value}, not for {expected}.", field.Line);
     }
 
     private static int? PortOf(ApplicationDefinition definition, string service) => definition.Services.FirstOrDefault(other => other.Name == service)?.Port;
@@ -272,9 +280,13 @@ internal static class ApplicationFile
         return text[..(text.EndsWith("\n...\n", StringComparison.Ordinal) ? ^4 : ^0)].Replace(": \n", ":\n", StringComparison.Ordinal);
     }
 
+    private static readonly YamlScalarNode Nothing = new("") { Style = ScalarStyle.Plain };
+
     private static Section Open(string? text, params string[] names)
     {
         if (string.IsNullOrWhiteSpace(text)) throw new ApplicationFileException("The file is empty.");
+        // Some tools on Windows start a file with this mark, and it says nothing.
+        text = text.TrimStart('\uFEFF');
         if (text.Length > MaxLength) throw new ApplicationFileException("The file is too large.");
         var line = 1L;
         try
@@ -282,7 +294,13 @@ internal static class ApplicationFile
             CheckShape(text, ref line);
             var stream = new YamlStream();
             stream.Load(new StringReader(text));
-            var file = new Field(stream.Documents[0].RootNode, 1).Map(["packboat", .. names]);
+            var root = stream.Documents[0].RootNode;
+            // JSON is YAML too, and there null is the only way to write nothing.
+            if (root is YamlMappingNode { Style: MappingStyle.Flow })
+                foreach (var map in root.AllNodes.OfType<YamlMappingNode>().ToArray())
+                    foreach (var name in map.Children.Where(child => child.Value is YamlScalarNode { Style: ScalarStyle.Plain, Value: "null" }).Select(child => child.Key).ToArray())
+                        map.Children[name] = Nothing;
+            var file = new Field(root, 1).Map(["packboat", .. names]);
             if (file.Required("packboat") is var version && version.Value() != Format) throw new ApplicationFileException($"This Packboat reads “packboat: {Format}”.", version.Line);
             return file;
         }
@@ -347,7 +365,7 @@ internal static class ApplicationFile
     {
         public IEnumerable<Row> All() => node.Children.Select(child => child.Key is YamlScalarNode { Value.Length: > 0 } key
             ? new Row(key.Value, new(child.Value, key.Start.Line), key.Start.Line) : throw new ApplicationFileException("Write a simple name here.", child.Key.Start.Line));
-        public Field? Optional(string name) => All().Where(row => row.Key == name).Select(row => (Field?)row.Value).FirstOrDefault();
+        public Field? Optional(string name) => All().Where(row => row.Key == name && !ReferenceEquals(row.Value.Node, Nothing)).Select(row => (Field?)row.Value).FirstOrDefault();
         public Field Required(string name) => Optional(name) ?? throw new ApplicationFileException($"Add “{name}” here.", line);
     }
 }

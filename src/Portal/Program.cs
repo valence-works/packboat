@@ -37,6 +37,7 @@ builder.Services.AddCShellsAspNetCore(shells => shells
 builder.Services.AddMinimalEndpoints();
 builder.Services.AddHttpClient<ConfiguredFeed>().ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<OciRegistry>();
+builder.Services.AddScoped<AzureDeployments>();
 builder.Services.AddScoped<IApplicationTarget, LocalDockerTarget>();
 builder.Services.AddScoped<IApplicationTarget, KubernetesTarget>();
 builder.Services.AddHttpClient<IHostedBerthObserver, AzureHostedBerthObserver>(client => client.Timeout = TimeSpan.FromSeconds(10))

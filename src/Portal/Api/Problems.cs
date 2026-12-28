@@ -1,14 +1,7 @@
 using Microsoft.AspNetCore.Diagnostics;
-using Microsoft.AspNetCore.WebUtilities;
 using Packboat.Client;
 
 namespace Nuplane.Portal.Api;
-
-/// <summary>Why something wasn't done. Programs look at the code, people read the message.</summary>
-internal sealed record Refusal(int Status, string Code, string Message)
-{
-    public IResult AsResult() => Results.Json(new Problem(ReasonPhrases.GetReasonPhrase(Status), Status, Message, Code), contentType: Problems.ContentType, statusCode: Status);
-}
 
 internal static class Problems
 {
@@ -17,6 +10,11 @@ internal static class Problems
     /// <summary>Tells the description of the API how an address can refuse.</summary>
     public static T Refuses<T>(this T addresses, params int[] statuses) where T : IEndpointConventionBuilder => addresses.WithMetadata(
         [.. statuses.Select(status => new ProducesResponseTypeMetadata(status, typeof(Problem), [ContentType]))]);
+
+    /// <summary>For addresses that ask a registry or Azure something.</summary>
+    public static T ExplainsTrouble<T>(this T addresses) where T : IEndpointConventionBuilder =>
+        addresses.AddEndpointFilter((context, next) => OciRuntimeEndpoints.ExplainTroubleAsync(context, next, refusal => refusal.AsResult(), onlyOutside: true))
+            .Refuses(StatusCodes.Status429TooManyRequests, StatusCodes.Status503ServiceUnavailable);
 
     /// <summary>Gives every answer without content the form of the others, such as for an address that doesn't exist or a body that can't be read.</summary>
     public static void UseProblems(this IApplicationBuilder api)
@@ -28,7 +26,7 @@ internal static class Problems
 
     private static Refusal Describe(int status) => status switch
     {
-        StatusCodes.Status400BadRequest => new(status, "invalid-request", "The request isn't valid. Check that the body is JSON and that no required field is missing."),
+        StatusCodes.Status400BadRequest => new(status, "invalid-request", "The request isn't valid. Check that the body is JSON, that no required field is missing, and that every field name is spelled right."),
         StatusCodes.Status404NotFound => new(status, "unknown-address", "The API has no such address."),
         StatusCodes.Status405MethodNotAllowed => new(status, "wrong-method", "This address doesn't support that HTTP method."),
         StatusCodes.Status413PayloadTooLarge => new(status, "too-large", "The request is too large."),

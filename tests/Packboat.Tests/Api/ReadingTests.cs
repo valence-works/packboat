@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Nuplane.Portal.Api;
 using Nuplane.Portal.Persistence;
@@ -15,7 +14,6 @@ namespace Packboat.Tests.Api;
 
 public sealed class ReadingTests(PortalHost portal) : ApiTests(portal)
 {
-    private static readonly DateTime Noon = new(2026, 12, 26, 12, 0, 0, DateTimeKind.Utc);
     private static readonly string[] Reader = [Permission.ApplicationsRead, Permission.InfrastructureRead, Permission.ProjectsRead];
 
     [Fact]
@@ -243,27 +241,6 @@ public sealed class ReadingTests(PortalHost portal) : ApiTests(portal)
         var project = new ImageProject { OrganizationId = Acme.Id, Id = Guid.NewGuid(), Name = name, BaseImage = "", ShellSettings = "{}" };
         await Portal.SaveAsync(project);
         return project.Id;
-    }
-
-    private async Task<Guid> EnvironmentAsync(string name, bool connected = true, Organization? organization = null)
-    {
-        var (id, owner) = (Guid.NewGuid(), (organization ?? Acme).Id);
-        await Portal.SaveAsync(new ServiceEnvironment { OrganizationId = owner, Id = id, Name = name, NameKey = name.ToUpperInvariant(), ExecutionTargetId = AzureEnvironment.TargetId(id) });
-        if (!connected) return id;
-        var configuration = Portal.Services.GetRequiredService<IConfiguration>();
-        foreach (var (key, value) in new[]
-        {
-            ("OrganizationId", owner.ToString()), ("Name", "Test"), ("Provider", "azure"), ("Azure:SubscriptionId", Guid.NewGuid().ToString()), ("Azure:TenantId", Guid.NewGuid().ToString()),
-            ("Azure:PublisherPrincipalId", Guid.NewGuid().ToString()), ("Azure:Location", "westeurope"), ("Azure:ResourceGroup", "test")
-        }) configuration[$"Cloud:Connections:{id}:{key}"] = value;
-        var connection = Portal.Services.GetRequiredService<CloudConnections>().Find(owner, id)!;
-        await Portal.SaveAsync(new CloudOperation
-        {
-            Id = Guid.NewGuid(), OrganizationId = owner, ConnectionId = id, ScopeHash = connection.ScopeHash, Kind = CloudOperationKind.Environment, Status = CloudOperationStatus.Succeeded,
-            Target = $"{owner:N}/{AzureEnvironment.TargetId(id)}", Input = PortalJson.Encode(new EnvironmentProvisionInput(name, id)), Actor = "admin", RequestedUtc = Noon,
-            Result = PortalJson.Encode(new AzureEnvironment("/environments/" + name, "calm-sea.example", "/network", "/logs", "https://vault.example", "/identity", Guid.NewGuid()))
-        });
-        return id;
     }
 
     private async Task<CloudOperation> DeployAsync(Guid application, Guid environment, int version, CloudOperationStatus status, int? from = null)

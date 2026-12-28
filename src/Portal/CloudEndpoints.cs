@@ -104,26 +104,35 @@ internal static partial class CloudEndpoints
     }
 
     private static async Task<IResult> QueueAsync<T>(PortalDb db, CloudConnection connection, CloudOperationKind kind,
-        CloudOperationStatus status, string target, T input, HttpContext http, TimeProvider clock, CancellationToken ct, Guid? id = null)
+        CloudOperationStatus status, string target, T input, HttpContext http, TimeProvider clock, CancellationToken ct, Guid? id = null) =>
+        Queued(await QueueOperationAsync(db, connection, kind, status, target, input, Actor(http), clock, ct, id));
+
+    private static IResult Queued((Guid? Operation, Refusal? Refusal) queued) => queued.Refusal?.AsError() ?? Results.Accepted(value: new { Id = queued.Operation });
+
+    private static string Actor(HttpContext http) => OrganizationAccess.DisplayName(http.User) ?? "Organization owner";
+
+    /// <param name="id">Lets a sender ask for the same thing twice and get the same operation.</param>
+    internal static async Task<(Guid? Operation, Refusal? Refusal)> QueueOperationAsync<T>(PortalDb db, CloudConnection connection, CloudOperationKind kind,
+        CloudOperationStatus status, string target, T input, string actor, TimeProvider clock, CancellationToken ct, Guid? id = null)
     {
         var operation = new CloudOperation
         {
             Id = id ?? Guid.NewGuid(), OrganizationId = connection.OrganizationId, ConnectionId = connection.Id, ScopeHash = connection.ScopeHash,
             Kind = kind, Status = status, Target = target, ActiveTarget = target.ToLowerInvariant(), Input = PortalJson.Encode(input),
-            Actor = OrganizationAccess.DisplayName(http.User) ?? "Organization owner", RequestedUtc = clock.GetUtcNow().UtcDateTime
+            Actor = actor, RequestedUtc = clock.GetUtcNow().UtcDateTime
         };
         db.CloudOperations.Add(operation);
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException error) when (error.InnerException is
             SqlException { Number: 2601 or 2627 } or SqliteException { SqliteExtendedErrorCode: 2067 or 1555 })
         {
-            if (id.HasValue && await MatchesStoredAsync(db, operation, ct)) return Results.Accepted(value: new { operation.Id });
-            return Conflict("A request for this resource is already active.");
+            if (id.HasValue && await MatchesStoredAsync(db, operation, ct)) return (operation.Id, null);
+            return (null, Refusal.Conflict(AzureDeployments.Busy, "A request for this resource is already active."));
         }
-        return Results.Accepted(value: new { operation.Id });
+        return (operation.Id, null);
     }
 
-    private static IQueryable<CloudOperation> Operations(PortalDb db, Guid org, CloudOperationKind kind) =>
+    internal static IQueryable<CloudOperation> Operations(PortalDb db, Guid org, CloudOperationKind kind) =>
         db.CloudOperations.AsNoTracking().Where(row => row.OrganizationId == org && row.Kind == kind).OrderByDescending(row => row.RequestedUtc);
 
     private static IResult Conflict(string message) => Results.Conflict(new { error = message });

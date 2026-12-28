@@ -102,7 +102,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
         }
         if (changed.Count == 0) return;
         await report(Progress with { Changed = [.. changed] });
-        throw new CloudOperationException($"Somebody changed {string.Join(", ", changed)} in Azure outside Packboat. Nothing was changed. Review again to replace those changes.");
+        throw new CloudOperationException($"Somebody changed {string.Join(", ", changed)} in Azure outside Packboat. Nothing was changed. To go on, let Packboat replace those changes.");
     }
 
     /// <summary>Every edit of an image, a variable or a size creates a revision that Azure names itself. Once it stopped, it no longer matters.</summary>
