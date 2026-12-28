@@ -1,21 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import { Difference } from '../runtime/CodeFile'
 import type { TemplatePage } from './Templates'
-import { code, questionKey, text, type Template } from './templates'
+import { code, text, type Template } from './templates'
 
 // The API explains these to programs. Here somebody changes the name on the page or in the file.
 const explained: Record<string, string> = {
   'name-taken': 'Another template of your organization has almost the same name, so Packboat can’t tell them apart. Choose another name.',
   'name-needed': 'Your organization has more than one template with this name. Open the one that you mean in the list and edit it there, or choose another name.'
 }
-type Save = {
-  file: string
-  /** The template that was opened. Without it, this is a new one. */
-  name?: string; basedOn?: number
-  /** The title in the file and what the file asks for, if the page knows. */
-  title?: string; asks?: string[]
-}
-type Conflict = Save & { question: string; theirs?: string }
+
+/** Without the name of the template that was opened, this is a new one. */
+type Save = { file: string; name?: string; basedOn?: number }
+type Conflict = Save & { opened: boolean; question: string; theirs?: string }
+
+/** The title in a file that the API could read. */
+const titleIn = (file: string) => /^name:[ \t]*(.*?)[ \t]*(?: #.*)?$/m.exec(file.replace(/\r\n?/g, '\n'))?.[1].replace(/^(['"])(.*)\1$/, '$2') ?? ''
 
 /** The one of the organization that a file with this title is about, as the API sees it. */
 export const withTitle = (templates: Template[], title: string) =>
@@ -29,17 +28,14 @@ export function useSaving({ calls, navigate, at }: TemplatePage) {
   const button = useRef<HTMLButtonElement>(null)
   const clear = () => { setError(''); setConflict(undefined) }
 
-  /** What replacing would undo. */
-  async function compare(save: Save): Promise<Conflict> {
-    if (!save.name) {
-      const row = save.title && withTitle(await calls.list(), save.title)
-      const lost = row ? (await calls.read(row.name)).questions.map(questionKey).filter(key => !save.asks?.includes(key)) : []
-      return { ...save, question: 'Your organization already has a template with this name. ' + (lost.length ? `It asks for ${lost.join(', ')}, and yours doesn’t. ` : '') + 'Replace it?' }
-    }
-    const theirs = await calls.read(save.name).catch(reason => { if (code(reason) !== 'unknown-template') throw reason })
-    return theirs?.source === 'organization'
-      ? { ...save, theirs: theirs.file, question: 'Somebody else saved this template while you were editing. This is what saving yours would change. Replace theirs?' }
-      : { ...save, question: 'Somebody else removed this template while you were editing. Save yours anyway?' }
+  /** What is there now. Saving after this question replaces only that. */
+  async function compare(save: Save): Promise<Conflict | undefined> {
+    const opened = save.name !== undefined
+    const name = save.name ?? withTitle(await calls.list(), titleIn(save.file))?.name
+    const theirs = name ? await calls.read(name).catch(reason => { if (code(reason) !== 'unknown-template') throw reason }) : undefined
+    if (theirs?.source === 'organization') return { file: save.file, name, basedOn: theirs.version, opened, theirs: theirs.file,
+      question: (opened ? 'Somebody else saved this template while you were editing.' : 'Your organization already has a template with this name.') + ' This is what saving yours would change. Replace it?' }
+    if (opened) return { file: save.file, name, basedOn: 0, opened, question: 'Somebody else removed this template in the meantime. Save yours anyway?' }
   }
   async function attempt(save: Save) {
     setBusy(true)
@@ -47,8 +43,11 @@ export function useSaving({ calls, navigate, at }: TemplatePage) {
     try { navigate(at({ name: (await calls.save(save.file, save.name, save.basedOn)).name })) }
     catch (reason) {
       try {
-        if (save.basedOn !== undefined && code(reason) === 'newer-version') setConflict(await compare(save))
-        else setError(explained[code(reason) ?? ''] ?? text(reason))
+        if (code(reason) === 'newer-version') {
+          const next = await compare(save)
+          if (next) setConflict(next)
+          else setError('Your organization already has a template with this name. Open it in the list and edit it there, or choose another name.')
+        } else setError(explained[code(reason) ?? ''] ?? text(reason))
       } catch (reason) { setError(text(reason)) }
       setBusy(false)
     }
@@ -57,9 +56,9 @@ export function useSaving({ calls, navigate, at }: TemplatePage) {
     busy, error, clear, setError,
     /** The button that saves. The keyboard returns to it when somebody keeps what is there. */
     button,
-    save: (save: Save) => attempt({ basedOn: 0, ...save }),
+    save: (file: string, name?: string, basedOn = 0) => attempt({ file, name, basedOn }),
     question: conflict && <ReplaceQuestion conflict={conflict} keep={() => { clear(); button.current?.focus() }}
-      replace={() => void attempt({ ...conflict, basedOn: undefined })}/>
+      replace={() => void attempt({ file: conflict.file, name: conflict.name, basedOn: conflict.basedOn })}/>
   }
 }
 
@@ -69,6 +68,6 @@ function ReplaceQuestion({ conflict, keep, replace }: { conflict: Conflict; keep
   return <div role="alertdialog" aria-labelledby="replace-template" className="notice pt-question">
     <span id="replace-template">{conflict.question}</span>
     {conflict.theirs !== undefined && <Difference label="What saving yours would change" before={conflict.theirs} after={conflict.file}/>}
-    <span className="pa-actions"><button type="button" ref={first} className="secondary" onClick={keep}>{conflict.name ? 'Keep editing' : 'Keep it'}</button>
-      <button type="button" className="secondary" onClick={replace}>{conflict.name ? 'Save mine' : 'Replace it'}</button></span></div>
+    <span className="pa-actions"><button type="button" ref={first} className="secondary" onClick={keep}>{conflict.opened ? 'Keep editing' : 'Keep it'}</button>
+      <button type="button" className="secondary" onClick={replace}>{conflict.opened ? 'Save mine' : 'Replace it'}</button></span></div>
 }

@@ -27,7 +27,9 @@ public sealed class ApplicationTemplate
 /// <summary>Where an application comes from. It is a copy, so changing or removing the template changes nothing here.</summary>
 /// <param name="Source">Who offered the template: organization or packboat.</param>
 /// <param name="Ask">What the template says about settings and secrets, by service. People who fill them in later see it too.</param>
-public sealed record TemplateOrigin(string Name, string Title, string Source, Dictionary<string, Dictionary<string, string>> Ask);
+/// <param name="Questions">The settings that it asked for, by service. What they hold in the application is somebody's own answer.</param>
+public sealed record TemplateOrigin(string Name, string Title, string Source, Dictionary<string, Dictionary<string, string>> Ask,
+    Dictionary<string, string[]>? Questions = null);
 
 public static class TemplateAsk
 {

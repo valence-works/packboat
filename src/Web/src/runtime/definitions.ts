@@ -10,7 +10,7 @@ type ServiceSpec = {
 export type Definition = {name:string; services:ServiceSpec[]; resources:{name:string;kind:string}[]; connections:Edge[]}
 export type SavedDefinition = {reference:VersionRef; definition:Definition; layout?:Record<string,{x:number;y:number}> | null; origin?:TemplateOrigin | null}
 // The template that an application was made from, with what it says about settings and secrets by service.
-export type TemplateOrigin = {name:string; title:string; ask:Record<string,Record<string,string>>}
+export type TemplateOrigin = {name:string; title:string; ask:Record<string,Record<string,string>>; questions?:Record<string,string[]> | null}
 export const versionRoute = (v:VersionRef) => 'version-'+v.id+'-'+v.version
 export const valuesRoute = (id:string) => 'values-'+id
 export const deployRoute = (v:VersionRef) => 'deploy-'+v.id+'-'+v.version

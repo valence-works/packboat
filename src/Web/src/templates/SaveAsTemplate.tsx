@@ -13,7 +13,7 @@ const local = (registry: string) => /^(127\.|localhost(:|$)|\[?::1)/.test(regist
 export function SaveAsTemplate({ page, version, token }: { page: TemplatePage; version: string; token: string }) {
   const path = `/api/orgs/${page.organization.id}/runtime/applications/definitions/` + version.replace(/-(\d+)$/, '/$1')
   const [saved, setSaved] = useState<SavedDefinition>()
-  // What a template already says about this application, so that a newer version doesn't start over.
+  // What the organization's template with this name already says, so that a newer version doesn't start over.
   const [before, setBefore] = useState<Partial<Template> & { questions: Question[]; secrets: Question[] }>()
   const [failed, setFailed] = useState('')
   const [attempt, retry] = useState(0)
@@ -27,13 +27,12 @@ export function SaveAsTemplate({ page, version, token }: { page: TemplatePage; v
     async function read() {
       const next = await request<SavedDefinition>(path, { signal: abort.signal })
       const templates = await page.calls.list(abort.signal)
-      // The one that it was saved as, or else the one that it was made from.
-      const row = withTitle(templates, next.definition.name) ?? templates.find(row => row.name === next.origin?.name)
+      const row = withTitle(templates, next.definition.name)
       const content = row && !row.problem ? await page.calls.read(row.name, abort.signal) : undefined
       if (abort.signal.aborted) return
       if (content) setBefore({ ...row, ...content })
       // What a template asked for holds somebody's own answers now, so they must not go along unnoticed.
-      ask([...content?.questions.map(questionKey) ?? [], ...Object.entries(next.origin?.ask ?? {}).flatMap(([service, names]) => Object.keys(names).map(name => questionKey({ service, name })))])
+      ask([...content?.questions.map(questionKey) ?? [], ...Object.entries(next.origin?.questions ?? {}).flatMap(([service, names]) => names.map(name => questionKey({ service, name })))])
       setSaved(next)
       setFailed('')
     }
@@ -60,7 +59,7 @@ export function SaveAsTemplate({ page, version, token }: { page: TemplatePage; v
         body: JSON.stringify({ name: form.get('name'), summary: form.get('summary'), category: form.get('category'), website: form.get('website'),
           ask: byService(open.map(row => ({ ...row, value: String(form.get('ask ' + questionKey(row)) ?? '') }))) })
       })
-      await save({ file, title: String(form.get('name')), asks: open.map(questionKey) })
+      await save(file)
     } catch (reason) { setError(text(reason)) }
     finally { setWriting(false) }
   }

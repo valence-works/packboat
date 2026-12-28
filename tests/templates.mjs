@@ -9,6 +9,7 @@ export async function proveTemplates({page,owner,other,org,portalUrl,root,post,i
   const title=name=>page.getByRole('heading',{name,exact:true,level:1})
   const own=page.getByRole('list',{name:'Templates from your organization'})
   const alert=text=>page.getByRole('alert').getByText(text,{exact:false})
+  const difference=page.getByRole('region',{name:'What saving yours would change'})
   const list=()=>page.goto(portalUrl+'/?view=marketplace&organization='+org)
   const service=(name,settings)=>({name,image,settings,port:null,path:null,readiness:null,mount:null,user:null,restart:'always'})
   const response=await post('/applications/definitions',{definition:{name:'Lighthouse',resources:[],connections:[],services:[
@@ -67,6 +68,14 @@ export async function proveTemplates({page,owner,other,org,portalUrl,root,post,i
   await button('Save template').click()
   await title('Lighthouse').waitFor()
 
+  await link('← Templates').click()
+  await link('Add a template').click()
+  await upload(file.replace('name: Lighthouse','name: "LIGHTHOUSE"'))
+  await button('Save template').click()
+  assert.match(await difference.innerText(),/\+ name: "LIGHTHOUSE"/)
+  await button('Replace it').click()
+  await title('LIGHTHOUSE').waitFor()
+
   await field('Application name').fill('North pier')
   await page.getByLabel('The name of the harbor.').fill('Pier 12')
   await button('Create application').press('Enter')
@@ -83,7 +92,7 @@ export async function proveTemplates({page,owner,other,org,portalUrl,root,post,i
   await field('Ask for SITE_NAME').uncheck()
   await field('Name').fill('LIGHTHOUSE')
   await button('Save template').click()
-  await page.getByRole('alertdialog').getByText('It asks for site/SITE_NAME, and yours doesn’t.',{exact:false}).waitFor()
+  assert.match(await difference.innerText(),/\+ .*SITE_NAME: Pier 12/)
   await button('Keep it').press('Enter')
   assert.equal(await page.evaluate(()=>document.activeElement.textContent),'Save template')
   await link('← Templates').click()
@@ -94,7 +103,7 @@ export async function proveTemplates({page,owner,other,org,portalUrl,root,post,i
   await title('Templates').waitFor()
 
   // Two people edit the same file. The second one sees what saving would change.
-  await own.getByRole('link',{name:'Lighthouse',exact:true}).click()
+  await own.getByRole('link',{name:'LIGHTHOUSE',exact:true}).click()
   await link('Edit').click()
   await field('Template file').fill(file.replace('THEME: dark','THEME: light'))
   const {slug}=(await (await page.request.get(portalUrl+'/api/organizations')).json()).find(row=>row.id===org)
@@ -102,7 +111,6 @@ export async function proveTemplates({page,owner,other,org,portalUrl,root,post,i
     data:{name:'lighthouse',file:file.replace('A site for a harbor.','A site for every harbor.')}})
   assert.equal(theirs.status(),200,await theirs.text())
   await button('Save template').click()
-  const difference=page.getByRole('region',{name:'What saving yours would change'})
   assert.match(await difference.innerText(),/- .*every harbor/)
   await screen('template-conflict')
   await button('Save mine').click()

@@ -14,7 +14,9 @@ internal sealed record OfferedTemplate(string Name, TemplateSource Source, strin
     public TemplateDetails Details => Content?.Template ?? new(null, null, null, []);
 
     /// <summary>What an application that is made from it remembers.</summary>
-    public TemplateOrigin Origin => new(Name, Title, Source == TemplateSource.Organization ? "organization" : "packboat", Details.Ask);
+    public TemplateOrigin Origin => new(Name, Title, Source == TemplateSource.Organization ? "organization" : "packboat", Details.Ask,
+        (Content?.Definition.Services ?? []).Select(service => (service.Name, Open: service.Settings.Where(setting => !setting.Secret && setting.Value is null).Select(setting => setting.Name).ToArray()))
+            .Where(service => service.Open.Length > 0).ToDictionary(service => service.Name, service => service.Open));
 }
 
 /// <summary>Finds templates: those of an organization, and those that come with Packboat. The first replace the second when they have the same name.</summary>
