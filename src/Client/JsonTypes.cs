@@ -35,6 +35,8 @@ namespace Packboat.Client;
 [JsonSerializable(typeof(SaveRegistry))]
 [JsonSerializable(typeof(SaveFeed))]
 [JsonSerializable(typeof(Feed[]))]
+[JsonSerializable(typeof(SaveBaseImage))]
+[JsonSerializable(typeof(BaseImage[]))]
 [JsonSerializable(typeof(SaveProject))]
 [JsonSerializable(typeof(ProjectSettings))]
 [JsonSerializable(typeof(SaveAutomaticBuilds))]

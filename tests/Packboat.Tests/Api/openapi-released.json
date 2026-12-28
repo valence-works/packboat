@@ -2522,6 +2522,127 @@
         }
       }
     },
+    "/api/v1/base-images": {
+      "get": {
+        "tags": [
+          "Base images"
+        ],
+        "summary": "Lists the images that projects can start from",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BaseImage"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Base images"
+        ],
+        "summary": "Lets projects start from a public image",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveBaseImage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BaseImage"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BaseImage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{project}/settings": {
       "get": {
         "tags": [
@@ -4237,6 +4358,24 @@
         },
         "description": "A login for Azure, and the resource group in which Packboat works with it."
       },
+      "BaseImage": {
+        "required": [
+          "image",
+          "title"
+        ],
+        "type": "object",
+        "properties": {
+          "image": {
+            "type": "string",
+            "description": "The image, with a tag or a digest."
+          },
+          "title": {
+            "type": "string",
+            "description": "The name as people read it."
+          }
+        },
+        "description": "A public image that projects can start from."
+      },
       "Build": {
         "required": [
           "id",
@@ -4428,8 +4567,11 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "description": "The short name, such as production. It never changes."
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The short name, such as production. It never changes. Without it, Packboat makes something new and gives it a short name from the title."
           },
           "connection": {
             "type": "string",
@@ -4578,8 +4720,11 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "description": "The short name, such as images. It never changes."
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The short name, such as images. It never changes. Without it, Packboat makes something new and gives it a short name from the title."
           },
           "connection": {
             "type": "string",
@@ -4980,7 +5125,7 @@
               "null",
               "string"
             ],
-            "description": "The short name. Empty when somebody asked for it in the portal and it doesn't exist yet."
+            "description": "The short name. Empty for an old change of something that never came to exist."
           },
           "title": {
             "type": "string",
@@ -5560,7 +5705,8 @@
           "feed",
           "baseImage",
           "settings",
-          "automaticBuilds"
+          "automaticBuilds",
+          "revision"
         ],
         "type": "object",
         "properties": {
@@ -5614,6 +5760,11 @@
                 "$ref": "#/components/schemas/AutomaticBuilds"
               }
             ]
+          },
+          "revision": {
+            "type": "integer",
+            "description": "Goes up when these settings change. Send it back as BasedOn.",
+            "format": "int32"
           }
         },
         "description": "How a project makes its images."
@@ -5833,6 +5984,27 @@
         "additionalProperties": false,
         "description": "Connects Packboat to a resource group in Azure, or gives an existing connection a new secret."
       },
+      "SaveBaseImage": {
+        "required": [
+          "image"
+        ],
+        "type": "object",
+        "properties": {
+          "image": {
+            "type": "string",
+            "description": "The image, such as ghcr.io/acme/host:2. It comes from ghcr.io, mcr.microsoft.com or docker.io, and has a tag or a digest."
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The name as people read it. Without it, that is the image."
+          }
+        },
+        "additionalProperties": false,
+        "description": "A public image that projects can start from."
+      },
       "SavedApplication": {
         "required": [
           "name",
@@ -5911,8 +6083,11 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "description": "The short name, such as company. It never changes."
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The short name, such as company. It never changes. Without it, Packboat makes something new and gives it a short name from the title."
           },
           "address": {
             "type": "string",
@@ -5997,15 +6172,18 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "description": "The short name, such as webshop-api. It never changes."
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The short name, such as webshop-api. It never changes. Without it, Packboat makes something new and gives it a short name from the title."
           },
           "registry": {
             "type": [
               "null",
               "string"
             ],
-            "description": "The short name of the registry where the images go. A new project needs one."
+            "description": "The short name of the registry where the images go. A new project needs one, or an empty text to choose it later. It can't publish before that."
           },
           "title": {
             "type": [
@@ -6033,10 +6211,18 @@
               "null",
               "string"
             ],
-            "description": "The image that every build starts from, with a tag or a digest. A new project gets the CShells host."
+            "description": "The image that every build starts from, with a tag or a digest. A new project gets the CShells host. With an empty text it gets none yet, and it can't build before it has one."
           },
           "settings": {
             "description": "The settings of the CShells host, as a JSON object."
+          },
+          "basedOn": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The revision that you looked at. Packboat then refuses when somebody else changed this project in the meantime.",
+            "format": "int32"
           }
         },
         "additionalProperties": false,
@@ -6052,8 +6238,11 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "description": "The short name, such as company. It never changes."
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The short name, such as company. It never changes. Without it, Packboat makes something new and gives it a short name from the title."
           },
           "address": {
             "type": "string",
@@ -6241,6 +6430,9 @@
     },
     {
       "name": "Package feeds"
+    },
+    {
+      "name": "Base images"
     },
     {
       "name": "Deployments"

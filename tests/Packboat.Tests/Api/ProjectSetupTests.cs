@@ -107,6 +107,51 @@ public sealed class ProjectSetupTests : ApiTests
     }
 
     [Fact]
+    public async Task What_comes_with_only_a_title_is_new_and_gets_a_short_name()
+    {
+        var packboat = new PackboatClient(await ManagerAsync());
+        Assert.Equal("our-images", (await packboat.Registries.SaveAsync(Company with { Name = null, Title = "Our images" }, Stop).OrThrow()).Name);
+        Assert.Equal("our-feed", (await packboat.Feeds.SaveAsync(new(null, SimulatedFeed.Address, Title: "Our feed"), Stop).OrThrow()).Name);
+        Assert.Equal("title-taken", Problem(await packboat.Feeds.SaveAsync(new(null, SimulatedFeed.Address, Title: "our feed"), Stop)));
+        foreach (var name in new[] { "my-api", "my-api-2" })
+        {
+            var project = await packboat.Projects.SaveAsync(new(null, "", "My API", BaseImage: ""), Stop).OrThrow();
+            Assert.Equal((name, "My API", null, null, null), (project.Name, project.Title, project.Registry, project.Repository, project.BaseImage));
+        }
+        Assert.Equal("invalid-name", Problem(await packboat.Projects.SaveAsync(new(null, ""), Stop)));
+    }
+
+    [Fact]
+    public async Task Nobody_overwrites_the_settings_that_somebody_else_saved()
+    {
+        var packboat = new PackboatClient(await ManagerAsync());
+        var seen = await packboat.Projects.SaveAsync(new("api", "", "First"), Stop).OrThrow();
+        Assert.Equal(seen.Revision + 1, (await packboat.Projects.SaveAsync(new("api", Title: "Second", BasedOn: seen.Revision), Stop).OrThrow()).Revision);
+        Assert.Equal("busy", Problem(await packboat.Projects.SaveAsync(new("api", Title: "Third", BasedOn: seen.Revision), Stop)));
+        Assert.Equal("Second", (await packboat.Projects.GetSettingsAsync("api", Stop).OrThrow()).Title);
+        // What a project has, it can't lose.
+        await packboat.Registries.SaveAsync(Company, Stop).OrThrow();
+        await packboat.Projects.SaveAsync(new("api", "company"), Stop).OrThrow();
+        Assert.Equal("invalid-project", Problem(await packboat.Projects.SaveAsync(new("api", ""), Stop)));
+        Assert.Equal("invalid-project", Problem(await packboat.Projects.SaveAsync(new("api", BaseImage: ""), Stop)));
+    }
+
+    [Fact]
+    public async Task Projects_choose_from_one_list_of_base_images()
+    {
+        var packboat = new PackboatClient(await ManagerAsync());
+        var image = new SaveBaseImage("ghcr.io/acme/base:RC1", "Our base");
+        for (var run = 0; run < 2; run++) Assert.Equal(new BaseImage("ghcr.io/acme/base:RC1", "Our base"), await packboat.BaseImages.SaveAsync(image, Stop).OrThrow());
+        await packboat.BaseImages.SaveAsync(new("ghcr.io/acme/base:rc1"), Stop).OrThrow();
+        Assert.Equal(["ghcr.io/acme/base:rc1", "Our base"], (await packboat.BaseImages.ListAsync(Stop).OrThrow()).Select(row => row.Title));
+        Assert.Equal("image-taken", Problem(await packboat.BaseImages.SaveAsync(image with { Title = "Another" }, Stop)));
+        Assert.Equal("title-taken", Problem(await packboat.BaseImages.SaveAsync(new("ghcr.io/acme/base:2", "our base"), Stop)));
+        Assert.Equal("invalid-base-image", Problem(await packboat.BaseImages.SaveAsync(new("example.com/base:1"), Stop)));
+        await packboat.Projects.SaveAsync(new("api", "", BaseImage: image.Image), Stop).OrThrow();
+        Assert.Equal(2, (await packboat.BaseImages.ListAsync(Stop).OrThrow()).Length);
+    }
+
+    [Fact]
     public async Task A_mistake_gets_a_code()
     {
         using var http = await ManagerAsync();

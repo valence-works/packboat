@@ -4,7 +4,7 @@ using Packboat.Client;
 
 namespace Nuplane.Portal.Api;
 
-/// <summary>The registries and package feeds that projects use. Sending one again gives it a new password.</summary>
+/// <summary>The registries, package feeds and base images that projects use. Sending a registry or feed again gives it a new password.</summary>
 internal static class Suppliers
 {
     public static void MapSuppliers(this IEndpointRouteBuilder api)
@@ -22,6 +22,12 @@ internal static class Suppliers
         feeds.MapPost("", (SaveFeed input, HttpContext http, PortalDb db, ResourceRegistration resources, CancellationToken ct) =>
                 SaveAsync(NamedKind.Feed, input.Name, new(input.Title ?? input.Name, input.Address, input.Username, input.Password), http, db, resources, FeedsAsync, row => row.Name, ct))
             .Saves<Feed>("Tries a NuGet feed and saves it, or gives it a new password");
+
+        var images = api.MapGroup("/base-images").WithTags("Base images");
+        images.MapGet("", async (HttpContext http, PortalDb db, CancellationToken ct) => Results.Ok((await ImagesAsync(http, db, ct)).Select(Describe)))
+            .RequirePermission(Permission.InfrastructureRead).WithSummary("Lists the images that projects can start from").Produces<BaseImage[]>();
+        images.MapPost("", SaveImageAsync).RequirePermission(Permission.InfrastructureManage).WithSummary("Lets projects start from a public image")
+            .Produces<BaseImage>().Produces<BaseImage>(StatusCodes.Status201Created).Refuses(StatusCodes.Status400BadRequest, StatusCodes.Status409Conflict);
     }
 
     private static void Saves<T>(this RouteHandlerBuilder address, string summary) => address.RequirePermission(Permission.InfrastructureManage).WithSummary(summary)
@@ -30,6 +36,7 @@ internal static class Suppliers
     private static async Task<IResult> SaveAsync<T>(NamedKind kind, string? name, ResourceInput input, HttpContext http, PortalDb db, ResourceRegistration resources,
         Func<HttpContext, PortalDb, CancellationToken, Task<T[]>> list, Func<T, string> named, CancellationToken ct)
     {
+        name ??= await http.FreeNameAsync(kind, input.Title);
         if (name is null || !ShortName.IsValid(name)) return PublicApi.InvalidName.AsResult();
         var organization = http.Caller().OrganizationId;
         if ((await http.NamesAsync(kind)).Find(row => row.Name == name) is { } known)
@@ -49,6 +56,31 @@ internal static class Suppliers
 
         async Task<IResult> AnswerAsync(int status) => Results.Json((await list(http, db, ct)).Single(row => named(row) == name), statusCode: status);
     }
+
+    private static async Task<IResult> SaveImageAsync(SaveBaseImage input, HttpContext http, PortalDb db, ResourceRegistration resources, CancellationToken ct)
+    {
+        var (image, title) = (input.Image?.Trim() ?? "", input.Title?.Trim());
+        var rows = await ImagesAsync(http, db, ct);
+        if (rows.Find(row => row.Address == image) is { } known)
+            return title is null || title == known.Name ? Results.Ok(Describe(known)) : Refusal.Conflict("image-taken", $"{image} is in the list already, as {known.Name}.").AsResult();
+        var (added, refusal) = await resources.AddAsync(http.Caller().OrganizationId, ResourceKind.BaseImage, new(title ?? Title(image, rows), image, null, null), null, ct);
+        return added is null ? refusal!.AsResult() : Results.Json(Describe(added), statusCode: StatusCodes.Status201Created);
+    }
+
+    /// <summary>What the list in the portal calls an image when nobody said. The end of its address says most, because that has the version.</summary>
+    public static string Title(string image, List<WorkspaceResource> others)
+    {
+        var end = image[Math.Max(0, image.Length - 90)..];
+        var title = end;
+        for (var number = 2; others.Exists(row => row.NameKey == title.ToUpperInvariant()); number++) title = $"{end} ({number})";
+        return title;
+    }
+
+    private static BaseImage Describe(WorkspaceResource row) => new(row.Address, row.Name);
+
+    // Compared outside the database, because SQL Server sees no difference between the tags RC1 and rc1.
+    private static async Task<List<WorkspaceResource>> ImagesAsync(HttpContext http, PortalDb db, CancellationToken ct) =>
+        [.. (await ResourcesAsync(http, db, ResourceKind.BaseImage, ct)).Values.OrderBy(row => row.NameKey, StringComparer.Ordinal)];
 
     private static async Task<Registry[]> RegistriesAsync(HttpContext http, PortalDb db, CancellationToken ct)
     {

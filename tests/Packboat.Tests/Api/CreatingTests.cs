@@ -136,15 +136,30 @@ public sealed class CreatingTests : ApiTests
     }
 
     [Fact]
-    public async Task An_environment_that_somebody_asked_for_in_the_portal_gets_the_name_of_the_request()
+    public async Task An_environment_from_before_short_names_gets_the_name_of_the_request()
     {
         using var http = await ManagerAsync();
         var asked = await ReadAsync(await CreateAsync(http, new CreateEnvironment("live", "azure", "Live")));
-        // The portal gives no short name.
+        // An older portal gave none.
         await InDatabaseAsync(db => db.ShortNames.Where(row => row.OrganizationId == Acme.Id && row.Kind == NamedKind.Environment).ExecuteDeleteAsync(Stop));
         var joined = await ReadAsync(await CreateAsync(http, new CreateEnvironment("production", "azure", "Live")));
         Assert.Equal((asked.Id, "production"), (joined.Id, joined.Name));
         Assert.Equal(asked.Id, (await ReadAsync(await CreateAsync(http, new CreateEnvironment("production", "azure", "Live")))).Id);
+    }
+
+    [Fact]
+    public async Task What_comes_with_only_a_title_is_new_and_gets_a_short_name()
+    {
+        await EnvironmentAsync("West Europe");
+        using var http = await PersonAsync((await MemberAsync("Olivia", "owner")).Subject);
+        Assert.Equal(HttpStatusCode.Created, (await http.PostAsJsonAsync("/api/v1/azure-connections", Login, Stop)).StatusCode);
+        var staging = await ReadAsync(await CreateAsync(http, new CreateEnvironment(null, "azure", " West  europe! ")));
+        Assert.Equal(("west-europe-2", "West  europe!", "Olivia"), (staging.Name, staging.Title, staging.RequestedBy));
+        await RefusedAsync(await CreateAsync(http, new CreateEnvironment(null, "azure", "West Europe")), HttpStatusCode.Conflict, "title-taken");
+        await RefusedAsync(await CreateAsync(http, new CreateEnvironment(null, "azure", "West  Europe!")), HttpStatusCode.Conflict, "title-taken");
+        await RefusedAsync(await CreateAsync(http, new CreateEnvironment(null, "azure", "line\nbreak")), HttpStatusCode.BadRequest, "invalid-title");
+        await RefusedAsync(await CreateAsync(http, new CreateEnvironment(null, "azure")), HttpStatusCode.BadRequest, "invalid-name");
+        Assert.Equal("our-images", (await ReadAsync(await CreateAsync(http, new CreateRegistry(null, "azure", "Our images", "ouracmeimages")))).Name);
     }
 
     [Fact]

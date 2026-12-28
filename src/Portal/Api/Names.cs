@@ -30,6 +30,16 @@ internal static class Names
     /// <summary>What the address of this request is about.</summary>
     public static Named Named(this HttpContext http, NamedKind kind) => (Named)http.Items[kind]!;
 
+    /// <summary>A short name for something new that only has a title, as the pages of the portal ask for it.</summary>
+    public static async Task<string?> FreeNameAsync(this HttpContext http, NamedKind kind, string? title)
+    {
+        if (title is null) return null;
+        var db = http.RequestServices.GetRequiredService<PortalDb>();
+        var organization = http.Caller().OrganizationId;
+        await http.NamesAsync(kind);
+        return ShortName.From(title, kind, await db.ShortNames.Where(row => row.OrganizationId == organization && row.Kind == kind).Select(row => row.Name).ToHashSetAsync(http.RequestAborted));
+    }
+
     /// <summary>Everything of this kind that the key of this request reaches.</summary>
     public static async Task<List<Named>> NamesAsync(this HttpContext http, NamedKind kind)
     {
@@ -42,9 +52,7 @@ internal static class Names
         }
         if (kind != NamedKind.Connection) return (await ReadAsync(db, caller.OrganizationId, kind, http.RequestAborted)).FindAll(row => caller.Reaches(kind, row.Id));
 
-        // Some connections are only in the configuration of the server.
-        var connections = await http.RequestServices.GetRequiredService<CloudConnections>().ForOrganizationAsync(db, caller.OrganizationId, http.RequestAborted);
-        var all = await ReadAsync(db, caller.OrganizationId, kind, [.. connections.Select(row => (row.Id, row.Name))], http.RequestAborted);
+        var all = await ReadConnectionsAsync(db, caller.OrganizationId, await http.RequestServices.GetRequiredService<CloudConnections>().ForOrganizationAsync(db, caller.OrganizationId, http.RequestAborted), http.RequestAborted);
         if (caller.Environments is not { } environments) return all;
         string[] targets = [.. environments.Select(environment => CloudRequests.Target(caller.OrganizationId, environment))];
         var used = await db.CloudOperations.Where(row => row.OrganizationId == caller.OrganizationId && row.Kind == CloudOperationKind.Environment && targets.Contains(row.Target) &&
@@ -55,6 +63,17 @@ internal static class Names
     /// <summary>Everything of this kind in the organization, by title. What has no short name yet gets one here, so nothing that creates them has to think of it.</summary>
     public static async Task<List<Named>> ReadAsync(PortalDb db, Guid organization, NamedKind kind, CancellationToken ct) =>
         await ReadAsync(db, organization, kind, await TitlesAsync(db, organization, kind, ct), ct);
+
+    /// <summary>Some connections are only in the configuration of the server, so somebody has to find them first.</summary>
+    public static Task<List<Named>> ReadConnectionsAsync(PortalDb db, Guid organization, IEnumerable<CloudConnection> connections, CancellationToken ct) =>
+        ReadAsync(db, organization, NamedKind.Connection, [.. connections.Select(row => (row.Id, row.Name))], ct);
+
+    /// <summary>Every short name of this kind, also those of what isn't there yet, such as an environment that is only planned.</summary>
+    public static async Task<Dictionary<Guid, string>> ReadPlannedAsync(PortalDb db, Guid organization, NamedKind kind, CancellationToken ct)
+    {
+        await ReadAsync(db, organization, kind, ct);
+        return await db.ShortNames.AsNoTracking().Where(row => row.OrganizationId == organization && row.Kind == kind).ToDictionaryAsync(row => row.TargetId, row => row.Name, ct);
+    }
 
     private static async Task<List<Named>> ReadAsync(PortalDb db, Guid organization, NamedKind kind, List<(Guid Id, string Title)> titles, CancellationToken ct)
     {

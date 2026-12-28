@@ -11,15 +11,17 @@ namespace Packboat.Client;
 public sealed record Project(string Name, string Title, string? Image, DateTimeOffset? PublishedAt);
 
 /// <summary>A project to save. That makes it, or changes what you send. What you leave out stays as it is.</summary>
-/// <param name="Name">The short name, such as webshop-api. It never changes.</param>
-/// <param name="Registry">The short name of the registry where the images go. A new project needs one.</param>
+/// <param name="Name">The short name, such as webshop-api. It never changes. Without it, Packboat makes something new and gives it a short name from the title.</param>
+/// <param name="Registry">The short name of the registry where the images go. A new project needs one, or an empty text to choose it later. It can't publish before that.</param>
 /// <param name="Title">The name as people read it. Without it, a new project gets its short name.</param>
 /// <param name="Repository">The path in the registry, such as acme/webshop-api. A new project gets one from its short name.</param>
 /// <param name="Feed">The short name of the feed that has its packages. An empty text takes the feed away.</param>
-/// <param name="BaseImage">The image that every build starts from, with a tag or a digest. A new project gets the CShells host.</param>
+/// <param name="BaseImage">The image that every build starts from, with a tag or a digest. A new project gets the CShells host. With an empty text it gets none yet, and it can't build before it has one.</param>
 /// <param name="Settings">The settings of the CShells host, as a JSON object.</param>
+/// <param name="BasedOn">The revision that you looked at. Packboat then refuses when somebody else changed this project in the meantime.</param>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record SaveProject(string Name, string? Registry = null, string? Title = null, string? Repository = null, string? Feed = null, string? BaseImage = null, JsonElement? Settings = null);
+public sealed record SaveProject(string? Name, string? Registry = null, string? Title = null, string? Repository = null, string? Feed = null, string? BaseImage = null, JsonElement? Settings = null,
+    int? BasedOn = null);
 
 /// <summary>How a project makes its images.</summary>
 /// <param name="Name">The short name.</param>
@@ -30,7 +32,9 @@ public sealed record SaveProject(string Name, string? Registry = null, string? T
 /// <param name="BaseImage">The image that every build starts from.</param>
 /// <param name="Settings">The settings of the CShells host.</param>
 /// <param name="AutomaticBuilds">What starts a build by itself. Empty when nothing does.</param>
-public sealed record ProjectSettings(string Name, string Title, string? Registry, string? Repository, string? Feed, string? BaseImage, JsonElement Settings, AutomaticBuilds? AutomaticBuilds);
+/// <param name="Revision">Goes up when these settings change. Send it back as BasedOn.</param>
+public sealed record ProjectSettings(string Name, string Title, string? Registry, string? Repository, string? Feed, string? BaseImage, JsonElement Settings, AutomaticBuilds? AutomaticBuilds,
+    int Revision);
 
 /// <summary>Builds an image when the feed of the project has a new version of a package. Publishing stays a separate step.</summary>
 /// <param name="Package">The package ID, such as Webshop.Api. It is the first package of the project.</param>
