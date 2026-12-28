@@ -37,7 +37,7 @@ internal sealed class CloudWorkspace : IAsyncDisposable
             db.Organizations.Add(new Organization { Id = workspace.Organization, Name = "Fixture", Slug = "fixture" });
             return await db.SaveChangesAsync(Stop);
         });
-        await workspace.AddEnvironmentAsync("calm-sea.example", DateTime.UtcNow);
+        await workspace.AddEnvironmentAsync("calm-sea.example", Clock.Start.UtcDateTime);
         return workspace;
     }
 
@@ -115,6 +115,21 @@ internal sealed class FakeCloudProvider : ICloudProvider
         Interlocked.Increment(ref Checks);
         if (wait is not null) await wait(release, ct);
         return Sees!(release);
+    }
+
+    /// <summary>The rules that this cloud has, and what stops a change.</summary>
+    public Dictionary<string, MailRule> Mails { get; } = [];
+    public Func<Task>? Mailing { get; set; }
+    /// <summary>Whether the receiver of the e-mails entered the code.</summary>
+    public bool? Confirmed { get; set; } = true;
+
+    public async Task<bool?> MailAsync(CloudConnection connection, AzureEnvironment environment, Guid environmentId, string name, MailRule? rule, CancellationToken ct)
+    {
+        Runs++;
+        if (Mailing is { } mailing) await mailing();
+        if (rule is null) Mails.Remove(name);
+        else Mails[name] = rule;
+        return Confirmed;
     }
 
     public Task<(string Plan, CloudPreview Summary)> PreviewRegistryAsync(CloudConnection connection, RegistryProvisionInput input, CancellationToken ct) => throw new NotSupportedException();

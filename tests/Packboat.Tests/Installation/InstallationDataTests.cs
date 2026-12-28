@@ -47,6 +47,7 @@ public sealed class InstallationDataTests : IAsyncLifetime
             Done(CloudOperationKind.Registry, new RegistryProvisionInput("Images", "acmeimages")),
             Done(CloudOperationKind.Application, new AzureApplicationInput(application, known, "Shop", AzureApplicationAction.Remove, null, null)),
             Done(CloudOperationKind.Application, new AzureApplicationInput(lost, known, "Blog", AzureApplicationAction.Remove, null, null), CloudOperationStatus.Discarded),
+            new ApplicationMail { OrganizationId = organization, Target = "shop", Name = "shop-down", Actor = "Ann" },
             // It can have made the registry before it failed, and Packboat can try it again.
             Done(CloudOperationKind.Registry, new RegistryProvisionInput("Halfway", "acmehalfway"), CloudOperationStatus.Failed));
         await db.SaveChangesAsync(Stop);
@@ -56,6 +57,7 @@ public sealed class InstallationDataTests : IAsyncLifetime
         Assert.Equal([known], found.Databases);
         Assert.Equal([$"{known}/{application}"], found.Applications);
         Assert.Equal(["acmehalfway", "acmeimages"], found.Registries.Order());
+        Assert.Equal(["shop-down"], found.Mails);
 
         CloudOperation Done(CloudOperationKind kind, object input, CloudOperationStatus status = CloudOperationStatus.Succeeded) => new()
         {
@@ -213,7 +215,8 @@ public sealed class InstallationDataTests : IAsyncLifetime
         var project = new ImageProject { Id = Guid.NewGuid(), OrganizationId = busy.OrganizationId, Name = "Shop", BaseImage = "", Repository = "", ShellSettings = "{}" };
         var package = new PackageVersion { Id = Guid.NewGuid(), OrganizationId = busy.OrganizationId, ProjectId = project.Id, PackageId = "Shop", Version = "1.0.0", Sha512 = "hash" };
         var build = new Operation { Id = Guid.NewGuid(), OrganizationId = busy.OrganizationId, ProjectId = project.Id, PackageId = package.Id, Kind = OperationKind.Build, Status = OperationStatus.Running, InputJson = "{}" };
-        db.AddRange(project, package, build);
+        var mail = new ApplicationMail { OrganizationId = busy.OrganizationId, Target = "shop", Name = "shop-down", Email = "ann@example.com", Actor = "Ann", Applied = "{}", Confirmed = true };
+        db.AddRange(project, package, build, mail);
         await db.SaveChangesAsync(Stop);
         await InstallationData.StopUnfinishedWorkAsync(db, Stop);
         db.ChangeTracker.Clear();
@@ -222,6 +225,9 @@ public sealed class InstallationDataTests : IAsyncLifetime
         Assert.Equal((CloudOperationStatus.Failed, null, null), (rows[busy.Id].Status, rows[busy.Id].ActiveTarget, rows[busy.Id].LeaseUntilUtc));
         Assert.Contains("restored from a backup", rows[busy.Id].Error, StringComparison.Ordinal);
         Assert.Equal(OperationStatus.Failed, (await db.Operations.SingleAsync(Stop)).Status);
+        // Somebody may have switched it off since. The worker finds out what Azure has.
+        var after = await db.ApplicationMails.SingleAsync(Stop);
+        Assert.Equal(("ann@example.com", null, null, true), (after.Email, after.Applied, after.Confirmed, after.StartedUtc is not null));
         Assert.Equal((CloudOperationStatus.Succeeded, null), (rows[done.Id].Status, rows[done.Id].Error));
     }
 

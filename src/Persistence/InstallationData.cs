@@ -76,7 +76,8 @@ public static class InstallationData
             [.. done.Where(row => row.Kind == CloudOperationKind.Environment).Select(row => PortalJson.Decode<EnvironmentProvisionInput>(row.Input)).Where(input => input.Postgres).Select(input => input.EnvironmentId).Distinct()],
             [.. done.Where(row => row.Kind == CloudOperationKind.Application).Select(row => PortalJson.Decode<AzureApplicationInput>(row.Input))
                 .Select(input => $"{input.EnvironmentId}/{input.DefinitionId}").Distinct()],
-            [.. done.Where(row => row.Kind == CloudOperationKind.Registry).Select(row => PortalJson.Decode<RegistryProvisionInput>(row.Input).RegistryName).Distinct()]);
+            [.. done.Where(row => row.Kind == CloudOperationKind.Registry).Select(row => PortalJson.Decode<RegistryProvisionInput>(row.Input).RegistryName).Distinct()],
+            await db.ApplicationMails.Select(row => row.Name).ToArrayAsync(ct));
     }
 
     /// <summary>Copies the database to another file while the portal keeps working.</summary>
@@ -103,6 +104,9 @@ public static class InstallationData
             .ExecuteUpdateAsync(set => set.SetProperty(row => row.Status, OperationStatus.Failed).SetProperty(row => row.Error, reason).SetProperty(row => row.CompletedUtc, now), ct);
         await db.StablePromotions.Where(row => row.CompletedUtc == null)
             .ExecuteUpdateAsync(set => set.SetProperty(row => row.Error, reason).SetProperty(row => row.CompletedUtc, now), ct);
+        // Somebody may have changed the e-mail after the backup. To the worker this looks like a change that didn't finish, so it compares it with Azure.
+        await db.ApplicationMails.ExecuteUpdateAsync(set => set.SetProperty(row => row.Applied, (string?)null).SetProperty(row => row.Confirmed, (bool?)null)
+            .SetProperty(row => row.Error, (string?)null).SetProperty(row => row.StartedUtc, now), ct);
         await transaction.CommitAsync(ct);
     }
 
@@ -122,4 +126,4 @@ public static class InstallationData
 
 /// <param name="Databases">The environments with a PostgreSQL server.</param>
 /// <param name="Applications">The ID of the environment and the ID of the application, with a slash between them.</param>
-public sealed record KnownInCloud(Guid[] Environments, Guid[] Databases, string[] Applications, string[] Registries);
+public sealed record KnownInCloud(Guid[] Environments, Guid[] Databases, string[] Applications, string[] Registries, string[] Mails);

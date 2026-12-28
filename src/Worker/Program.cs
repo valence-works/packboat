@@ -79,6 +79,7 @@ if (builder.Configuration["Cloud:PulumiBackend"] is { Length: > 0 })
     builder.Logging.AddFilter($"System.Net.Http.HttpClient.{nameof(AzureCloudProvider)}", LogLevel.Warning);
     builder.Services.AddSingleton(HealthPace.Default);
     builder.Services.AddHostedService<ApplicationHealthService>();
+    builder.Services.AddHostedService<ApplicationMailService>();
 }
 
 var app = builder.Build();
