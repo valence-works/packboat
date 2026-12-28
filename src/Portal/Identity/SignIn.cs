@@ -15,7 +15,7 @@ internal static class SignIn
 {
     private const string EmailVerified = "email_verified", UserName = "preferred_username";
 
-    /// <summary>The address of the provider. Memberships refer to it.</summary>
+    /// <summary>The address of the provider. Memberships refer to the issuer in its tokens, which some providers write differently.</summary>
     public static string? Authority(this IConfiguration configuration) => configuration["Identity:Authority"]?.TrimEnd('/') is { Length: > 0 } authority ? authority : null;
 
     public static void AddSignIn(this WebApplicationBuilder builder)
@@ -34,7 +34,7 @@ internal static class SignIn
                 options.Cookie.Name = InstallationNamespace.Of(builder.Configuration) + ".session";
                 options.Cookie.HttpOnly = true;
                 options.Cookie.SecurePolicy = local ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
-                options.Events.OnValidatePrincipal = SignedIn.RejectEndedAsync;
+                options.Events.OnValidatePrincipal = context => SignedIn.RejectEndedAsync(context, builder.Configuration.Authority()!);
                 options.Events.OnRedirectToLogin = context =>
                 {
                     context.Response.StatusCode = StatusCodes.Status401Unauthorized;
@@ -73,7 +73,7 @@ internal static class SignIn
                     if (context.Principal?.Identity is ClaimsIdentity identity)
                     {
                         identity.AddClaim(new Claim(PortalFeature.IssuerClaim, context.SecurityToken.Issuer));
-                        SignedIn.Mark(identity, TimeProvider.System.GetUtcNow());
+                        SignedIn.Mark(identity, builder.Configuration.Authority()!, TimeProvider.System.GetUtcNow());
                     }
                     return Task.CompletedTask;
                 };
@@ -120,7 +120,9 @@ internal static class SignIn
     {
         var answers = identity.FindAll(claim).Select(row => row.Value).ToArray();
         foreach (var old in identity.FindAll(EmailVerified).ToArray()) identity.RemoveClaim(old);
-        var yes = answers.Length > 0 && answers.All(answer => answer == "1" || bool.TryParse(answer, out var value) && value);
+        // The ID token and the user info can both have an address, and then nobody knows which of the two was checked.
+        var oneAddress = identity.FindAll("email").Select(row => row.Value).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 1;
+        var yes = oneAddress && answers.Length > 0 && answers.All(answer => answer == "1" || bool.TryParse(answer, out var value) && value);
         identity.AddClaim(new(EmailVerified, yes ? "true" : "false", ClaimValueTypes.Boolean));
     }
 }

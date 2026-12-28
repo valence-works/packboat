@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Nuplane.Portal.Persistence;
 using Packboat.Tests.Support;
 
@@ -21,6 +23,7 @@ public sealed class SignInTests
     [InlineData("Entra, which can also say it like this", "xms_edov", """{"email":"bo@example.com","xms_edov":"1"}""", null, true)]
     [InlineData("the claim that isn't the chosen one", "xms_edov", """{"email":"bo@example.com","email_verified":true}""", null, false)]
     [InlineData("a provider that keeps the ID token small", null, "{}", """{"email":"bo@example.com","email_verified":true}""", true)]
+    [InlineData("a provider that contradicts itself", null, """{"email":"bo@example.com"}""", """{"email":"other@example.com","email_verified":true}""", false)]
     public async Task Someone_joins_with_the_verified_address_that_was_invited(string _, string? claim, string token, string? userInfo, bool joins)
     {
         using var provider = new SimulatedProvider(Claims(token)!, Claims(userInfo));
@@ -49,6 +52,19 @@ public sealed class SignInTests
         var answer = await browser.PostAsync("/auth/logout", null, Stop);
 
         Assert.Equal((HttpStatusCode.Redirect, "/"), (answer.StatusCode, answer.Headers.Location?.OriginalString));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await browser.GetAsync("/api/session", Stop)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Another_provider_ends_the_sessions_of_the_one_before()
+    {
+        using var provider = new SimulatedProvider(Claims("{}")!);
+        await using var portal = new PortalHost { Provider = provider };
+        var browser = await provider.SignInAsync(portal);
+        Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync("/api/session", Stop)).StatusCode);
+
+        portal.Services.GetRequiredService<IConfiguration>()["Identity:Authority"] = "https://another.test";
+
         Assert.Equal(HttpStatusCode.Unauthorized, (await browser.GetAsync("/api/session", Stop)).StatusCode);
     }
 

@@ -9,12 +9,14 @@
 - **Signing in belongs to the server, not to a CShells feature.** The design wanted a feature. But the session guards the whole site, a provider sends people back to `/signin-oidc`, and both are outside the shell at `/api`. In CShells 0.0.36 a shell's own sign-in only counts for requests that are already inside that shell. This follows from reading its code; it wasn't tried.
 - **One setting switches the website off**, and signing in with it. Pages without anyone who can sign in are of no use, and neither is a provider without pages.
 - **A website without a provider doesn't start.** It would otherwise look installed, and nobody could get in.
-- **The provider decides whether an email address is verified, and you choose the claim.** Entra says it in `xms_edov`. Packboat turns that into the standard claim when someone signs in, so the rest of the code knows one.
+- **The provider decides whether an email address is verified, and you choose the claim.** Entra has no such claim. The closest is `xms_edov`, which says that the owner of the email domain was verified. With your own tenant, where your administrators decide who has which address, that is enough together with the secret link. Packboat turns that into the standard claim when someone signs in, so the rest of the code knows one.
 - **Permissions never come from the provider.** Packboat reads them from its own database on every request.
 
 ## Consequences
 
-An installation that lets Packboat make accounts in Keycloak has to turn the feature on. `portal-host.bicep` does that when the invitation settings are there.
+An installation that lets Packboat make accounts in Keycloak has to turn the feature on. `portal-host.bicep` does that when it gets the secret for it. A portal with that secret and without the feature doesn't start, because people would get an invitation without an account.
+
+Who changes to another provider signs everybody out. Members of before are strangers there, so an owner invites everyone first, themselves included.
 
 ## Tried
 

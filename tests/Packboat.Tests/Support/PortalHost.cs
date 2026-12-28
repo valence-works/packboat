@@ -32,6 +32,7 @@ public sealed class PortalHost : WebApplicationFactory<PortalFeature>
     /// <summary>Signs people in for real. Without it, a header says who sends a request.</summary>
     internal SimulatedProvider? Provider { get; init; }
     internal Dictionary<string, string> More { get; init; } = [];
+    internal Action<IServiceCollection>? Change { get; init; }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -58,6 +59,7 @@ public sealed class PortalHost : WebApplicationFactory<PortalFeature>
             else if (Website)
                 services.AddAuthentication(options => options.DefaultScheme = options.DefaultAuthenticateScheme = options.DefaultChallengeScheme = HeaderSignIn.Scheme)
                     .AddScheme<AuthenticationSchemeOptions, HeaderSignIn>(HeaderSignIn.Scheme, null);
+            Change?.Invoke(services);
         });
     }
 

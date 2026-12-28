@@ -100,7 +100,7 @@ public sealed class InstallationDataTests : IAsyncLifetime
         static ClaimsPrincipal Person(string subject, DateTime at)
         {
             var identity = new ClaimsIdentity([new("sub", subject)]);
-            SignedIn.Mark(identity, new(at));
+            SignedIn.Mark(identity, Address, new(at));
             return new(identity);
         }
     }
@@ -108,7 +108,7 @@ public sealed class InstallationDataTests : IAsyncLifetime
     [Fact]
     public async Task An_interrupted_installation_can_be_repeated()
     {
-        FirstOwner owner = new("Acme", "subject-1", "Ann", "ann@example.com");
+        NewOrganization owner = new("Acme", "subject-1", "Ann", "ann@example.com");
         await InstallationData.CreateOrganizationAsync(db, Address, owner, Stop);
         db.ChangeTracker.Clear();
         await InstallationData.CreateOrganizationAsync(db, Address, owner, Stop);

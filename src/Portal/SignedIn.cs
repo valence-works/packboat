@@ -10,18 +10,22 @@ namespace Nuplane.Portal;
 /// <summary>Remembers when someone signed in, so a session can be ended from the server. The time of the cookie itself moves along while it is used.</summary>
 internal static class SignedIn
 {
-    private const string At = "signed_in_at";
+    private const string At = "signed_in_at", With = "signed_in_with";
 
-    public static void Mark(ClaimsIdentity identity, DateTimeOffset now) =>
-        identity.AddClaim(new(At, now.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture)));
+    public static void Mark(ClaimsIdentity identity, string authority, DateTimeOffset now) =>
+        identity.AddClaims([new(At, now.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture)), new(With, authority)]);
 
-    public static async Task RejectEndedAsync(CookieValidatePrincipalContext context)
+    public static async Task RejectEndedAsync(CookieValidatePrincipalContext context, string authority)
     {
         var db = context.HttpContext.RequestServices.GetRequiredService<PortalDb>();
-        if (context.Principal is null || !await IsEndedAsync(db, context.Principal, context.HttpContext.RequestAborted)) return;
+        if (context.Principal is null || IsWith(context.Principal, authority) && !await IsEndedAsync(db, context.Principal, context.HttpContext.RequestAborted)) return;
         context.RejectPrincipal();
         await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
     }
+
+    /// <summary>Whoever may no longer sign in with the provider of before must not stay signed in. A session from before this was remembered only has the issuer.</summary>
+    private static bool IsWith(ClaimsPrincipal person, string authority) =>
+        (person.FindFirstValue(With) ?? person.FindFirstValue(PortalFeature.IssuerClaim))?.TrimEnd('/') == authority;
 
     internal static async Task<bool> IsEndedAsync(PortalDb db, ClaimsPrincipal person, CancellationToken ct)
     {

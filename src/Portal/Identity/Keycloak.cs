@@ -13,6 +13,13 @@ public sealed class KeycloakFeature : IShellFeature
     /// <inheritdoc />
     public void ConfigureServices(IServiceCollection services) => services.AddHttpClient<IInvitationAccounts, KeycloakAccounts>().RemoveAllLoggers()
         .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
+
+    /// <summary>Without this check, people get an invitation but no account, and nobody notices.</summary>
+    internal static void RequireWhenConfigured(IServiceProvider shell, IConfiguration configuration)
+    {
+        if (configuration["InvitationEmail:KeycloakClientSecret"] is { Length: > 0 } && !shell.GetRequiredService<IServiceProviderIsService>().IsService(typeof(IInvitationAccounts)))
+            throw new InvalidOperationException("Set CShells:Shells:api:Features:Keycloak to true to make accounts for people who are invited, or remove InvitationEmail:KeycloakClientSecret.");
+    }
 }
 
 internal sealed class KeycloakAccounts(HttpClient http, IConfiguration configuration, TimeProvider clock) : IInvitationAccounts

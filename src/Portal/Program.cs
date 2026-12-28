@@ -102,7 +102,8 @@ if (website)
         return next(context);
     });
     app.MapShells();
-    await app.Services.GetRequiredService<IShellRegistry>().GetOrActivateAsync("api", CancellationToken.None);
+    var shell = await app.Services.GetRequiredService<IShellRegistry>().GetOrActivateAsync("api", CancellationToken.None);
+    KeycloakFeature.RequireWhenConfigured(shell.ServiceProvider, builder.Configuration);
 }
 else app.MapGet("/", () => $"This Packboat has no website. Programs use its API at {PublicApi.Path}, with a key.\n");
 app.Run();
