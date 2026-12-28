@@ -14,12 +14,16 @@ internal static class ProviderCommand
 
         var (only, installation) = await Installation.ChangeAsync(finished: true, ct);
         using var _ = only;
-        RequireOwn(installation).Settings.Choose(SignInWith.Provider, provider);
+        // Somebody else can have changed it during the questions, and these answers would undo that.
+        if (RequireOwn(installation).Settings.Fill(Nothing) != current.Fill(Nothing)) throw new CommandException("Somebody else just changed how Packboat signs people in. Check that, and run this again.");
+        installation.Settings.Choose(SignInWith.Provider, provider);
         installation.Save();
         await new Compose(installation).StartAsync(ct);
         Console.WriteLine($"Packboat now signs people in {installation.Settings.Describe()}. To check it, sign in at {PublicAddress.From(installation.Settings).Url}");
         if (another) Console.WriteLine("If your provider gives people another ID now, the members of before are strangers. Entra does that for every application. To let an owner in, run: sudo packboat user invite <email>");
     }
+
+    private static readonly ProviderAnswers Nothing = new(null, null, null, null);
 
     private static Installation RequireOwn(Installation installation) => installation.Settings.SignInWith() is SignInWith.Provider ? installation
         : throw new CommandException($"This Packboat has no provider of your own. Signing in: {installation.Settings.Describe()}.");
