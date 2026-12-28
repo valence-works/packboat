@@ -101,7 +101,7 @@ These four are under `/applications/webshop/environments/demo` and take `applica
 | `/check` | Shows what a deployment would do, and changes nothing | The same as `/deploy` |
 | `/deploy` | Brings a version to the environment | `version`, `publicService`, `private`, `secrets`, `replace` |
 | `/rollback` | Goes back to the deployment before, with the version, values and secrets that it had | `from`, `replace` |
-| `/remove` | Takes the application away. Its versions, secrets and files stay. | `replace` |
+| `/remove` | Takes the application away. Its versions, secrets and files stay. The e-mail for when it is down is off after that, and somebody turns it on again in the portal. | `replace` |
 
 ```sh
 curl https://packboat.example.com/api/v1/applications/webshop/environments/demo/deploy \

@@ -24,7 +24,7 @@
 | [0020 · Azure environments](0020-azure-environments.md) | Owner approved | Pulumi owns the infrastructure, the rollout owns the apps |
 | [0021 · Azure rollout](0021-azure-rollout.md) | Owner approved | All new services are healthy before visitors move, and a rollback restores the exact release |
 | [0022 · PostgreSQL in Azure](0022-azure-postgresql.md) | Owner approved | One private server per environment, one database and login per service |
-| [0023 · Packboat on one server](0023-one-server.md) | Owner approved, being built | One command installs and maintains Packboat, with an encrypted backup elsewhere |
+| [0023 · Packboat on one server](0023-one-server.md) | Owner approved | One command installs and maintains Packboat, with an encrypted backup elsewhere |
 | [0024 · Health of applications in Azure](0024-application-health.md) | Owner approved | A check every minute, the rules for each status, and never an old answer as the current one |
 | [0025 · Permissions](0025-permissions.md) | Owner approved | One check on every address, for people now and for keys later |
 | [0026 · Keys and the API for programs](0026-api-keys.md) | Owner approved | `/api/v1`, keys, their limits and how errors look |

@@ -6,7 +6,8 @@ import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
 import { badge } from './ApplicationList'
 import type { Edge } from './application'
-import { azureBadge, ChangeDetails, ChangeState, changeAzure, ConfirmChange, earlier, postAzure, text, time, type Change } from './AzureChange'
+import { azureBadge, ChangeDetails, ChangeState, changeAzure, ConfirmChange, earlier, names, postAzure, text, time, type Change } from './AzureChange'
+import { AzureMail } from './AzureMail'
 import { azurePlace, azureVersion, type Application } from './azurePlaces'
 import { azureRoute, copiesText, versionRoute, type VersionSummary } from './definitions'
 import { ServiceGraph, type Layout, type Node } from './ServiceGraph'
@@ -23,7 +24,7 @@ type Canvas = {
 
 const minute = 60000, hour = 60 * minute, day = 24 * hour
 const count = (value: number, unit: string) => `${value} ${unit}${value === 1 ? '' : 's'}`
-export function duration(ms: number) {
+function duration(ms: number) {
   if (ms < minute) return 'less than a minute'
   if (ms < hour) return count(Math.floor(ms / minute), 'minute')
   return ms < 2 * day ? count(Math.floor(ms / hour), 'hour') : count(Math.floor(ms / day), 'day')
@@ -31,7 +32,6 @@ export function duration(ms: number) {
 const between = (from: string, to: string | number = Date.now()) => new Date(to).getTime() - new Date(from).getTime()
 // The worker calls the server that all applications in an environment share by this name.
 const databaseServer = 'database server'
-const names = (list: string[]) => list.join(', ').replace(/, ([^,]*)$/, ' and $1')
 
 /** One application in one Azure environment, drawn as it was designed, with the health of each service. */
 export function AzureOperate({ row, root, token, canManage, history, location, navigate, refresh }: {
@@ -151,6 +151,7 @@ export function AzureOperate({ row, root, token, canManage, history, location, n
         {canvas.missedMinutes > 0 && <small>Packboat didn’t check for {duration(canvas.missedMinutes * minute)} of this time.</small>}
         {problems.length > recent.length && <details><summary>Earlier</summary><Problems rows={problems.filter(problem => !recent.includes(problem))}/></details>}
       </section>}
+      {canManage && !!current && <AzureMail row={row} root={root} token={token}/>}
       {canManage && !!history.length && <section className="pa-history" aria-label="Versions">
         <h3>Versions</h3>
         <ul>{history.map(version => <li key={version.version} className="pa-row">
