@@ -182,9 +182,7 @@ export async function provePortalWorld(context, project, portalUrl, directory, f
       assert.equal(params().has('project'),false)
     }
     await page.setViewportSize({width:1440,height:960})
-    await page.goto(href('marketplace',{project:project.id,catalog:'applications'}))
-    await page.getByRole('heading',{name:'Templates',exact:true}).waitFor()
-    await press(page.getByRole('link',{name:'Package library',exact:true}))
+    await page.goto(href('packages',{project:project.id}))
     await page.getByRole('heading',{name:'Package library',exact:true}).waitFor()
     assert.equal(params().get('project'),project.id)
 

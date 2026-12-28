@@ -251,3 +251,14 @@
 .pa-scale .field {flex:1 1 9rem}
 .pa-values [aria-invalid=true] {border-color:var(--pb-warning)}
 .pa-values tfoot button + .pc-text {margin-left:.75rem}
+.pt-needs,.pt-settings {display:grid;gap:.75rem;list-style:none;margin:0;padding:0}
+.pt-needs small {display:block;overflow-wrap:anywhere}
+.pt-settings li {display:grid;gap:.5rem;padding-bottom:.75rem;border-bottom:1px solid var(--pb-line)}
+.pt-settings li:last-child {border-bottom:0;padding-bottom:0}
+.pt-settings .pa-row>div {min-width:0;flex:1 1 14rem}
+.pt-settings small {overflow-wrap:anywhere}
+.pt-settings .pa-row>div small {display:block}
+.pt-page .pb-panel {padding:clamp(1rem,2cqi,1.4rem);border:1px solid var(--pb-line)}
+.pt-needs {margin-top:.4rem;gap:.5rem}
+.pc-fields .pt-title {font-weight:650}
+.pt-instructions {flex:1 0 100%}

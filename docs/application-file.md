@@ -82,7 +82,11 @@ services:
 - **You can leave out all of this**, so any application file works as a template.
 - **An application doesn’t keep this part.** Its own file is an ordinary one.
 
-Save a template [with the API](public-api.md#use-a-template). Packboat comes with a template for Orchard Core, and one of your own with the same short name replaces it for your organization.
+**Save as template** on the page of an application writes this file for you. You choose which settings it asks for and what it says about them. The other values go into the file. **Applications → Templates** takes a file from another Packboat, and so does [the API](public-api.md#use-a-template).
+
+An AI can write one too. **Copy instructions for an AI** on that page copies [everything it has to know](../src/Web/src/templates/instructions.md). Read what it made before you use it, because Packboat checks the file and not the program.
+
+Packboat comes with a template for Orchard Core, and one of your own with the same short name replaces it for your organization.
 
 ## The file of an environment
 

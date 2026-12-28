@@ -6,7 +6,9 @@ import type { RegistrySource } from './registryImage'
 
 const sensitive = (name:string) => /password|secret|token|key|credential/i.test(name)
 
-export function ServiceEditor({metadata, client, sources, draft, change, remove, locked, connect, cluster, deploymentOnly, designOnly, savable, grants=[]}: {
+export function ServiceEditor({metadata, client, sources, draft, change, remove, locked, connect, cluster, deploymentOnly, designOnly, savable, ask, grants=[]}: {
+  /** What the template of the application says about a secret, by its name. */
+  ask?:Record<string,string>
   savable?:boolean
   designOnly?:boolean
   deploymentOnly?:boolean; metadata?:ServiceMetadata; grants?:SecretOption[]
@@ -119,7 +121,7 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
         {!v.grant && <label>{setting?.title ?? v.name}
           <input className="field" placeholder="Enter secret" aria-label={setting?.title ?? v.name} type="password" autoComplete="new-password"
             value={v.value} onChange={e=>edit(i,{value:e.target.value})}/>
-          {setting && <small>{v.name}{setting.description && ' · '+setting.description}</small>}
+          {setting ? <small>{v.name}{setting.description && ' · '+setting.description}</small> : ask?.[v.name] && <small>{ask[v.name]}</small>}
         </label>}
       </div>
     })}

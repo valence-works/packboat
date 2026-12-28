@@ -672,7 +672,7 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
             return row.resourceKind ? <section key={row.key} className="pc-fields pa-input-group">
               {cluster ? <ClusterDatabase row={row} choices={databases} requirement={needs.find(r=>r.provider===row)} change={update}/>
                 : <AssignResource row={row} environmentId={environmentId} root={client.root} saved={saved} items={scopedItems} change={update}/>}
-            </section> : <ServiceEditor key={row.key} deploymentOnly grants={grants} sources={sources.sources} client={client}
+            </section> : <ServiceEditor key={row.key} deploymentOnly ask={saved.origin?.ask[row.service]} grants={grants} sources={sources.sources} client={client}
               draft={row} metadata={match(row,catalog)?.metadata} change={update}/>
           })}
         </Panel>}

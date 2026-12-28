@@ -13,7 +13,7 @@ type Version = VersionRef & { name: string; shortName: string }
 // What a check through the public API says, for what somebody chose.
 type Review = {
   plan: string; version: number; currentVersion?: number; publicService?: string; publicServices: string[]; address?: string
-  secrets: { service: string; name: string; saved: boolean }[]; settings: { service: string; name: string; value: string | null; fromEnvironment: boolean }[]
+  secrets: { service: string; name: string; saved: boolean; about?: string | null }[]; settings: { service: string; name: string; value: string | null; fromEnvironment: boolean }[]
   services: { name: string; image: string; new: boolean; changes: string[]; copies: number; cpu: number; memory: number; folder?: string; database?: string }[]
   stops: string[]; changedOutside: string[]; place: AzurePlace; asked: { version: number; publicService?: string; private: boolean; replace: boolean }
 }
@@ -128,7 +128,7 @@ export default function AzureDeployment({ organization, token, route, navigate }
         </Panel>
         {!!review.secrets.length && <Panel className="pa-detail" title="Secrets">
           <p>Packboat writes a value to the Key Vault of {review.place.name} and doesn’t keep it.</p>
-          <div className="ws-fields">{review.secrets.map(secret => <label key={secretKey(secret)}>{secret.service} · {secret.name}
+          <div className="ws-fields">{review.secrets.map(secret => <label key={secretKey(secret)}>{secret.service} · {secret.name}{secret.about && <small>{secret.about}</small>}
             <input className="field" type="password" name={secretKey(secret)} required={!secret.saved} maxLength={8192} autoComplete="new-password"
               placeholder={secret.saved ? 'Keep the saved value' : ''}/></label>)}</div>
         </Panel>}

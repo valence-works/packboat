@@ -4,6 +4,8 @@ Runs the public Orchard Core image with a PostgreSQL database and a folder that 
 
 ## Compose
 
+Choose **Applications → Templates → Orchard Core**, answer the questions and deploy the application. The rest of this section is what the template fills in, for when you compose it by hand.
+
 Add the image `orchardproject/orchardcore-cms-linux` from Docker Hub and pin a version. Then set:
 
 | Field | Value |

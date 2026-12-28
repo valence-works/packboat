@@ -61,6 +61,7 @@ GET    /api/orgs/{org:guid}/runtime/applications/definitions/{id:guid}/{version:
 GET    /api/orgs/{org:guid}/runtime/applications/definitions/{id:guid}/{version:int}/grants [applications:deploy] administrator, owner, developer, builder
 PUT    /api/orgs/{org:guid}/runtime/applications/definitions/{id:guid}/{version:int}/layout [applications:edit] administrator, owner, developer, builder
 POST   /api/orgs/{org:guid}/runtime/applications/definitions/{id:guid}/{version:int}/review [applications:deploy] administrator, owner, developer, builder
+POST   /api/orgs/{org:guid}/runtime/applications/definitions/{id:guid}/{version:int}/template [applications:edit] administrator, owner, developer, builder
 GET    /api/orgs/{org:guid}/runtime/applications/definitions/{id:guid}/settings [settings:edit] administrator, owner, developer, builder
 POST   /api/orgs/{org:guid}/runtime/applications/definitions/{id:guid}/settings/{environment:guid} [settings:edit] administrator, owner, developer, builder
 POST   /api/orgs/{org:guid}/runtime/applications/definitions/{id:guid}/settings/{environment:guid}/file/read [settings:edit] administrator, owner, developer, builder

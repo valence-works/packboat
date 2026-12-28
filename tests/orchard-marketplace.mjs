@@ -45,9 +45,7 @@ export async function proveOrchardMarketplace({ owner, other, portalUrl, provide
     if (request.method() === 'POST' && request.url().startsWith(root)) writes.push(request.url())
   })
   try {
-    await page.goto(portalUrl + '/?' + new URLSearchParams({ view: 'marketplace', organization: org }))
-    await page.getByRole('heading', { name: 'Templates', exact: true }).waitFor()
-    await page.getByRole('link', { name: 'Inspect template' }).click()
+    await page.goto(portalUrl + '/?' + new URLSearchParams({ view: 'deployments', organization: org, template: 'orchard-core' }))
     const detail = page.getByRole('region', { name:'Application template deployment' })
     await detail.getByText(info.databasePath, { exact:true }).waitFor()
     await page.reload()

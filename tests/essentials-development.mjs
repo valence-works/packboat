@@ -43,8 +43,7 @@ export async function proveEssentialsDevelopment({ owner, portalUrl, docker, unt
   async function launch(storageState, capture) {
     const info = await get(descriptor)
     assert.equal(info.storageState, storageState)
-    await navigate('marketplace', { catalog: 'applications' })
-    await page.getByRole('link', { name: 'Inspect Essentials template', exact: true }).click()
+    await navigate('deployments', { template: 'elsa-essentials-development' })
     await page.getByRole('button', { name: 'Review Elsa Essentials Development deployment', exact: true }).click()
     const review = page.getByRole('region', { name: 'Application template deployment' })
     await review.getByText(manifest.artifact.digest, { exact: true }).waitFor()

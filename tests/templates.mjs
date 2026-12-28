@@ -1,0 +1,99 @@
+import assert from 'node:assert/strict'
+import {readFile} from 'node:fs/promises'
+
+// Save an application as a template, take the file along, and start an application from it. Then write one as an AI would.
+export async function proveTemplates({page,other,org,portalUrl,root,post,image,screen}) {
+  const button=name=>page.getByRole('button',{name,exact:true})
+  const link=name=>page.getByRole('link',{name,exact:true})
+  const field=name=>page.getByLabel(name,{exact:true})
+  const title=name=>page.getByRole('heading',{name,exact:true,level:1})
+  const own=page.getByRole('list',{name:'Templates from your organization'})
+  const alert=text=>page.getByRole('alert').getByText(text,{exact:false})
+  const list=()=>page.goto(portalUrl+'/?view=marketplace&organization='+org)
+  const service=(name,settings)=>({name,image,settings,port:null,path:null,readiness:null,mount:null,user:null,restart:'always'})
+  const response=await post('/applications/definitions',{definition:{name:'Lighthouse',resources:[],connections:[],services:[
+    service('site',[{name:'SITE_NAME',secret:false,value:'Pier 9'},{name:'THEME',secret:false,value:'dark'},{name:'ADMIN_PASSWORD',secret:true,value:null}]),
+    service('worker',[{name:'QUEUE',secret:false,value:null}])]}})
+  assert.equal(response.status(),200,await response.text())
+  const {id}=(await response.json()).reference
+
+  await page.goto(portalUrl+'/?view=applications&organization='+org+'&application=version-'+id+'-1')
+  await link('Save as template').press('Enter')
+  await title('Save as template').waitFor()
+  await page.getByText('are only on this computer',{exact:false}).waitFor()
+  await field('What it is, in one sentence').fill('A site for a harbor.')
+  await field('Category').fill('Websites')
+  await field('Ask for SITE_NAME').check()
+  await field('What to say about SITE_NAME').fill('The name of the harbor.')
+  await field('What to say about ADMIN_PASSWORD').fill('The password of the first administrator.')
+  await screen('template-save')
+  await button('Save template').click()
+
+  await title('Lighthouse').waitFor()
+  const downloading=page.waitForEvent('download')
+  await button('Download file').click()
+  const download=await downloading
+  assert.equal(download.suggestedFilename(),'lighthouse.yaml')
+  const file=await readFile(await download.path(),'utf8')
+  assert.ok(!file.includes('Pier 9') && file.includes('THEME: dark') && file.includes('SITE_NAME: The name of the harbor.'),file)
+  await screen('template-use')
+
+  // Saving it again starts with what the template says, and never replaces it silently.
+  await page.goto(portalUrl+'/?view=marketplace&organization='+org+'&task=save&version='+id+'-1')
+  await field('What to say about SITE_NAME').waitFor()
+  assert.deepEqual([await field('What it is, in one sentence').inputValue(),await field('What to say about ADMIN_PASSWORD').inputValue()],
+    ['A site for a harbor.','The password of the first administrator.'])
+  await field('Category').fill('Harbors')
+  await button('Save template').click()
+  await page.getByRole('alertdialog').getByText('already has a template with this name',{exact:false}).waitFor()
+  assert.equal(await page.evaluate(()=>document.activeElement.textContent),'Keep it')
+  await button('Keep it').click()
+  assert.equal(await page.getByRole('alertdialog').count(),0)
+
+  // The file is enough to bring the template to another Packboat.
+  await list()
+  await own.getByRole('link',{name:'Lighthouse',exact:true}).click()
+  await button('Remove').click()
+  await button('Remove template').click()
+  await title('Templates').waitFor()
+  await page.getByText('Your organization has no templates yet',{exact:false}).waitFor()
+  await link('Add a template').click()
+  const upload=text=>page.locator('input[type=file]').setInputFiles({name:'lighthouse.yaml',mimeType:'application/yaml',buffer:Buffer.from(text)})
+  await upload(file.replace('category:','categorie:'))
+  await button('Save template').click()
+  await alert('categorie').waitFor()
+  await screen('template-file')
+  await upload(file)
+  await button('Save template').click()
+  await title('Lighthouse').waitFor()
+
+  await field('Application name').fill('North pier')
+  await page.getByLabel('The name of the harbor.').fill('Pier 12')
+  await button('Create application').press('Enter')
+  await page.locator('.pc-node').filter({hasText:'site'}).waitFor()
+  const made=(await (await page.request.get(root+'/applications/definitions')).json()).find(row=>row.name==='North pier')
+  const {definition,origin}=await (await page.request.get(root+'/applications/definitions/'+made.id+'/1')).json()
+  assert.deepEqual(definition.services.map(row=>row.settings.map(setting=>setting.value)),[['Pier 12','dark',null],[null]])
+  assert.equal(origin.name,'lighthouse')
+
+  // Without a clipboard, somebody can still copy the instructions. The example in them is a template that works.
+  await list()
+  await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:undefined,configurable:true}))
+  await button('Copy instructions for an AI').click()
+  const instructions=await field('Instructions for an AI').inputValue()
+  const example=instructions.match(/```yaml\n([\s\S]*?)```/)[1]
+  assert.match(example,/^packboat: 1/)
+  for(const width of [390,1366]) {
+    await page.setViewportSize({width,height:844})
+    for(const query of ['','&template=orchard-core','&template=lighthouse&task=file','&task=save&version='+id+'-1']) {
+      await page.goto(portalUrl+'/?view=marketplace&organization='+org+query)
+      await page.locator('.pb-applications').getByRole(query ? 'button' : 'listitem').first().waitFor()
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Templates'+query+' overflow at '+width)
+      await screen('templates-'+width+'-'+(query.match(/task=\w+/)?.[0].slice(5) ?? (query ? 'use' : 'list')))
+    }
+  }
+  // Templates of one organization are not for another.
+  assert.equal((await other.context.request.get(root+'/applications/definitions/'+id+'/1')).status(),404)
+  assert.equal((await other.context.request.post(root+'/applications/definitions/'+id+'/1/template',{data:{},headers:{'X-CSRF':other.csrfToken}})).status(),404)
+  console.log('A template moves as a file, asks its questions and becomes an application')
+}

@@ -96,7 +96,7 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
               <StartingPoint icon="blueprint" title="Start from a template">
                 <p>Review a stock application such as Elsa Essentials, with its pinned image and storage settings.</p>
                 <WorkspaceLink route={{view:'deployments',organization:organization.id,template:'elsa-essentials-development'}} navigate={navigate} className="secondary">Review Elsa Essentials</WorkspaceLink>
-                <WorkspaceLink route={{view:'marketplace',organization:organization.id,catalog:'applications'}} navigate={navigate} className="secondary">Browse application templates</WorkspaceLink>
+                <WorkspaceLink route={{view:'marketplace',organization:organization.id}} navigate={navigate} className="secondary">Browse application templates</WorkspaceLink>
               </StartingPoint>
               <StartingPoint icon="registry" title="Use an existing image">
                 <p>Review the exact image from a registry you can pull from.</p>

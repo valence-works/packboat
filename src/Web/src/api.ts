@@ -1,12 +1,12 @@
 export class HttpError extends Error {
-  constructor(readonly status: number, message: string) { super(message) }
+  constructor(readonly status: number, message: string, /** What the public API calls it. */ readonly code?: string) { super(message) }
 }
 
 export async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(path, options)
   if (!response.ok) {
     const body = await response.json().catch(() => null)
-    throw new HttpError(response.status, body?.error ?? body?.detail ?? `Request failed (${response.status}).`)
+    throw new HttpError(response.status, body?.error ?? body?.detail ?? `Request failed (${response.status}).`, body?.code)
   }
   return response.status === 204 ? undefined as T : response.json() as Promise<T>
 }
