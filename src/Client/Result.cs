@@ -41,7 +41,7 @@ public sealed record Failure<T>(Error Error) : Result<T>;
 /// <summary>Ends a chain by yourself.</summary>
 public static class Result
 {
-    /// <summary>Stops a chain inside Then, such as when a person has to look first: return Result.Fail&lt;SavedApplication&gt;("look-first", "...").</summary>
+    /// <summary>Stops a chain inside Then, such as when a person has to look first: return Result.Fail&lt;SavedApplication&gt;("look-first", "..."). In an async lambda, await it.</summary>
     /// <typeparam name="T">What the next call would have given.</typeparam>
     /// <param name="code">What is wrong, for programs.</param>
     /// <param name="message">What is wrong, for people.</param>
