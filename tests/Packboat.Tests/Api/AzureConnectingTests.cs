@@ -32,7 +32,7 @@ public sealed class AzureConnectingTests : ApiTests
         var saved = (await answer.Content.ReadFromJsonAsync<AzureConnection>(Stop))!;
         Assert.Equal(new AzureConnection("shop", "Shop", Login.Tenant, Login.Subscription, Login.Client, "shop-apps", "northeurope", FromServer: false), saved);
         Assert.DoesNotContain("secret", await answer.Content.ReadAsStringAsync(Stop));
-        Assert.Equal([saved], await http.GetFromJsonAsync<AzureConnection[]>(Address, Stop));
+        Assert.Equal([saved], (await http.GetFromJsonAsync<AzureConnection[]>(Address, Stop))!);
 
         var first = await ConnectionAsync();
         Assert.Equal((SimulatedAzureLogin.Principal, "secret"), (first.AzureScope().PublisherPrincipalId, Secret(first)));
@@ -108,11 +108,11 @@ public sealed class AzureConnectingTests : ApiTests
     public async Task The_client_connects_and_disconnects()
     {
         var packboat = new PackboatClient(await ManagerAsync());
-        var saved = await packboat.AzureConnections.SaveAsync(Login).OrThrow();
-        Assert.Equal([saved], await packboat.AzureConnections.ListAsync().OrThrow());
-        Assert.Equal("azure-refused", await packboat.AzureConnections.SaveAsync(Login with { Secret = "wrong" }).Match(_ => "", error => error.Code));
-        await packboat.AzureConnections.RemoveAsync(saved.Name).OrThrow();
-        Assert.Empty(await packboat.AzureConnections.ListAsync().OrThrow());
+        var saved = await packboat.AzureConnections.SaveAsync(Login, Stop).OrThrow();
+        Assert.Equal([saved], await packboat.AzureConnections.ListAsync(Stop).OrThrow());
+        Assert.Equal("azure-refused", await packboat.AzureConnections.SaveAsync(Login with { Secret = "wrong" }, Stop).Match(_ => "", error => error.Code));
+        await packboat.AzureConnections.RemoveAsync(saved.Name, Stop).OrThrow();
+        Assert.Empty(await packboat.AzureConnections.ListAsync(Stop).OrThrow());
         Assert.DoesNotContain(Login.Secret, Login.ToString());
     }
 
