@@ -188,6 +188,31 @@ public sealed class CreatingTests : ApiTests
     }
 
     [Fact]
+    public async Task Giving_up_on_a_registry_frees_every_name_that_was_tried_for_it()
+    {
+        using var http = await ManagerAsync();
+        var images = await ReadAsync(await CreateAsync(http, new CreateRegistry("images", "azure", AzureName: "acmeimages")));
+        await SetAsync(images.Id, CloudOperationStatus.Failed, error: "It stopped.");
+        var company = await ReadAsync(await CreateAsync(http, new CreateRegistry("company", "azure", AzureName: "acmeimages")));
+        await SetAsync(company.Id, CloudOperationStatus.Failed, error: "It stopped.");
+        await ReadAsync(await http.PostAsync($"{Changes}/{company.Id}/discard", null, Stop), HttpStatusCode.OK);
+        Assert.Equal(InfrastructureStatus.Discarded, (await http.GetFromJsonAsync<InfrastructureChange>($"{Changes}/{images.Id}", Stop))!.Status);
+        Assert.Equal(InfrastructureStatus.Planning, (await ReadAsync(await CreateAsync(http, new CreateRegistry("images", "azure", AzureName: "acmeother", Approve: true)))).Status);
+        Assert.Equal(InfrastructureStatus.Planning, (await ReadAsync(await CreateAsync(http, new CreateRegistry("company", "azure", AzureName: "acmeimages", Approve: true)))).Status);
+    }
+
+    [Fact]
+    public async Task A_database_server_that_Azure_started_on_stays_with_its_title()
+    {
+        using var http = await ManagerAsync();
+        var failed = await ReadAsync(await CreateAsync(http, new CreateEnvironment("demo", "azure", Postgres: true)));
+        await SetAsync(failed.Id, CloudOperationStatus.Failed, new CloudPreview(new Dictionary<string, int>()), "It stopped.");
+        await ReadAsync(await http.PostAsync($"{Changes}/{failed.Id}/discard", null, Stop), HttpStatusCode.OK);
+        await RefusedAsync(await CreateAsync(http, new CreateEnvironment("demo", "azure")), HttpStatusCode.Conflict, "postgres-started");
+        await ReadAsync(await CreateAsync(http, new CreateEnvironment("demo", "azure", "Another")));
+    }
+
+    [Fact]
     public async Task What_exists_is_not_created_again_or_moved()
     {
         await EnvironmentAsync("Portal made");

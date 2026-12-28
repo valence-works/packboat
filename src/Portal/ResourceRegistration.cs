@@ -20,19 +20,22 @@ internal sealed class ResourceRegistration(PortalDb db, WorkspaceCredentials cre
         if (title is not { Length: > 0 and <= 100 } || address is not { Length: > 0 and <= 512 }) return (null, Refusal.Invalid("invalid-address", "Enter a resource name and address."));
         var (id, key) = (Guid.NewGuid(), title.ToUpperInvariant());
         Task<bool> IsTakenAsync() => db.Resources.AnyAsync(row => row.OrganizationId == org && row.Kind == kind && row.NameKey == key, ct);
-        var taken = Refusal.Conflict("title-taken", "That resource name already exists for this type.");
-        if (await IsTakenAsync()) return (null, taken);
+        var kindOfName = kind == ResourceKind.Feed ? NamedKind.Feed : NamedKind.Registry;
+        // A program looks for its short name first. When that exists now, somebody saved the same thing in the meantime.
+        async Task<Refusal> TakenAsync() => name is not null && await db.ShortNames.AnyAsync(row => row.OrganizationId == org && row.Kind == kindOfName && row.Name == name, ct)
+            ? Refusal.Conflict(AzureDeployments.Busy, "Somebody else saved this at the same moment. Try again.") : Refusal.Conflict("title-taken", "That resource name already exists for this type.");
+        if (await IsTakenAsync()) return (null, await TakenAsync());
         var (credential, refusal) = await CheckAsync(kind, address, input, ct);
         if (refusal is not null) return (null, refusal);
 
         var resource = new WorkspaceResource { Id = id, OrganizationId = org, Kind = kind, Name = title, NameKey = key, Address = address, Credential = Protect(org, id, credential) };
         db.Resources.Add(resource);
-        if (name is not null) db.ShortNames.Add(new() { OrganizationId = org, Kind = kind == ResourceKind.Feed ? NamedKind.Feed : NamedKind.Registry, TargetId = id, Name = name });
+        if (name is not null) db.ShortNames.Add(new() { OrganizationId = org, Kind = kindOfName, TargetId = id, Name = name });
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException)
         {
             db.ChangeTracker.Clear();
-            if (await IsTakenAsync()) return (null, taken);
+            if (await IsTakenAsync()) return (null, await TakenAsync());
             if (name is null) throw;
             return (null, Refusal.Conflict(AzureDeployments.Busy, "Somebody else saved this at the same moment. Try again."));
         }
