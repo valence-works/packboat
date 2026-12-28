@@ -22,8 +22,8 @@
 
 ## Organizations
 
-- **A new organization comes with a key instead of an invitation.** It works without a website, and with it the sender does everything else, such as inviting an owner.
-- **That key may do more than its maker.** Whoever may make organizations decides who owns them, so this is the one exception to handing out no more than you have. It only counts inside the new organization.
+- **A new organization comes with a key, unless the sender names an owner to invite.** The key works without a website, and with it the sender does everything else.
+- **That key or first owner may do more than the sender.** Whoever may make organizations decides who owns them, so this is the one exception to handing out no more than you have. It only counts inside that organization.
 
 ## Updating
 

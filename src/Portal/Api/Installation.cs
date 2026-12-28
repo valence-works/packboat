@@ -36,7 +36,8 @@ internal static class InstallationApi
         if (await IsTakenAsync()) return Taken();
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        if ((await People.WaitAsync(http, db, Permission.InstallationManage, ct)).Refusal is { } late) return late.AsResult();
+        await Rights.LockAsync(db, http.Caller().OrganizationId, ct);
+        if ((await People.AgainAsync(http, db, [Permission.InstallationManage], ct)).Refusal is { } late) return late.AsResult();
         var organization = new Persistence.Organization { Id = Guid.NewGuid(), Name = title, Slug = name };
         db.Organizations.Add(organization);
         if (input.SampleProject) db.Projects.Add(Seed.CreateSampleProject(organization.Id));
@@ -74,6 +75,7 @@ internal static class InstallationApi
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await Rights.LockAsync(db, organization.Id, ct);
+        if ((await People.AgainAsync(http, db, [Permission.InstallationManage], ct)).Refusal is { } late) return late.AsResult();
         var now = clock.GetUtcNow().UtcDateTime;
         // An expired one too, because this is how an organization that nobody joined gets another chance.
         if (await db.Invitations.Where(row => row.OrganizationId == organization.Id && row.IsFirstOwner && row.RedeemedUtc == null && row.RevokedUtc == null)

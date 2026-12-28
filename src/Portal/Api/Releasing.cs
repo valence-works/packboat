@@ -7,6 +7,9 @@ namespace Nuplane.Portal.Api;
 /// <summary>Decides which image of a project is stable, and who maintains the project.</summary>
 internal static class Releasing
 {
+    /// <summary>What it takes to choose maintainers. Nobody hands out or takes away more than they have.</summary>
+    private static readonly string[] Changing = [Permission.ProjectsManage, Permission.ProjectsMaintain];
+
     public static void MapReleasing(this IEndpointRouteBuilder api)
     {
         var project = api.MapGroup("/projects/{project}").WithTags("Projects");
@@ -19,8 +22,7 @@ internal static class Releasing
 
         project.MapGet("/maintainers", MaintainersAsync).RequirePermission(Permission.ProjectsManage).WithSummary("Lists who maintains a project")
             .Produces<Maintainer[]>().Refuses(StatusCodes.Status404NotFound);
-        // Nobody hands out or takes away more than they have.
-        var changing = project.MapGroup("/maintainers/{member:guid}").RequirePermission(Permission.ProjectsManage, Permission.ProjectsMaintain).Refuses(StatusCodes.Status404NotFound);
+        var changing = project.MapGroup("/maintainers/{member:guid}").RequirePermission(Changing).Refuses(StatusCodes.Status404NotFound);
         changing.MapPut("", AddMaintainerAsync).WithSummary("Lets a member maintain a project").Produces(StatusCodes.Status204NoContent);
         changing.MapDelete("", RemoveMaintainerAsync).WithSummary("Takes that away again").Produces(StatusCodes.Status204NoContent).Refuses(StatusCodes.Status409Conflict);
     }
@@ -54,30 +56,27 @@ internal static class Releasing
             .Select(row => new Maintainer(row.Id, row.DisplayName ?? row.Email, row.Permissions.Contains(Permission.ProjectsMaintain))));
     }
 
-    private static async Task<IResult> AddMaintainerAsync(string project, Guid member, HttpContext http, PortalDb db, CancellationToken ct)
-    {
-        var (organization, id) = Scope(http);
-        if (await db.Memberships.AsNoTracking().SingleOrDefaultAsync(row => row.OrganizationId == organization && row.Id == member, ct) is not { } found) return Unknown(member);
-        if (found.Permissions.Contains(Permission.ProjectsMaintain) || await Assigned(db, organization, id, member).AnyAsync(ct)) return Results.NoContent();
-        db.ProjectMaintainers.Add(new() { OrganizationId = organization, ProjectId = id, MemberId = member });
-        try { await db.SaveChangesAsync(ct); }
-        catch (DbUpdateException)
+    private static async Task<IResult> AddMaintainerAsync(string project, Guid member, HttpContext http, PortalDb db, CancellationToken ct) =>
+        (await People.ChangeAsync(http, db, Changing, async _ =>
         {
-            // Somebody else did the same at the same moment, or took away the membership.
-            if (!await Assigned(db, organization, id, member).AnyAsync(ct)) return Unknown(member);
-        }
-        return Results.NoContent();
-    }
+            var (organization, id) = Scope(http);
+            if (await db.Memberships.AsNoTracking().SingleOrDefaultAsync(row => row.OrganizationId == organization && row.Id == member, ct) is not { } found) return Unknown(member);
+            if (found.Permissions.Contains(Permission.ProjectsMaintain) || await Assigned(db, organization, id, member).AnyAsync(ct)) return null;
+            db.ProjectMaintainers.Add(new() { OrganizationId = organization, ProjectId = id, MemberId = member });
+            await db.SaveChangesAsync(ct);
+            return null;
+        }, ct))?.AsResult() ?? Results.NoContent();
 
-    private static async Task<IResult> RemoveMaintainerAsync(string project, Guid member, HttpContext http, PortalDb db, CancellationToken ct)
-    {
-        var (organization, id) = Scope(http);
-        if (await db.Memberships.AsNoTracking().SingleOrDefaultAsync(row => row.OrganizationId == organization && row.Id == member, ct) is not { } found) return Unknown(member);
-        if (found.Permissions.Contains(Permission.ProjectsMaintain))
-            return Refusal.Conflict("by-role", $"{found.DisplayName ?? found.Email ?? "This member"} maintains every project through a role. Take away that role instead.").AsResult();
-        await Assigned(db, organization, id, member).ExecuteDeleteAsync(ct);
-        return Results.NoContent();
-    }
+    private static async Task<IResult> RemoveMaintainerAsync(string project, Guid member, HttpContext http, PortalDb db, CancellationToken ct) =>
+        (await People.ChangeAsync(http, db, Changing, async _ =>
+        {
+            var (organization, id) = Scope(http);
+            if (await db.Memberships.AsNoTracking().SingleOrDefaultAsync(row => row.OrganizationId == organization && row.Id == member, ct) is not { } found) return Unknown(member);
+            if (found.Permissions.Contains(Permission.ProjectsMaintain))
+                return Refusal.Conflict("by-role", $"{found.DisplayName ?? found.Email ?? "This member"} maintains every project through a role. Take away that role instead.");
+            await Assigned(db, organization, id, member).ExecuteDeleteAsync(ct);
+            return null;
+        }, ct))?.AsResult() ?? Results.NoContent();
 
     private static IQueryable<ProjectMaintainer> Assigned(PortalDb db, Guid organization, Guid project, Guid member) =>
         db.ProjectMaintainers.Where(row => row.OrganizationId == organization && row.ProjectId == project && row.MemberId == member);
@@ -90,7 +89,7 @@ internal static class Releasing
         return db.Projects.AsNoTracking().SingleAsync(row => row.OrganizationId == organization && row.Id == id, ct);
     }
 
-    private static IResult Unknown(Guid member) => new Refusal(StatusCodes.Status404NotFound, "unknown-member", $"There is no member {member}.").AsResult();
+    private static Refusal Unknown(Guid member) => new(StatusCodes.Status404NotFound, "unknown-member", $"There is no member {member}.");
 
     private static StableChange Describe(StablePromotion row) => new(row.Id, row.Digest, row.PreviousDigest,
         row.CompletedUtc is null ? ChangeStatus.Running : row.Error is null ? ChangeStatus.Succeeded : ChangeStatus.Failed,

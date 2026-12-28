@@ -24,7 +24,7 @@ internal static class People
         var invitations = api.MapGroup("/invitations").WithTags("Invitations").RequirePermission(Permission.AccessManage);
         invitations.MapGet("", async (HttpContext http, AccessControl access, IConfiguration configuration, CancellationToken ct) =>
                 Results.Ok((await access.Pending(http.Caller().OrganizationId).AsNoTracking().OrderBy(row => row.CreatedUtc).ToListAsync(ct)).Select(row => Describe(row, configuration.Registration()))))
-            .WithSummary("Lists the invitations that somebody can still accept").Produces<Invitation[]>();
+            .WithSummary("Lists the invitations that are still open").Produces<Invitation[]>();
         invitations.MapPost("", InviteAsync).WithSummary("Invites somebody. An earlier link for the same address stops working").Produces<CreatedInvitation>(StatusCodes.Status201Created)
             .Refuses(StatusCodes.Status400BadRequest, StatusCodes.Status409Conflict);
         invitations.MapDelete("/{id:guid}", RevokeAsync).WithSummary("Makes the link of an invitation stop working").Produces(StatusCodes.Status204NoContent)
@@ -116,30 +116,30 @@ internal static class People
         (await ChangeAsync(http, db, giver => access.DeleteRoleAsync(giver.Organization, name, giver.Giver, ct), ct))?.AsResult() ?? Results.NoContent();
 
     /// <summary>Makes one change of access, and keeps nothing of it when it is refused. Only one goes at a time.</summary>
-    public static async Task<Refusal?> ChangeAsync(HttpContext http, PortalDb db, Func<(Guid Organization, AccessGiver Giver), Task<Refusal?>> change, CancellationToken ct)
+    public static Task<Refusal?> ChangeAsync(HttpContext http, PortalDb db, Func<(Guid Organization, AccessGiver Giver), Task<Refusal?>> change, CancellationToken ct) =>
+        ChangeAsync(http, db, [Permission.AccessManage], change, ct);
+
+    /// <param name="needed">What the caller must still be allowed to do when it is their turn.</param>
+    public static async Task<Refusal?> ChangeAsync(HttpContext http, PortalDb db, string[] needed, Func<(Guid Organization, AccessGiver Giver), Task<Refusal?>> change, CancellationToken ct)
     {
         var caller = http.Caller();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var (permissions, late) = await WaitAsync(http, db, Permission.AccessManage, ct);
+        await Rights.LockAsync(db, caller.OrganizationId, ct);
+        var (permissions, late) = await AgainAsync(http, db, needed, ct);
         if (late is not null) return late;
         var refusal = await change((caller.OrganizationId, new(caller.Account.Issuer, caller.Account.Subject, permissions)));
         if (refusal is null) await tx.CommitAsync(ct);
         return refusal;
     }
 
-    /// <summary>Waits until nobody else changes access in the organization of the caller. By then, somebody can have taken this permission away.</summary>
-    /// <returns>What the caller may do now.</returns>
-    public static async Task<(string[] Permissions, Refusal? Refusal)> WaitAsync(HttpContext http, PortalDb db, string permission, CancellationToken ct)
+    /// <summary>Looks again at what the caller may do. Somebody can have taken that away while the request waited for its turn.</summary>
+    public static async Task<(string[] Permissions, Refusal? Refusal)> AgainAsync(HttpContext http, PortalDb db, string[] needed, CancellationToken ct)
     {
-        var caller = http.Caller();
-        // Somebody who manages the installation doesn't have to be in an organization, and then nobody can be ahead of them.
-        if (caller.OrganizationId == Guid.Empty) return (caller.Permissions, null);
-        await Rights.LockAsync(db, caller.OrganizationId, ct);
-        if (caller.Key is { } key)
+        if (http.Caller().Key is { } key)
             return await db.ApiKeys.AnyAsync(row => row.Id == key.Id && row.RevokedUtc == null, ct) ? (key.Permissions, null) : ([], ApiSignIn.Revoked(key.Name));
-        var id = caller.Member!.Id;
-        var member = await db.Memberships.AsNoTracking().Where(row => row.OrganizationId == caller.OrganizationId && row.Id == id).Allowed(permission).SingleOrDefaultAsync(ct);
-        return member is null ? ([], ApiSignIn.MissingPermission([permission])) : (member.Permissions, null);
+        var (caller, refusal) = await Caller.ReadPersonAsync(http, http.Caller().Person!, db);
+        if (caller is null) return ([], refusal);
+        return needed.Except(caller.Permissions).ToArray() is { Length: > 0 } missing ? ([], ApiSignIn.MissingPermission(missing)) : (caller.Permissions, null);
     }
 
     public static async Task<Role[]> RolesAsync(PortalDb db, Guid organization, CancellationToken ct)

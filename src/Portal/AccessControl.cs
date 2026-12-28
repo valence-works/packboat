@@ -59,9 +59,11 @@ internal sealed class AccessControl(PortalDb db, TimeProvider clock, IConfigurat
         if (OnboardingEndpoints.ParseEmail(address) is not { } email) return (null, null, Refusal.Invalid("invalid-email", "Enter a valid email address."));
         if (await CheckAsync(organization, roles, giver, ct) is { } refusal) return (null, null, refusal);
         var normalized = email.ToUpperInvariant();
-        if (!evenIfMember && await db.Memberships.AnyAsync(row => row.OrganizationId == organization && row.Email != null && row.Email.ToUpper() == normalized, ct))
-            return (null, null, Refusal.Conflict("already-member", "Somebody with this email address is a member already. Change their roles instead. When they lost access because Packboat changed to another sign-in provider, remove them first. To prepare such a change, invite them through the API with evenIfMember."));
         var replaced = await To(organization, email).AsNoTracking().ToListAsync(ct);
+        // A link that a member can use now, such as one from the server or from before a change of provider, can be sent again.
+        var again = replaced.Exists(row => row.NotForRegistration != configuration.Registration() && row.Roles.ToHashSet().SetEquals(roles!));
+        if (!evenIfMember && !again && await db.Memberships.AnyAsync(row => row.OrganizationId == organization && row.Email != null && row.Email.ToUpper() == normalized, ct))
+            return (null, null, Refusal.Conflict("already-member", "Somebody with this email address is a member already. Change their roles instead. When they lost access because Packboat changed to another sign-in provider, remove them first. To prepare such a change, invite them through the API with evenIfMember."));
         if (await RevokeAsync(organization, email, giver, ct) is { } more) return (null, null, more);
         // Only a link from the server can make an owner of a member, so the same one sent again stays one from the server.
         var by = replaced.Find(row => row.InvitedByIssuer == InstallationData.ByServer && row.Roles.ToHashSet().SetEquals(roles!)) is { } server ? (server.InvitedByIssuer, server.InvitedBySubject) : (giver.Issuer, giver.Subject);

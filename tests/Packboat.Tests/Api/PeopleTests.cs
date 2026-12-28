@@ -6,6 +6,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Nuplane.Portal;
 using Nuplane.Portal.Api;
+using Nuplane.Portal.Identity;
 using Nuplane.Portal.Persistence;
 using Packboat.Client;
 using Packboat.Tests.Support;
@@ -96,27 +97,31 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
         Assert.Equal(InstallationData.ByKey, await SenderAsync());
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_key_that_is_revoked_while_it_waits_changes_nothing(bool newOrganization)
+    [Fact]
+    public async Task What_is_open_can_be_sent_again_to_a_member_and_stays_what_it_was()
     {
-        var bo = await MemberAsync("bo", BuiltInRole.Reader);
-        using var http = await KeyAsync("admin", Permission.All);
-        // Once, so that it doesn't have to write down when it was used.
-        (await new PackboatClient(http).MeAsync(Stop)).OrThrow();
-        await using var scope = Portal.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<PortalDb>();
-        await using var tx = await db.Database.BeginTransactionAsync(Stop);
-        await Rights.LockAsync(db, Acme.Id, Stop);
-        Task change = newOrganization ? new PackboatClient(http).Installation.CreateOrganizationAsync(new("fabrikam"), Stop) : new PackboatClient(http).Members.SetRolesAsync(bo.Id, ["owner"], ct: Stop);
-        await Task.Delay(300, Stop);
-        Assert.False(change.IsCompleted);
-        await Keys.RevokeAsync(db, Acme.Id, "admin", DateTime.UtcNow, Stop);
-        await tx.CommitAsync(Stop);
-        Assert.Equal("key-revoked", (await Assert.ThrowsAsync<PackboatException>(() => change)).Error.Code);
-        Assert.Equal([BuiltInRole.Reader], await InDatabaseAsync(db => db.Memberships.Where(row => row.Id == bo.Id).Select(row => row.Roles).SingleAsync(Stop)));
-        Assert.False(await InDatabaseAsync(db => db.Organizations.AnyAsync(row => row.Slug == "fabrikam", Stop)));
+        var client = new PackboatClient(await KeyAsync("admin", Owner));
+        var registration = Portal.Services.GetRequiredService<IConfiguration>().Registration();
+        await MemberAsync("bo", BuiltInRole.Reader, "bo@example.com");
+        async Task<OrganizationInvitation> AgainAsync(string by, string? notFor, bool isFirstOwner = false, bool evenIfMember = false)
+        {
+            await Portal.SaveAsync(OnboardingEndpoints.Issue(Acme.Id, "bo@example.com", [BuiltInRole.Owner], (by, "ann"), DateTime.UtcNow, isFirstOwner, notFor).Invite);
+            var sent = (await client.Invitations.CreateAsync(new("bo@example.com", ["owner"], evenIfMember), Stop)).OrThrow();
+            Assert.Equal(evenIfMember, sent.Invitation.EvenIfMember);
+            var open = await InDatabaseAsync(db => db.Invitations.Where(row => row.OrganizationId == Acme.Id && row.RevokedUtc == null).SingleAsync(Stop));
+            Assert.Equal(sent.Invitation.Id, open.Id);
+            (await client.Invitations.RevokeAsync(open.Id, Stop)).OrThrow();
+            return open;
+        }
+
+        Assert.Equal(InstallationData.ByServer, (await AgainAsync(InstallationData.ByServer, null)).InvitedByIssuer);
+        Assert.True((await AgainAsync(PortalHost.Issuer, null, isFirstOwner: true)).IsFirstOwner);
+        // This one waited for another provider, and that is here now.
+        Assert.Null((await AgainAsync(PortalHost.Issuer, "the provider before")).NotForRegistration);
+        // This one still waits, so it only goes to a member as the same kind.
+        Assert.Equal(registration, (await AgainAsync(PortalHost.Issuer, registration, evenIfMember: true)).NotForRegistration);
+        await Portal.SaveAsync(OnboardingEndpoints.Issue(Acme.Id, "bo@example.com", [BuiltInRole.Owner], (PortalHost.Issuer, "ann"), DateTime.UtcNow, notFor: registration).Invite);
+        Assert.Equal("already-member", Problem(await client.Invitations.CreateAsync(new("bo@example.com", ["owner"]), Stop)));
     }
 
     [Fact]

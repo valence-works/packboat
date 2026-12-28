@@ -821,7 +821,7 @@
         "tags": [
           "Invitations"
         ],
-        "summary": "Lists the invitations that somebody can still accept",
+        "summary": "Lists the invitations that are still open",
         "responses": {
           "401": {
             "description": "Unauthorized",

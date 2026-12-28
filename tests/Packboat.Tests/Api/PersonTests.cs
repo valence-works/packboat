@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Nuplane.Portal;
 using Nuplane.Portal.Api;
 using Nuplane.Portal.Persistence;
 using Packboat.Client;
@@ -77,30 +78,66 @@ public sealed class PersonTests(PortalHost portal) : ApiTests(portal)
         (await members.RemoveAsync(bo.Id, changed.Revision, Stop)).OrThrow();
     }
 
+    /// <param name="sender">A person on a page about an organization, a person on a page about the installation, or a program.</param>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Somebody_who_loses_their_role_while_they_wait_changes_nothing(bool newOrganization)
+    [InlineData("member", "organization")]
+    [InlineData("member", "key")]
+    [InlineData("maintainer", "organization")]
+    [InlineData("maintainer", "key")]
+    [InlineData("new organization", "organization")]
+    [InlineData("new organization", "installation")]
+    [InlineData("new organization", "key")]
+    [InlineData("first owner", "organization")]
+    [InlineData("first owner", "installation")]
+    [InlineData("first owner", "key")]
+    public async Task Whoever_loses_their_rights_while_they_wait_changes_nothing(string what, string sender)
     {
-        var bo = await MemberAsync("bo", BuiltInRole.Reader);
-        var ann = await MemberAsync("ann", BuiltInRole.Administrator);
-        using var browser = await PersonAsync(ann.Subject);
-        var client = new PackboatClient(browser);
+        var (bo, ann) = (await MemberAsync("bo", BuiltInRole.Reader), await MemberAsync("ann", BuiltInRole.Administrator));
+        var project = new ImageProject { OrganizationId = Acme.Id, Id = Guid.NewGuid(), Name = "Webshop", BaseImage = "host", ShellSettings = "{}" };
+        var first = OnboardingEndpoints.Issue(Contoso.Id, "first@example.com", [BuiltInRole.Owner], (PortalHost.Issuer, "ann"), DateTime.UtcNow, isFirstOwner: true).Invite;
+        await Portal.SaveAsync(project, first);
+        using var http = sender switch
+        {
+            "key" => await KeyAsync("admin", Permission.All),
+            "installation" => await Portal.SignInAsync(ann.Subject),
+            _ => await PersonAsync(ann.Subject)
+        };
+        var client = new PackboatClient(http);
+        // Once, so that a key doesn't have to write down when it was used.
+        await client.Installation.ListOrganizationsAsync(Stop).OrThrow();
+        var name = $"new-{Guid.NewGuid():N}";
+
         await using var scope = Portal.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PortalDb>();
         await using var tx = await db.Database.BeginTransactionAsync(Stop);
         await Rights.LockAsync(db, Acme.Id, Stop);
-        var change = newOrganization ? CodeAsync(client.Installation.CreateOrganizationAsync(new("fabrikam-two"), Stop)) : CodeAsync(client.Members.SetRolesAsync(bo.Id, ["owner"], ct: Stop));
+        await Rights.LockAsync(db, Contoso.Id, Stop);
+        var change = what switch
+        {
+            "member" => CodeAsync(client.Members.SetRolesAsync(bo.Id, ["owner"], ct: Stop)),
+            "maintainer" => CodeAsync(client.Projects.AddMaintainerAsync("webshop", bo.Id, Stop)),
+            "new organization" => CodeAsync(client.Installation.CreateOrganizationAsync(new(name), Stop)),
+            _ => CodeAsync(client.Installation.InviteFirstOwnerAsync(Contoso.Slug, "eve@example.com", Stop))
+        };
         await Task.Delay(300, Stop);
         Assert.False(change.IsCompleted);
-        (await db.Memberships.SingleAsync(row => row.Id == ann.Id, Stop)).Give([BuiltInRole.Reader]);
+        if (sender == "key") await Keys.RevokeAsync(db, Acme.Id, "admin", DateTime.UtcNow, Stop);
+        else (await db.Memberships.SingleAsync(row => row.Id == ann.Id, Stop)).Give([BuiltInRole.Reader]);
         await db.SaveChangesAsync(Stop);
         await tx.CommitAsync(Stop);
-        Assert.Equal("missing-permission", await change);
-        Assert.Equal([BuiltInRole.Reader], await InDatabaseAsync(db => db.Memberships.Where(row => row.Id == bo.Id).Select(row => row.Roles).SingleAsync(Stop)));
-        Assert.False(await InDatabaseAsync(db => db.Organizations.AnyAsync(row => row.Slug == "fabrikam-two", Stop)));
 
-        static async Task<string> CodeAsync<T>(Task<Result<T>> answer) => Problem(await answer);
+        Assert.Equal(sender == "key" ? "key-revoked" : "missing-permission", await change);
+        Assert.Equal([BuiltInRole.Reader], await InDatabaseAsync(db => db.Memberships.Where(row => row.Id == bo.Id).Select(row => row.Roles).SingleAsync(Stop)));
+        Assert.False(await InDatabaseAsync(db => db.ProjectMaintainers.AnyAsync(row => row.ProjectId == project.Id, Stop)));
+        Assert.False(await InDatabaseAsync(db => db.Organizations.AnyAsync(row => row.Slug == name, Stop)));
+        Assert.Equal(first.Id, await InDatabaseAsync(db => db.Invitations.Where(row => row.OrganizationId == Contoso.Id && row.RevokedUtc == null).Select(row => row.Id).SingleAsync(Stop)));
+
+        static async Task<string> CodeAsync<T>(Task<Result<T>> answer)
+        {
+            try { return Problem(await answer); }
+            // The client doesn't return an error with a key, because nothing works any more.
+            catch (PackboatException stopped) { return stopped.Error.Code; }
+        }
     }
 
     [Fact]

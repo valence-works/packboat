@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text.Encodings.Web;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -40,7 +41,9 @@ internal sealed class ApiSignIn(IOptionsMonitor<AuthenticationSchemeOptions> opt
         // The pages of the portal always send this header.
         if (!Request.Headers.ContainsKey("X-CSRF")) return AuthenticateResult.NoResult();
         if (Context.User.Identity is not { IsAuthenticated: true }) return Refuse("signed-out", "Your session ended. Sign in again.");
-        var (caller, refused) = await Caller.ReadPersonAsync(Context, db);
+        // Another website can make a browser send its cookie, but not this header. What changes something also needs the right token in it.
+        if (!await Context.RequestServices.GetRequiredService<IAntiforgery>().IsRequestValidAsync(Context)) return Refuse("session-changed", "Your session changed. Reload the page.");
+        var (caller, refused) = await Caller.ReadPersonAsync(Context, Context.User, db);
         return caller is null ? Refuse(refused!.Code, refused.Message) : Success(caller);
     }
 
