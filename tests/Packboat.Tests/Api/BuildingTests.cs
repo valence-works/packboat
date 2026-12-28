@@ -115,15 +115,25 @@ public sealed class BuildingTests(PortalHost portal) : ApiTests(portal)
         using var http = await PipelineAsync();
         Portal.Packages.Push("webshop.api", "1.0.0");
         await FinishAsync(http, new() { ["Webshop.Api"] = "1.0.0" }, "1", ("webshop.api", "1.0.0"));
-        // The version before came from another feed, which has nothing new.
+        // The version before came from another feed.
         const string old = "https://old.example/index.json";
         await Portal.SaveAsync(new WorkspaceResource { OrganizationId = Acme.Id, Id = Guid.NewGuid(), Kind = ResourceKind.Feed, Name = "A retired feed", NameKey = "A RETIRED FEED", Address = old });
         var plan = await InDatabaseAsync(db => db.Operations.Where(row => row.ProjectId == project && row.Kind == OperationKind.Plan).Select(row => row.InputJson).SingleAsync(Stop));
         await InDatabaseAsync(db => db.Operations.Where(row => row.ProjectId == project && row.Kind == OperationKind.Plan).ExecuteUpdateAsync(set => set.SetProperty(row => row.InputJson, plan.Replace(SimulatedFeed.Address, old)), Stop));
 
         Portal.Packages.Push("webshop.api", "1.1.0");
-        await StartAsync(http, new() { ["Webshop.Api"] = "1.1.0" });
-        Assert.Equal(SimulatedFeed.Address, await InDatabaseAsync(db => db.Packages.Where(row => row.ProjectId == project && row.Version == "1.1.0").Select(row => row.SourceFeed).SingleAsync(Stop)));
+        Portal.Packages.Push("webshop.api", "1.1.0", "other", old);
+        var second = await StartAsync(http, new() { ["Webshop.Api"] = "1.1.0" });
+        Assert.Equal(SimulatedFeed.Address, await SourceAsync("1.1.0"));
+        await EndAsync(second.Id, null, null, "Stopped by the test.");
+        await DoneAsync(http, second.Id);
+
+        // That other feed still helps with a version that only it has. The tests share the feeds, so no other test may use this version.
+        Portal.Packages.Push("webshop.api", "1.1.1", address: old);
+        await StartAsync(http, new() { ["Webshop.Api"] = "1.1.1" });
+        Assert.Equal(old, await SourceAsync("1.1.1"));
+
+        Task<string?> SourceAsync(string version) => InDatabaseAsync(db => db.Packages.Where(row => row.ProjectId == project && row.Version == version).Select(row => row.SourceFeed).SingleAsync(Stop));
     }
 
     [Fact]
@@ -131,7 +141,9 @@ public sealed class BuildingTests(PortalHost portal) : ApiTests(portal)
     {
         using var http = await PipelineAsync();
         foreach (var version in new[] { "1.0.0", "1.1.0" }) { Portal.Packages.Push("webshop.api", version); Portal.Packages.Push("webshop.mail", version); }
-        await FinishAsync(http, new() { ["Webshop.Api"] = "1.0.0", ["Webshop.Mail"] = "1.0.0" }, "1", ("webshop.api", "1.0.0"), ("webshop.mail", "1.0.0"));
+        var first = await FinishAsync(http, new() { ["Webshop.Api"] = "1.0.0", ["Webshop.Mail"] = "1.0.0" }, "1", ("webshop.api", "1.0.0"), ("webshop.mail", "1.0.0"));
+        // With an open review, a build leaves the project itself as it is.
+        await ReviewAsync(first.Id);
 
         using var pause = Portal.Packages.Hold("webshop.mail", "1.1.0");
         var slow = http.PostAsJsonAsync(Builds, new StartBuild(new() { ["Webshop.Mail"] = "1.1.0" }), Stop);
@@ -150,10 +162,7 @@ public sealed class BuildingTests(PortalHost portal) : ApiTests(portal)
         var first = await FinishAsync(http, new() { ["Webshop.Api"] = "1.0.0" }, "1", ("webshop.api", "1.0.0"));
         Assert.Equal(first.Id, await ShownAsync());
 
-        var review = Guid.NewGuid();
-        var plan = await OperationAsync(first.Id);
-        await Portal.SaveAsync(new Operation { OrganizationId = Acme.Id, ProjectId = project, Id = review, PackageId = plan.PackageId, Kind = OperationKind.Plan, Status = OperationStatus.Succeeded, InputJson = plan.InputJson });
-        await InDatabaseAsync(db => db.Projects.Where(row => row.Id == project).ExecuteUpdateAsync(set => set.SetProperty(row => row.ProfilePlanId, review), Stop));
+        var review = await ReviewAsync(first.Id);
         await FinishAsync(http, new() { ["Webshop.Api"] = "1.1.0" }, "2", ("webshop.api", "1.1.0"));
         Assert.Equal(review, await ShownAsync());
         // The image that was published since is newer than the review.
@@ -204,6 +213,15 @@ public sealed class BuildingTests(PortalHost portal) : ApiTests(portal)
         await Portal.SaveAsync(new ImageProject { OrganizationId = Acme.Id, Id = Guid.NewGuid(), Name = "Other", BaseImage = "host", ShellSettings = "{}" });
         using var limited = await KeyAsync("limited", Pipeline, projects: ["other"]);
         await RefusedAsync(await limited.PostAsJsonAsync(Builds, new StartBuild(), Stop), HttpStatusCode.NotFound, "unknown-project");
+    }
+
+    private async Task<Guid> ReviewAsync(Guid build)
+    {
+        var review = Guid.NewGuid();
+        var plan = await OperationAsync(build);
+        await Portal.SaveAsync(new Operation { OrganizationId = Acme.Id, ProjectId = project, Id = review, PackageId = plan.PackageId, Kind = OperationKind.Plan, Status = OperationStatus.Succeeded, InputJson = plan.InputJson });
+        await InDatabaseAsync(db => db.Projects.Where(row => row.Id == project).ExecuteUpdateAsync(set => set.SetProperty(row => row.ProfilePlanId, review), Stop));
+        return review;
     }
 
     private async Task<HttpClient> PipelineAsync(bool withFeed = true)

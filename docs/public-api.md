@@ -85,7 +85,7 @@ curl https://packboat.example.com/api/v1/projects/webshop-api/builds \
 ```
 
 - **Name only what changes.** The other packages stay as they are in the newest published image. Without `packages`, you build the same ones again on the newest base image.
-- **Packboat gets a version that it doesn't have from the feed of the project**, or else from the one that the previous version came from. You only upload a package that isn't there.
+- **Packboat gets a version that it doesn't have from the feed of the project**, or else from the one that the previous version came from. Remove a feed from the workspace when it should no longer be used. You only upload a package that isn't there.
 - **A version never changes.** Another file with the same version is refused with `package-differs`.
 - **`otherChanges` lists what changed along**, because your packages need it. The build doesn't stop for that. Look at it before you deploy if you want to decide yourself.
 - **One build at a time per project.** Another one is refused with `busy`. Somebody who changes the settings of the project in the meantime ends the build.

@@ -47,9 +47,6 @@ internal sealed class ProjectBuilds(PortalDb db, ArtifactStore artifacts, Config
             packages.Add(found);
         }
 
-        // Getting packages can take minutes, and this image has to replace the newest one.
-        if ((await BaselineAsync(project, ct))?.PlanId != baseline?.PlanId) return (null, Refusal.Conflict(AzureDeployments.Busy, "Another image of this project was published at the same moment. Try again."));
-
         var settings = baseline is null ? project.ShellSettings : ProfileEndpoints.SettingsOf(baseline.Input, project);
         using (var parsed = JsonDocument.Parse(settings))
             if (await ProfileEndpoints.ValidateSettingsAsync(parsed.RootElement, project, [.. packages], artifacts, ct) is { } wrong) return (null, Refusal.Conflict("invalid-settings", wrong));
@@ -57,6 +54,9 @@ internal sealed class ProjectBuilds(PortalDb db, ArtifactStore artifacts, Config
         var (input, impossible) = await BuildEndpoints.PlanInputAsync(project, packages[0], db, config, settings, ProfileEndpoints.Others(packages),
             [.. feeds.Where(row => row.Id == project.FeedId || sources.Contains(row.Address)).OrderByDescending(row => row.Id == project.FeedId).Select(row => row.Id)], ct);
         if (input is null) return (null, impossible);
+
+        // Getting packages can take minutes, and this image has to replace the newest one.
+        if ((await BaselineAsync(project, ct))?.PlanId != baseline?.PlanId) return (null, Refusal.Conflict(AzureDeployments.Busy, "Another image of this project was published at the same moment. Try again."));
 
         var build = new ProjectBuild
         {

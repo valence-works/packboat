@@ -26,9 +26,9 @@ internal sealed class SimulatedFeed : HttpMessageHandler
         internal Task PassAsync(CancellationToken ct) { reached.TrySetResult(); return released.Task.WaitAsync(ct); }
     }
 
-    public void Push(string id, string version, string content = "") => packages[File(id, version)] = Pack(id, version, content);
+    public void Push(string id, string version, string content = "", string address = Address) => packages[File(id, version, address)] = Pack(id, version, content);
 
-    private static string File(string id, string version) => $"/{id}/{version}/{id}.{version}.nupkg";
+    private static string File(string id, string version, string address = Address) => new Uri(new Uri(address), $"/{id}/{version}/{id}.{version}.nupkg").AbsoluteUri;
 
     /// <param name="content">Makes this another archive with the same version.</param>
     public static byte[] Pack(string id, string version, string content = "")
@@ -45,11 +45,11 @@ internal sealed class SimulatedFeed : HttpMessageHandler
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         if (Broken) return new(HttpStatusCode.BadGateway);
-        var path = request.RequestUri!.AbsolutePath;
-        if (held.TryGetValue(path, out var pause)) await pause.PassAsync(cancellationToken);
-        var content = path == "/index.json"
-            ? JsonSerializer.SerializeToUtf8Bytes(new { resources = new[] { new Dictionary<string, string> { ["@id"] = "https://feed.example/", ["@type"] = "PackageBaseAddress/3.0.0" } } })
-            : packages.GetValueOrDefault(path);
+        var address = request.RequestUri!;
+        if (held.TryGetValue(address.AbsoluteUri, out var pause)) await pause.PassAsync(cancellationToken);
+        var content = address.AbsolutePath == "/index.json"
+            ? JsonSerializer.SerializeToUtf8Bytes(new { resources = new[] { new Dictionary<string, string> { ["@id"] = new Uri(address, "/").AbsoluteUri, ["@type"] = "PackageBaseAddress/3.0.0" } } })
+            : packages.GetValueOrDefault(address.AbsoluteUri);
         return content is null ? new(HttpStatusCode.NotFound) : new(HttpStatusCode.OK) { Content = new ByteArrayContent(content) };
     }
 }

@@ -43,6 +43,31 @@ public sealed class RunnerReconciliationTests : IAsyncLifetime
         Assert.Equal(OperationStatus.Running, (await ReadAsync(lost)).Status);
     }
 
+    [Fact]
+    public async Task One_broken_operation_doesnt_keep_the_others_waiting()
+    {
+        var (unreadable, waiting) = (await SaveAsync(OperationStatus.Queued, age: TimeSpan.FromMinutes(2), input: "{}"), await SaveAsync(OperationStatus.Queued, age: TimeSpan.FromMinutes(1)));
+        var (odd, running) = (await SaveAsync(OperationStatus.Submitted, age: TimeSpan.FromMinutes(4)), await SaveAsync(OperationStatus.Submitted, age: TimeSpan.FromMinutes(3), execution: null));
+        runner.Odd = odd;
+        runner.Jobs.Add(running);
+        await LookAsync();
+        Assert.Equal([running, waiting], runner.Jobs);
+        Assert.Equal((OperationStatus.Queued, OperationStatus.Submitted), ((await ReadAsync(unreadable)).Status, (await ReadAsync(waiting)).Status));
+        Assert.Equal((OperationStatus.Submitted, OperationStatus.Running), ((await ReadAsync(odd)).Status, (await ReadAsync(running)).Status));
+    }
+
+    [Fact]
+    public async Task An_operation_that_waited_for_hours_isnt_sent_any_more()
+    {
+        var old = await SaveAsync(OperationStatus.Queued, age: TimeSpan.FromHours(3));
+        await LookAsync();
+        Assert.Empty(runner.Jobs);
+        var ended = await ReadAsync(old);
+        Assert.Equal(OperationStatus.Failed, ended.Status);
+        Assert.NotNull(ended.CompletedUtc);
+        Assert.Contains("more than 2 hours", ended.Error);
+    }
+
     public async ValueTask InitializeAsync()
     {
         services = new ServiceCollection().AddDbContext<PortalDb, SqlitePortalDb>(options => options.UseSqlite($"Data Source={file};Foreign Keys=False;Pooling=False"))
@@ -63,18 +88,18 @@ public sealed class RunnerReconciliationTests : IAsyncLifetime
         await service.ReconcileAsync(Stop);
     }
 
-    private async Task<Guid> SaveAsync(OperationStatus status, TimeSpan age)
+    private async Task<Guid> SaveAsync(OperationStatus status, TimeSpan age, string? input = null, string? execution = "gone")
     {
-        var input = Requests.Build();
+        var request = Requests.Build();
         await using var scope = services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PortalDb>();
         db.Operations.Add(new()
         {
-            OrganizationId = input.OrganizationId, ProjectId = input.ProjectId, Id = input.OperationId, PackageId = input.PackageId, Kind = input.Kind, Status = status, InputJson = PortalJson.Encode(input),
-            ExternalExecutionId = status == OperationStatus.Queued ? null : "gone", CreatedUtc = DateTime.UtcNow - age
+            OrganizationId = request.OrganizationId, ProjectId = request.ProjectId, Id = request.OperationId, PackageId = request.PackageId, Kind = request.Kind, Status = status, InputJson = input ?? PortalJson.Encode(request),
+            ExternalExecutionId = status == OperationStatus.Queued ? null : execution ?? request.OperationId.ToString("N"), CreatedUtc = DateTime.UtcNow - age
         });
         await db.SaveChangesAsync(Stop);
-        return input.OperationId;
+        return request.OperationId;
     }
 
     private async Task<Operation> ReadAsync(Guid id)
@@ -87,6 +112,8 @@ public sealed class RunnerReconciliationTests : IAsyncLifetime
     {
         public List<Guid> Jobs { get; } = [];
         public bool Down { get; set; }
+        /// <summary>Its answer can't be read.</summary>
+        public Guid Odd { get; set; }
 
         public Task<RunnerReply> CreateOrGetAsync(OperationInput input, CancellationToken ct)
         {
@@ -95,7 +122,7 @@ public sealed class RunnerReconciliationTests : IAsyncLifetime
             return Task.FromResult(new RunnerReply(input.OperationId.ToString("N"), "Accepted"));
         }
 
-        public Task<RunnerReply> GetAsync(Operation operation, CancellationToken ct) => Jobs.Contains(operation.Id)
+        public Task<RunnerReply> GetAsync(Operation operation, CancellationToken ct) => operation.Id == Odd ? throw new InvalidDataException("The runner returned no result.") : Jobs.Contains(operation.Id)
             ? Task.FromResult(new RunnerReply(operation.Id.ToString("N"), "Running")) : throw new HttpRequestException("Unknown", null, HttpStatusCode.NotFound);
     }
 }
