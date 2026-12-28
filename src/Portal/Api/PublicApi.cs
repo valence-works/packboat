@@ -60,6 +60,7 @@ internal static class PublicApi
         api.MapSuppliers();
         api.MapProjectSetup();
         api.MapDefining();
+        api.MapTemplates();
         api.MapDeploying();
         api.MapBuilding();
         api.MapReleasing();

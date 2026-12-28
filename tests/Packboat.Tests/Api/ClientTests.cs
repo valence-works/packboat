@@ -88,6 +88,31 @@ public sealed class ClientTests(PortalHost portal) : ApiTests(portal)
     }
 
     [Fact]
+    public async Task A_template_becomes_an_application_whose_check_still_says_what_a_secret_is()
+    {
+        var packboat = await PackboatAsync();
+        await EnvironmentAsync("Demo");
+        const string file = """
+            packboat: 1
+            name: Blog
+            template:
+              ask:
+                web: { Title: What the blog is called, Password: At least 12 characters }
+            services:
+              web: { image: acme/blog:1, port: 80, path: /, settings: { Title: }, secrets: [Password] }
+            """;
+        Assert.Equal(new("blog", "Blog", 1, true), await packboat.Templates.SaveAsync(file, basedOn: 0).OrThrow());
+        Assert.Contains(await packboat.Templates.ListAsync().OrThrow(), row => row is { Name: "blog", Source: TemplateSource.Organization });
+        Assert.Equal(file, (await packboat.Templates.GetAsync("blog").OrThrow()).File);
+        Assert.Null((await packboat.Templates.CheckImagesAsync("blog").OrThrow()).Single().Problem);
+        var made = await packboat.Templates.UseAsync("blog", new("Blog of Ada") { Answers = new() { ["web"] = new() { ["Title"] = "Ada writes" } } }).OrThrow();
+        Assert.Equal(new("blog-of-ada", "Blog of Ada", 1, true), made);
+        await packboat.Templates.RemoveAsync("blog").OrThrow();
+        Assert.Equal("unknown-template", await packboat.Templates.GetAsync("blog").Match(_ => "", error => error.Code));
+        Assert.Equal([new("web", "Password", false, "At least 12 characters")], (await packboat.Applications.CheckAsync("blog-of-ada", "demo").OrThrow()).Secrets);
+    }
+
+    [Fact]
     public async Task The_first_failure_ends_a_chain_and_a_broken_connection_is_an_exception()
     {
         var packboat = await PackboatAsync();

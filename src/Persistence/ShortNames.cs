@@ -25,10 +25,16 @@ public sealed partial class ShortName
     /// <param name="taken">Names that already belong to something else.</param>
     public static string From(string title, NamedKind kind, IReadOnlySet<string> taken)
     {
+        var name = From(title, kind.ToString().ToLowerInvariant());
+        return !taken.Contains(name) ? name : Enumerable.Range(2, int.MaxValue - 2).Select(number => $"{name}-{number}").First(next => !taken.Contains(next));
+    }
+
+    /// <param name="fallback">For a title without a letter or a digit.</param>
+    public static string From(string title, string fallback)
+    {
         var name = Regex.Replace(title.ToLowerInvariant(), "[^a-z0-9]+", "-").Trim('-');
         name = name[..Math.Min(name.Length, MaxLength - 5)].Trim('-');
-        if (name.Length == 0) name = kind.ToString().ToLowerInvariant();
-        return !taken.Contains(name) ? name : Enumerable.Range(2, int.MaxValue - 2).Select(number => $"{name}-{number}").First(next => !taken.Contains(next));
+        return name.Length == 0 ? fallback : name;
     }
 
     internal static void Configure(ModelBuilder model) => model.Entity<ShortName>(entity =>

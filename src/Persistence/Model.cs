@@ -165,6 +165,7 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
     internal const string Exact = "Latin1_General_100_BIN2";
 
     public DbSet<ApplicationVersion> ApplicationVersions => Set<ApplicationVersion>();
+    public DbSet<ApplicationTemplate> ApplicationTemplates => Set<ApplicationTemplate>();
     public DbSet<ApplicationSettingsVersion> ApplicationSettings => Set<ApplicationSettingsVersion>();
     public DbSet<Organization> Organizations => Set<Organization>();
     public DbSet<Membership> Memberships => Set<Membership>();
@@ -214,6 +215,7 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
         OrganizationRole.Configure(model, Database.IsSqlServer());
         Persistence.GroupRoles.Configure(model, Database.IsSqlServer());
         ShortName.Configure(model);
+        ApplicationTemplate.Configure(model, Database.IsSqlServer());
         SavedCloudConnection.Configure(model);
         ProjectBuild.Configure(model);
         model.Entity<Organization>(entity =>

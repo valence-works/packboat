@@ -39,9 +39,10 @@ internal static class Reading
         var deployed = (await deployments.ReadAsync(organization, ct, targets)).Where(row => environments.ContainsKey(row.Input.EnvironmentId)).ToLookup(row => row.Input.DefinitionId);
         var newest = Versions(db, organization).Where(row => !db.ApplicationVersions.Any(later => later.OrganizationId == organization && later.DefinitionId == row.DefinitionId && later.Version > row.Version));
         if (only is not null) newest = newest.Where(row => row.DefinitionId == only);
-        var versions = await newest.Select(row => new { row.DefinitionId, row.Version, row.CreatedUtc }).ToDictionaryAsync(row => row.DefinitionId, ct);
+        var versions = await newest.Select(row => new { row.DefinitionId, row.Version, row.CreatedUtc, row.Origin }).ToDictionaryAsync(row => row.DefinitionId, ct);
         return [.. applications.Select(row => new Application(row.Name, row.Title, versions[row.Id].Version, Utc(versions[row.Id].CreatedUtc),
-            [.. deployed[row.Id].Select(place => Deploying.Describe(place, environments[place.Input.EnvironmentId])).OrderBy(place => place.Environment, StringComparer.Ordinal)]))];
+            [.. deployed[row.Id].Select(place => Deploying.Describe(place, environments[place.Input.EnvironmentId])).OrderBy(place => place.Environment, StringComparer.Ordinal)],
+            versions[row.Id].Origin is { } origin ? PortalJson.Decode<TemplateOrigin>(origin).Name : null))];
     }
 
     private static async Task<IResult> VersionsAsync(string application, HttpContext http, PortalDb db, CancellationToken ct)

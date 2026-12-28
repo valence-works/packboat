@@ -1,0 +1,37 @@
+packboat: 1
+name: Orchard Core
+template:
+  summary: A website or a blog that you write in your browser, with a PostgreSQL database.
+  category: Websites
+  website: https://orchardcore.net
+  ask:
+    web:
+      OrchardCore__OrchardCore_AutoSetup__Tenants__0__SiteName: The name of the site. You can change it later in Orchard Core.
+      OrchardCore__OrchardCore_AutoSetup__Tenants__0__SiteTimeZone: The time zone of the site, such as Europe/Amsterdam.
+      OrchardCore__OrchardCore_AutoSetup__Tenants__0__AdminUsername: The name that you sign in with as the first administrator, such as admin.
+      OrchardCore__OrchardCore_AutoSetup__Tenants__0__AdminEmail: The email address of the first administrator.
+      OrchardCore__OrchardCore_AutoSetup__Tenants__0__AdminPassword: The password of the first administrator. Use a capital, a small letter, a digit and a symbol.
+services:
+  web:
+    image: docker.io/orchardproject/orchardcore-cms-linux:3.0.1@sha256:2085462dbeb1f77dc7e4425f3ed711c1328395ee1cde1ef32fc71ce7ed2931cf
+    port: 80
+    path: /
+    # The first check starts the setup.
+    health: /health/live
+    folder: /app/App_Data
+    settings:
+      # Azure and Packboat handle HTTPS in front of the site.
+      ASPNETCORE_FORWARDEDHEADERS_ENABLED: true
+      OrchardCore__Default__Features__0: OrchardCore.HealthChecks
+      OrchardCore__Default__Features__1: OrchardCore.AutoSetup
+      OrchardCore__OrchardCore_AutoSetup__Tenants__0__ShellName: Default
+      OrchardCore__OrchardCore_AutoSetup__Tenants__0__DatabaseProvider: Postgres
+      OrchardCore__OrchardCore_AutoSetup__Tenants__0__RecipeName: Blog
+      OrchardCore__OrchardCore_AutoSetup__Tenants__0__SiteName:
+      OrchardCore__OrchardCore_AutoSetup__Tenants__0__SiteTimeZone:
+      OrchardCore__OrchardCore_AutoSetup__Tenants__0__AdminUsername:
+      OrchardCore__OrchardCore_AutoSetup__Tenants__0__AdminEmail:
+    secrets: [OrchardCore__OrchardCore_AutoSetup__Tenants__0__AdminPassword]
+    database: {server: database, name: orchardcore, prefix: DATABASE_, connection: OrchardCore__OrchardCore_AutoSetup__Tenants__0__DatabaseConnectionString}
+needs:
+  database: postgresql

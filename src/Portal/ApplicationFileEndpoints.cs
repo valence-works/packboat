@@ -41,8 +41,6 @@ internal static partial class OciRuntimeEndpoints
         await db.ServiceEnvironments.Where(row => row.OrganizationId == org && row.Id == environment).Select(row => row.Name).SingleOrDefaultAsync(ct) is { } name
             ? new(saved.Reference, saved.Definition, name, (await LoadSettings(org, id, environment, null, db, ct))?.Settings ?? ApplicationSettings.Empty) : null;
 
-    private static readonly string AnyDigest = "sha256:" + new string('0', 64);
-
     private static async Task<IResult> ReadFileAsync(Guid org, ReadFile input, LocalBerthClient runner, PortalDb db, IConfiguration config, OciRegistry registries, CancellationToken ct)
     {
         var (definition, refusal) = await ReadDefinitionAsync(org, input.Text, input.Parent, runner, db, config, registries, ct);
@@ -59,15 +57,15 @@ internal static partial class OciRuntimeEndpoints
     }
 
     /// <summary>Looks up the images of an application that have no digest yet, or that this application didn't have before.</summary>
+    /// <param name="template">Whether this comes from a template. That can be old, so its digest counts when the tag has moved since.</param>
     internal static async Task<(ApplicationDefinition? Definition, Refusal? Refusal)> LookUpAsync(Guid org, ReadApplication application, DefinitionReference? parent, LocalBerthClient runner,
-        PortalDb db, IConfiguration config, OciRegistry registries, CancellationToken ct)
+        PortalDb db, IConfiguration config, OciRegistry registries, CancellationToken ct, bool template = false)
     {
         try
         {
-            var (definition, lines) = application;
+            var definition = application.Definition;
             // Anything that is wrong without a registry should not cost a call to one.
-            if ((definition with { Services = [.. definition.Services.Select(service => service.Image.Digest.Length > 0 ? service : service with { Image = service.Image with { Digest = AnyDigest } })] })
-                .Validate() is { } mistake) return (null, new ApplicationFileException(mistake).Refusal);
+            if (application.Problem() is { } mistake) return (null, mistake.Refusal);
             // Somebody who merges a newer version into this file may copy an image from it.
             WorkloadSpec[] known = parent is not null ? [.. (await LoadDefinition(org, parent.Id, parent.Version, db, ct))?.Definition.Services ?? [],
                 .. (await LatestDefinition(org, parent.Id, db, ct))?.Definition.Services ?? []] : [];
@@ -79,7 +77,7 @@ internal static partial class OciRuntimeEndpoints
                 var written = (service.Image, service.Tag);
                 if (!found.TryGetValue(written, out var image))
                     found[written] = image = known.Any(old => (old.Image, old.Tag) == written) ? service.Image
-                        : await PinAsync(org, service, sources, registries, lines.TryGetValue(service.Name, out var line) ? line : null, ct);
+                        : await PinAsync(org, service, sources, registries, application.LineOf(service.Name, "image"), template, ct);
                 services.Add(service with { Image = image });
             }
             definition = definition with { Services = [.. services] };
@@ -88,19 +86,37 @@ internal static partial class OciRuntimeEndpoints
         catch (ApplicationFileException problem) { return (null, problem.Refusal); }
     }
 
-    private static async Task<ImageIdentity> PinAsync(Guid org, WorkloadSpec service, IReadOnlyCollection<OciSource> sources, OciRegistry registries, long? line, CancellationToken ct)
+    /// <summary>What is wrong with each image of a template for this organization. Null means that it can use the image.</summary>
+    internal static async Task<List<(WorkloadSpec Service, string? Problem)>> CheckImagesAsync(Guid org, ApplicationDefinition definition, LocalBerthClient runner,
+        PortalDb db, IConfiguration config, OciRegistry registries, CancellationToken ct)
+    {
+        var sources = await GrantedSourcesAsync(org, runner.Enabled, db, config, ct);
+        var found = new Dictionary<(ImageIdentity, string?), string?>();
+        foreach (var service in definition.Services)
+            if (!found.ContainsKey((service.Image, service.Tag)))
+                try
+                {
+                    await PinAsync(org, service, sources, registries, null, true, ct);
+                    found.Add((service.Image, service.Tag), null);
+                }
+                catch (ApplicationFileException problem) { found.Add((service.Image, service.Tag), problem.Message); }
+        return [.. definition.Services.Select(service => (service, found[(service.Image, service.Tag)]))];
+    }
+
+    private static async Task<ImageIdentity> PinAsync(Guid org, WorkloadSpec service, IReadOnlyCollection<OciSource> sources, OciRegistry registries, long? line, bool template, CancellationToken ct)
     {
         var image = service.Image;
         var name = $"{image.Registry}/{image.Repository}";
+        var reference = template && image.Digest.Length > 0 ? image.Digest : service.Tag ?? image.Digest;
         var fitting = sources.Where(source => source.Registry == image.Registry && source.Contains(image.Repository)).ToArray();
         if (fitting.Length == 0) throw new ApplicationFileException($"This workspace has no access to {name}.", line);
         OciArtifact? found;
-        try { found = await OciRegistry.FromFirstAsync(fitting, source => registries.ReviewAnyAsync(org, source, image.Repository, service.Tag ?? image.Digest, null, ct)); }
+        try { found = await OciRegistry.FromFirstAsync(fitting, source => registries.ReviewAnyAsync(org, source, image.Repository, reference, null, ct)); }
         catch (UnsuitableImageException problem) { throw new ApplicationFileException(problem.Message, line); }
         catch (InvalidDataException problem) { throw new ApplicationFileException(problem.Message, line) { Code = Trouble(problem, ct)!.Code, Status = Trouble(problem, ct)!.Status }; }
-        catch (HttpRequestException problem) when (problem.StatusCode != HttpStatusCode.NotFound)
+        catch (Exception problem) when (problem is HttpRequestException { StatusCode: not HttpStatusCode.NotFound } || problem is OperationCanceledException && !ct.IsCancellationRequested)
         {
-            throw new ApplicationFileException(problem.StatusCode switch
+            throw new ApplicationFileException((problem as HttpRequestException)?.StatusCode switch
             {
                 HttpStatusCode.TooManyRequests => $"{image.Registry} doesn’t allow more requests now. Wait before you try again.",
                 HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => $"{image.Registry} doesn’t give Packboat access to {name}.",
@@ -109,7 +125,7 @@ internal static partial class OciRuntimeEndpoints
             { Code = Trouble(problem, ct)!.Code, Status = Trouble(problem, ct)!.Status };
         }
         catch (HttpRequestException) { found = null; }
-        if (found is null) throw new ApplicationFileException($"{name} has no {(service.Tag is null ? "image with this digest" : "tag " + service.Tag)}.", line);
+        if (found is null) throw new ApplicationFileException($"{name} has no {(reference == image.Digest ? "image with this digest" : "tag " + reference)}.", line);
         // Somebody who changes the tag and forgets the digest would otherwise keep running the old image.
         if (image.Digest.Length > 0 && found.SourceDigest != image.Digest)
             throw new ApplicationFileException($"The tag {service.Tag} is a different image than the one after @. Remove @sha256:… to use the tag, or remove the tag to keep that image.", line);

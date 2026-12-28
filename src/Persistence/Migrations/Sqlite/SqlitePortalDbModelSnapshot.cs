@@ -222,6 +222,30 @@ namespace Persistence.Migrations.Sqlite
                     b.ToTable("ApplicationSettings");
                 });
 
+            modelBuilder.Entity("Nuplane.Portal.Persistence.ApplicationTemplate", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(60)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("File")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("SavedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("OrganizationId", "Name");
+
+                    b.ToTable("ApplicationTemplates");
+                });
+
             modelBuilder.Entity("Nuplane.Portal.Persistence.ApplicationVersion", b =>
                 {
                     b.Property<Guid>("OrganizationId")
@@ -246,6 +270,9 @@ namespace Persistence.Migrations.Sqlite
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Origin")
                         .HasColumnType("TEXT");
 
                     b.HasKey("OrganizationId", "DefinitionId", "Version");
@@ -1396,6 +1423,15 @@ namespace Persistence.Migrations.Sqlite
                     b.HasOne("Nuplane.Portal.Persistence.ServiceEnvironment", null)
                         .WithMany()
                         .HasForeignKey("OrganizationId", "EnvironmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Nuplane.Portal.Persistence.ApplicationTemplate", b =>
+                {
+                    b.HasOne("Nuplane.Portal.Persistence.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

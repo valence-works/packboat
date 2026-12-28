@@ -198,7 +198,10 @@ public sealed class ApplicationFileTests
         var definition = Read(examples[0]);
         definition = definition with { Services = [.. definition.Services.Select(service => service with { Image = service.Image with { Digest = Digest } })] };
         Assert.Null(definition.Validate());
-        Assert.Null(ApplicationFile.ReadSettings(examples[1], definition, "Production", ApplicationSettings.Empty).Validate(definition, ApplicationSettings.Empty));
+        var template = ApplicationFile.Read(examples[1]);
+        Assert.Null(template.Problem());
+        Assert.NotNull(template.Template!.Ask.About("web", "AdminPassword"));
+        Assert.Null(ApplicationFile.ReadSettings(examples[2], definition, "Production", ApplicationSettings.Empty).Validate(definition, ApplicationSettings.Empty));
     }
 
     // Loading YAML is recursive. Without a limit this would end the whole portal.
