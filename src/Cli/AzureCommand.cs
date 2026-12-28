@@ -10,7 +10,7 @@ internal static class AzureCommand
 {
     public const string SecretVariable = "PACKBOAT_AZURE_SECRET";
 
-    public static async Task ConnectAsync(string? given, CancellationToken ct)
+    public static async Task ConnectAsync(string? given, string? organization, CancellationToken ct)
     {
         // The questions come before the lock, because making a login can take a while and a backup shouldn't wait for that.
         var connections = new AzureConnections(Installation.Require());
@@ -32,7 +32,7 @@ internal static class AzureCommand
         if (existing is not null) connections.Renew(existing, secret);
         else if ((await KnownAsync(installation, ct)).Connections.Contains($"{login.Subscription}/{login.Group}", StringComparer.OrdinalIgnoreCase))
             throw new CommandException($"Somebody already connected Packboat to the resource group {login.Group} through its API. To give it a new secret, use the API again.");
-        else connections.Add(login, secret, principal, region, (await compose.ChangeDatabaseAsync("organization", null, ct)).Trim());
+        else connections.Add(login, secret, principal, region, (await compose.ChangeDatabaseAsync("organization", null, ct, organization)).Trim());
         // A new login restarts the worker, and that must not cut off a deployment.
         var worker = new Worker(compose);
         try

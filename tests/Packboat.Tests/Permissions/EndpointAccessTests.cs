@@ -18,6 +18,7 @@ public sealed partial class EndpointAccessTests
 
     private static readonly Membership[] Members =
     [
+        Member("administrator", BuiltInRole.Administrator),
         Member("owner", BuiltInRole.Owner),
         Member("developer", BuiltInRole.Developer),
         Member("builder", BuiltInRole.Builder),

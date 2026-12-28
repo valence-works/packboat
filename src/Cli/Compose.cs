@@ -37,8 +37,9 @@ internal sealed class Compose(Installation installation)
     }
 
     /// <summary>Lets the portal's own program change its database, and returns what it says.</summary>
-    public Task<string> ChangeDatabaseAsync(string command, object? input, CancellationToken ct) =>
-        RunAsync(ct, input is null ? null : JsonSerializer.Serialize(input, JsonSerializerOptions.Web), "run", "--rm", "--no-deps", "-T", "portal", "--installation", command);
+    /// <param name="organization">The short name of the organization that it is about. Not needed when there is only one.</param>
+    public Task<string> ChangeDatabaseAsync(string command, object? input, CancellationToken ct, string? organization = null) =>
+        RunAsync(ct, input is null ? null : JsonSerializer.Serialize(input, JsonSerializerOptions.Web), ["run", "--rm", "--no-deps", "-T", "portal", "--installation", command, .. organization is null ? Array.Empty<string>() : [organization]]);
 
     public Task<string> RunAsync(CancellationToken ct, string? input, params string[] arguments) =>
         Shell.ReadAsync("docker", ["compose", .. arguments], installation.Folder, input, ct);

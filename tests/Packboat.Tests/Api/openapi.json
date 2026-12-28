@@ -46,6 +46,46 @@
         }
       }
     },
+    "/api/v1/installation": {
+      "get": {
+        "tags": [
+          "Installation"
+        ],
+        "summary": "Shows the version of Packboat, and whether its backup works",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Installation"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/environments": {
       "get": {
         "tags": [
@@ -1197,6 +1237,117 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations": {
+      "get": {
+        "tags": [
+          "Installation"
+        ],
+        "summary": "Lists all organizations",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Organization"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Installation"
+        ],
+        "summary": "Makes an organization, and the first key for it",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOrganization"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedOrganization"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4124,6 +4275,24 @@
         },
         "description": "A key that was just made."
       },
+      "CreatedOrganization": {
+        "required": [
+          "organization",
+          "key"
+        ],
+        "type": "object",
+        "properties": {
+          "organization": {
+            "description": "The organization.",
+            "$ref": "#/components/schemas/Organization"
+          },
+          "key": {
+            "description": "A key that may do everything in it, for 90 days. Use it to invite people and to make other keys.",
+            "$ref": "#/components/schemas/CreatedKey"
+          }
+        },
+        "description": "An organization that was just made."
+      },
       "CreateEnvironment": {
         "required": [
           "name",
@@ -4159,6 +4328,27 @@
         },
         "additionalProperties": false,
         "description": "An environment to create in Azure, or one that has to get a PostgreSQL server too."
+      },
+      "CreateOrganization": {
+        "required": [
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The short name, such as acme: 3 to 60 lowercase letters, digits and hyphens."
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The name as people read it, such as Acme Ltd. The same as the short name when empty."
+          }
+        },
+        "additionalProperties": false,
+        "description": "An organization to make."
       },
       "CreateRegistry": {
         "required": [
@@ -4628,6 +4818,35 @@
       "InfrastructureStatus": {
         "type": "string",
         "description": "One of unknown, planning, waiting, creating, succeeded, failed, discarded. A newer version can add words."
+      },
+      "Installation": {
+        "required": [
+          "version",
+          "website",
+          "backupWarning"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The release, such as 0.2.0. Null for a Packboat that doesn't know it."
+          },
+          "website": {
+            "type": "boolean",
+            "description": "Whether people can sign in. Otherwise it only works with keys."
+          },
+          "backupWarning": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "What is wrong with the backup of Packboat itself. Null when it works, or when Packboat doesn't make it."
+          }
+        },
+        "description": "The whole Packboat, with all its organizations."
       },
       "Invitation": {
         "required": [
@@ -5818,6 +6037,9 @@
   "tags": [
     {
       "name": "Keys"
+    },
+    {
+      "name": "Installation"
     },
     {
       "name": "Environments"

@@ -66,6 +66,7 @@ services:
       HOME: /data/home
       ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
       Portal__Website: ${PACKBOAT_WEBSITE}
+      Portal__Version: ${PACKBOAT_VERSION}
       # Without a provider of your own, this is the included Keycloak.
       Identity__Authority: ${PACKBOAT_PROVIDER:-https://${PACKBOAT_ADDRESS}/identity/realms/packboat}
       Identity__MetadataAddress: ${PACKBOAT_PROVIDER_METADATA-http://keycloak:8080/identity/realms/packboat/.well-known/openid-configuration}

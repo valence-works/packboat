@@ -78,6 +78,13 @@ public sealed class SignInTests
         Assert.False(SignedIn.IsWith(person, "https://id.example/realms/other"));
     }
 
+    [Theory]
+    [InlineData("Bo", "Bo")]
+    [InlineData("pipeline (key)", null)]
+    [InlineData("pipeline (KEY) ", null)]
+    public void A_name_like_that_of_a_key_doesnt_get_into_the_history(string name, string? shown) =>
+        Assert.Equal(shown, OrganizationAccess.DisplayName(new(new ClaimsIdentity([new("preferred_username", name)]))));
+
     private static async Task<string> InviteAsync(PortalHost portal)
     {
         var secret = new string('a', 43);

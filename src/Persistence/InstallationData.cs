@@ -73,12 +73,14 @@ public static class InstallationData
     /// <summary>Whether a worker changes something in the cloud right now. A worker that was stopped keeps its claim for two minutes.</summary>
     public static Task<bool> IsDeployingAsync(PortalDb db, DateTime now, CancellationToken ct) => db.CloudOperations.AnyAsync(row => row.LeaseUntilUtc > now, ct);
 
-    public static async Task<Guid> OrganizationAsync(PortalDb db, CancellationToken ct) => await db.Organizations.Select(row => row.Id).Take(2).ToArrayAsync(ct) switch
+    /// <param name="name">Its short name. Only needed when there are more organizations.</param>
+    public static async Task<Guid> OrganizationAsync(PortalDb db, CancellationToken ct, string? name = null)
     {
-        [var only] => only,
-        [] => throw new InvalidOperationException("This Packboat has no organization yet."),
-        _ => throw new InvalidOperationException("This only works for a Packboat with one organization.")
-    };
+        var all = await db.Organizations.OrderBy(row => row.Slug).Select(row => new { row.Id, row.Slug }).ToListAsync(ct);
+        if (all.Count == 0) throw new InvalidOperationException("This Packboat has no organization yet.");
+        if (name is null) return all.Count == 1 ? all[0].Id : throw new InvalidOperationException($"This Packboat has more organizations. Say which one: {string.Join(", ", all.Select(row => row.Slug))}.");
+        return all.Find(row => row.Slug == name)?.Id ?? throw new InvalidOperationException($"There is no organization {name}. These exist: {string.Join(", ", all.Select(row => row.Slug))}.");
+    }
 
     /// <summary>What this Packboat made in the cloud, as far as its database knows.</summary>
     public static async Task<KnownInCloud> ListCloudAsync(PortalDb db, CancellationToken ct)
