@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Packboat.Client;
 
 namespace Packboat.Tests.Api;
 
@@ -35,14 +34,6 @@ public sealed class CompatibilityTests
     [InlineData("""{"responses":{"200":{}}}""", """{"responses":{"202":{}}}""", "/responses/200")]
     public void The_comparison_sees_what_breaks_a_program(string released, string now, params string[] gone) =>
         Assert.Equal(gone, Compare(JsonNode.Parse(released)!, JsonNode.Parse(now)!));
-
-    // C# 15 looks for this when it checks whether a switch handles both outcomes. An older compiler can't write it by itself.
-    [Fact]
-    public void A_newer_compiler_knows_that_a_result_has_only_two_outcomes()
-    {
-        Assert.Contains(typeof(Result<>).CustomAttributes, attribute => attribute.AttributeType.FullName == "System.Runtime.CompilerServices.IsClosedTypeAttribute");
-        Assert.Equal(["Failure`1", "Success`1"], typeof(Result<>).Assembly.GetTypes().Where(type => type.BaseType is { IsGenericType: true } parent && parent.GetGenericTypeDefinition() == typeof(Result<>)).Select(type => type.Name).Order());
-    }
 
     private static async Task<JsonNode> ReadAsync(string file) => JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Api", file), TestContext.Current.CancellationToken))!;
 

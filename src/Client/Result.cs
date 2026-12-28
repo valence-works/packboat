@@ -1,5 +1,3 @@
-using System.Runtime.CompilerServices;
-
 namespace Packboat.Client;
 
 /// <summary>Why something didn't work, such as a failed build, a missing setting or a missing permission.</summary>
@@ -10,10 +8,13 @@ public sealed record Error(string Code, string Message);
 /// <summary>
 /// What a call gave: a <see cref="Success{T}"/> or a <see cref="Failure{T}"/>. Use <see cref="Match"/> to handle both, or OrThrow in a script.
 /// C# doesn't warn when you ignore a result, so end every chain with one of them.
-/// From C# 15, a switch over both of them is complete.
+/// On .NET 11, a switch over both of them is complete.
 /// </summary>
-[IsClosedType]
+#if NET11_0_OR_GREATER
+public closed record Result<T>
+#else
 public abstract record Result<T>
+#endif
 {
     private protected Result() { }
 

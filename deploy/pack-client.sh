@@ -17,4 +17,8 @@ if [ "$major" != 0 ]; then
     check=(-p:EnablePackageValidation=true "-p:PackageValidationBaselineVersion=$before")
   fi
 fi
-dotnet pack "$root/src/Client" --output "$folder" -p:Version="$version" -p:ContinuousIntegrationBuild=true "${check[@]}"
+mkdir -p "$folder"
+folder=$(cd "$folder" && pwd)
+# The package is also for .NET 11, but global.json picks the SDK of .NET 10 for everybody in the repository.
+cd /
+dotnet pack "$root/src/Client" --output "$folder" -p:ForNet11=true -p:Version="$version" -p:ContinuousIntegrationBuild=true "${check[@]}"
