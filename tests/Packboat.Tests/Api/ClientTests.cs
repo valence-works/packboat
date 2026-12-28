@@ -170,6 +170,14 @@ public sealed class ClientTests(PortalHost portal) : ApiTests(portal)
         Assert.False(PackboatClient.Handler().AllowAutoRedirect);
         Assert.Equal("no-file", await page.Projects.UploadPackageAsync("webshop-api", "nothing.nupkg").Match(_ => "", error => error.Code));
 
+        var large = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.nupkg");
+        try
+        {
+            using (var file = File.Create(large)) file.SetLength(32 * 1024 * 1024 + 1);
+            Assert.Equal("invalid-package", await page.Projects.UploadPackageAsync("webshop-api", large).Match(_ => "", error => error.Code));
+        }
+        finally { File.Delete(large); }
+
         var made = new Success<CreatedKey>(new(new("pipeline", "packboat_AAAAAAAA", [], null, null, "the server", Noon, Noon, null), "packboat_hidden"));
         Assert.DoesNotContain("hidden", made.ToString());
         var seen = "";

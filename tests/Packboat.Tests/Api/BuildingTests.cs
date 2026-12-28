@@ -101,12 +101,72 @@ public sealed class BuildingTests(PortalHost portal) : ApiTests(portal)
         await ResolveAsync(changed.Id, ("webshop.api", "1.0.0"));
         Assert.Contains("changed the settings", (await DoneAsync(http, changed.Id)).Error);
 
+        // The same goes for a later step.
+        var later = await StartAsync(http, new() { ["Webshop.Api"] = "1.0.0" });
+        await ResolveAsync(later.Id, ("webshop.api", "1.0.0"));
+        await StepAsync(http, later.Id, BuildStep.Build);
+        await InDatabaseAsync(db => db.Projects.Where(row => row.Id == project).ExecuteUpdateAsync(set => set.SetProperty(row => row.Revision, row => row.Revision + 1), Stop));
+        await EndAsync(later.Id, OperationKind.Build, new(Image: "sha256:local"));
+        Assert.Contains("changed the settings", (await DoneAsync(http, later.Id)).Error);
+
         // Its step can't publish anything later either.
         var stuck = await StartAsync(http, new() { ["Webshop.Api"] = "1.0.0" });
         await InDatabaseAsync(db => db.ProjectBuilds.Where(row => row.Id == stuck.Id).ExecuteUpdateAsync(set => set.SetProperty(row => row.RequestedUtc, DateTime.UtcNow.AddHours(-3)), Stop));
         Assert.Contains("more than 2 hours", (await DoneAsync(http, stuck.Id)).Error);
         Assert.Equal(OperationStatus.Failed, (await OperationAsync(stuck.Id)).Status);
         await StartAsync(http, new() { ["Webshop.Api"] = "1.0.0" });
+    }
+
+    [Fact]
+    public async Task A_portal_that_was_away_for_hours_starts_no_other_step_but_keeps_what_is_published()
+    {
+        using var http = await PipelineAsync();
+        Portal.Packages.Push("webshop.api", "1.0.0");
+        var resolved = new OperationResult(Plan: JsonSerializer.SerializeToElement(new { packages = new[] { new { id = "webshop.api", version = "1.0.0" } } }));
+        foreach (var last in new[] { OperationKind.Plan, OperationKind.Build, OperationKind.Publish })
+        {
+            var build = await StartAsync(http, new() { ["Webshop.Api"] = "1.0.0" });
+            await EndAsync(build.Id, OperationKind.Plan, resolved, late: last == OperationKind.Plan);
+            if (last != OperationKind.Plan)
+            {
+                await StepAsync(http, build.Id, BuildStep.Build);
+                await EndAsync(build.Id, OperationKind.Build, new(Image: "sha256:local"), late: last == OperationKind.Build);
+            }
+            if (last == OperationKind.Publish)
+            {
+                await StepAsync(http, build.Id, BuildStep.Publish);
+                await EndAsync(build.Id, OperationKind.Publish, new(Image: Image("1"), Digest: "sha256:" + new string('1', 64)), late: true);
+            }
+            var done = await DoneAsync(http, build.Id);
+            if (last == OperationKind.Publish) Assert.Equal((BuildStatus.Succeeded, Image("1")), (done.Status, done.Image));
+            else Assert.Contains("more than 2 hours", done.Error);
+            var step = await InDatabaseAsync(db => db.ProjectBuilds.Where(row => row.Id == build.Id).Select(row => row.OperationId).SingleAsync(Stop));
+            Assert.Equal(last, (await OperationAsync(step)).Kind);
+            Assert.False(await InDatabaseAsync(db => db.Operations.AnyAsync(row => row.ParentId == step, Stop)));
+        }
+    }
+
+    [Theory, InlineData(true), InlineData(false)]
+    public async Task A_build_does_not_undo_an_image_that_somebody_published_in_the_meantime(bool done)
+    {
+        using var http = await PipelineAsync();
+        Portal.Packages.Push("webshop.api", "1.0.0");
+        var first = await FinishAsync(http, new() { ["Webshop.Api"] = "1.0.0" }, "1", ("webshop.api", "1.0.0"));
+        var second = await StartAsync(http, new() { ["Webshop.Api"] = "1.0.0" });
+        await ResolveAsync(second.Id, ("webshop.api", "1.0.0"));
+        await StepAsync(http, second.Id, BuildStep.Build);
+
+        // Somebody publishes in the portal, from their own review.
+        var (plan, made) = (await OperationAsync(await ReviewAsync(first.Id)), Guid.NewGuid());
+        Operation Portals(Guid id, Guid parent, OperationKind kind, bool completed) => new()
+        {
+            OrganizationId = Acme.Id, ProjectId = project, Id = id, ParentId = parent, PackageId = plan.PackageId, Kind = kind, InputJson = plan.InputJson, ResultJson = completed ? "{}" : null,
+            Status = completed ? OperationStatus.Succeeded : OperationStatus.Running, CompletedUtc = completed ? DateTime.UtcNow : null
+        };
+        await Portal.SaveAsync(Portals(made, plan.Id, OperationKind.Build, true), Portals(Guid.NewGuid(), made, OperationKind.Publish, done));
+
+        await EndAsync(second.Id, OperationKind.Build, new(Image: "sha256:local"));
+        Assert.Contains("published another image", (await DoneAsync(http, second.Id)).Error);
     }
 
     [Fact]
@@ -176,9 +236,10 @@ public sealed class BuildingTests(PortalHost portal) : ApiTests(portal)
     public async Task A_pipeline_can_upload_the_package_itself()
     {
         using var http = await PipelineAsync(withFeed: false);
-        Assert.Equal(new("webshop.api", "3.0.0"), await (await UploadAsync(http, SimulatedFeed.Pack("Webshop.Api", "3.0.0"))).Content.ReadFromJsonAsync<ProjectPackage>(Stop));
+        var package = SimulatedFeed.Pack("Webshop.Api", "3.0.0");
+        Assert.Equal(new("webshop.api", "3.0.0"), await (await UploadAsync(http, package)).Content.ReadFromJsonAsync<ProjectPackage>(Stop));
         // Sending the same file again changes nothing, but another file with this version would.
-        Assert.Equal(HttpStatusCode.OK, (await UploadAsync(http, SimulatedFeed.Pack("Webshop.Api", "3.0.0"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await UploadAsync(http, package)).StatusCode);
         await RefusedAsync(await UploadAsync(http, SimulatedFeed.Pack("Webshop.Api", "3.0.0", "other")), HttpStatusCode.Conflict, "package-differs");
         await RefusedAsync(await UploadAsync(http, "no package"u8.ToArray()), HttpStatusCode.BadRequest, "invalid-package");
         Assert.Equal([new("webshop.api", "3.0.0")], (await StartAsync(http, new() { ["Webshop.Api"] = "3.0.0" })).Packages);
@@ -282,12 +343,20 @@ public sealed class BuildingTests(PortalHost portal) : ApiTests(portal)
     private Task PublishAsync(Guid build, string digit) => EndAsync(build, OperationKind.Publish, new(Image: Image(digit), Digest: "sha256:" + new string(digit[0], 64)));
 
     // The first step has the ID of the build.
-    private async Task EndAsync(Guid build, OperationKind? kind, OperationResult? result, string? error = null)
+    private async Task EndAsync(Guid build, OperationKind? kind, OperationResult? result, string? error = null, bool late = false)
     {
         var step = kind is null ? build : await InDatabaseAsync(db => db.ProjectBuilds.Where(row => row.Id == build && row.Step == kind).Select(row => row.OperationId).SingleAsync(Stop));
-        await InDatabaseAsync(db => db.Operations.Where(row => row.Id == step).ExecuteUpdateAsync(set => set
-            .SetProperty(row => row.Status, error is null ? OperationStatus.Succeeded : OperationStatus.Failed).SetProperty(row => row.CompletedUtc, DateTime.UtcNow)
-            .SetProperty(row => row.ResultJson, result == null ? null : PortalJson.Encode(result)).SetProperty(row => row.Error, error), Stop));
+        await InDatabaseAsync(async db =>
+        {
+            // The portal looks every second, and may not see only one of these.
+            await using var transaction = await db.Database.BeginTransactionAsync(Stop);
+            if (late) await db.ProjectBuilds.Where(row => row.Id == build).ExecuteUpdateAsync(set => set.SetProperty(row => row.RequestedUtc, DateTime.UtcNow.AddHours(-3)), Stop);
+            await db.Operations.Where(row => row.Id == step).ExecuteUpdateAsync(set => set
+                .SetProperty(row => row.Status, error is null ? OperationStatus.Succeeded : OperationStatus.Failed).SetProperty(row => row.CompletedUtc, DateTime.UtcNow)
+                .SetProperty(row => row.ResultJson, result == null ? null : PortalJson.Encode(result)).SetProperty(row => row.Error, error), Stop);
+            await transaction.CommitAsync(Stop);
+            return step;
+        });
     }
 
     private async Task LogAsync(Guid operation, string text)

@@ -76,6 +76,7 @@ public sealed class ApplicationCalls
     /// <param name="environment">The short name of the environment.</param>
     /// <param name="options">The version, the secrets and more. Without them, the newest version goes.</param>
     /// <param name="ct">Stops waiting. The deployment goes on.</param>
+    /// <returns>How it runs right after that. When somebody removed it in between, that is the error not-deployed.</returns>
     public Task<Result<Deployment>> DeployAsync(string application, string environment, DeployApplication? options = null, CancellationToken ct = default) =>
         StartDeployAsync(application, environment, options, ct).Then(change => FollowAsync(application, environment, change, ct)).Then(_ => ArrivedAsync(application, environment, ct));
 
@@ -84,6 +85,7 @@ public sealed class ApplicationCalls
     /// <param name="environment">The short name of the environment.</param>
     /// <param name="options">The secrets and more.</param>
     /// <param name="ct">Stops waiting. The deployment goes on.</param>
+    /// <returns>How it runs right after that. When somebody removed it in between, that is the error not-deployed.</returns>
     public Task<Result<Deployment>> DeployAsync(SavedApplication version, string environment, DeployApplication? options = null, CancellationToken ct = default) =>
         DeployAsync(version.Name, environment, (options ?? new()) with { Version = version.Version }, ct);
 
@@ -96,6 +98,7 @@ public sealed class ApplicationCalls
     /// <param name="environment">The short name of the environment.</param>
     /// <param name="options">Send From with the change that you want to undo, and running this twice is safe.</param>
     /// <param name="ct">Stops waiting. The rollback goes on.</param>
+    /// <returns>How it runs right after that. When somebody removed it in between, that is the error not-deployed.</returns>
     public Task<Result<Deployment>> RollBackAsync(string application, string environment, RollBackApplication? options = null, CancellationToken ct = default) =>
         StartRollBackAsync(application, environment, options, ct).Then(change => FollowAsync(application, environment, change, ct)).Then(_ => ArrivedAsync(application, environment, ct));
 
@@ -115,7 +118,7 @@ public sealed class ApplicationCalls
     public Task<Result<DeploymentChange>> StartRemoveAsync(string application, string environment, RemoveApplication? options = null, CancellationToken ct = default) =>
         connection.SendAsync<DeploymentChange>(HttpMethod.Post, Address(application, environment) + "/remove", options ?? new(), ct);
 
-    // The deployment is done, so an unlucky moment here shouldn't make it look as if it failed.
+    // The deployment is done, so a server that is away for a moment shouldn't make it look as if it failed.
     private Task<Result<Deployment>> ArrivedAsync(string application, string environment, CancellationToken ct) => connection.FollowAsync<Deployment>(Address(application, environment), _ => false, ct);
 
     private Task<Result<DeploymentChange>> FollowAsync(string application, string environment, DeploymentChange change, CancellationToken ct) =>

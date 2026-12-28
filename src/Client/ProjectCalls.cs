@@ -5,6 +5,8 @@ public sealed class ProjectCalls
 {
     // The end of the log says what went wrong. More would hide that in the output of a pipeline.
     private const int LastLines = 20;
+    // Packboat refuses more without reading it, and that looks like a broken connection here.
+    private const int LargestPackage = 32 * 1024 * 1024;
     private readonly Connection connection;
     internal ProjectCalls(Connection connection) => this.connection = connection;
 
@@ -18,6 +20,7 @@ public sealed class ProjectCalls
     public async Task<Result<ProjectPackage>> UploadPackageAsync(string project, string file, CancellationToken ct = default)
     {
         if (!File.Exists(file)) return new Failure<ProjectPackage>(new("no-file", $"There is no file {file}."));
+        if (new FileInfo(file).Length > LargestPackage) return new Failure<ProjectPackage>(new("invalid-package", $"{file} is larger than 32 MiB, which is the most that Packboat takes."));
         using var content = new ByteArrayContent(await File.ReadAllBytesAsync(file, ct).ConfigureAwait(false));
         content.Headers.ContentType = new("application/octet-stream");
         return await connection.SendAsync<ProjectPackage>(HttpMethod.Post, Address(project) + "/packages", content, ct).ConfigureAwait(false);

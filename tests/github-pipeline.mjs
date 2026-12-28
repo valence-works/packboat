@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { execFile, spawnSync } from 'node:child_process'
 import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path'
  * Runs samples/github-pipeline/deploy.cs, with the client from this repository as its package, against the real portal, worker and runner. It uploads
  * a package, builds and publishes an image and saves a version with it. This Packboat has no environment in Azure, so there it ends.
  */
-export async function proveGitHubPipeline({ root, portalUrl, environment, organization, project, firstImage, packageVersion, run, docker }) {
+export async function proveGitHubPipeline({ root, portalUrl, environment, organization, project, firstImage, packageVersion, run, docker, localImages }) {
   const made = spawnSync('dotnet', [resolve(root, 'tests/RegistryFixture/bin/Debug/net10.0/Nuplane.Portal.RegistryFixture.dll'), '--create-key', organization],
     { cwd: root, encoding: 'utf8', env: { ...process.env, ...environment } })
   assert.equal(made.status, 0, made.stderr || made.stdout)
@@ -41,7 +41,8 @@ export async function proveGitHubPipeline({ root, portalUrl, environment, organi
       </packageSourceMapping>
     </configuration>`)
     run(['dotnet', 'pack', 'src/HelloFeature', '-o', folder, `-p:PackageVersion=${packageVersion}`, '--nologo'])
-    const { status, stdout, stderr } = spawnSync('dotnet', ['run', '--file', 'deploy.cs', '--', `Acme.Hello.${packageVersion}.nupkg`], { cwd: folder, encoding: 'utf8', timeout: 600_000,
+    // The package feed of the project runs in this process, so this may not keep it from answering.
+    const { status, stdout, stderr } = await start('dotnet', ['run', '--file', 'deploy.cs', '--', `Acme.Hello.${packageVersion}.nupkg`], { cwd: folder, timeout: 600_000,
       env: { ...process.env, NUGET_PACKAGES: join(folder, 'cache'), PACKBOAT_ADDRESS: portalUrl, PACKBOAT_KEY: key, PACKBOAT_PROJECT: name, PACKBOAT_APPLICATION: 'greeter', PACKBOAT_SERVICE: 'api', PACKBOAT_ENVIRONMENT: 'demo' } })
     assert.match(stderr, /^unknown-environment: /m, stdout + stderr)
     assert.equal(status, 1)
@@ -49,9 +50,21 @@ export async function proveGitHubPipeline({ root, portalUrl, environment, organi
     assert.ok(image, stdout)
     assert.match(stdout, /^Deploying version 2 of Greeter to demo$/m)
     assert.match((await api('/applications/greeter/versions/2')).file, new RegExp(image.split('@')[1]))
+    localImages.push(image)
     docker('pull', image)
     const [build] = await api(`/projects/${name}/builds`)
     assert.deepEqual([build.status, build.step, build.image, build.packages.find(row => row.id.toLowerCase() === 'acme.hello').version], ['succeeded', 'publish', image, packageVersion])
-    return image
-  } finally { await rm(folder, { recursive: true, force: true }) }
+  } finally {
+    const repository = firstImage.slice(0, firstImage.lastIndexOf(':'))
+    for (const tag of docker('image', 'ls', '--format', '{{.Tag}}', repository).split('\n').filter(tag => tag.startsWith('candidate-')))
+      localImages.push(`${repository}:${tag}`, tag.replace('candidate-', 'nuplane-local/candidate:'))
+    await rm(folder, { recursive: true, force: true })
+  }
+}
+
+function start(program, args, options) {
+  return new Promise(resolve => {
+    const child = execFile(program, args, { maxBuffer: 8 * 1024 * 1024, ...options }, (error, stdout, stderr) =>
+      resolve({ status: child.exitCode, stdout, stderr: error && !(child.exitCode > 0) ? `${stderr}\n${error.message}` : stderr }))
+  })
 }
