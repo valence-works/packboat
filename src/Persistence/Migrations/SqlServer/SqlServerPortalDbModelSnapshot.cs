@@ -384,6 +384,24 @@ namespace Persistence.Migrations.SqlServer
                     b.ToTable("EndedSessions");
                 });
 
+            modelBuilder.Entity("Nuplane.Portal.Persistence.GroupRoles", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Group")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.PrimitiveCollection<string>("Roles")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("OrganizationId", "Group");
+
+                    b.ToTable("GroupRoles");
+                });
+
             modelBuilder.Entity("Nuplane.Portal.Persistence.HostedResourceRegistration", b =>
                 {
                     b.Property<Guid>("OrganizationId")
@@ -556,6 +574,10 @@ namespace Persistence.Migrations.SqlServer
                     b.Property<string>("Email")
                         .HasMaxLength(254)
                         .HasColumnType("nvarchar(254)");
+
+                    b.PrimitiveCollection<string>("Groups")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
@@ -1404,6 +1426,15 @@ namespace Persistence.Migrations.SqlServer
                 });
 
             modelBuilder.Entity("Nuplane.Portal.Persistence.ConnectedServiceRun", b =>
+                {
+                    b.HasOne("Nuplane.Portal.Persistence.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Nuplane.Portal.Persistence.GroupRoles", b =>
                 {
                     b.HasOne("Nuplane.Portal.Persistence.Organization", null)
                         .WithMany()

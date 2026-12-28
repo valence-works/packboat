@@ -52,7 +52,7 @@ internal static partial class OnboardingEndpoints
             select new { org, membership }).AsNoTracking().ToListAsync(ct);
         return Results.Ok(from row in organizations
             let rights = Rights.Of(row.membership)
-            select new { row.org.Id, row.org.Name, row.org.Slug, Role = OrganizationAccess.Role(row.membership.Roles),
+            select new { row.org.Id, row.org.Name, row.org.Slug, Role = OrganizationAccess.Role(row.membership),
                 CanBuild = rights.Contains(Permission.ImagesBuild), CanPublish = rights.Contains(Permission.ImagesPublish) });
     }
 
@@ -169,7 +169,7 @@ internal static partial class OnboardingEndpoints
         {
             OrganizationId = org, Issuer = issuer, Subject = subject, Email = invitation.Email, DisplayName = OrganizationAccess.DisplayName(user)
         });
-        member.Give(invitation.Roles, await Rights.OwnRolesAsync(db, org, ct));
+        member.Give(invitation.Roles, await AccessRules.ReadAsync(db, org, ct));
         try
         {
             await db.SaveChangesAsync(ct);

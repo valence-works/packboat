@@ -19,6 +19,8 @@ namespace Packboat.Client;
 [JsonSerializable(typeof(CreatedInvitation))]
 [JsonSerializable(typeof(Role[]))]
 [JsonSerializable(typeof(SaveRole))]
+[JsonSerializable(typeof(Group[]))]
+[JsonSerializable(typeof(SaveGroup))]
 [JsonSerializable(typeof(DeploymentEnvironment[]))]
 [JsonSerializable(typeof(AzureConnection[]))]
 [JsonSerializable(typeof(SaveAzureConnection))]

@@ -933,6 +933,107 @@
         }
       }
     },
+    "/api/v1/groups": {
+      "get": {
+        "tags": [
+          "Groups"
+        ],
+        "summary": "Lists the groups at the provider that give roles",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Group"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Groups"
+        ],
+        "summary": "Gives everybody in a group at the provider these roles",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveGroup"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Group"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/roles": {
       "get": {
         "tags": [
@@ -4414,6 +4515,27 @@
         },
         "description": "A NuGet feed that projects get packages from."
       },
+      "Group": {
+        "required": [
+          "name",
+          "roles"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The group as the provider writes it. Entra sends an ID."
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names of the roles that the group gives."
+          }
+        },
+        "description": "A group at the provider that signs people in. Whoever is in it gets these roles."
+      },
       "Health": {
         "type": "string",
         "description": "One of unknown, ready, degraded, down, checking. A newer version can add words."
@@ -4654,6 +4776,7 @@
           "name",
           "email",
           "roles",
+          "groups",
           "permissions"
         ],
         "type": "object",
@@ -4682,14 +4805,21 @@
             "items": {
               "type": "string"
             },
-            "description": "The names of their roles."
+            "description": "The names of the roles that somebody gave them in Packboat."
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The groups at the provider that gave them more roles, the last time that they signed in."
           },
           "permissions": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "What these roles allow together."
+            "description": "What all of this allows together."
           }
         },
         "description": "Somebody who works in the organization, through the website."
@@ -5434,6 +5564,28 @@
         "additionalProperties": false,
         "description": "A NuGet feed that projects get packages from."
       },
+      "SaveGroup": {
+        "required": [
+          "name",
+          "roles"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The group as the provider writes it. Entra sends an ID."
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "All its roles. An empty list means that the group gives nothing any more."
+          }
+        },
+        "additionalProperties": false,
+        "description": "A group to give roles."
+      },
       "SaveMember": {
         "required": [
           "roles"
@@ -5445,7 +5597,7 @@
             "items": {
               "type": "string"
             },
-            "description": "All their roles. A role that isn't in the list is taken away."
+            "description": "All their roles. A role that isn't in the list is taken away. Only a member with a group can do without."
           }
         },
         "additionalProperties": false,
@@ -5681,6 +5833,9 @@
     },
     {
       "name": "Invitations"
+    },
+    {
+      "name": "Groups"
     },
     {
       "name": "Roles"

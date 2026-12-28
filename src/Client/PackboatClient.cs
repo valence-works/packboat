@@ -24,7 +24,7 @@ public sealed class PackboatClient
     {
         this.connection = connection;
         (Applications, Projects) = (new(connection), new(connection));
-        (Members, Invitations, Roles, Keys) = (new(connection), new(connection), new(connection), new(connection));
+        (Members, Invitations, Roles, Groups, Keys) = (new(connection), new(connection), new(connection), new(connection), new(connection));
         (Environments, Registries, Feeds, AzureConnections, Infrastructure) = (new(connection), new(connection), new(connection), new(connection), new(connection));
     }
 
@@ -57,6 +57,9 @@ public sealed class PackboatClient
 
     /// <summary>Roles, for people and keys.</summary>
     public RoleCalls Roles { get; }
+
+    /// <summary>Groups at the provider that signs people in, and the roles that they give.</summary>
+    public GroupCalls Groups { get; }
 
     /// <summary>Keys for programs.</summary>
     public KeyCalls Keys { get; }

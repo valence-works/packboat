@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
-namespace Persistence.Migrations.Sqlite
+namespace Persistence.Migrations.SqlServer
 {
     /// <inheritdoc />
     public partial class Roles : Migration
@@ -12,23 +12,30 @@ namespace Persistence.Migrations.Sqlite
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.AddColumn<string>(
+                name: "Groups",
+                table: "Memberships",
+                type: "nvarchar(max)",
+                nullable: false,
+                defaultValue: "[]");
+
+            migrationBuilder.AddColumn<string>(
                 name: "Permissions",
                 table: "Memberships",
-                type: "TEXT",
+                type: "nvarchar(max)",
                 nullable: false,
                 defaultValue: "[]");
 
             migrationBuilder.AddColumn<string>(
                 name: "Roles",
                 table: "Memberships",
-                type: "TEXT",
+                type: "nvarchar(max)",
                 nullable: false,
                 defaultValue: "[]");
 
             migrationBuilder.AddColumn<string>(
                 name: "Roles",
                 table: "Invitations",
-                type: "TEXT",
+                type: "nvarchar(max)",
                 nullable: false,
                 defaultValue: "[]");
 
@@ -60,14 +67,33 @@ namespace Persistence.Migrations.Sqlite
                 table: "Invitations");
 
             migrationBuilder.CreateTable(
+                name: "GroupRoles",
+                columns: table => new
+                {
+                    OrganizationId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    Group = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
+                    Roles = table.Column<string>(type: "nvarchar(max)", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_GroupRoles", x => new { x.OrganizationId, x.Group });
+                    table.ForeignKey(
+                        name: "FK_GroupRoles_Organizations_OrganizationId",
+                        column: x => x.OrganizationId,
+                        principalTable: "Organizations",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Restrict);
+                });
+
+            migrationBuilder.CreateTable(
                 name: "Roles",
                 columns: table => new
                 {
-                    OrganizationId = table.Column<Guid>(type: "TEXT", nullable: false),
-                    Name = table.Column<string>(type: "TEXT", maxLength: 60, nullable: false),
-                    Permissions = table.Column<string>(type: "TEXT", nullable: false),
-                    Projects = table.Column<string>(type: "TEXT", nullable: true),
-                    Environments = table.Column<string>(type: "TEXT", nullable: true)
+                    OrganizationId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    Name = table.Column<string>(type: "nvarchar(60)", maxLength: 60, nullable: false),
+                    Permissions = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    Projects = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    Environments = table.Column<string>(type: "nvarchar(max)", nullable: true)
                 },
                 constraints: table =>
                 {
@@ -85,39 +111,46 @@ namespace Persistence.Migrations.Sqlite
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.DropTable(
+                name: "GroupRoles");
+
+            migrationBuilder.DropTable(
                 name: "Roles");
 
             migrationBuilder.AddColumn<bool>(
                 name: "CanBuild",
                 table: "Memberships",
-                type: "INTEGER",
+                type: "bit",
                 nullable: false,
                 defaultValue: false);
 
             migrationBuilder.AddColumn<bool>(
                 name: "CanPublish",
                 table: "Memberships",
-                type: "INTEGER",
+                type: "bit",
                 nullable: false,
                 defaultValue: false);
 
             migrationBuilder.AddColumn<int>(
                 name: "Role",
                 table: "Memberships",
-                type: "INTEGER",
+                type: "int",
                 nullable: false,
                 defaultValue: 0);
 
             migrationBuilder.AddColumn<int>(
                 name: "Role",
                 table: "Invitations",
-                type: "INTEGER",
+                type: "int",
                 nullable: false,
                 defaultValue: 0);
 
             migrationBuilder.Sql("UPDATE Memberships SET Role = CASE WHEN Permissions LIKE '%\"access:manage\"%' THEN 1 ELSE 0 END, " +
                 "CanBuild = CASE WHEN Permissions LIKE '%\"images:build\"%' THEN 1 ELSE 0 END, CanPublish = CASE WHEN Permissions LIKE '%\"images:publish\"%' THEN 1 ELSE 0 END");
             migrationBuilder.Sql("UPDATE Invitations SET Role = CASE WHEN Roles LIKE '%\"owner\"%' THEN 1 ELSE 0 END");
+
+            migrationBuilder.DropColumn(
+                name: "Groups",
+                table: "Memberships");
 
             migrationBuilder.DropColumn(
                 name: "Permissions",

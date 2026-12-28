@@ -120,6 +120,80 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
         Assert.Equal("already-member", Problem(await client.Invitations.CreateAsync(new("bo@EXAMPLE.com", ["reader"]), Stop)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_group_at_the_provider_gives_roles(bool inUserInfo)
+    {
+        var (says, more) = (new Dictionary<string, object> { ["email"] = "bo@example.com" }, new Dictionary<string, object>());
+        void InGroups(params string[] groups) => (inUserInfo ? more : says)["groups"] = groups;
+        await using var portal = new PortalHost { Provider = new(says, more), More = new() { ["Identity:ReadUserInfo"] = inUserInfo.ToString() } };
+        await portal.SaveAsync(Acme, Contoso);
+        using var http = portal.CreateClient();
+        http.DefaultRequestHeaders.Authorization = new("Bearer", await SecretAsync(portal));
+        var client = new PackboatClient(http);
+        async Task<Member?> MemberAsync() => (await client.Members.ListAsync(Stop)).OrThrow().SingleOrDefault();
+
+        InGroups("/dev", "/other");
+        await portal.Provider!.SignInAsync(portal);
+        Assert.Null(await MemberAsync());
+
+        (await client.Groups.SetRolesAsync("/dev", ["reader"], Stop)).OrThrow();
+        using var browser = await portal.Provider.SignInAsync(portal);
+        var bo = (await MemberAsync())!;
+        Assert.Equal((BuiltInRole.All["reader"].Length, "bo@example.com"), (bo.Permissions.Length, bo.Email));
+        Assert.Equal(["/dev"], bo.Groups);
+        Assert.Single((await browser.GetFromJsonAsync<JsonElement>("/api/organizations", Stop)).EnumerateArray());
+
+        // What a group gives counts at once for whoever is in already.
+        (await client.Groups.SetRolesAsync("/dev", ["publisher"], Stop)).OrThrow();
+        Assert.Contains(Permission.ImagesPublish, (await MemberAsync())!.Permissions);
+        (await client.Members.SetRolesAsync(bo.Id, ["builder"], Stop)).OrThrow();
+        Assert.Contains(Permission.ImagesPublish, (await MemberAsync())!.Permissions);
+
+        InGroups();
+        await portal.Provider.SignInAsync(portal);
+        bo = (await MemberAsync())!;
+        Assert.Empty(bo.Groups);
+        Assert.DoesNotContain(Permission.ImagesPublish, bo.Permissions);
+        Assert.Equal("no-roles", Problem(await client.Members.SetRolesAsync(bo.Id, [], Stop)));
+
+        InGroups("/dev");
+        await portal.Provider.SignInAsync(portal);
+        Assert.Empty((await client.Members.SetRolesAsync(bo.Id, [], Stop)).OrThrow().Roles);
+        InGroups("/other");
+        await portal.Provider.SignInAsync(portal);
+        Assert.Null(await MemberAsync());
+
+        InGroups("/dev");
+        await portal.Provider.SignInAsync(portal);
+        Assert.Empty((await client.Groups.SetRolesAsync("/dev", [], Stop)).OrThrow().Roles);
+        Assert.Null(await MemberAsync());
+        Assert.Empty((await client.Groups.ListAsync(Stop)).OrThrow());
+    }
+
+    [Fact]
+    public async Task A_group_follows_the_same_rules_as_a_person()
+    {
+        await EnvironmentAsync("demo");
+        using var all = await KeyAsync("all", Permission.All);
+        using var few = await KeyAsync("few", [Permission.AccessManage, .. BuiltInRole.All[BuiltInRole.Reader]]);
+        var (client, limited) = (new PackboatClient(all), new PackboatClient(few));
+        (await client.Roles.SaveAsync(new("demo-only", [Permission.ApplicationsDeploy], null, ["demo"]), Stop)).OrThrow();
+        (await client.Roles.SaveAsync(new("hr", [Permission.AccessManage]), Stop)).OrThrow();
+        (await client.Groups.SetRolesAsync("admins", ["owner", "hr"], Stop)).OrThrow();
+
+        Assert.Equal("missing-permission", Problem(await limited.Groups.SetRolesAsync("staff", ["owner"], Stop)));
+        Assert.Equal("missing-permission", Problem(await limited.Groups.SetRolesAsync("admins", ["reader"], Stop)));
+        Assert.Equal("missing-permission", Problem(await limited.Groups.SetRolesAsync("admins", [], Stop)));
+        Assert.Equal("limited-role", Problem(await client.Groups.SetRolesAsync("staff", ["demo-only"], Stop)));
+        Assert.Equal("unknown-role", Problem(await client.Groups.SetRolesAsync("staff", ["boss"], Stop)));
+        Assert.Equal("invalid-group", Problem(await client.Groups.SetRolesAsync(" ", ["reader"], Stop)));
+        Assert.Equal("no-roles", Problem(await client.Groups.SetRolesAsync("staff", null!, Stop)));
+        Assert.Equal("in-use", Problem(await client.Roles.RemoveAsync("hr", Stop)));
+        Assert.Equal(["admins"], (await client.Groups.ListAsync(Stop)).OrThrow().Select(group => group.Name));
+    }
+
     [Fact]
     public async Task Wrong_input_and_other_organizations_are_refused()
     {

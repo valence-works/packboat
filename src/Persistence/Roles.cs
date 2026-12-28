@@ -23,6 +23,37 @@ public sealed class OrganizationRole
     });
 }
 
+/// <summary>The roles that people get because their provider says that they are in a group.</summary>
+public sealed class GroupRoles
+{
+    public const int MaxLength = 200;
+
+    public Guid OrganizationId { get; init; }
+    /// <summary>What the provider calls the group. Entra sends an ID, and others a name or a path.</summary>
+    public required string Group { get; init; }
+    public required string[] Roles { get; set; }
+
+    internal static void Configure(ModelBuilder model) => model.Entity<GroupRoles>(entity =>
+    {
+        entity.HasKey(x => new { x.OrganizationId, x.Group });
+        entity.Property(x => x.Group).HasMaxLength(MaxLength);
+        entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+    });
+}
+
+/// <summary>What an organization decided about roles.</summary>
+/// <param name="Roles">What its own roles allow in all of it.</param>
+/// <param name="Groups">The roles of each group.</param>
+public sealed record AccessRules(IReadOnlyDictionary<string, string[]> Roles, IReadOnlyDictionary<string, string[]> Groups)
+{
+    /// <summary>For an organization that decided nothing yet.</summary>
+    public static readonly AccessRules None = new(new Dictionary<string, string[]>(), new Dictionary<string, string[]>());
+
+    public static async Task<AccessRules> ReadAsync(PortalDb db, Guid organization, CancellationToken ct) => new(
+        await db.Roles.AsNoTracking().Where(row => row.OrganizationId == organization && row.Projects == null && row.Environments == null).ToDictionaryAsync(row => row.Name, row => row.Permissions, ct),
+        await db.GroupRoles.AsNoTracking().Where(row => row.OrganizationId == organization).ToDictionaryAsync(row => row.Group, row => row.Roles, ct));
+}
+
 /// <summary>The roles that every organization has.</summary>
 public static class BuiltInRole
 {
@@ -57,12 +88,30 @@ public static class Rights
     /// <summary>Whether somebody has one of the roles that can let others in again. An organization with members always keeps one of them.</summary>
     public static bool IsOwner(IEnumerable<string> roles) => roles.Any(role => role is BuiltInRole.Owner or BuiltInRole.Administrator);
 
-    /// <summary>Gives a member these roles instead of the ones they have.</summary>
-    /// <param name="own">What the roles of the organization itself allow.</param>
-    public static Membership Give(this Membership member, IEnumerable<string> roles, IReadOnlyDictionary<string, string[]>? own = null)
+    /// <summary>Gives a member these roles instead of the ones they have. Their groups can give more.</summary>
+    public static Membership Give(this Membership member, IEnumerable<string> roles, AccessRules? rules = null)
     {
         member.Roles = [.. roles.Distinct().Order(StringComparer.Ordinal)];
-        var allowed = member.Roles.SelectMany(role => BuiltInRole.All.GetValueOrDefault(role) ?? own?.GetValueOrDefault(role) ?? []).ToHashSet();
+        return member.WorkOut(rules ?? AccessRules.None);
+    }
+
+    /// <summary>Writes down which groups a member is in. Only the ones that give a role count.</summary>
+    public static Membership PutIn(this Membership member, IEnumerable<string> groups, AccessRules rules)
+    {
+        member.Groups = Counting(groups, rules);
+        return member.WorkOut(rules);
+    }
+
+    /// <summary>The groups that give a role here.</summary>
+    public static string[] Counting(IEnumerable<string> groups, AccessRules rules) => [.. groups.Where(rules.Groups.ContainsKey).Distinct().Order(StringComparer.Ordinal)];
+
+    /// <summary>The roles that a member has, also through groups.</summary>
+    public static IEnumerable<string> RolesOf(Membership member, AccessRules rules) =>
+        member.Roles.Concat(member.Groups.SelectMany(group => rules.Groups.GetValueOrDefault(group) ?? [])).Distinct();
+
+    private static Membership WorkOut(this Membership member, AccessRules rules)
+    {
+        var allowed = RolesOf(member, rules).SelectMany(role => BuiltInRole.All.GetValueOrDefault(role) ?? rules.Roles.GetValueOrDefault(role) ?? []).ToHashSet();
         string[] permissions = [.. Permission.All.Where(allowed.Contains)];
         // What they approved for the infrastructure ends with the right to do that, also when they get it back later.
         if (member.Permissions.Except(permissions).Contains(Permission.InfrastructureManage)) member.OwnerGeneration++;
@@ -70,22 +119,20 @@ public static class Rights
         return member;
     }
 
-    /// <summary>What the roles of this organization allow in all of it.</summary>
-    public static Task<Dictionary<string, string[]>> OwnRolesAsync(PortalDb db, Guid organization, CancellationToken ct) =>
-        db.Roles.AsNoTracking().Where(row => row.OrganizationId == organization && row.Projects == null && row.Environments == null).ToDictionaryAsync(row => row.Name, row => row.Permissions, ct);
-
     /// <summary>Lets one change of access through at a time, until the transaction of the caller ends.</summary>
     public static Task LockAsync(PortalDb db, Guid organization, CancellationToken ct) => db.Organizations.Where(row => row.Id == organization)
         .ExecuteUpdateAsync(set => set.SetProperty(row => row.AccessRevision, row => row.AccessRevision + 1), ct);
 
-    /// <summary>Works out again what the members may do, after a role changed. Save that together with the role.</summary>
+    /// <summary>Works out again what the members may do, after a role or a group changed. Do that in the same transaction. Whoever has nothing left is no member any more.</summary>
     public static async Task RefreshAsync(PortalDb db, Guid organization, CancellationToken ct)
     {
-        var own = await OwnRolesAsync(db, organization, ct);
+        var rules = await AccessRules.ReadAsync(db, organization, ct);
         foreach (var member in await db.Memberships.Where(row => row.OrganizationId == organization).ToListAsync(ct))
         {
-            var before = member.Permissions;
-            if (!ReferenceEquals(before, member.Give(member.Roles, own).Permissions)) member.Revision++;
+            var (permissions, groups) = (member.Permissions, member.Groups.Length);
+            member.PutIn(member.Groups, rules);
+            if (member is { Roles.Length: 0, Groups.Length: 0 }) db.Memberships.Remove(member);
+            else if (!ReferenceEquals(permissions, member.Permissions) || groups != member.Groups.Length) member.Revision++;
         }
         await db.SaveChangesAsync(ct);
     }

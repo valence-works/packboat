@@ -47,11 +47,11 @@ internal static class OrganizationAccess
     internal static string? DisplayName(ClaimsPrincipal user) => user.FindFirstValue("preferred_username") is { Length: > 0 and <= 160 } name
         ? name : null;
 
-    /// <summary>What the page calls somebody with these roles.</summary>
-    internal static string Role(IEnumerable<string> roles) => Rights.IsOwner(roles) ? OwnerName : DeveloperName;
+    /// <summary>What the pages call this member. Owners see and do more there, also when a group made them one.</summary>
+    internal static string Role(Membership member) => BuiltInRole.All[BuiltInRole.Owner].All(member.Permissions.Contains) ? OwnerName : DeveloperName;
 
     /// <summary>These roles in words, for whoever gets them.</summary>
-    internal static string Describe(string[] roles) => roles is [BuiltInRole.Owner or BuiltInRole.Developer] ? Role(roles) : string.Join(", ", roles);
+    internal static string Describe(string[] roles) => roles is [BuiltInRole.Owner] ? OwnerName : roles is [BuiltInRole.Developer] ? DeveloperName : string.Join(", ", roles);
 
     /// <summary>The role that the page asks for. Nothing when it doesn't exist.</summary>
     internal static string[]? Roles(string? name, bool build = true, bool publish = true) => name switch
@@ -87,11 +87,11 @@ internal static class OrganizationAccess
     }
 
     // Whether the two switches say everything about this member.
-    private static bool IsShown(Membership member) => member.Roles is [BuiltInRole.Owner or BuiltInRole.Developer or BuiltInRole.Builder or BuiltInRole.Publisher or BuiltInRole.Reader];
+    private static bool IsShown(Membership member) => member is { Groups.Length: 0, Roles: [BuiltInRole.Owner or BuiltInRole.Developer or BuiltInRole.Builder or BuiltInRole.Publisher or BuiltInRole.Reader] };
 
     private static object PublicMember(Membership row) => new
     {
-        row.Id, row.DisplayName, row.Email, Role = Role(row.Roles), OtherRoles = IsShown(row) ? null : row.Roles,
+        row.Id, row.DisplayName, row.Email, Role = Role(row), OtherRoles = IsShown(row) ? null : row.Roles.Concat(row.Groups.Select(group => $"Group {group}")),
         CanBuild = row.Permissions.Contains(Permission.ImagesBuild), CanPublish = row.Permissions.Contains(Permission.ImagesPublish), row.Revision
     };
 

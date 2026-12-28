@@ -49,3 +49,20 @@ public sealed class RoleCalls
     /// <summary>Removes a role that nobody has.</summary>
     public Task<Result<Nothing>> RemoveAsync(string name, CancellationToken ct = default) => connection.SendAsync<Nothing>(HttpMethod.Delete, "roles/" + Connection.Part(name), null, ct);
 }
+
+/// <summary>Groups at the provider that signs people in, and the roles that they give.</summary>
+public sealed class GroupCalls
+{
+    private readonly Connection connection;
+    internal GroupCalls(Connection connection) => this.connection = connection;
+
+    /// <summary>Lists the groups that give roles.</summary>
+    public Task<Result<Group[]>> ListAsync(CancellationToken ct = default) => connection.GetAsync<Group[]>("groups", ct);
+
+    /// <summary>Gives everybody in a group these roles, instead of the ones that the group gave before. It counts at once for members, and for others when they sign in.</summary>
+    /// <param name="group">The group as the provider writes it. Entra sends an ID.</param>
+    /// <param name="roles">Empty when the group gives nothing any more.</param>
+    /// <param name="ct">Stops the call.</param>
+    public Task<Result<Group>> SetRolesAsync(string group, string[] roles, CancellationToken ct = default) =>
+        connection.SendAsync<Group>(HttpMethod.Post, "groups", new SaveGroup(group, roles), ct);
+}

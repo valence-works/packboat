@@ -39,7 +39,7 @@ public sealed class RightsTests
     public async Task A_check_inside_a_query_gives_the_same_answer()
     {
         Membership[] members = [.. BuiltInRole.All.Keys.Select(role => Member(role)), Member("deployer"), Member()];
-        members[^2].Give(["deployer"], new Dictionary<string, string[]> { ["deployer"] = [Permission.ApplicationsDeploy] });
+        members[^2].Give(["deployer"], AccessRules.None with { Roles = new Dictionary<string, string[]> { ["deployer"] = [Permission.ApplicationsDeploy] } });
         await using var portal = new PortalHost();
         await portal.SaveAsync([new Organization { Id = Org, Name = "Acme", Slug = "acme" }, .. members]);
         await using var scope = portal.Services.CreateAsyncScope();

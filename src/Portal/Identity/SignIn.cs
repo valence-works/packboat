@@ -26,7 +26,9 @@ internal static class SignIn
         if (!local && !authority.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Identity:Authority must be an HTTPS address.");
         // Not every provider says this in the standard claim. Entra has xms_edov.
-        var verified = settings["VerifiedEmailClaim"] is { Length: > 0 } claim ? claim : EmailVerified;
+        var verified = settings["VerifiedEmailClaim"] is { Length: > 0 } other ? other : EmailVerified;
+
+        var groups = settings["GroupsClaim"] is { Length: > 0 } name ? name : "groups";
 
         builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
             .AddCookie(options =>
@@ -64,10 +66,12 @@ internal static class SignIn
                 options.MapInboundClaims = false;
                 options.SaveTokens = true;
                 options.Scope.Add("email");
+                if (settings["GroupsScope"] is { Length: > 0 } scope) options.Scope.Add(scope);
                 // Some providers, such as Duende IdentityServer, leave the email address out of the ID token.
                 options.GetClaimsFromUserInfoEndpoint = settings.GetValue<bool>("ReadUserInfo");
                 options.ClaimActions.MapUniqueJsonKey(UserName, UserName);
                 options.ClaimActions.MapUniqueJsonKey(verified, verified);
+                options.ClaimActions.MapJsonKey(groups, groups);
                 options.Events.OnTokenValidated = context =>
                 {
                     if (context.Principal?.Identity is ClaimsIdentity identity)
@@ -77,7 +81,7 @@ internal static class SignIn
                     }
                     return Task.CompletedTask;
                 };
-                options.Events.OnTicketReceived = context =>
+                options.Events.OnTicketReceived = async context =>
                 {
                     // Keep the ID token for single sign-out. The portal itself uses its session cookie.
                     if (context.Properties is { } properties)
@@ -85,8 +89,12 @@ internal static class SignIn
                         var idToken = properties.GetTokens().Where(token => token.Name == "id_token").ToArray();
                         properties.StoreTokens(idToken);
                     }
-                    if (context.Principal?.Identity is ClaimsIdentity identity) SayWhetherVerified(identity, verified);
-                    return Task.CompletedTask;
+                    if (context.Principal?.Identity is not ClaimsIdentity identity) return;
+                    SayWhetherVerified(identity, verified);
+                    // Packboat writes them down, so they don't have to travel along with every request.
+                    var claims = identity.FindAll(groups).ToArray();
+                    foreach (var claim in claims) identity.RemoveClaim(claim);
+                    await context.HttpContext.RequestServices.GetRequiredService<AccessControl>().SignInAsync(context.Principal, [.. claims.Select(claim => claim.Value)], context.HttpContext.RequestAborted);
                 };
                 options.Events.OnRedirectToIdentityProviderForSignOut = context =>
                 {

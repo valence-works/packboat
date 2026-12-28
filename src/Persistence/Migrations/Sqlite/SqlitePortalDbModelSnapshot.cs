@@ -379,6 +379,24 @@ namespace Persistence.Migrations.Sqlite
                     b.ToTable("EndedSessions");
                 });
 
+            modelBuilder.Entity("Nuplane.Portal.Persistence.GroupRoles", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Group")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.PrimitiveCollection<string>("Roles")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("OrganizationId", "Group");
+
+                    b.ToTable("GroupRoles");
+                });
+
             modelBuilder.Entity("Nuplane.Portal.Persistence.HostedResourceRegistration", b =>
                 {
                     b.Property<Guid>("OrganizationId")
@@ -547,6 +565,10 @@ namespace Persistence.Migrations.Sqlite
 
                     b.Property<string>("Email")
                         .HasMaxLength(254)
+                        .HasColumnType("TEXT");
+
+                    b.PrimitiveCollection<string>("Groups")
+                        .IsRequired()
                         .HasColumnType("TEXT");
 
                     b.Property<Guid>("Id")
@@ -1394,6 +1416,15 @@ namespace Persistence.Migrations.Sqlite
                 });
 
             modelBuilder.Entity("Nuplane.Portal.Persistence.ConnectedServiceRun", b =>
+                {
+                    b.HasOne("Nuplane.Portal.Persistence.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Nuplane.Portal.Persistence.GroupRoles", b =>
                 {
                     b.HasOne("Nuplane.Portal.Persistence.Organization", null)
                         .WithMany()

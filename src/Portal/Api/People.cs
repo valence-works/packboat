@@ -30,6 +30,12 @@ internal static class People
         invitations.MapDelete("/{id:guid}", RevokeAsync).WithSummary("Makes the link of an invitation stop working").Produces(StatusCodes.Status204NoContent)
             .Refuses(StatusCodes.Status404NotFound, StatusCodes.Status409Conflict);
 
+        var groups = api.MapGroup("/groups").WithTags("Groups").RequirePermission(Permission.AccessManage);
+        groups.MapGet("", async (HttpContext http, PortalDb db, CancellationToken ct) =>
+                Results.Ok((await db.GroupRoles.AsNoTracking().Where(row => row.OrganizationId == http.Key().OrganizationId).OrderBy(row => row.Group).ToListAsync(ct)).Select(row => new Group(row.Group, row.Roles))))
+            .WithSummary("Lists the groups at the provider that give roles").Produces<Group[]>();
+        groups.MapPost("", SaveGroupAsync).WithSummary("Gives everybody in a group at the provider these roles").Produces<Group>().Refuses(StatusCodes.Status400BadRequest);
+
         var roles = api.MapGroup("/roles").WithTags("Roles").RequirePermission(Permission.AccessManage);
         roles.MapGet("", async (HttpContext http, PortalDb db, CancellationToken ct) => Results.Ok(await RolesAsync(db, http.Key().OrganizationId, ct)))
             .WithSummary("Lists the roles of Packboat itself, and then those of the organization").Produces<Role[]>();
@@ -37,6 +43,14 @@ internal static class People
             .Refuses(StatusCodes.Status400BadRequest, StatusCodes.Status409Conflict);
         roles.MapDelete("/{name}", RemoveRoleAsync).WithSummary("Removes a role that nobody has").Produces(StatusCodes.Status204NoContent)
             .Refuses(StatusCodes.Status404NotFound, StatusCodes.Status409Conflict);
+    }
+
+    private static async Task<IResult> SaveGroupAsync(SaveGroup input, HttpContext http, PortalDb db, AccessControl access, CancellationToken ct)
+    {
+        // Without a list, a typing mistake would take the roles away.
+        if (input.Roles is null) return Refusal.Invalid("no-roles", "Send the roles of the group. An empty list means that it gives nothing any more.").AsResult();
+        var refusal = await ChangeAsync(http, db, giver => access.SetGroupAsync(giver.Organization, input.Name, input.Roles, giver.Giver, ct), ct);
+        return refusal?.AsResult() ?? Results.Ok(new Group(input.Name, [.. input.Roles.Distinct().Order(StringComparer.Ordinal)]));
     }
 
     private static async Task<IResult> SaveMemberAsync(Guid id, SaveMember input, HttpContext http, PortalDb db, AccessControl access, CancellationToken ct)
@@ -112,7 +126,7 @@ internal static class People
             .. own.Select(row => new Role(row.Name, false, row.Permissions, projects(row.Projects), environments(row.Environments)))];
     }
 
-    private static Member Describe(Membership row) => new(row.Id, row.DisplayName, row.Email, row.Roles, row.Permissions);
+    private static Member Describe(Membership row) => new(row.Id, row.DisplayName, row.Email, row.Roles, row.Groups, row.Permissions);
 
     private static Invitation Describe(OrganizationInvitation row) =>
         new(row.Id, row.Email, row.Roles, Reading.Utc(row.CreatedUtc), Reading.Utc(row.ExpiresUtc), row.EmailSentUtc is { } sent ? Reading.Utc(sent) : null);

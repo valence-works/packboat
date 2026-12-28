@@ -21,6 +21,8 @@ public sealed class Membership
     public string? DisplayName { get; set; }
     public string? Email { get; init; }
     public string[] Roles { get; internal set; } = [];
+    /// <summary>The groups at the provider that gave them a role, the last time that they signed in.</summary>
+    public string[] Groups { get; internal set; } = [];
     /// <summary>What the roles allow. <see cref="Rights"/> keeps it up to date.</summary>
     public string[] Permissions { get; internal set; } = [];
     public int Revision { get; set; }
@@ -162,6 +164,7 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
     public DbSet<Organization> Organizations => Set<Organization>();
     public DbSet<Membership> Memberships => Set<Membership>();
     public DbSet<OrganizationRole> Roles => Set<OrganizationRole>();
+    public DbSet<GroupRoles> GroupRoles => Set<GroupRoles>();
     public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
     public DbSet<ShortName> ShortNames => Set<ShortName>();
     public DbSet<SavedCloudConnection> CloudConnections => Set<SavedCloudConnection>();
@@ -204,6 +207,7 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
         ConnectedSystemModel.Configure(model, Database.IsSqlServer());
         ApiKey.Configure(model);
         OrganizationRole.Configure(model);
+        Persistence.GroupRoles.Configure(model);
         ShortName.Configure(model);
         SavedCloudConnection.Configure(model);
         ProjectBuild.Configure(model);

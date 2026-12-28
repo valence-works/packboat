@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using Nuplane.Portal.Api;
 using Nuplane.Portal.Persistence;
@@ -26,15 +27,16 @@ internal sealed class AccessControl(PortalDb db, TimeProvider clock)
     {
         var (member, refusal) = await FindAsync(organization, id, revision, giver, ct);
         if (member is null) return (null, refusal);
-        if (await CheckAsync(organization, roles, giver, ct) is { } wrong) return (null, wrong);
+        // Somebody who gets a role from a group doesn't need one here.
+        if ((roles is not [] || member.Groups.Length == 0) && await CheckAsync(organization, roles, giver, ct) is { } wrong) return (null, wrong);
         if (Rights.IsOwner(member.Roles) && !Rights.IsOwner(roles!))
         {
             if (await IsLastOwnerAsync(member, ct)) return (null, LastOwner);
             await EndServerLinksAsync(organization, ct);
         }
-        var own = await Rights.OwnRolesAsync(db, organization, ct);
+        var rules = await AccessRules.ReadAsync(db, organization, ct);
         var before = member.Roles;
-        if (!before.SequenceEqual(member.Give(roles!, own).Roles)) member.Revision++;
+        if (!before.SequenceEqual(member.Give(roles!, rules).Roles)) member.Revision++;
         return await SaveAsync(ct) ? (member, null) : (null, MemberChanged);
     }
 
@@ -116,6 +118,58 @@ internal sealed class AccessControl(PortalDb db, TimeProvider clock)
         return null;
     }
 
+    /// <summary>Gives everybody in a group at the provider these roles. For members it counts at once, and for others when they sign in.</summary>
+    /// <param name="roles">Empty when the group gives nothing any more.</param>
+    public async Task<Refusal?> SetGroupAsync(Guid organization, string group, string[] roles, AccessGiver giver, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(group) || group.Length > GroupRoles.MaxLength || group.Any(char.IsControl))
+            return Refusal.Invalid("invalid-group", $"Send the group as your provider writes it, at most {GroupRoles.MaxLength} characters.");
+        if (roles.Length > 0 && await CheckAsync(organization, roles, giver, ct) is { } refusal) return refusal;
+        var known = await db.GroupRoles.SingleOrDefaultAsync(row => row.OrganizationId == organization && row.Group == group, ct);
+        if (known is not null && await CheckAsync(organization, known.Roles, giver, ct) is { } more) return more;
+        roles = [.. roles.Distinct().Order(StringComparer.Ordinal)];
+        if (known is null && roles.Length > 0) db.GroupRoles.Add(new() { OrganizationId = organization, Group = group, Roles = roles });
+        else if (known is not null && roles.Length > 0) known.Roles = roles;
+        else if (known is not null) db.GroupRoles.Remove(known);
+        await db.SaveChangesAsync(ct);
+        await Rights.RefreshAsync(db, organization, ct);
+        return null;
+    }
+
+    /// <summary>Writes down what the provider says about the groups of somebody who signs in. That makes them a member, changes what they may do, or ends it.</summary>
+    public async Task SignInAsync(ClaimsPrincipal person, string[] groups, CancellationToken ct)
+    {
+        var members = OnboardingEndpoints.MembershipsFor(db, person);
+        var organizations = await db.GroupRoles.Select(row => row.OrganizationId).Union(members.Select(row => row.OrganizationId)).ToListAsync(ct);
+        foreach (var organization in organizations)
+        {
+            if (await IsUpToDateAsync(organization)) continue;
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            await Rights.LockAsync(db, organization, ct);
+            var rules = await AccessRules.ReadAsync(db, organization, ct);
+            var member = await members.SingleOrDefaultAsync(row => row.OrganizationId == organization, ct);
+            if (member is not null) member.Revision++;
+            else if (Rights.Counting(groups, rules).Length == 0) continue;
+            else db.Memberships.Add(member = new()
+            {
+                OrganizationId = organization, Issuer = person.FindFirstValue(PortalFeature.IssuerClaim)!, Subject = person.FindFirstValue("sub")!,
+                Email = OnboardingEndpoints.ParseEmail(person.FindFirstValue("email")), DisplayName = OrganizationAccess.DisplayName(person)
+            });
+            member.PutIn(groups, rules);
+            if (member is { Roles.Length: 0, Groups.Length: 0 }) db.Memberships.Remove(member);
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+
+        // Most of the time nothing changed, and then nobody has to wait for anybody.
+        async Task<bool> IsUpToDateAsync(Guid organization)
+        {
+            var known = await members.AsNoTracking().Where(row => row.OrganizationId == organization).Select(row => row.Groups).SingleOrDefaultAsync(ct) ?? [];
+            var rules = await AccessRules.ReadAsync(db, organization, ct);
+            return known.SequenceEqual(Rights.Counting(groups, rules));
+        }
+    }
+
     /// <summary>Whether these roles exist, and the sender may give them to people.</summary>
     public async Task<Refusal?> CheckAsync(Guid organization, string[]? roles, AccessGiver giver, CancellationToken ct)
     {
@@ -149,9 +203,10 @@ internal sealed class AccessControl(PortalDb db, TimeProvider clock)
     {
         var members = await db.Memberships.CountAsync(row => row.OrganizationId == organization && row.Roles.Contains(role), ct);
         var invitations = await Pending(organization).CountAsync(row => row.Roles.Contains(role), ct);
+        var groups = (await db.GroupRoles.AsNoTracking().Where(row => row.OrganizationId == organization).ToListAsync(ct)).Where(row => row.Roles.Contains(role)).Select(row => row.Group).ToArray();
         return (members, invitations) switch
         {
-            (0, 0) => null,
+            (0, 0) => groups.Length == 0 ? null : $"The group {groups[0]} has",
             (0, _) => invitations == 1 ? "1 invitation has" : $"{invitations} invitations have",
             _ => members == 1 ? "1 member has" : $"{members} members have"
         };
