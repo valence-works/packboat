@@ -68,12 +68,15 @@ public sealed class DispatchFailpoint(string? marker)
 
 public static class DispatchOperationHandler
 {
+    // An old operation shouldn't suddenly publish something when the worker or the runner comes back. RunnerReconciliation ends it.
+    internal static readonly TimeSpan Patience = TimeSpan.FromHours(2);
+
     public static async Task Handle(DispatchOperation request, PortalDb db, IRunnerClient runner, DispatchFailpoint failpoint,
         CancellationToken ct)
     {
         var op = await db.Operations.AsNoTracking().SingleOrDefaultAsync(x => x.OrganizationId == request.OrganizationId &&
             x.ProjectId == request.ProjectId && x.Id == request.OperationId, ct);
-        if (op?.Status != OperationStatus.Queued) return;
+        if (op?.Status != OperationStatus.Queued || DateTime.UtcNow - op.CreatedUtc > Patience) return;
 
         var input = PortalJson.Decode<OperationInput>(op.InputJson);
         if (input.OrganizationId != op.OrganizationId || input.ProjectId != op.ProjectId || input.OperationId != op.Id)

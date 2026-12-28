@@ -42,6 +42,6 @@ In an app with dependency injection, add it like this and ask for a `PackboatCli
 builder.Services.AddPackboat(options => builder.Configuration.GetSection("Packboat").Bind(options)); // Address and Key
 ```
 
-If your app sends failed requests again by itself, such as with `AddStandardResilienceHandler`, turn that off for changes with `DisableForUnsafeHttpMethods()`. Otherwise it could deploy or roll back twice.
+Keep `AddStandardResilienceHandler` away from this client. It sends changes again after an error, which could deploy or roll back twice, and it gives up on a build that is still getting its packages. If your app adds it to every HTTP client, as the service defaults of Aspire do, end the line above with `.RemoveAllResilienceHandlers()`.
 
 [How to get a key](https://github.com/valence-works/packboat/blob/main/docs/public-api.md#get-a-key)

@@ -1,8 +1,10 @@
 #!/usr/bin/env dotnet
 // Take the version of your Packboat, which sudo packboat status shows.
 #:package ValenceWorks.Packboat.Client@0.2.0
-// This file has its own version, also in a repository that keeps them all in Directory.Packages.props.
+// This file has its own versions, also in a repository with a Directory.Packages.props or a Directory.Build.props.
 #:property ManagePackageVersionsCentrally=false
+#:property TargetFramework=net10.0
+#:property TargetFrameworks=
 
 using Packboat.Client;
 

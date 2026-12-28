@@ -16,7 +16,7 @@ public abstract record Result<T>
     /// <summary>Handles both outcomes.</summary>
     public TOut Match<TOut>(Func<T, TOut> success, Func<Error, TOut> failure) => this is Success<T> { Value: var value } ? success(value) : failure(((Failure<T>)this).Error);
 
-    /// <summary>Handles both outcomes, without a value for afterwards.</summary>
+    /// <summary>Handles both outcomes, without a value for afterwards. Nobody waits for an async lambda here, so make both of them async or none.</summary>
     public void Match(Action<T> success, Action<Error> failure)
     {
         if (this is Success<T> { Value: var value }) success(value);
@@ -54,7 +54,14 @@ public static class ResultTasks
     /// <summary>Handles both outcomes.</summary>
     public static async Task<TOut> Match<T, TOut>(this Task<Result<T>> result, Func<T, TOut> success, Func<Error, TOut> failure) => (await result.ConfigureAwait(false)).Match(success, failure);
 
-    /// <summary>Handles both outcomes, without a value for afterwards.</summary>
+    /// <summary>Handles both outcomes with async code.</summary>
+    public static async Task<TOut> Match<T, TOut>(this Task<Result<T>> result, Func<T, Task<TOut>> success, Func<Error, Task<TOut>> failure) =>
+        await (await result.ConfigureAwait(false)).Match(success, failure).ConfigureAwait(false);
+
+    /// <summary>Handles both outcomes with async code, without a value for afterwards.</summary>
+    public static async Task Match<T>(this Task<Result<T>> result, Func<T, Task> success, Func<Error, Task> failure) => await (await result.ConfigureAwait(false)).Match(success, failure).ConfigureAwait(false);
+
+    /// <summary>Handles both outcomes, without a value for afterwards. Nobody waits for an async lambda here, so make both of them async or none.</summary>
     public static async Task Match<T>(this Task<Result<T>> result, Action<T> success, Action<Error> failure) => (await result.ConfigureAwait(false)).Match(success, failure);
 
     /// <summary>Goes on with the next call, unless this one failed. Then the failure is the result of the whole chain.</summary>

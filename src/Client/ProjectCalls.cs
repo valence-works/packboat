@@ -30,7 +30,7 @@ public sealed class ProjectCalls
     public Task<Result<PublishedBuild>> BuildAsync(string project, Dictionary<string, string>? packages = null, CancellationToken ct = default) => StartBuildAsync(project, packages, ct)
         .Then(started => connection.FollowAsync<Build>($"{Address(project)}/builds/{started.Id}", row => row.CompletedAt is null, ct))
         .Then(async build => build is { Status: BuildStatus.Succeeded, Image: { } image } ? new Success<PublishedBuild>(new(build.Id, image, build.Packages, build.OtherChanges))
-            : (Result<PublishedBuild>)new Failure<PublishedBuild>(new("build-failed", $"{build.Error}{await EndOfLogAsync(project, build.Id, ct).ConfigureAwait(false)}")));
+            : (Result<PublishedBuild>)new Failure<PublishedBuild>(new("build-failed", $"{build.Error ?? "The build failed, and Packboat doesn't know why."}{await EndOfLogAsync(project, build.Id, ct).ConfigureAwait(false)}")));
 
     /// <summary>Starts a build and doesn't wait. Follow it with <see cref="GetBuildAsync"/>.</summary>
     public Task<Result<Build>> StartBuildAsync(string project, Dictionary<string, string>? packages = null, CancellationToken ct = default) =>

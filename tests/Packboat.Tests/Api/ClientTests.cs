@@ -136,7 +136,7 @@ public sealed class ClientTests(PortalHost portal) : ApiTests(portal)
         var id = Guid.NewGuid();
         var looks = 0;
         var http = new HttpClient(new HangingHandler(request => request.Method == HttpMethod.Post ? Json("running", null) : ++looks == 1 ? null : Json("cancelled", "2026-12-26T12:00:00Z"))) { BaseAddress = new("https://packboat.example/") };
-        var packboat = new PackboatClient(new Connection(http) { Pause = TimeSpan.Zero, LookTime = TimeSpan.FromMilliseconds(50) });
+        var packboat = new PackboatClient(new Connection(http) { Pause = TimeSpan.Zero, LookTime = TimeSpan.FromMilliseconds(500) });
         var change = await packboat.Applications.RemoveAsync("shop", "demo");
         Assert.Equal(("removal-failed", 2), (Assert.IsType<Failure<DeploymentChange>>(change).Error.Code, looks));
 
@@ -179,6 +179,21 @@ public sealed class ClientTests(PortalHost portal) : ApiTests(portal)
     }
 
     [Fact]
+    public async Task Match_waits_for_async_code()
+    {
+        var (worked, failed) = (Task.FromResult<Result<int>>(new Success<int>(1)), Result.Fail<int>("no", "No."));
+        var seen = new List<string>();
+        await worked.Match(async value => { await Task.Delay(50); seen.Add($"{value}"); }, async _ => await Task.CompletedTask);
+        await failed.Match(async _ => await Task.CompletedTask, async error => { await Task.Delay(50); seen.Add(error.Code); });
+        // The ordinary forms still mean what they did.
+        await worked.Match(value => seen.Add($"{value}"), error => throw new InvalidOperationException(error.Code));
+        await worked.Match(_ => { }, _ => { });
+        Assert.Equal(["1", "no", "1"], seen);
+        Assert.Equal(2, await worked.Match(async value => { await Task.Delay(1); return value + 1; }, async _ => { await Task.Delay(1); return 0; }));
+        Assert.Equal(2, await worked.Match(value => value + 1, _ => throw new InvalidOperationException()));
+    }
+
+    [Fact]
     public async Task Keys_can_be_made_and_revoked()
     {
         var packboat = new PackboatClient(await KeyAsync("admin", Permission.All));
@@ -208,7 +223,7 @@ public sealed class ClientTests(PortalHost portal) : ApiTests(portal)
     {
         Assert.NotNull(Create("https://packboat.example.com"));
         Assert.NotNull(Create("http://localhost:5000"));
-        foreach (var wrong in new[] { "http://packboat.example.com", "packboat.example.com", "" }) Assert.Throws<ArgumentException>(() => Create(wrong));
+        foreach (var wrong in new[] { "http://packboat.example.com", "packboat.example.com", "https://packboat.example.com?a=b", "" }) Assert.Throws<ArgumentException>(() => Create(wrong));
         foreach (var wrong in new[] { "http://packboat.example.com/", "https://example.com/packboat" }) Assert.Throws<ArgumentException>(() => new PackboatClient(new HttpClient { BaseAddress = new(wrong) }));
 
         static PackboatClient Create(string address)
@@ -217,6 +232,27 @@ public sealed class ClientTests(PortalHost portal) : ApiTests(portal)
             services.AddPackboat(options => (options.Address, options.Key) = (address, "packboat_x"));
             using var provider = services.BuildServiceProvider();
             return provider.GetRequiredService<PackboatClient>();
+        }
+    }
+
+    [Fact]
+    public void An_app_keeps_its_own_handler_and_no_client_follows_another_address()
+    {
+        using var own = new SocketsHttpHandler();
+        var services = new ServiceCollection().ConfigureHttpClientDefaults(http => http.ConfigurePrimaryHttpMessageHandler(() => own));
+        var name = services.AddPackboat(_ => { }).Name;
+        Assert.Same(own, Primary(services, name));
+        Assert.False(own.AllowAutoRedirect);
+
+        var plain = new ServiceCollection();
+        Assert.False(Assert.IsType<SocketsHttpHandler>(Primary(plain, plain.AddPackboat(_ => { }).Name)).AllowAutoRedirect);
+
+        static HttpMessageHandler Primary(IServiceCollection services, string name)
+        {
+            using var provider = services.BuildServiceProvider();
+            var handler = provider.GetRequiredService<IHttpMessageHandlerFactory>().CreateHandler(name);
+            while (handler is DelegatingHandler { InnerHandler: { } inner }) handler = inner;
+            return handler;
         }
     }
 

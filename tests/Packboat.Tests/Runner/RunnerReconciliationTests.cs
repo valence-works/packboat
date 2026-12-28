@@ -66,6 +66,11 @@ public sealed class RunnerReconciliationTests : IAsyncLifetime
         Assert.Equal(OperationStatus.Failed, ended.Status);
         Assert.NotNull(ended.CompletedUtc);
         Assert.Contains("more than 2 hours", ended.Error);
+        // The queue doesn't send it either.
+        var late = await ReadAsync(await SaveAsync(OperationStatus.Queued, age: TimeSpan.FromHours(3)));
+        await using var scope = services.CreateAsyncScope();
+        await DispatchOperationHandler.Handle(new(late.OrganizationId, late.ProjectId, late.Id), scope.ServiceProvider.GetRequiredService<PortalDb>(), runner, new(null), Stop);
+        Assert.Empty(runner.Jobs);
     }
 
     public async ValueTask InitializeAsync()

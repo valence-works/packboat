@@ -51,11 +51,15 @@ public sealed class PackboatClient
     }
 
     /// <summary>Doesn't follow another address, because a request can hold secrets.</summary>
-    internal static SocketsHttpHandler Handler() => new() { AllowAutoRedirect = false };
+    // New connections notice when the server moved to another address.
+    internal static SocketsHttpHandler Handler() => new() { AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(2) };
 
-    private static Uri Check(string? text) =>
-        Uri.TryCreate(text, UriKind.Absolute, out var address) && (address.Scheme == Uri.UriSchemeHttps || address.Scheme == Uri.UriSchemeHttp && address.IsLoopback) ? address
-            : throw new ArgumentException($"“{text}” isn't the address of a Packboat. It starts with https://, because the key goes along with every request.");
+    private static Uri Check(string? text)
+    {
+        if (!Uri.TryCreate(text, UriKind.Absolute, out var address) || address.Scheme != Uri.UriSchemeHttps && !(address.Scheme == Uri.UriSchemeHttp && address.IsLoopback))
+            throw new ArgumentException($"“{text}” isn't the address of a Packboat. It starts with https://, because the key goes along with every request.");
+        return address is { Query: "", Fragment: "" } ? address : throw new ArgumentException($"“{text}” isn't the address of a Packboat. Leave out everything from the ? or #.");
+    }
 }
 
 /// <summary>Where Packboat is, and how to get in.</summary>

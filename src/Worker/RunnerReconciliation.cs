@@ -7,8 +7,6 @@ public sealed class RunnerReconciliation(IServiceScopeFactory scopes, ILogger<Ru
 {
     // The queue normally hands an operation over at once. It gives up when the runner doesn't answer at that moment, such as after a restart of the server.
     private static readonly TimeSpan Overdue = TimeSpan.FromSeconds(30);
-    // An old operation shouldn't suddenly publish something when the runner comes back.
-    private static readonly TimeSpan Patience = TimeSpan.FromHours(2);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -33,7 +31,7 @@ public sealed class RunnerReconciliation(IServiceScopeFactory scopes, ILogger<Ru
         var before = DateTime.UtcNow - Overdue;
         await ForEachAsync(db.Operations.Where(x => x.Status == OperationStatus.Queued && x.CreatedUtc < before), async job =>
         {
-            if (DateTime.UtcNow - job.CreatedUtc > Patience) await GiveUpAsync(job, db, ct);
+            if (DateTime.UtcNow - job.CreatedUtc > DispatchOperationHandler.Patience) await GiveUpAsync(job, db, ct);
             // The runner recognizes an operation that it has already.
             else await DispatchOperationHandler.Handle(new(job.OrganizationId, job.ProjectId, job.Id), db, runner, scope.ServiceProvider.GetRequiredService<DispatchFailpoint>(), ct);
         }, ct);
@@ -94,7 +92,7 @@ public sealed class RunnerReconciliation(IServiceScopeFactory scopes, ILogger<Ru
     {
         logger.LogWarning("Operation {OperationId} couldn't be handed to the runner in time.", job.Id);
         await Unchanged(db, job).ExecuteUpdateAsync(set => set.SetProperty(x => x.Status, OperationStatus.Failed).SetProperty(x => x.CompletedUtc, DateTime.UtcNow)
-            .SetProperty(x => x.Error, $"The build runner didn't take this for more than {Patience.TotalHours:0} hours. Check that it runs, and start again."), ct);
+            .SetProperty(x => x.Error, $"Packboat couldn't start this for more than {DispatchOperationHandler.Patience.TotalHours:0} hours. Check on the server whether everything works, with sudo packboat status, and start again."), ct);
     }
 
     private static IQueryable<Operation> Unchanged(PortalDb db, Operation job) => db.Operations.Where(x => x.OrganizationId == job.OrganizationId && x.ProjectId == job.ProjectId &&

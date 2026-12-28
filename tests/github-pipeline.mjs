@@ -28,6 +28,7 @@ export async function proveGitHubPipeline({ root, portalUrl, environment, organi
   const folder = await mkdtemp(join(tmpdir(), 'packboat-pipeline-'))
   try {
     await copyFile(resolve(root, 'samples/github-pipeline/deploy.cs'), join(folder, 'deploy.cs'))
+    await writeFile(join(folder, 'Directory.Build.props'), '<Project><PropertyGroup><TargetFrameworks>net8.0;net9.0</TargetFrameworks></PropertyGroup></Project>')
     // The client from this repository, under the version that the example asks for. NuGet remembers packages, so this run has its own memory.
     await writeFile(join(folder, 'Directory.Packages.props'), '<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup></Project>')
     const version = /^#:package ValenceWorks\.Packboat\.Client@(\S+)$/m.exec(await readFile(join(folder, 'deploy.cs'), 'utf8'))[1]

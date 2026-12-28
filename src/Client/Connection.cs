@@ -23,9 +23,9 @@ internal sealed class Connection(HttpClient http)
     public Task<Result<T>> GetAsync<T>(string address, CancellationToken ct) => SendAsync<T>(HttpMethod.Get, address, null, ct);
 
     public Task<Result<T>> SendAsync<T>(HttpMethod method, string address, object? body, CancellationToken ct) =>
-        SendAsync(method, address, body as HttpContent ?? (body is null ? null : JsonContent.Create(body, JsonTypes.Default.GetTypeInfo(body.GetType())!)), ReadAsync<T>, ct);
+        SendAsync(method, address, body as HttpContent ?? (body is null ? null : JsonContent.Create(body, JsonTypes.Default.GetTypeInfo(body.GetType())!)), "application/json", ReadAsync<T>, ct);
 
-    public Task<Result<string>> GetTextAsync(string address, CancellationToken ct) => SendAsync(HttpMethod.Get, address, null, (content, stop) => content.ReadAsStringAsync(stop), ct);
+    public Task<Result<string>> GetTextAsync(string address, CancellationToken ct) => SendAsync(HttpMethod.Get, address, null, "text/plain", (content, stop) => content.ReadAsStringAsync(stop), ct);
 
     /// <summary>Asks again and again until the work is done.</summary>
     public async Task<Result<T>> FollowAsync<T>(string address, Func<T, bool> running, CancellationToken ct)
@@ -50,20 +50,20 @@ internal sealed class Connection(HttpClient http)
         }
     }
 
-    private async Task<Result<T>> SendAsync<T>(HttpMethod method, string address, HttpContent? body, Func<HttpContent, CancellationToken, Task<T>> read, CancellationToken ct)
+    private async Task<Result<T>> SendAsync<T>(HttpMethod method, string address, HttpContent? body, string type, Func<HttpContent, CancellationToken, Task<T>> read, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(method, "api/v1/" + address) { Content = body };
         // Without this, it would look as if the caller had cancelled.
-        try { return await ReadAsync(request, read, ct).ConfigureAwait(false); }
+        try { return await ReadAsync(request, type, read, ct).ConfigureAwait(false); }
         catch (TaskCanceledException error) when (!ct.IsCancellationRequested) { throw new HttpRequestException($"{http.BaseAddress} didn't answer in time.", error); }
     }
 
-    private async Task<Result<T>> ReadAsync<T>(HttpRequestMessage request, Func<HttpContent, CancellationToken, Task<T>> read, CancellationToken ct)
+    private async Task<Result<T>> ReadAsync<T>(HttpRequestMessage request, string expected, Func<HttpContent, CancellationToken, Task<T>> read, CancellationToken ct)
     {
         using var answer = await http.SendAsync(request, ct).ConfigureAwait(false);
         if (answer.StatusCode == HttpStatusCode.NoContent && Nothing.Instance is T nothing) return new Success<T>(nothing);
         var type = answer.Content.Headers.ContentType?.MediaType;
-        if (answer.IsSuccessStatusCode && type is ("application/json" or "text/plain")) return new Success<T>(await read(answer.Content, ct).ConfigureAwait(false));
+        if (answer.IsSuccessStatusCode && type == expected) return new Success<T>(await read(answer.Content, ct).ConfigureAwait(false));
 
         // Something in front of Packboat can answer too, such as a proxy while Packboat restarts, or a page to sign in.
         if (type != "application/problem+json")
