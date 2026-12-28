@@ -71,8 +71,8 @@ public sealed class PersonTests(PortalHost portal) : ApiTests(portal)
 
         var changed = (await members.SetRolesAsync(bo.Id, [BuiltInRole.Developer], bo.Revision, Stop)).OrThrow();
         Assert.Equal(bo.Revision + 1, changed.Revision);
-        Assert.Equal("busy", Problem(await members.SetRolesAsync(bo.Id, [BuiltInRole.Owner], bo.Revision, Stop)));
-        Assert.Equal("busy", Problem(await members.RemoveAsync(bo.Id, bo.Revision, Stop)));
+        Assert.Equal("changed", Problem(await members.SetRolesAsync(bo.Id, [BuiltInRole.Owner], bo.Revision, Stop)));
+        Assert.Equal("changed", Problem(await members.RemoveAsync(bo.Id, bo.Revision, Stop)));
         (await members.RemoveAsync(bo.Id, changed.Revision, Stop)).OrThrow();
     }
 

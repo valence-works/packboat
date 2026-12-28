@@ -92,9 +92,10 @@ internal static class AzureConnecting
         }
         else
         {
-            // The server forgot the connection that had this name.
-            Guid[] connected = [.. names.Select(row => row.Id)];
-            db.ShortNames.RemoveRange(await db.ShortNames.Where(row => row.OrganizationId == organization && row.Kind == NamedKind.Connection && row.Name == name && !connected.Contains(row.TargetId)).ToListAsync(ct));
+            // The server forgot the connection that had this name. Azure took a while, so somebody can have saved one with it since the first look.
+            Guid[] fromServer = [.. connections.FromServer(organization).Select(row => row.Id)];
+            db.ShortNames.RemoveRange(await db.ShortNames.Where(row => row.OrganizationId == organization && row.Kind == NamedKind.Connection && row.Name == name && !fromServer.Contains(row.TargetId) &&
+                !db.CloudConnections.Any(saved => saved.OrganizationId == organization && saved.Id == row.TargetId)).ToListAsync(ct));
             db.ShortNames.Add(new() { OrganizationId = organization, Kind = NamedKind.Connection, TargetId = id, Name = name });
             db.CloudConnections.Add(new()
             {

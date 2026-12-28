@@ -212,7 +212,7 @@ public sealed class ReadingTests(PortalHost portal) : ApiTests(portal)
         {
             await using var scope = Portal.Services.CreateAsyncScope();
             var http = new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = scope.ServiceProvider };
-            http.Items[typeof(ApiKey)] = key;
+            http.Items[typeof(Caller)] = Caller.Of(key);
             http.Request.RouteValues["environment"] = environment;
             var ran = false;
             var answer = await Names.ResolveAsync(new Microsoft.AspNetCore.Http.DefaultEndpointFilterInvocationContext(http), context =>
