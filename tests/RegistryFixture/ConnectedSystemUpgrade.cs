@@ -29,10 +29,8 @@ internal static class ConnectedSystemUpgrade
                 var settings = "{}";
                 await db.Database.ExecuteSqlInterpolatedAsync(
                     $"INSERT INTO Projects (OrganizationId, Id, Name, BaseImage, ShellSettings, Revision) VALUES ({org}, {project}, 'Existing project', 'existing', {settings}, 0)");
-                db.CloudOperations.Add(new() { Id = completed, OrganizationId = org, ConnectionId = Guid.NewGuid(), ScopeHash = "existing",
-                    Kind = CloudOperationKind.Deployment, Status = CloudOperationStatus.Succeeded, Target = "existing", Actor = "existing",
-                    Input = input, Result = result, RequestedUtc = DateTime.UtcNow, CompletedUtc = DateTime.UtcNow });
-                await db.SaveChangesAsync();
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"INSERT INTO CloudOperations (OrganizationId, Id, ConnectionId, ScopeHash, Kind, Status, Target, Actor, Input, Result, RequestedUtc, CompletedUtc) VALUES ({org}, {completed}, {Guid.NewGuid()}, 'existing', {(int)CloudOperationKind.Deployment}, {(int)CloudOperationStatus.Succeeded}, 'existing', 'existing', {input}, {result}, {DateTime.UtcNow}, {DateTime.UtcNow})");
                 db.ChangeTracker.Clear();
                 var previous = db.Database.GetMigrations().Single(id => id.EndsWith("_ConnectedSystem", StringComparison.Ordinal));
                 await db.GetService<IMigrator>().MigrateAsync(previous);
