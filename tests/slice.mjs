@@ -4,7 +4,6 @@ import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { closeSync, openSync } from 'node:fs'
 import { access, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
-import net from 'node:net'
 import { createServer } from 'node:http'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -28,6 +27,7 @@ import { checkProfileSettings, proveJint } from './profile-settings.mjs'
 import { provePortalWorld } from './portal-world.mjs'
 import { proveHarborLaunchHistory } from './harbor-launch-history.mjs'
 import { checkRivetlineBuild } from './rivetline-build.mjs'
+import { freePort } from './free-port.mjs'
 import { proveWorkshopBuild } from './workshop-build.mjs'
 import { proveGitHubPipeline } from './github-pipeline.mjs'
 import { launchBrowser, screenText } from './browser.mjs'
@@ -101,17 +101,6 @@ function publishedPort(containerId, port) {
   return Number(docker('port', containerId, String(port)).match(/:(\d+)$/)?.[1])
 }
 
-async function reservePort() {
-  const socket = net.createServer()
-  await new Promise((done, fail) => {
-    socket.once('error', fail)
-    socket.listen(0, '127.0.0.1', done)
-  })
-  const port = socket.address().port
-  await new Promise(done => socket.close(done))
-  return port
-}
-
 function start(project, port, env, name = project, projectRoot = 'src') {
   const output = openSync(resolve(directory, `${name}.log`), 'a')
   const app = resolve(root, projectRoot, project)
@@ -155,7 +144,7 @@ async function stop(child, signal) {
   await exited
 }
 
-const [portalPort, workerPort, runnerPort] = await Promise.all(Array.from({ length: 3 }, reservePort))
+const [portalPort, workerPort, runnerPort] = await Promise.all(Array.from({ length: 3 }, freePort))
 const portalUrl = `http://127.0.0.1:${portalPort}`
 const runnerUrl = `http://127.0.0.1:${runnerPort}`
 let browser
@@ -334,7 +323,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     runnerEnv.Runner__RequirementsPilot__Assembly = resolve(root, 'tools/RequirementsPilot/bin/Release/net10.0/Packboat.RequirementsPilot.dll')
   }
   const gateway=hostingPilot ? await (await import('./local-web-hosting.mjs')).startGateway({
-    directory,runnerEnv,runnerPort,services,until,port:await reservePort()}) : undefined
+    directory,runnerEnv,runnerPort,services,until,port:await freePort()}) : undefined
   let runner = start('Runner', runnerPort, runnerEnv)
   await checkHttp(runnerUrl + '/health')
   const workspaceKey = randomBytes(32).toString('base64')
@@ -378,7 +367,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   }
   // The real cloud job queue with a provider that never leaves this machine.
   async function startRegistryFixture() {
-    const fixturePort = await reservePort()
+    const fixturePort = await freePort()
     const registryWorker = start('RegistryFixture', fixturePort, { ...common, ASPNETCORE_CONTENTROOT: fixture.contentRoot,
       Workspace__DevelopmentRegistry: repositoryHost, Workspace__CredentialKey: workspaceKey,
       Fixture__Calls: fixture.callsFile }, 'RegistryFixture', 'tests')

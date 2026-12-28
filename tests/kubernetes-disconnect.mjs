@@ -6,10 +6,10 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer as createHttpsServer } from 'node:https'
-import { createServer } from 'node:net'
 import { resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { freePort } from './free-port.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const assemblies = resolve(root, 'src/Runner/bin/Debug/net10.0')
@@ -60,10 +60,7 @@ const api = createHttpsServer({ key: await readFile(file('key.pem')), cert: awai
 
 try {
   await once(api, 'listening')
-  const socket = createServer().listen(0, '127.0.0.1')
-  await once(socket, 'listening')
-  const origin = `http://127.0.0.1:${socket.address().port}`
-  await new Promise(done => socket.close(done))
+  const origin = `http://127.0.0.1:${await freePort()}`
   runner = spawn('dotnet', [resolve(assemblies, 'Nuplane.Portal.Runner.dll')], { cwd: assemblies, stdio: 'ignore', env: { ...process.env,
     ASPNETCORE_ENVIRONMENT: 'Development', ASPNETCORE_URLS: origin, Portal__Artifacts: file('artifacts'),
     Runner__Token: key, Runner__Registry: '127.0.0.1:5000', Runner__Kubernetes__OrganizationId: org,

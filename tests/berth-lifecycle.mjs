@@ -1,10 +1,10 @@
 import { publishRegistryFixture } from './registry-image.mjs'
+import { freePort } from './free-port.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, utimes, writeFile } from 'node:fs/promises'
-import { createServer } from 'node:net'
 import { createServer as createHttpServer, request as upstreamRequest } from 'node:http'
 import { resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -21,10 +21,7 @@ const key = randomBytes(24).toString('hex')
 const compact = value => value.replaceAll('-', '')
 const name = `packboat-${compact(org)}-${compact(project)}-${compact(launch.id)}`
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim()
-const socket = createServer().listen(0, '127.0.0.1')
-await once(socket, 'listening')
-const origin = `http://127.0.0.1:${socket.address().port}`
-await new Promise(resolve => socket.close(resolve))
+const origin = `http://127.0.0.1:${await freePort()}`
 const berth = `${origin}/berths/${org}/${project}`
 const assemblies = resolve(root, 'src/Runner/bin/Debug/net10.0')
 let registry
