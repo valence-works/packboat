@@ -146,7 +146,7 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
                 var preview = await provider.PreviewEnvironmentAsync(connection, PortalJson.Decode<EnvironmentProvisionInput>(job.Input), ct);
                 job.Plan = preview.Plan;
                 job.Result = PortalJson.Encode(preview.Summary);
-                job.Status = CloudOperationStatus.ReadyToApply;
+                job.Status = job.Approved ? CloudOperationStatus.ApplyQueued : CloudOperationStatus.ReadyToApply;
                 break;
             }
             case CloudOperationStatus.ApplyQueued when job.Kind == CloudOperationKind.Environment:
@@ -175,7 +175,7 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
                 var preview = await provider.PreviewRegistryAsync(connection, input, ct);
                 job.Plan = preview.Plan;
                 job.Result = PortalJson.Encode(preview.Summary);
-                job.Status = CloudOperationStatus.ReadyToApply;
+                job.Status = job.Approved ? CloudOperationStatus.ApplyQueued : CloudOperationStatus.ReadyToApply;
                 break;
             }
             case CloudOperationStatus.ApplyQueued:

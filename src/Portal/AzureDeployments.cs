@@ -48,7 +48,7 @@ internal sealed class AzureDeployments(PortalDb db, CloudConnections connections
             .GroupBy(row => row.Target).ToDictionary(group => group.Key, group => group.First());
         var allowed = (await connections.ForOrganizationAsync(db, org, ct)).ToDictionary(row => row.Id);
         return [.. rows.Where(row => row.ExecutionTargetId == AzureEnvironment.TargetId(row.Id)).Select(row =>
-            created.GetValueOrDefault(CloudEndpoints.Target(org, row.Id)) is { Result: { } result } job && allowed.GetValueOrDefault(job.ConnectionId) is { } connection &&
+            created.GetValueOrDefault(CloudRequests.Target(org, row.Id)) is { Result: { } result } job && allowed.GetValueOrDefault(job.ConnectionId) is { } connection &&
             connection.ScopeHash == job.ScopeHash ? new Place(row.Id, row.Name, PortalJson.Decode<AzureEnvironment>(result), connection) : null).OfType<Place>()];
     }
 

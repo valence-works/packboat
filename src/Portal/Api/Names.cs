@@ -35,13 +35,18 @@ internal static class Names
     {
         var key = http.Key();
         var db = http.RequestServices.GetRequiredService<PortalDb>();
+        if (kind == NamedKind.Registry && key.Projects is { } projects)
+        {
+            var needed = await db.Projects.Where(row => row.OrganizationId == key.OrganizationId && projects.Contains(row.Id)).Select(row => row.RegistryId).ToListAsync(http.RequestAborted);
+            return (await ReadAsync(db, key.OrganizationId, kind, http.RequestAborted)).FindAll(row => needed.Contains(row.Id));
+        }
         if (kind != NamedKind.Connection) return (await ReadAsync(db, key.OrganizationId, kind, http.RequestAborted)).FindAll(row => key.Reaches(kind, row.Id));
 
         // Some connections are only in the configuration of the server.
         var connections = await http.RequestServices.GetRequiredService<CloudConnections>().ForOrganizationAsync(db, key.OrganizationId, http.RequestAborted);
         var all = await ReadAsync(db, key.OrganizationId, kind, [.. connections.Select(row => (row.Id, row.Name))], http.RequestAborted);
         if (key.Environments is not { } environments) return all;
-        string[] targets = [.. environments.Select(environment => CloudEndpoints.Target(key.OrganizationId, environment))];
+        string[] targets = [.. environments.Select(environment => CloudRequests.Target(key.OrganizationId, environment))];
         var used = await db.CloudOperations.Where(row => row.OrganizationId == key.OrganizationId && row.Kind == CloudOperationKind.Environment && targets.Contains(row.Target) &&
             row.Status == CloudOperationStatus.Succeeded).Select(row => row.ConnectionId).ToListAsync(http.RequestAborted);
         return all.FindAll(row => used.Contains(row.Id));
@@ -92,6 +97,9 @@ internal static class Names
                 return [.. (await db.ServiceEnvironments.AsNoTracking().Where(row => row.OrganizationId == organization && row.ExecutionTargetId != null).OrderBy(row => row.NameKey)
                     .Select(row => new { row.Id, row.Name, row.ExecutionTargetId }).ToListAsync(ct))
                     .Where(row => row.ExecutionTargetId == AzureEnvironment.TargetId(row.Id)).Select(row => (row.Id, row.Name))];
+            case NamedKind.Registry:
+                return [.. (await db.Resources.AsNoTracking().Where(row => row.OrganizationId == organization && row.Kind == ResourceKind.Registry).OrderBy(row => row.NameKey)
+                    .Select(row => new { row.Id, row.Name }).ToListAsync(ct)).Select(row => (row.Id, row.Name))];
             default: throw new ArgumentOutOfRangeException(nameof(kind));
         }
     }

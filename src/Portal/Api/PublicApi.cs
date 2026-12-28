@@ -54,6 +54,7 @@ internal static class PublicApi
         api.MapKeys();
         api.MapReading();
         api.MapAzureConnecting();
+        api.MapCreating();
         api.MapDefining();
         api.MapDeploying();
         api.MapBuilding();

@@ -1,15 +1,5 @@
 namespace Packboat.Client;
 
-/// <summary>Shows the places where applications run.</summary>
-public sealed class EnvironmentCalls
-{
-    private readonly Connection connection;
-    internal EnvironmentCalls(Connection connection) => this.connection = connection;
-
-    /// <summary>Lists the environments.</summary>
-    public Task<Result<DeploymentEnvironment[]>> ListAsync(CancellationToken ct = default) => connection.GetAsync<DeploymentEnvironment[]>("environments", ct);
-}
-
 /// <summary>Gives Packboat logins for Azure.</summary>
 public sealed class AzureConnectionCalls
 {

@@ -87,6 +87,94 @@
             }
           }
         }
+      },
+      "post": {
+        "tags": [
+          "Environments"
+        ],
+        "summary": "Creates an environment in Azure, or adds a PostgreSQL server to one. Follow the change in the answer",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateEnvironment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfrastructureChange"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfrastructureChange"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/projects": {
@@ -124,6 +212,139 @@
                   "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/Project"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/azure-registries": {
+      "post": {
+        "tags": [
+          "Registries"
+        ],
+        "summary": "Creates a registry in Azure. Follow the change in the answer",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRegistry"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfrastructureChange"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfrastructureChange"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/registries": {
+      "get": {
+        "tags": [
+          "Registries"
+        ],
+        "summary": "Lists the registries for images",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Registry"
                   }
                 }
               }
@@ -809,6 +1030,252 @@
           },
           "204": {
             "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/infrastructure-changes": {
+      "get": {
+        "tags": [
+          "Infrastructure changes"
+        ],
+        "summary": "Lists the last 100 environments and registries that somebody asked for, newest first",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/InfrastructureChange"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/infrastructure-changes/{change}": {
+      "get": {
+        "tags": [
+          "Infrastructure changes"
+        ],
+        "summary": "Shows how far a change is, and what Azure is going to create",
+        "parameters": [
+          {
+            "name": "change",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfrastructureChange"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/infrastructure-changes/{change}/approve": {
+      "post": {
+        "tags": [
+          "Infrastructure changes"
+        ],
+        "summary": "Says yes to a plan. Azure then creates it",
+        "parameters": [
+          {
+            "name": "change",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfrastructureChange"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/infrastructure-changes/{change}/discard": {
+      "post": {
+        "tags": [
+          "Infrastructure changes"
+        ],
+        "summary": "Says no to a plan, or gives up after a failure. Azure keeps what it already created",
+        "parameters": [
+          {
+            "name": "change",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfrastructureChange"
+                }
+              }
+            }
           },
           "404": {
             "description": "Not Found",
@@ -2416,6 +2883,24 @@
         "type": "string",
         "description": "One of unknown, running, succeeded, failed. A newer version can add words."
       },
+      "CloudResource": {
+        "required": [
+          "kind",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "What it is, such as Virtual network."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name in Azure."
+          }
+        },
+        "description": "A resource in Azure."
+      },
       "CreatedKey": {
         "required": [
           "key",
@@ -2433,6 +2918,80 @@
           }
         },
         "description": "A key that was just made."
+      },
+      "CreateEnvironment": {
+        "required": [
+          "name",
+          "connection"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The short name, such as production. It never changes."
+          },
+          "connection": {
+            "type": "string",
+            "description": "The short name of the Azure connection. It says in which resource group the environment comes."
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The name as people read it. It only counts for a new environment. Without it, that is the short name."
+          },
+          "postgres": {
+            "type": "boolean",
+            "description": "Whether it has a PostgreSQL server for the databases of applications. Leaving this out never takes a server away.",
+            "default": false
+          },
+          "approve": {
+            "type": "boolean",
+            "description": "Whether Packboat may create it at once. Without this, it first shows what Azure is going to create, and waits for a yes.",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "description": "An environment to create in Azure, or one that has to get a PostgreSQL server too."
+      },
+      "CreateRegistry": {
+        "required": [
+          "name",
+          "connection"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The short name, such as images. It never changes."
+          },
+          "connection": {
+            "type": "string",
+            "description": "The short name of the Azure connection. It says in which resource group the registry comes."
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The name as people read it. Without it, that is the short name."
+          },
+          "azureName": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The name in Azure, with 5 to 50 lowercase letters and digits. Nobody else in the world may have it. Without it, Packboat makes one that is free."
+          },
+          "approve": {
+            "type": "boolean",
+            "description": "Whether Packboat may create it at once. Without this, it first shows what Azure is going to create, and waits for a yes.",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "description": "A registry for images to create in Azure."
       },
       "DeployApplication": {
         "type": "object",
@@ -2726,6 +3285,95 @@
       "Health": {
         "type": "string",
         "description": "One of unknown, ready, degraded, down, checking. A newer version can add words."
+      },
+      "InfrastructureChange": {
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "title",
+          "connection",
+          "status",
+          "creates",
+          "requestedBy",
+          "requestedAt",
+          "completedAt",
+          "error"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Follow it, approve it or discard it with this.",
+            "format": "uuid"
+          },
+          "kind": {
+            "description": "What it is.",
+            "$ref": "#/components/schemas/InfrastructureKind"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The short name. Empty when somebody asked for it in the portal and it doesn't exist yet."
+          },
+          "title": {
+            "type": "string",
+            "description": "The name as people read it."
+          },
+          "connection": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The Azure connection. Empty when that is gone."
+          },
+          "status": {
+            "description": "How far it is.",
+            "$ref": "#/components/schemas/InfrastructureStatus"
+          },
+          "creates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CloudResource"
+            },
+            "description": "What Azure is going to create. Empty before Packboat knows that, and when it is done."
+          },
+          "requestedBy": {
+            "type": "string",
+            "description": "Who asked for it."
+          },
+          "requestedAt": {
+            "type": "string",
+            "description": "When it was asked for.",
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When it ended, also when it failed.",
+            "format": "date-time"
+          },
+          "error": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Why it failed. Ask for the same thing again to go on where it stopped."
+          }
+        },
+        "description": "Something that Packboat creates in Azure."
+      },
+      "InfrastructureKind": {
+        "type": "string",
+        "description": "One of unknown, environment, registry. A newer version can add words."
+      },
+      "InfrastructureStatus": {
+        "type": "string",
+        "description": "One of unknown, planning, waiting, creating, succeeded, failed, discarded. A newer version can add words."
       },
       "Key": {
         "required": [
@@ -3137,6 +3785,37 @@
         },
         "description": "A NuGet package of a project."
       },
+      "Registry": {
+        "required": [
+          "name",
+          "title",
+          "address",
+          "connection"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The short name, such as images. It never changes."
+          },
+          "title": {
+            "type": "string",
+            "description": "The name as people read it."
+          },
+          "address": {
+            "type": "string",
+            "description": "Where it is, such as acmeimages.azurecr.io."
+          },
+          "connection": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The Azure connection that Packboat made it with. Empty for a registry that already existed."
+          }
+        },
+        "description": "A registry that holds images."
+      },
       "RemoveApplication": {
         "type": "object",
         "properties": {
@@ -3411,10 +4090,16 @@
       "name": "Projects"
     },
     {
+      "name": "Registries"
+    },
+    {
       "name": "Applications"
     },
     {
       "name": "Azure connections"
+    },
+    {
+      "name": "Infrastructure changes"
     },
     {
       "name": "Deployments"
