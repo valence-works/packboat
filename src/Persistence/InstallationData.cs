@@ -71,7 +71,7 @@ public static class InstallationData
     /// <summary>Whether a worker changes something in the cloud right now. A worker that was stopped keeps its claim for two minutes.</summary>
     public static Task<bool> IsDeployingAsync(PortalDb db, DateTime now, CancellationToken ct) => db.CloudOperations.AnyAsync(row => row.LeaseUntilUtc > now, ct);
 
-    public static async Task<Guid> OrganizationAsync(PortalDb db, CancellationToken ct) => await db.Organizations.Select(row => row.Id).Take(2).ToArrayAsync(ct) switch
+    public static async Task<Guid> OrganizationAsync(PortalDb db, CancellationToken ct) => await db.Organizations.OrderBy(row => row.Id).Select(row => row.Id).Take(2).ToArrayAsync(ct) switch
     {
         [var only] => only,
         [] => throw new InvalidOperationException("This Packboat has no organization yet."),
