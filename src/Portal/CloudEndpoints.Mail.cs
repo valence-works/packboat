@@ -33,7 +33,7 @@ internal static partial class CloudEndpoints
         {
             OrganizationId = org, Target = target, Name = AzureApplication.AppName(environment, definition, state.Current.Name, "down"), Actor = ""
         });
-        (row.Email, row.Error, row.Actor, row.ChangedUtc) = (email, null, OrganizationAccess.DisplayName(http.User) ?? "Organization owner", clock.GetUtcNow().UtcDateTime);
+        (row.Email, row.Error, row.Actor, row.ChangedUtc) = (email, null, Actor(http), clock.GetUtcNow().UtcDateTime);
         try { await db.SaveChangesAsync(ct); }
         // Somebody else was first, or the worker just finished switching it off.
         catch (DbUpdateException) { return Conflict("The e-mail setting changed. Refresh and try again."); }
