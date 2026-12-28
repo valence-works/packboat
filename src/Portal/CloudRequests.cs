@@ -28,9 +28,9 @@ internal sealed class CloudRequests(PortalDb db, CloudConnections connections, T
         var id = Guid.NewGuid();
         if (requester.Name is { } name)
         {
-            // An attempt that failed had this name, and this one takes over. Anything else keeps it, and then the database refuses this one.
+            // An attempt at the same registry that failed had this name, and this one takes over. Anything else keeps it, and then the database refuses this one.
             db.ShortNames.RemoveRange(await db.ShortNames.Where(row => row.OrganizationId == org && row.Kind == NamedKind.Registry && row.Name == name &&
-                db.CloudOperations.Any(attempt => attempt.OrganizationId == org && attempt.Id == row.TargetId && attempt.Status == CloudOperationStatus.Failed)).ToListAsync(ct));
+                db.CloudOperations.Any(attempt => attempt.OrganizationId == org && attempt.Id == row.TargetId && attempt.Target == target.Id && attempt.Status == CloudOperationStatus.Failed)).ToListAsync(ct));
             db.ShortNames.Add(new() { OrganizationId = org, Kind = NamedKind.Registry, TargetId = id, Name = name });
         }
         return await QueueAsync(connection, CloudOperationKind.Registry, target.Id, new RegistryProvisionInput(title, registry), requester, ct, id);
