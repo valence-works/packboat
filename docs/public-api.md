@@ -34,13 +34,31 @@ curl https://packboat.example.com/api/v1/me --header "Authorization: Bearer pack
 | `/applications/webshop` | The same, for one application | `applications:read` |
 | `/applications/webshop/versions` | Its saved versions | `applications:read` |
 | `/applications/webshop/versions/3` | One version as an [application file](application-file.md) | `applications:edit` |
+| `/azure-connections` | Where in Azure Packboat can work, without secrets | `infrastructure:read` |
 | `/environments` | The environments in Azure | `infrastructure:read` |
 | `/projects` | The projects, with the newest published image of each | `projects:read` |
 | `/projects/webshop-api/builds` | The last 100 builds that programs started | `projects:read` |
 | `/applications/webshop/environments/demo` | What runs in Demo, how it runs, and the last change | `applications:read` |
 | `/applications/webshop/environments/demo/changes` | The last 100 deployments, rollbacks and removals | `applications:read` |
 
-**Applications, projects and environments have a short name**, such as `webshop`. Packboat makes it from the title, the first time that a program asks. It is unique in the organization, and stays the same when somebody changes the title. A second "Webshop" becomes `webshop-2`.
+**Applications, projects, environments and connections have a short name**, such as `webshop`. Packboat makes it from the title, the first time that a program asks. It is unique in the organization, and stays the same when somebody changes the title. A second "Webshop" becomes `webshop-2`.
+
+## Connect Azure
+
+Packboat needs a login for Azure that works in one resource group. The [short script](one-server.md#connect-azure) that `sudo packboat azure connect` shows makes one. Send it to `/azure-connections`, which takes `infrastructure:manage`.
+
+```sh
+curl https://packboat.example.com/api/v1/azure-connections --header "Authorization: Bearer $KEY" --json '{
+  "name": "production", "tenant": "...", "subscription": "...", "client": "...", "resourceGroup": "packboat", "secret": "..."
+}'
+```
+
+- **Packboat tries the login first**, and saves it only when it works. Azure can need a few minutes for a new login. Until then the answer is `azure-not-ready`.
+- **It works at once**, without a restart. Packboat encrypts the secret in its database, and the API never shows it.
+- **For a new secret, send the same request again** with that secret. The login itself can't be replaced by another one, because what it made belongs to it.
+- **A connection from `packboat azure connect` is in the list too**, with `fromServer`. It only changes on the server.
+- **`DELETE /azure-connections/production` forgets a connection** that Packboat made nothing with. The login stays in Azure.
+- **`packboat status` doesn't check these connections**, and after a restore Packboat doesn't look in their resource groups for things that are newer than the backup.
 
 ## Save an application
 

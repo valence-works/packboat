@@ -46,8 +46,9 @@ internal sealed class AzureDeployments(PortalDb db, CloudConnections connections
         var rows = await db.ServiceEnvironments.AsNoTracking().Where(row => row.OrganizationId == org && row.ExecutionTargetId != null).OrderBy(row => row.NameKey).ToListAsync(ct);
         var created = (await CloudEndpoints.Operations(db, org, CloudOperationKind.Environment).Where(row => row.Status == CloudOperationStatus.Succeeded).ToListAsync(ct))
             .GroupBy(row => row.Target).ToDictionary(group => group.Key, group => group.First());
+        var allowed = (await connections.ForOrganizationAsync(db, org, ct)).ToDictionary(row => row.Id);
         return [.. rows.Where(row => row.ExecutionTargetId == AzureEnvironment.TargetId(row.Id)).Select(row =>
-            created.GetValueOrDefault(CloudEndpoints.Target(org, row.Id)) is { Result: { } result } job && connections.Find(org, job.ConnectionId) is { } connection &&
+            created.GetValueOrDefault(CloudEndpoints.Target(org, row.Id)) is { Result: { } result } job && allowed.GetValueOrDefault(job.ConnectionId) is { } connection &&
             connection.ScopeHash == job.ScopeHash ? new Place(row.Id, row.Name, PortalJson.Decode<AzureEnvironment>(result), connection) : null).OfType<Place>()];
     }
 

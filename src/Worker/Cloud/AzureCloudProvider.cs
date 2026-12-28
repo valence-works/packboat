@@ -117,7 +117,7 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
 
     public Task<ServiceObservation[]> ObserveAsync(CloudConnection connection, AzureEnvironment environment, AzureRelease release, CancellationToken ct)
     {
-        var credential = observers.GetOrAdd($"{connection.Id:N}/{connection.ScopeHash}", _ => new(() => authentication.Credential(connection)));
+        var credential = observers.GetOrAdd($"{connection.Id:N}/{connection.ScopeHash}/{connection.Version}", _ => new(() => authentication.Credential(connection)));
         var azure = new AzureManagement(http, credential, TimeSpan.FromSeconds(2));
         return new AzureApplicationCheck(new(azure, connection.AzureScope()), new(azure, connection.AzureScope(), environment), http, environment, TimeProvider.System, logger).RunAsync(release, ct);
     }

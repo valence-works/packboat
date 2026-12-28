@@ -53,6 +53,7 @@ internal static class PublicApi
         api.AddEndpointFilter(Names.ResolveAsync);
         api.MapKeys();
         api.MapReading();
+        api.MapAzureConnecting();
         api.MapDefining();
         api.MapDeploying();
         api.MapBuilding();

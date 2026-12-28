@@ -13,6 +13,8 @@ namespace Packboat.Client;
 [JsonSerializable(typeof(NewKey))]
 [JsonSerializable(typeof(CreatedKey))]
 [JsonSerializable(typeof(DeploymentEnvironment[]))]
+[JsonSerializable(typeof(AzureConnection[]))]
+[JsonSerializable(typeof(SaveAzureConnection))]
 [JsonSerializable(typeof(Project[]))]
 [JsonSerializable(typeof(ProjectPackage))]
 [JsonSerializable(typeof(StartBuild))]

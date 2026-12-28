@@ -1,3 +1,5 @@
+using Packboat.CloudAccess;
+
 namespace Packboat.Cli;
 
 internal sealed record AzureConnection(string Id, AzureLogin Login, string Secret);

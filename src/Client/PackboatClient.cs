@@ -20,7 +20,7 @@ public sealed class PackboatClient
     internal PackboatClient(Connection connection)
     {
         this.connection = connection;
-        (Applications, Projects, Environments, Keys) = (new(connection), new(connection), new(connection), new(connection));
+        (Applications, Projects, Environments, AzureConnections, Keys) = (new(connection), new(connection), new(connection), new(connection), new(connection));
     }
 
     /// <summary>Applications: what they are made of, and where they run.</summary>
@@ -31,6 +31,9 @@ public sealed class PackboatClient
 
     /// <summary>The places where applications run.</summary>
     public EnvironmentCalls Environments { get; }
+
+    /// <summary>Where in Azure this Packboat can work.</summary>
+    public AzureConnectionCalls AzureConnections { get; }
 
     /// <summary>Keys for programs.</summary>
     public KeyCalls Keys { get; }

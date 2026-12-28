@@ -3,9 +3,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Nuplane.Portal.Persistence;
 
-public enum NamedKind { Application, Project, Environment }
+public enum NamedKind { Application, Project, Environment, Connection }
 
-/// <summary>What programs call an application, a project or an environment. It stays the same when somebody changes the title.</summary>
+/// <summary>What programs call an application, a project, an environment or a connection. It stays the same when somebody changes the title.</summary>
 public sealed partial class ShortName
 {
     public const int MaxLength = 60;

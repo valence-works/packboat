@@ -7,7 +7,7 @@ namespace Nuplane.Portal.Api;
 internal sealed record Named(Guid Id, string Name, string Title);
 
 /// <summary>
-/// Finds things by their short name. An address says which one it is about with {application}, {project} or {environment}, and only gets to run
+/// Finds things by their short name. An address says which one it is about with {application}, {project}, {environment} or {connection}, and only gets to run
 /// when that exists and the key reaches it. So an address can't forget to check that.
 /// </summary>
 internal static class Names
@@ -34,14 +34,21 @@ internal static class Names
     public static async Task<List<Named>> NamesAsync(this HttpContext http, NamedKind kind)
     {
         var key = http.Key();
-        var all = await ReadAsync(http.RequestServices.GetRequiredService<PortalDb>(), key.OrganizationId, kind, http.RequestAborted);
+        var db = http.RequestServices.GetRequiredService<PortalDb>();
+        // Some connections are only in the configuration of the server.
+        var all = kind == NamedKind.Connection
+            ? await ReadAsync(db, key.OrganizationId, kind, [.. (await http.RequestServices.GetRequiredService<CloudConnections>().ForOrganizationAsync(db, key.OrganizationId, http.RequestAborted))
+                .Select(row => (row.Id, row.Name))], http.RequestAborted)
+            : await ReadAsync(db, key.OrganizationId, kind, http.RequestAborted);
         return all.FindAll(row => key.Reaches(kind, row.Id));
     }
 
     /// <summary>Everything of this kind in the organization, by title. What has no short name yet gets one here, so nothing that creates them has to think of it.</summary>
-    public static async Task<List<Named>> ReadAsync(PortalDb db, Guid organization, NamedKind kind, CancellationToken ct)
+    public static async Task<List<Named>> ReadAsync(PortalDb db, Guid organization, NamedKind kind, CancellationToken ct) =>
+        await ReadAsync(db, organization, kind, await TitlesAsync(db, organization, kind, ct), ct);
+
+    private static async Task<List<Named>> ReadAsync(PortalDb db, Guid organization, NamedKind kind, List<(Guid Id, string Title)> titles, CancellationToken ct)
     {
-        var titles = await TitlesAsync(db, organization, kind, ct);
         for (var attempt = 1; ; attempt++)
         {
             var names = await db.ShortNames.AsNoTracking().Where(row => row.OrganizationId == organization && row.Kind == kind).ToDictionaryAsync(row => row.TargetId, row => row.Name, ct);
@@ -76,11 +83,12 @@ internal static class Names
             case NamedKind.Project:
                 return [.. (await db.Projects.AsNoTracking().Where(row => row.OrganizationId == organization).OrderBy(row => row.Name).ThenBy(row => row.Id)
                     .Select(row => new { row.Id, row.Name }).ToListAsync(ct)).Select(row => (row.Id, row.Name))];
-            default:
+            case NamedKind.Environment:
                 // The business map also has environments, and nothing can be deployed to those.
                 return [.. (await db.ServiceEnvironments.AsNoTracking().Where(row => row.OrganizationId == organization && row.ExecutionTargetId != null).OrderBy(row => row.NameKey)
                     .Select(row => new { row.Id, row.Name, row.ExecutionTargetId }).ToListAsync(ct))
                     .Where(row => row.ExecutionTargetId == AzureEnvironment.TargetId(row.Id)).Select(row => (row.Id, row.Name))];
+            default: throw new ArgumentOutOfRangeException(nameof(kind));
         }
     }
 }

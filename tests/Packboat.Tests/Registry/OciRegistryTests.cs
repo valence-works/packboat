@@ -183,7 +183,7 @@ public sealed class OciRegistryTests : IAsyncLifetime
         _registry.ReviewAnyAsync(_org, source, repository, tag, preferredPlatform, TestContext.Current.CancellationToken);
 
     private OciRegistry Resolver(HttpClient http) => new(new ClientFactory(http),
-        new ContainerRegistryReleases(http, _db, _credentials, _config, HostEnvironment, new(_config, []), new(_config, HostEnvironment)));
+        new ContainerRegistryReleases(http, _db, _credentials, _config, HostEnvironment, new(_config, [], _credentials), new(HostEnvironment)));
 
     private HttpResponseMessage Respond(HttpRequestMessage request)
     {

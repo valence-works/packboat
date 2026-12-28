@@ -22,5 +22,6 @@
     <!-- deploy/one-server/build.sh writes this file. -->
     <EmbeddedResource Include="$(ThirdPartyNotices)" LogicalName="THIRD-PARTY-NOTICES.txt" Condition="'$(ThirdPartyNotices)' != ''" />
     <PackageReference Include="System.CommandLine" />
+    <ProjectReference Include="../CloudAccess/CloudAccess.csproj" />
   </ItemGroup>
 </Project>

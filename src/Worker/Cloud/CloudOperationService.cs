@@ -76,7 +76,7 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
                 HttpRequestException { StatusCode: { } status } => $"The cloud provider returned HTTP {(int)status}. Check the connection and permissions.",
                 _ => "The cloud operation failed. Share the operation ID with your administrator to check the worker logs."
             };
-            if (environment.IsDevelopment() && connections.Find(job.OrganizationId, job.ConnectionId)?.Scope is AzureCloudScope { CliUser: true })
+            if (environment.IsDevelopment() && (await connections.FindAsync(db, job.OrganizationId, job.ConnectionId, ct))?.Scope is AzureCloudScope { CliUser: true })
                 logger.LogWarning(error, "Cloud job {JobId} failed.", job.Id);
             else logger.LogWarning("Cloud job {JobId} failed ({ErrorType}). {Reason}", job.Id, (error.InnerException ?? error).GetType().Name, message);
             if (message.Length > 300) message = message[..299] + "…";
@@ -136,7 +136,7 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
 
     private async Task ExecuteJobAsync(PortalDb db, IServiceProvider services, CloudOperation job, CancellationToken ct)
     {
-        var connection = connections.Find(job.OrganizationId, job.ConnectionId);
+        var connection = await connections.FindAsync(db, job.OrganizationId, job.ConnectionId, ct);
         if (connection?.ScopeHash != job.ScopeHash || !implementations.TryGetValue(connection.Provider, out var provider))
             throw new CloudOperationException("The approved cloud connection changed or is unavailable. Request a new operation.");
         switch (job.Status)

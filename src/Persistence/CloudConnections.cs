@@ -3,37 +3,66 @@ using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Azure.Core;
 using Azure.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 
 namespace Nuplane.Portal.Persistence;
 
-public sealed class CloudConnections(IConfiguration configuration, IEnumerable<CloudConnectionDefinition> definitions)
+/// <summary>The clouds in which this Packboat can work. A connection comes from the configuration of the server, or somebody saved it through the API.</summary>
+public sealed class CloudConnections(IConfiguration configuration, IEnumerable<CloudConnectionDefinition> definitions, WorkspaceCredentials credentials)
 {
-    public IEnumerable<CloudConnection> ForOrganization(Guid organization) => configuration.GetSection("Cloud:Connections")
-        .GetChildren().Select(Parse).OfType<CloudConnection>().Where(connection => connection.OrganizationId == organization);
-
-    public CloudConnection? Find(Guid organization, Guid id) => ForOrganization(organization).SingleOrDefault(connection => connection.Id == id);
-
-    // Only operator-configured connections are selectable. A request never supplies a subscription, principal, or cloud URL.
-    private CloudConnection? Parse(IConfigurationSection row)
+    public async Task<List<CloudConnection>> ForOrganizationAsync(PortalDb db, Guid organization, CancellationToken ct)
     {
-        if (!Guid.TryParse(row.Key, out var id) || !Guid.TryParse(row["OrganizationId"], out var organization) ||
-            row["Name"] is not { Length: > 0 and <= 100 } name || row["Provider"] is not { } provider) return null;
-        var scope = definitions.SingleOrDefault(definition => definition.Provider == provider)?.ReadScope(row);
-        return scope is null ? null : new(id, organization, name, provider, scope);
+        var saved = await db.CloudConnections.AsNoTracking().Where(row => row.OrganizationId == organization).OrderBy(row => row.Name).ToListAsync(ct);
+        return [.. FromServer(organization), .. saved.Select(Read).OfType<CloudConnection>()];
     }
+
+    /// <summary>Those in the configuration of the server.</summary>
+    public IEnumerable<CloudConnection> FromServer(Guid organization) =>
+        configuration.GetSection("Cloud:Connections").GetChildren().Select(Parse).OfType<CloudConnection>().Where(row => row.OrganizationId == organization);
+
+    public async Task<CloudConnection?> FindAsync(PortalDb db, Guid organization, Guid id, CancellationToken ct) =>
+        (await ForOrganizationAsync(db, organization, ct)).SingleOrDefault(connection => connection.Id == id);
+
+    private CloudConnection? Parse(IConfigurationSection row) => Guid.TryParse(row.Key, out var id) && Guid.TryParse(row["OrganizationId"], out var organization) &&
+        row["Name"] is { Length: > 0 and <= 100 } name && row["Provider"] is { } provider && ReadScope(provider, row) is { } scope
+        ? new(id, organization, name, provider, scope) { Setting = key => row[key], FromServer = true } : null;
+
+    private CloudConnection? Read(SavedCloudConnection row)
+    {
+        var settings = new ConfigurationBuilder().AddInMemoryCollection(PortalJson.Decode<Dictionary<string, string?>>(row.Settings)).Build();
+        return ReadScope(row.Provider, settings) is not { } scope ? null : new(row.Id, row.OrganizationId, row.Name, row.Provider, scope)
+        {
+            Version = row.Revision,
+            // The secret stays encrypted until something signs in with it. A server that lost its key can still show the connection.
+            Setting = key => key switch
+            {
+                "Azure:Authentication" => "ClientSecret",
+                "Azure:ClientSecret" => credentials.Read(row.OrganizationId, row.Id, row.Credential).Password,
+                _ => settings[key]
+            }
+        };
+    }
+
+    private CloudScope? ReadScope(string provider, IConfiguration settings) => definitions.SingleOrDefault(definition => definition.Provider == provider)?.ReadScope(settings);
 }
 
 public sealed record CloudConnection(Guid Id, Guid OrganizationId, string Name, string Provider, CloudScope Scope)
 {
+    /// <summary>What the scope doesn't have, such as how to sign in.</summary>
+    public Func<string, string?> Setting { get; init; } = _ => null;
+    /// <summary>Whether only the configuration of the server can change it.</summary>
+    public bool FromServer { get; init; }
+    /// <summary>Changes with every new secret of a saved connection. For another secret from its configuration, a server restarts.</summary>
+    public int Version { get; init; }
     public string ScopeHash => Convert.ToHexStringLower(SHA256.HashData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(Scope, Scope.GetType(), PortalJson.Options)));
 }
 
 public abstract class CloudConnectionDefinition
 {
     public abstract string Provider { get; }
-    public abstract CloudScope? ReadScope(IConfigurationSection settings);
+    public abstract CloudScope? ReadScope(IConfiguration settings);
 }
 
 public abstract record CloudScope
@@ -55,7 +84,7 @@ public sealed class AzureCloudConnectionDefinition(IConfiguration configuration)
 {
     public override string Provider => "azure";
 
-    public override CloudScope? ReadScope(IConfigurationSection settings)
+    public override CloudScope? ReadScope(IConfiguration settings)
     {
         var azure = settings.GetSection("Azure");
         if (!Guid.TryParse(azure["SubscriptionId"], out var subscription) || !Guid.TryParse(azure["TenantId"], out var tenant) ||
@@ -116,11 +145,11 @@ public sealed record AzureRegistryIdentity(Guid ClientId, Guid PrincipalId);
 
 public sealed record ContainerAppTarget(string Name, string ResourceGroup, string Container, Guid PullPrincipalId);
 
-public sealed class AzureCloudAuthentication(IConfiguration configuration, IHostEnvironment environment)
+public sealed class AzureCloudAuthentication(IHostEnvironment environment)
 {
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, ManagedIdentityCredential> observationReaders = new();
     public TokenCredential Credential(CloudConnection connection) =>
-        configuration[$"Cloud:Connections:{connection.Id}:Azure:Authentication"] switch
+        connection.Setting("Azure:Authentication") switch
         {
             "Cli" when environment.IsDevelopment() => new AzureCliCredential(new AzureCliCredentialOptions
             {
@@ -190,8 +219,8 @@ public sealed class AzureCloudAuthentication(IConfiguration configuration, IHost
         return settings;
     }
 
-    private string Setting(CloudConnection connection, string key) =>
-        configuration[$"Cloud:Connections:{connection.Id}:Azure:{key}"] is { Length: > 0 } value ? value :
+    private static string Setting(CloudConnection connection, string key) =>
+        connection.Setting("Azure:" + key) is { Length: > 0 } value ? value :
             throw new InvalidOperationException($"The Azure connection is missing {key}.");
 
 }

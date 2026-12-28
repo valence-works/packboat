@@ -6,13 +6,14 @@ using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Nuplane.Portal.Persistence;
 using Packboat.Cli;
+using Packboat.CloudAccess;
 using Packboat.Tests.Support;
 
 namespace Packboat.Tests.Cli;
 
 public sealed class AzureTests : IDisposable
 {
-    private static readonly AzureLogin Login = AzureLogin.Parse("11111111-1111-1111-1111-111111111111/22222222-2222-2222-2222-222222222222/33333333-3333-3333-3333-333333333333/packboat");
+    private static readonly AzureLogin Login = AzureCommand.ReadLogin("11111111-1111-1111-1111-111111111111/22222222-2222-2222-2222-222222222222/33333333-3333-3333-3333-333333333333/packboat");
     private static readonly Guid Principal = Guid.NewGuid();
     private readonly string folder = Directory.CreateTempSubdirectory("packboat-azure-").FullName;
     private static CancellationToken Stop => TestContext.Current.CancellationToken;
@@ -25,7 +26,7 @@ public sealed class AzureTests : IDisposable
     [InlineData("tenant/subscription/client/packboat")]
     [InlineData("11111111-1111-1111-1111-111111111111/22222222-2222-2222-2222-222222222222/33333333-3333-3333-3333-333333333333/")]
     [InlineData("11111111-1111-1111-1111-111111111111/22222222-2222-2222-2222-222222222222/33333333-3333-3333-3333-333333333333/a$b")]
-    public void Anything_else_is_not_a_login(string text) => Assert.Throws<CommandException>(() => AzureLogin.Parse(text));
+    public void Anything_else_is_not_a_login(string text) => Assert.Throws<CommandException>(() => AzureCommand.ReadLogin(text));
 
     [Fact]
     public void The_portal_and_the_worker_understand_the_connection()
@@ -38,11 +39,11 @@ public sealed class AzureTests : IDisposable
         var written = Packboat.Cli.Settings.Parse(File.ReadAllText(Path.Combine(folder, AzureConnections.FileName)));
         // .NET reads two underscores in an environment variable as a level.
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(written.ToDictionary(row => row.Key.Replace("__", ":"), row => (string?)row.Value)).Build();
-        var connection = Assert.Single(new CloudConnections(configuration, [new AzureCloudConnectionDefinition(configuration)]).ForOrganization(organization));
+        var connection = Assert.Single(new CloudConnections(configuration, [new AzureCloudConnectionDefinition(configuration)], new(configuration)).FromServer(organization));
         var scope = connection.AzureScope();
         Assert.Equal((Login.Tenant, Login.Subscription, Login.Client, Principal), (scope.TenantId, scope.SubscriptionId, scope.ClientId, scope.PublisherPrincipalId));
         Assert.Equal(("packboat", "northeurope"), (scope.ResourceGroup, scope.Location));
-        Assert.Equal("a~secret.with-signs_", new AzureCloudAuthentication(configuration, null!).PulumiEnvironment(connection)["ARM_CLIENT_SECRET"]);
+        Assert.Equal("a~secret.with-signs_", new AzureCloudAuthentication(null!).PulumiEnvironment(connection)["ARM_CLIENT_SECRET"]);
     }
 
     [Fact]
@@ -65,7 +66,7 @@ public sealed class AzureTests : IDisposable
     [Fact]
     public async Task A_login_with_both_roles_works()
     {
-        var account = Account(Contributor, AccessAdministrator);
+        var account = Account(SimulatedAzureLogin.Contributor, SimulatedAzureLogin.AccessAdministrator);
         Assert.Equal(Principal, await account.SignInAsync(Stop));
         Assert.Equal("northeurope", await account.CheckAsync(Stop));
     }
@@ -76,9 +77,9 @@ public sealed class AzureTests : IDisposable
         var account = new AzureAccount(new(new RoutingHandler(request => request.RequestUri! switch
         {
             { AbsolutePath: var path } when path.EndsWith("/token", StringComparison.Ordinal) => Token(),
-            { Query: "?page=2" } => Json(HttpStatusCode.OK, $$"""{"value":[{{AccessAdministrator}}]}"""),
+            { Query: "?page=2" } => Json(HttpStatusCode.OK, $$"""{"value":[{{SimulatedAzureLogin.AccessAdministrator}}]}"""),
             { AbsolutePath: var path } when path.EndsWith("/permissions", StringComparison.Ordinal) =>
-                Json(HttpStatusCode.OK, $$"""{"value":[{{Contributor}}],"nextLink":"https://management.azure.com/permissions?page=2"}"""),
+                Json(HttpStatusCode.OK, $$"""{"value":[{{SimulatedAzureLogin.Contributor}}],"nextLink":"https://management.azure.com/permissions?page=2"}"""),
             _ => Json(HttpStatusCode.OK, """{"location":"northeurope"}""")
         })), Login, "secret");
         await account.SignInAsync(Stop);
@@ -95,7 +96,7 @@ public sealed class AzureTests : IDisposable
     [Fact]
     public async Task A_login_that_may_not_give_access_is_refused()
     {
-        var account = Account(Contributor);
+        var account = Account(SimulatedAzureLogin.Contributor);
         await account.SignInAsync(Stop);
         var error = await Assert.ThrowsAsync<AzureException>(() => account.CheckAsync(Stop));
         Assert.Equal("The login has no role Role Based Access Control Administrator on the resource group packboat.", error.Message);
@@ -108,7 +109,8 @@ public sealed class AzureTests : IDisposable
         var account = new AzureAccount(new(new RoutingHandler(_ => Json(HttpStatusCode.Unauthorized,
             """{"error":"invalid_client","error_description":"AADSTS7000222: The provided client secret keys are expired. Trace ID: 1 Correlation ID: 2"}"""))), Login, "very-secret");
         var error = await Assert.ThrowsAsync<AzureException>(() => account.SignInAsync(Stop));
-        Assert.Equal("Azure doesn't accept the login. AADSTS7000222: The provided client secret keys are expired. To renew the login, run: sudo packboat azure connect", error.Message);
+        Assert.Equal("Azure doesn't accept the login. AADSTS7000222: The provided client secret keys are expired.", error.Message);
+        Assert.True(error.Expired);
         Assert.False(error.Early);
     }
 
@@ -144,7 +146,7 @@ public sealed class AzureTests : IDisposable
             Resource("half-down", "microsoft.insights/actionGroups", "managed-by=packboat"),
             Resource("their-test", "microsoft.insights/webtests"),
             Resource("theirs", "Microsoft.ContainerRegistry/registries"),
-            new("untagged", "Microsoft.App/containerApps", null)], new(["e1", "e3"], ["e1"], ["e1/a1"], ["known"], ["blog-down"])));
+            new("untagged", "Microsoft.App/containerApps", null)], new(["e1", "e3"], ["e1"], ["e1/a1"], ["known"], ["blog-down"], [])));
     }
 
     [Fact]
@@ -162,9 +164,6 @@ public sealed class AzureTests : IDisposable
     }
 
     private AzureConnections Connections() => new(new Packboat.Cli.Installation(folder));
-
-    private const string Contributor = """{"actions":["*"],"notActions":["Microsoft.Authorization/*/Delete","Microsoft.Authorization/*/Write"]}""";
-    private const string AccessAdministrator = """{"actions":["Microsoft.Authorization/roleAssignments/write"],"notActions":[]}""";
 
     private static AzureAccount Account(params string[] permissions) => new(new(new RoutingHandler(request => request.RequestUri!.AbsolutePath switch
     {

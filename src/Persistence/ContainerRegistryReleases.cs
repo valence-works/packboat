@@ -92,7 +92,7 @@ public sealed partial class ContainerRegistryReleases(HttpClient http, PortalDb 
         else
         {
             string refresh;
-            if (resource?.CloudConnectionId is { } connectionId && cloud.Find(organization, connectionId) is { } connection &&
+            if (resource?.CloudConnectionId is { } connectionId && await cloud.FindAsync(db, organization, connectionId, ct) is { } connection &&
                 ManagedRegistry.IsRepository(config, destination.Repository))
                 refresh = await ManagedRegistry.ExchangeAsync(http, host, connection.AzureScope().TenantId, azure.RegistryCredential(connection, write), ct);
             else if (destination.RegistryId is null && host == config["Azure:RegistryHost"])

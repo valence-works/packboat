@@ -51,15 +51,17 @@ public sealed class WorkspaceCredentials(IConfiguration configuration)
         finally { CryptographicOperations.ZeroMemory(plaintext); }
     }
 
-    public Credential Read(WorkspaceResource resource)
+    public Credential Read(WorkspaceResource resource) => Read(resource.OrganizationId, resource.Id, resource.Credential!);
+
+    public Credential Read(Guid organization, Guid resource, string credential)
     {
         using var cipher = CreateCipher();
-        var payload = Convert.FromBase64String(resource.Credential!);
+        var payload = Convert.FromBase64String(credential);
         var plaintext = new byte[payload.Length - 28];
         try
         {
             cipher.Decrypt(payload.AsSpan(0, 12), payload.AsSpan(28), payload.AsSpan(12, 16), plaintext,
-                Binding(resource.OrganizationId, resource.Id));
+                Binding(organization, resource));
             return PortalJson.Decode<Credential>(Encoding.UTF8.GetString(plaintext));
         }
         finally { CryptographicOperations.ZeroMemory(plaintext); }

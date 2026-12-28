@@ -22,7 +22,7 @@ internal sealed class CloudWorkspace : IAsyncDisposable
     {
         [$"Cloud:Connections:{connection}:OrganizationId"] = Organization.ToString(), [$"Cloud:Connections:{connection}:Name"] = "Azure",
         [$"Cloud:Connections:{connection}:Provider"] = "azure"
-    }).Build(), [new Definition()]);
+    }).Build(), [new Definition()], new(new ConfigurationBuilder().Build()));
 
     private CloudWorkspace(IInterceptor[] interceptors) =>
         services = new ServiceCollection().AddDbContext<SqlitePortalDb>(options => options.UseSqlite($"Data Source={file}").AddInterceptors(interceptors))
@@ -61,7 +61,7 @@ internal sealed class CloudWorkspace : IAsyncDisposable
 
     private CloudOperation Operation(CloudOperationKind kind, CloudOperationStatus status, string target, object input, DateTime requested) => new()
     {
-        Id = Guid.NewGuid(), OrganizationId = Organization, ConnectionId = connection, ScopeHash = Connections.Find(Organization, connection)!.ScopeHash, Kind = kind, Status = status,
+        Id = Guid.NewGuid(), OrganizationId = Organization, ConnectionId = connection, ScopeHash = Connections.FromServer(Organization).Single().ScopeHash, Kind = kind, Status = status,
         Target = target, Input = PortalJson.Encode(input), Actor = "owner", RequestedUtc = requested
     };
 
@@ -87,7 +87,7 @@ internal sealed class CloudWorkspace : IAsyncDisposable
     private sealed class Definition : CloudConnectionDefinition
     {
         public override string Provider => "azure";
-        public override CloudScope? ReadScope(IConfigurationSection settings) => new AzureCloudScope(Guid.Empty, Guid.Empty, Guid.Empty, Guid.Empty, "packboat-test", "westeurope", null, false, null, null);
+        public override CloudScope? ReadScope(IConfiguration settings) => new AzureCloudScope(Guid.Empty, Guid.Empty, Guid.Empty, Guid.Empty, "packboat-test", "westeurope", null, false, null, null);
     }
 }
 

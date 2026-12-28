@@ -639,6 +639,200 @@
         }
       }
     },
+    "/api/v1/azure-connections": {
+      "get": {
+        "tags": [
+          "Azure connections"
+        ],
+        "summary": "Lists where in Azure this Packboat can work",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AzureConnection"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Azure connections"
+        ],
+        "summary": "Tries a login and connects Packboat to its resource group, or gives an existing connection a new secret",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveAzureConnection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AzureConnection"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AzureConnection"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/azure-connections/{connection}": {
+      "delete": {
+        "tags": [
+          "Azure connections"
+        ],
+        "summary": "Forgets a connection that nothing uses. Azure keeps the login",
+        "parameters": [
+          {
+            "name": "connection",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/applications/{application}/images": {
       "post": {
         "tags": [
@@ -2076,6 +2270,60 @@
         },
         "description": "A saved version of an application."
       },
+      "AzureConnection": {
+        "required": [
+          "name",
+          "title",
+          "tenant",
+          "subscription",
+          "client",
+          "resourceGroup",
+          "region",
+          "fromServer"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The short name, such as production. It never changes."
+          },
+          "title": {
+            "type": "string",
+            "description": "The name as people read it."
+          },
+          "tenant": {
+            "type": "string",
+            "description": "The ID of the tenant that has the login.",
+            "format": "uuid"
+          },
+          "subscription": {
+            "type": "string",
+            "description": "The ID of the subscription.",
+            "format": "uuid"
+          },
+          "client": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The ID of the login. A server that works as itself can leave it out.",
+            "format": "uuid"
+          },
+          "resourceGroup": {
+            "type": "string",
+            "description": "Everything that Packboat makes goes here."
+          },
+          "region": {
+            "type": "string",
+            "description": "Where the resource group is, such as westeurope."
+          },
+          "fromServer": {
+            "type": "boolean",
+            "description": "Whether it is in the configuration of the server. Then it can only change there."
+          }
+        },
+        "description": "A login for Azure, and the resource group in which Packboat works with it."
+      },
       "Build": {
         "required": [
           "id",
@@ -2950,6 +3198,56 @@
         "additionalProperties": false,
         "description": "An application to save. That makes it, or adds a version. When nothing changed, nothing is saved."
       },
+      "SaveAzureConnection": {
+        "required": [
+          "tenant",
+          "subscription",
+          "client",
+          "resourceGroup",
+          "secret"
+        ],
+        "type": "object",
+        "properties": {
+          "tenant": {
+            "type": "string",
+            "description": "The ID of the tenant that has the login.",
+            "format": "uuid"
+          },
+          "subscription": {
+            "type": "string",
+            "description": "The ID of the subscription.",
+            "format": "uuid"
+          },
+          "client": {
+            "type": "string",
+            "description": "The ID of the login.",
+            "format": "uuid"
+          },
+          "resourceGroup": {
+            "type": "string",
+            "description": "An existing resource group. The login needs the roles Contributor and Role Based Access Control Administrator there."
+          },
+          "secret": {
+            "type": "string",
+            "description": "The secret of the login. Packboat encrypts it, and nobody can read it again."
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The short name for a new connection. Without it, Packboat makes one from the title or the resource group."
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The name as people read it. Without it, that is the resource group."
+          }
+        },
+        "description": "Connects Packboat to a resource group in Azure, or gives an existing connection a new secret."
+      },
       "SavedApplication": {
         "required": [
           "name",
@@ -3114,6 +3412,9 @@
     },
     {
       "name": "Applications"
+    },
+    {
+      "name": "Azure connections"
     },
     {
       "name": "Deployments"

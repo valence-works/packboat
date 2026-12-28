@@ -28,7 +28,7 @@ internal static partial class CloudEndpoints
 
     private static async Task<IResult> ReadRegistriesAsync(Guid org, Guid? resource, PortalDb db, CloudConnections connections, CancellationToken ct)
     {
-        var allowed = connections.ForOrganization(org).ToDictionary(connection => connection.Id);
+        var allowed = (await connections.ForOrganizationAsync(db, org, ct)).ToDictionary(connection => connection.Id);
         var query = Operations(db, org, CloudOperationKind.Registry);
         if (resource is not null) query = query.Where(job => job.Id == resource);
         var operations = await query.Take(50).ToListAsync(ct);
@@ -61,7 +61,7 @@ internal static partial class CloudEndpoints
     private static async Task<IResult> RequestRegistryAsync(Guid org, RegistryRequest request, HttpContext http, CloudConnections connections,
         PortalDb db, TimeProvider clock, CancellationToken ct)
     {
-        var connection = connections.Find(org, request.ConnectionId);
+        var connection = await connections.FindAsync(db, org, request.ConnectionId, ct);
         if (connection is null) return Results.NotFound();
         var name = request.Name?.Trim();
         var registry = request.RegistryName?.Trim();
@@ -85,7 +85,7 @@ internal static partial class CloudEndpoints
         var queries = db.CloudOperations.Where(row => row.OrganizationId == org && row.Id == id && row.Kind == kind);
         var job = await queries.AsNoTracking().SingleOrDefaultAsync(ct);
         if (job is null) return Results.NotFound();
-        if (apply && connections.Find(org, job.ConnectionId)?.ScopeHash != job.ScopeHash)
+        if (apply && (await connections.FindAsync(db, org, job.ConnectionId, ct))?.ScopeHash != job.ScopeHash)
             return Conflict("The cloud connection changed. Discard this preview and request a new one.");
         var status = apply ? CloudOperationStatus.ApplyQueued : CloudOperationStatus.Discarded;
         var updated = await queries.Where(row => row.Status == CloudOperationStatus.ReadyToApply).ExecuteUpdateAsync(set => set
@@ -100,7 +100,7 @@ internal static partial class CloudEndpoints
     {
         var connectionId = await db.Resources.AsNoTracking().Where(row => row.OrganizationId == project.OrganizationId &&
             row.Id == project.RegistryId && row.Kind == ResourceKind.Registry).Select(row => row.CloudConnectionId).SingleOrDefaultAsync(ct);
-        return connectionId is { } id ? connections.Find(project.OrganizationId, id) : null;
+        return connectionId is { } id ? await connections.FindAsync(db, project.OrganizationId, id, ct) : null;
     }
 
     private static async Task<IResult> QueueAsync<T>(PortalDb db, CloudConnection connection, CloudOperationKind kind,

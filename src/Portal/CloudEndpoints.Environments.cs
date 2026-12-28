@@ -23,7 +23,7 @@ internal static partial class CloudEndpoints
 
     private static async Task<IResult> ReadEnvironmentsAsync(Guid org, PortalDb db, CloudConnections connections, IConfiguration configuration, CancellationToken ct)
     {
-        var allowed = connections.ForOrganization(org).ToDictionary(connection => connection.Id);
+        var allowed = (await connections.ForOrganizationAsync(db, org, ct)).ToDictionary(connection => connection.Id);
         var operations = await Operations(db, org, CloudOperationKind.Environment)
             .Where(row => row.Status != CloudOperationStatus.Discarded).Take(50).ToListAsync(ct);
         var environments = await db.ServiceEnvironments.AsNoTracking().Where(row => row.OrganizationId == org)
@@ -62,7 +62,7 @@ internal static partial class CloudEndpoints
     private static async Task<IResult> RequestEnvironmentAsync(Guid org, EnvironmentRequest request, HttpContext http, CloudConnections connections,
         PortalDb db, TimeProvider clock, CancellationToken ct)
     {
-        var connection = connections.Find(org, request.ConnectionId);
+        var connection = await connections.FindAsync(db, org, request.ConnectionId, ct);
         if (connection is null) return Results.NotFound();
         var name = request.Name?.Trim();
         if (name is not { Length: > 0 and <= 120 } || name.Any(char.IsControl))
@@ -88,7 +88,7 @@ internal static partial class CloudEndpoints
         PortalDb db, TimeProvider clock, CancellationToken ct)
     {
         var ready = await Operations(db, org, CloudOperationKind.Environment).SingleOrDefaultAsync(row => row.Id == id, ct);
-        if (ready is null || connections.Find(org, ready.ConnectionId) is not { } connection) return Results.NotFound();
+        if (ready is null || await connections.FindAsync(db, org, ready.ConnectionId, ct) is not { } connection) return Results.NotFound();
         var input = PortalJson.Decode<EnvironmentProvisionInput>(ready.Input);
         if (ready.Status != CloudOperationStatus.Succeeded || input.Postgres || await IsReplacedAsync(db, ready, ct))
             return Conflict("This environment changed. Refresh and try again.");
@@ -103,7 +103,7 @@ internal static partial class CloudEndpoints
         PortalDb db, TimeProvider clock, CancellationToken ct)
     {
         var failed = await Operations(db, org, CloudOperationKind.Environment).SingleOrDefaultAsync(row => row.Id == id, ct);
-        if (failed is null || connections.Find(org, failed.ConnectionId) is not { } connection) return Results.NotFound();
+        if (failed is null || await connections.FindAsync(db, org, failed.ConnectionId, ct) is not { } connection) return Results.NotFound();
         if (failed.Status != CloudOperationStatus.Failed || await IsReplacedAsync(db, failed, ct))
             return Conflict("Only the last failed attempt can be repeated.");
         return await QueueEnvironmentAsync(db, connection, PortalJson.Decode<EnvironmentProvisionInput>(failed.Input), http, clock, ct);

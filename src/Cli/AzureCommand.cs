@@ -1,9 +1,10 @@
 using System.Text.Json;
+using Packboat.CloudAccess;
 
 namespace Packboat.Cli;
 
 /// <summary>What the database knows about in Azure. An application is the ID of its environment and its own.</summary>
-internal sealed record KnownInAzure(string[] Environments, string[] Databases, string[] Applications, string[] Registries, string[] Mails);
+internal sealed record KnownInAzure(string[] Environments, string[] Databases, string[] Applications, string[] Registries, string[] Mails, string[] Connections);
 
 internal static class AzureCommand
 {
@@ -14,7 +15,7 @@ internal static class AzureCommand
         // The questions come before the lock, because making a login can take a while and a backup shouldn't wait for that.
         var connections = new AzureConnections(Installation.Require());
         if (given is null) Console.WriteLine(Instructions(PublicAddress.From(Installation.Require().Settings).Name, connections.All));
-        var login = Questions.Ask(given, "--login", "Login:", AzureLogin.Parse);
+        var login = Questions.Ask(given, "--login", "Login:", ReadLogin);
         connections.Existing(login);
         var secret = Questions.Secret(SecretVariable, "Secret:");
 
@@ -29,6 +30,8 @@ internal static class AzureCommand
         var existing = connections.Existing(login);
         var compose = new Compose(installation);
         if (existing is not null) connections.Renew(existing, secret);
+        else if ((await KnownAsync(installation, ct)).Connections.Contains($"{login.Subscription}/{login.Group}", StringComparer.OrdinalIgnoreCase))
+            throw new CommandException($"Somebody already connected Packboat to the resource group {login.Group} through its API. To give it a new secret, use the API again.");
         else connections.Add(login, secret, principal, region, (await compose.ChangeDatabaseAsync("organization", null, ct)).Trim());
         // A new login restarts the worker, and that must not cut off a deployment.
         var worker = new Worker(compose);
@@ -54,6 +57,9 @@ internal static class AzureCommand
                 """);
         await ReportUnknownAsync(installation, ct, restored: false);
     }
+
+    internal static AzureLogin ReadLogin(string text) => AzureLogin.Read(text) ??
+        throw new CommandException($"That is not an Azure login. It looks like {AzureLogin.Form}, where the first three are IDs. The group name can have letters, digits, dots, hyphens and underscores.");
 
     /// <summary>Someone who just made the login would otherwise see an error that solves itself.</summary>
     private static async Task<T> WaitAsync<T>(Func<Task<T>> action, CancellationToken ct)
@@ -83,7 +89,7 @@ internal static class AzureCommand
                 await account.CheckAsync(ct);
                 return (connection.Login.Group, (string?)null);
             }
-            catch (AzureException error) { return (connection.Login.Group, error.Message); }
+            catch (AzureException error) { return (connection.Login.Group, error.Message + (error.Expired ? " To renew the login, run: sudo packboat azure connect" : "")); }
         }));
     }
 
@@ -92,7 +98,7 @@ internal static class AzureCommand
     {
         var connections = new AzureConnections(installation).All;
         if (connections.Length == 0) return;
-        var known = JsonSerializer.Deserialize<KnownInAzure>(await new Compose(installation).ChangeDatabaseAsync("list-cloud", null, ct), JsonSerializerOptions.Web)!;
+        var known = await KnownAsync(installation, ct);
         using var http = Http();
         foreach (var connection in connections)
         {
@@ -111,6 +117,9 @@ internal static class AzureCommand
             }
         }
     }
+
+    private static async Task<KnownInAzure> KnownAsync(Installation installation, CancellationToken ct) =>
+        JsonSerializer.Deserialize<KnownInAzure>(await new Compose(installation).ChangeDatabaseAsync("list-cloud", null, ct), JsonSerializerOptions.Web)!;
 
     internal static string AboutUnknown(bool restored) => "Packboat doesn't manage these and leaves them alone. " + (restored
         ? "They were made after the backup that was restored, or another Packboat manages them. The first kind keeps running and costing money, so delete it in the Azure portal when you don't need it. Everything of one environment has the same tag packboat-environment."

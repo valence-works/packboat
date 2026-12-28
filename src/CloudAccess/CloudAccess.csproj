@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The command on the server and the portal check a login the same way. The command has to stay small, so this has no packages. -->
+  <PropertyGroup>
+    <AssemblyName>Packboat.CloudAccess</AssemblyName>
+    <RootNamespace>Packboat.CloudAccess</RootNamespace>
+  </PropertyGroup>
+</Project>
