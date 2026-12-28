@@ -33,20 +33,16 @@ internal static class ApplicationTemplates
 
     public static async Task<List<OfferedTemplate>> ReadAsync(PortalDb db, Guid organization, CancellationToken ct)
     {
-        var own = await SavedAsync(db, organization, ct);
+        var own = (await db.ApplicationTemplates.AsNoTracking().Where(row => row.OrganizationId == organization && row.File != null).ToListAsync(ct)).ConvertAll(Offer);
         return [.. own.Concat(BuiltIn.Where(row => own.TrueForAll(other => other.Name != row.Name))).OrderBy(row => row.Title, StringComparer.OrdinalIgnoreCase).ThenBy(row => row.Name, StringComparer.Ordinal)];
     }
-
-    /// <summary>Only those of the organization.</summary>
-    public static async Task<List<OfferedTemplate>> SavedAsync(PortalDb db, Guid organization, CancellationToken ct) =>
-        (await db.ApplicationTemplates.AsNoTracking().Where(row => row.OrganizationId == organization && row.File != null).ToListAsync(ct)).ConvertAll(Offer);
 
     public static async Task<OfferedTemplate?> FindAsync(PortalDb db, Guid organization, string name, CancellationToken ct) =>
         await db.ApplicationTemplates.AsNoTracking().SingleOrDefaultAsync(row => row.OrganizationId == organization && row.Name == name && row.File != null, ct) is { } own
             ? Offer(own) : BuiltIn.FirstOrDefault(row => row.Name == name);
 
     // One file that can't be read must not hide the others.
-    private static OfferedTemplate Offer(ApplicationTemplate row)
+    public static OfferedTemplate Offer(ApplicationTemplate row)
     {
         var saved = new OfferedTemplate(row.Name, TemplateSource.Organization, row.File!, row.Version, row.SavedUtc, null);
         try { return saved with { Content = ApplicationFile.Read(row.File) }; }

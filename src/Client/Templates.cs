@@ -10,7 +10,7 @@ namespace Packboat.Client;
 /// <param name="Website">Where to read more.</param>
 /// <param name="Source">Who offers it. A template of your organization replaces one of Packboat with the same name.</param>
 /// <param name="SavedAt">When your organization saved it.</param>
-/// <param name="Problem">Why Packboat can't read it, for example because a newer Packboat saved it. Empty when all is well.</param>
+/// <param name="Problem">Set when Packboat can't read the file, for example because a newer Packboat saved it. The template itself says why.</param>
 public sealed record Template(string Name, string Title, string? Summary, string? Category, string? Website, TemplateSource Source, DateTimeOffset? SavedAt, string? Problem);
 
 /// <summary>Who offers a template.</summary>

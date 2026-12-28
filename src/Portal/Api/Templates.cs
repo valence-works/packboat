@@ -14,7 +14,9 @@ internal static class Templates
         var templates = api.MapGroup("/templates").WithTags("Templates");
         templates.MapGet("", async (HttpContext http, PortalDb db, CancellationToken ct) =>
                 Results.Ok((await ApplicationTemplates.ReadAsync(db, http.Caller().OrganizationId, ct)).Select(row =>
-                    new Template(row.Name, row.Title, row.Details.Summary, row.Details.Category, row.Details.Website, row.Source, row.SavedUtc is { } saved ? Reading.Utc(saved) : null, row.Problem))))
+                    new Template(row.Name, row.Title, row.Details.Summary, row.Details.Category, row.Details.Website, row.Source, row.SavedUtc is { } saved ? Reading.Utc(saved) : null,
+                        // What exactly is wrong quotes the file, so only the template itself says that.
+                        row.Problem is null ? null : "This Packboat can’t read the file."))))
             .RequirePermission(Permission.ApplicationsRead).WithSummary("Lists the templates of the organization and those of Packboat").Produces<Template[]>();
 
         // The file has settings of an application, and only people who may change those see them anywhere else.
@@ -62,10 +64,12 @@ internal static class Templates
         var (organization, title) = (http.Caller().OrganizationId, content.Definition.Name);
         for (var attempt = 1; ; attempt++)
         {
+            // The name is chosen from the same rows that are saved. When somebody else changes one of them in between, saving fails and this looks again.
+            var rows = await db.ApplicationTemplates.Where(row => row.OrganizationId == organization && (input.Name == null || row.Name == input.Name)).ToListAsync(ct);
             var (name, unclear) = input.Name is not null ? (input.Name, null)
-                : Names.ByTitle(title, "template", (await ApplicationTemplates.SavedAsync(db, organization, ct)).Select(row => (row.Name, row.Title)));
+                : Names.ByTitle(title, "template", rows.Where(row => row.File is not null).Select(ApplicationTemplates.Offer).Select(row => (row.Name, row.Title)));
             if (name is null) return unclear!.AsResult();
-            var row = await db.ApplicationTemplates.SingleOrDefaultAsync(row => row.OrganizationId == organization && row.Name == name, ct);
+            var row = rows.Find(row => row.Name == name);
             var added = row?.File is null;
             if (row?.File == file) return Results.Ok(new SavedTemplate(name, title, row!.Version, Changed: false));
             if (input.BasedOn is { } edited && edited != (added ? 0 : row!.Version))

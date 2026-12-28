@@ -173,6 +173,19 @@ public sealed class TemplateTests(PortalHost portal) : ApiTests(portal)
     }
 
     [Fact]
+    public async Task Two_titles_with_the_same_short_form_at_once_stay_two_templates()
+    {
+        using var http = await EditorAsync();
+        // Who comes first is chance, so try it a few times.
+        for (var round = 0; round < 10; round++)
+        {
+            var answers = await Task.WhenAll(new[] { "-", "_", ".", "+" }.Select(mark => PostAsync(http, new(Blog.Replace("Our blog", $"Blog{mark}{round}")))));
+            Assert.Single(answers, answer => answer.StatusCode == HttpStatusCode.Created);
+            foreach (var answer in answers.Where(answer => answer.StatusCode != HttpStatusCode.Created)) await RefusedAsync(answer, HttpStatusCode.Conflict, "name-taken");
+        }
+    }
+
+    [Fact]
     public async Task What_Packboat_saves_is_what_it_checked()
     {
         using var http = await EditorAsync();
@@ -190,10 +203,10 @@ public sealed class TemplateTests(PortalHost portal) : ApiTests(portal)
         await Portal.SaveAsync(new ApplicationTemplate { OrganizationId = Acme.Id, Name = "newer", File = Blog.Replace("packboat: 1", "packboat: 2"), Version = 3, SavedUtc = Noon });
         var list = await ListAsync(http);
         Assert.Contains(list, row => row is { Name: "our-blog", Problem: null });
-        Assert.Contains("Line 1", list.Single(row => row.Name == "newer").Problem);
+        Assert.NotNull(list.Single(row => row.Name == "newer").Problem);
         var content = (await http.GetFromJsonAsync<TemplateContent>($"{Address}/newer", Stop))!;
         Assert.Contains("packboat: 2", content.File);
-        Assert.NotNull(content.Problem);
+        Assert.StartsWith("Line 1", content.Problem);
         Assert.Empty(content.Questions);
         await RefusedAsync(await http.GetAsync($"{Address}/newer/images", Stop), HttpStatusCode.Conflict, "unreadable-template");
         await RefusedAsync(await UseAsync(http, "newer", new()), HttpStatusCode.Conflict, "unreadable-template");

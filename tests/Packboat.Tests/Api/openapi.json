@@ -7684,7 +7684,7 @@
               "null",
               "string"
             ],
-            "description": "Why Packboat can't read it, for example because a newer Packboat saved it. Empty when all is well."
+            "description": "Set when Packboat can't read the file, for example because a newer Packboat saved it. The template itself says why."
           }
         },
         "description": "A template, which is an application file that you can start an application with."
