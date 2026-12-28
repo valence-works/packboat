@@ -26,7 +26,7 @@ public sealed class PackboatClient
         (Applications, Projects) = (new(connection), new(connection));
         (Members, Invitations, Roles, Groups, Keys) = (new(connection), new(connection), new(connection), new(connection), new(connection));
         Installation = new(connection);
-        (Environments, Registries, Feeds, AzureConnections, Infrastructure) = (new(connection), new(connection), new(connection), new(connection), new(connection));
+        (Environments, Registries, Feeds, BaseImages, AzureConnections, Infrastructure) = (new(connection), new(connection), new(connection), new(connection), new(connection), new(connection));
     }
 
     /// <summary>Applications: what they are made of, and where they run.</summary>
@@ -43,6 +43,9 @@ public sealed class PackboatClient
 
     /// <summary>NuGet feeds that projects get packages from.</summary>
     public FeedCalls Feeds { get; }
+
+    /// <summary>Public images that projects can start from.</summary>
+    public BaseImageCalls BaseImages { get; }
 
     /// <summary>What Packboat creates in Azure, from the plan to the end.</summary>
     public InfrastructureCalls Infrastructure { get; }

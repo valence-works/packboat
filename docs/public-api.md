@@ -2,7 +2,7 @@
 
 For programs that work with Packboat, such as a pipeline. From C#, use [the client](#from-c). To deploy from GitHub, copy [the example](../samples/github-pipeline/README.md).
 
-The API is under `/api/v1` of your Packboat, and it is being built: [the roadmap](product/roadmap.md) says which part comes when. Until then it can change.
+The API is under `/api/v1` of your Packboat. The portal uses it too, so a program can do [what somebody does there](product/decisions/0032-portal-uses-the-api.md). Until version 1.0 it can change.
 
 ## Get a key
 
@@ -38,9 +38,11 @@ curl https://packboat.example.com/api/v1/me --header "Authorization: Bearer pack
 | `/environments` | The environments in Azure | `infrastructure:read` |
 | `/registries` | The registries for images | `infrastructure:read` |
 | `/feeds` | The NuGet feeds that projects get packages from | `infrastructure:read` |
+| `/base-images` | The images that a project can start from | `infrastructure:read` |
 | `/infrastructure-changes` | The last 100 environments and registries that somebody asked for, and how far they are | `infrastructure:read` |
 | `/projects` | The projects, with the newest published image of each | `projects:read` |
 | `/projects/webshop-api/settings` | How it makes its images | `projects:read` |
+| `/projects/webshop-api/releases` | The images that it published, and which one is stable | `projects:read` |
 | `/projects/webshop-api/builds` | The last 100 builds that programs started | `projects:read` |
 | `/applications/webshop/environments/demo` | What runs in Demo, how it runs, and the last change | `applications:read` |
 | `/applications/webshop/environments/demo/changes` | The last 100 deployments, rollbacks and removals | `applications:read` |
@@ -92,8 +94,10 @@ A project turns packages into images. It needs a registry for them, and usually 
 | --- | --- | --- |
 | `POST /registries` | Adds a registry in Azure that already exists: `name`, `address`, `username`, `password` | `infrastructure:manage` |
 | `POST /feeds` | Adds a NuGet feed: `name`, `address`, and for a private one `username` and `password` | `infrastructure:manage` |
+| `POST /base-images` | Adds an image that projects can start from: `image`, `title` | `infrastructure:manage` |
 | `POST /projects` | Makes a project, or changes what you send | `projects:manage` |
 | `PUT /projects/webshop-api/automatic-builds` | Builds an image when the feed has a new version: `package`, `versions`, `prereleases`. `DELETE` stops that. | `projects:maintain` |
+| `PUT /projects/webshop-api/maintainers/{id}` | Lets a member maintain this project. `DELETE` takes that away, and `GET` without an ID shows who does. | `projects:manage` and `projects:maintain` |
 
 ```sh
 curl https://packboat.example.com/api/v1/projects --header "Authorization: Bearer $KEY" --json '{
@@ -102,13 +106,15 @@ curl https://packboat.example.com/api/v1/projects --header "Authorization: Beare
 ```
 
 - **Packboat tries a registry or feed before it saves it.** It encrypts the password, and the API never shows it. For a new password, send the same request again. Without a username and password, a feed keeps the ones that it has. The address can't change, because projects use it.
-- **What you leave out of a project stays as it is.** A new project gets the path `repository` from its name, after the prefix of this Packboat in a registry that Packboat created, and as `baseImage` the CShells host. An empty `feed` takes the feed away.
+- **What you leave out of a project stays as it is.** A new project gets the path `repository` from its name, after the prefix of this Packboat in a registry that Packboat created, and as `baseImage` the CShells host. An empty `feed` takes the feed away. A new project can leave `registry` and `baseImage` open with an empty text, and can't publish or build until it has them.
+- **Without a `name`, you make a new one**, and its short name comes from the `title`. A script should send the name, because then it can run again.
 - **Every project in your organization has a `repository` of its own**, so that no build replaces the image of another project.
 - **A `baseImage` that isn't in the list of the portal yet also takes `infrastructure:manage`**, because every project can choose from that list.
 - **`settings` is a JSON object with the settings of the CShells host.** Everybody who can see the project can read them, so keep secrets out. [Values for an environment](#save-an-application) are the place for those.
+- **Send `basedOn` with the `revision` that you looked at**, and Packboat refuses with `changed` when somebody else saved something in the meantime.
 - **When nothing changed, nothing happens.** A real change ends a build that is going on.
 - **Automatic builds start from the last image that you built with the current settings.** So build one yourself first, and again after you change the settings of the project.
-- **An automatic build doesn't publish its image.** Somebody does that in the portal, after a look at what changed.
+- **An automatic build doesn't publish its image.** Somebody does that in the portal, after a look at what changed. A program starts [a build](#build-an-image) itself, which does publish.
 
 ## Save an application
 
@@ -160,6 +166,8 @@ curl https://packboat.example.com/api/v1/projects/webshop-api/builds \
 - **It goes on when Packboat restarts.** Only a step that the build program was working on at that moment fails, and then you start again. After two hours, a build that is still not done ends.
 - **The image is published only after the test start** that every build gets.
 
+**One image of a project can have the tag `stable`.** Give it to another one with `POST /stable` and its `digest`, which takes `projects:maintain`. The answer is `202`, and `Location` shows when the registry has it. With `basedOn`, the digest that was stable when you looked, Packboat refuses when somebody else moved the tag in the meantime. With `repository`, it refuses when the project publishes to another place by now. Going back is the same request with an older image.
+
 ## Deploy an application
 
 These four are under `/applications/webshop/environments/demo` and take `applications:deploy`. To follow what you started, a key also needs `applications:read`. Send them with `POST`. Every field is optional.
@@ -167,9 +175,9 @@ These four are under `/applications/webshop/environments/demo` and take `applica
 | Address | What it does | Fields |
 | --- | --- | --- |
 | `/check` | Shows what a deployment would do, and changes nothing | The same as `/deploy` |
-| `/deploy` | Brings a version to the environment | `version`, `publicService`, `private`, `secrets`, `replace` |
+| `/deploy` | Brings a version to the environment | `version`, `publicService`, `private`, `secrets`, `replace`, `basedOn` |
 | `/rollback` | Goes back to the deployment before, with the version, values and secrets that it had | `from`, `replace` |
-| `/remove` | Takes the application away. Its versions, secrets and files stay. The e-mail for when it is down is off after that, and somebody turns it on again in the portal. | `replace` |
+| `/remove` | Takes the application away. Its versions, secrets and files stay. The e-mail for when it is down is off after that, and somebody turns it on again in the portal. | `from`, `replace` |
 
 ```sh
 curl https://packboat.example.com/api/v1/applications/webshop/environments/demo/deploy \
@@ -180,8 +188,10 @@ curl https://packboat.example.com/api/v1/applications/webshop/environments/demo/
 
 - **Without `version`, you deploy the newest.**
 - **A secret goes to the Key Vault of the environment and never comes out.** Send it the first time, or when it changes. `/check` shows which ones still need a value.
+- **`/check` names every setting.** It shows the value to a key with `applications:edit`, or with `settings:edit` when the environment fills it in.
+- **To deploy exactly what a check showed, send its `plan` as `basedOn`**, with the same fields. Packboat refuses with `changed` when anything is different by now.
 - **The public address stays where it is.** The first time, Packboat gives it to the only HTTP service that no other service calls. If there are more, the application gets none until you send `publicService`.
-- **Send `from` with a rollback, and sending it twice is safe.** It is the `id` of the change that you want to undo, such as the deployment that your pipeline just did. Without it, a second rollback goes forward again.
+- **Send `from` with a rollback, and sending it twice is safe.** It is the `id` of the change that you want to undo, such as the deployment that your pipeline just did. Without it, a second rollback goes forward again. A removal takes `from` too, with the change that brought what runs now.
 - **Every deployment counts for a rollback, also one of the same version.** Deploying version 2 twice and then rolling back leaves you on version 2.
 - **One change at a time.** Until it is done, others are refused with `busy`.
 - **Packboat doesn't overwrite what somebody changed in Azure.** The change then fails, and `changedOutside` names the services. Send `replace` to overwrite them.
@@ -195,7 +205,7 @@ dotnet add package ValenceWorks.Packboat.Client
 
 It works with .NET 10 and later, also in a trimmed app and in a [C# file without a project](../samples/github-pipeline/deploy.cs). [What it looks like](../src/Client/README.md).
 
-- **Every call gives a result**, with either the value or an `Error` with a `code` as below. The client has a few of its own: `build-failed`, `deployment-failed`, `rollback-failed`, `removal-failed`, `creation-failed`, `discarded`, `changed-outside` and, for a package that isn't on your disk, `no-file`. `Then` goes on after a success, `Match` handles both, and `OrThrow` is for a script that has to stop. In an app on .NET 11, a `switch` over `Success` and `Failure` works too, and the compiler warns when you forget one.
+- **Every call gives a result**, with either the value or an `Error` with a `code` as below. The client has a few of its own: `build-failed`, `deployment-failed`, `rollback-failed`, `removal-failed`, `creation-failed`, `change-failed`, `discarded`, `changed-outside` and, for a package that isn't on your disk, `no-file`. `Then` goes on after a success, `Match` handles both, and `OrThrow` is for a script that has to stop. In an app on .NET 11, a `switch` over `Success` and `Failure` works too, and the compiler warns when you forget one.
 - **An exception means that something is broken:** Packboat can't be reached, it doesn't accept the key, or it has an error inside.
 - **`BuildAsync`, `DeployAsync`, `RollBackAsync` and `RemoveAsync` wait until the work is done.** So do `CreateAsync` for an environment and `CreateInAzureAsync` for a registry, or until their plan waits for a yes. They wait up to five minutes for a Packboat that restarts in between. The ones that begin with `Start` don't wait.
 - **It has the version number of Packboat.** Until 1.0, a new one can change what you call, so use the version that you installed. From 1.0, [nothing disappears](product/decisions/0031-stable-api.md) from the client or from `/api/v1`, so an older client works with a newer Packboat.
@@ -236,7 +246,7 @@ A program can do everything that an administrator does: invite people, give role
 The answer has the form of [problem details](https://www.rfc-editor.org/rfc/rfc9457). Let your program look at `code`, which stays the same. The text in `detail` is for people.
 
 ```json
-{ "title": "Forbidden", "status": 403, "detail": "The key doesn't have access:manage.", "code": "missing-permission" }
+{ "title": "Forbidden", "status": 403, "detail": "You don't have access:manage.", "code": "missing-permission" }
 ```
 
-**Try again later** after `429` and `503`, and after `409` with `busy`. Those say that a registry, Azure or another change is in the way, not that your request is wrong. Packboat refuses a field that it doesn't know, so a typing mistake never deploys something else.
+**After `409` with `changed` or `newer-version`**, look again before you send it once more. **Try again later** after `429` and `503`, and after `409` with `busy`. Those say that a registry, Azure or another change is in the way, not that your request is wrong. Packboat refuses a field that it doesn't know, so a typing mistake never deploys something else.

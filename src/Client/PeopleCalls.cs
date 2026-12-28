@@ -10,11 +10,19 @@ public sealed class MemberCalls
     public Task<Result<Member[]>> ListAsync(CancellationToken ct = default) => connection.GetAsync<Member[]>("members", ct);
 
     /// <summary>Gives a member these roles instead of the ones they have. That counts at once.</summary>
-    public Task<Result<Member>> SetRolesAsync(Guid member, string[] roles, CancellationToken ct = default) =>
-        connection.SendAsync<Member>(HttpMethod.Put, $"members/{member}", new SaveMember(roles), ct);
+    /// <param name="member">Their ID, from the list.</param>
+    /// <param name="roles">All their roles.</param>
+    /// <param name="basedOn">The revision that you looked at. Packboat then refuses when somebody else changed this member in the meantime.</param>
+    /// <param name="ct">Stops waiting.</param>
+    public Task<Result<Member>> SetRolesAsync(Guid member, string[] roles, int? basedOn = null, CancellationToken ct = default) =>
+        connection.SendAsync<Member>(HttpMethod.Put, $"members/{member}", new SaveMember(roles, basedOn), ct);
 
     /// <summary>Takes away all access of a member at once, and the invitations for their address.</summary>
-    public Task<Result<Nothing>> RemoveAsync(Guid member, CancellationToken ct = default) => connection.SendAsync<Nothing>(HttpMethod.Delete, $"members/{member}", null, ct);
+    /// <param name="member">Their ID, from the list.</param>
+    /// <param name="basedOn">The revision that you looked at. Packboat then refuses when somebody else changed this member in the meantime.</param>
+    /// <param name="ct">Stops waiting.</param>
+    public Task<Result<Nothing>> RemoveAsync(Guid member, int? basedOn = null, CancellationToken ct = default) =>
+        connection.SendAsync<Nothing>(HttpMethod.Delete, $"members/{member}{(basedOn is null ? "" : $"?basedOn={basedOn}")}", null, ct);
 }
 
 /// <summary>Links with which people become members.</summary>

@@ -62,7 +62,7 @@ public sealed class WithoutWebsiteTests
 
         // The first key owns the new organization, and can't touch the installation or another organization.
         using var http = portal.CreateClient();
-        http.DefaultRequestHeaders.Authorization = new("Bearer", contoso.Key.Secret);
+        http.DefaultRequestHeaders.Authorization = new("Bearer", contoso.Key!.Secret);
         var owner = new PackboatClient(http);
         var me = (await owner.MeAsync(Stop)).OrThrow();
         Assert.Equal(("contoso", "first-key"), (me.Organization.Name, me.Key.Name));
@@ -121,14 +121,13 @@ public sealed class WithoutWebsiteTests
         Guid organization;
         await using (var scope = portal.Services.CreateAsyncScope()) organization = await InstallationData.OrganizationAsync(scope.ServiceProvider.GetRequiredService<PortalDb>(), Stop);
         await portal.SaveAsync(new Membership { OrganizationId = organization, Issuer = PortalHost.Issuer, Subject = "ann" }.Give([BuiltInRole.Owner]));
-        var invited = await bo.PostAsJsonAsync($"/api/orgs/{organization}/invitations", new { Email = "bo@example.com", Role = "Owner" }, Stop);
-        var ordinary = (await invited.Content.ReadFromJsonAsync<JsonElement>(Stop)).GetProperty("token").GetString()!;
+        // Nobody can invite a member any more, but an ordinary link can be older than the membership.
+        var (invitation, ordinary) = OnboardingEndpoints.Issue(organization, "bo@example.com", [BuiltInRole.Owner], (PortalHost.Issuer, "ann"), DateTime.UtcNow);
+        await portal.SaveAsync(invitation);
         Assert.Equal(HttpStatusCode.Conflict, await RedeemAsync(ordinary));
-        var access = $"/api/orgs/{organization}/access";
-        var self = (await bo.GetFromJsonAsync<JsonElement>(access, Stop)).GetProperty("members").EnumerateArray().Single(row => row.GetProperty("role").GetString() == "Owner" && row.GetProperty("email").GetString() == "bo@example.com");
-        var demoted = await bo.PutAsJsonAsync($"{access}/members/{self.GetProperty("id").GetGuid()}",
-            new { Role = "Developer", CanBuild = true, CanPublish = false, Revision = self.GetProperty("revision").GetInt32() }, Stop);
-        Assert.Equal(HttpStatusCode.OK, demoted.StatusCode);
+        bo.DefaultRequestHeaders.Add("X-Organization", "acme");
+        var self = (await bo.GetFromJsonAsync<JsonElement>("/api/organizations", Stop)).EnumerateArray().Single().GetProperty("memberId").GetGuid();
+        Assert.Equal(HttpStatusCode.OK, (await bo.PutAsJsonAsync($"/api/v1/members/{self}", new { Roles = new[] { BuiltInRole.Builder } }, Stop)).StatusCode);
 
         Assert.Equal(HttpStatusCode.Gone, await RedeemAsync(ordinary));
         Assert.NotEqual(HttpStatusCode.OK, await RedeemAsync(spare));
@@ -150,7 +149,9 @@ public sealed class WithoutWebsiteTests
         var browser = await provider.SignInAsync(portal);
         browser.DefaultRequestHeaders.Add("X-CSRF", (await browser.GetFromJsonAsync<JsonElement>("/api/session", Stop)).GetProperty("csrfToken").GetString());
 
-        Assert.Equal(HttpStatusCode.OK, (await browser.DeleteAsync($"/api/orgs/{organization}/access/members/{bo.Id}?revision={bo.Revision}", Stop)).StatusCode);
+        browser.DefaultRequestHeaders.Add("X-Organization", "acme");
+
+        Assert.Equal(HttpStatusCode.NoContent, (await browser.DeleteAsync($"/api/v1/members/{bo.Id}?basedOn={bo.Revision}", Stop)).StatusCode);
         Assert.Equal(HttpStatusCode.Gone, (await browser.PostAsJsonAsync("/api/invitations/redeem", new { Token = link }, Stop)).StatusCode);
     }
 

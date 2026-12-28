@@ -269,7 +269,7 @@ export default function Applications({ organization, route, token, navigate, web
             if (phase === 'Removed') select()
             else { if (phase === 'Removing') setRemoving(selected.receipt.application.id); setRefresh(x => x+1) }
           }}/>
-          : operated ? <AzureOperate key={operated.environmentId + operated.definitionId} row={operated} root={root} token={token} canManage={sources.canManage} history={history}
+          : operated ? <AzureOperate key={operated.environmentId + operated.definitionId} row={operated} root={root} organization={organization.slug} token={token} canManage={sources.canManage} history={history}
               location={location} navigate={navigate} refresh={() => setRefresh(x => x+1)}/>
           : place ? <EmptyState title="Not running in this environment" icon="target" action={history[0] && <WorkspaceLink className="primary" route={location(deployRoute(history[0]))} navigate={navigate}>Deploy</WorkspaceLink>}>
             See the other places above.</EmptyState>

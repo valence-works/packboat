@@ -1,6 +1,7 @@
 using Microsoft.Data.SqlClient;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Nuplane.Portal.Api;
 using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal;
@@ -9,11 +10,7 @@ internal static partial class CloudEndpoints
 {
     public static void MapCloudRegistries(this RouteGroupBuilder workspace)
     {
-        var cloud = workspace.MapGroup("/registry-provisioning");
-        cloud.MapGet("", ReadRegistriesAsync);
-        cloud.MapPost("", RequestRegistryAsync);
-        cloud.MapPost("/{id:guid}/apply", (Guid org, Guid id, CloudRequests requests, CancellationToken ct) => ReviewAsync(org, id, CloudOperationKind.Registry, true, requests, ct));
-        cloud.MapPost("/{id:guid}/discard", (Guid org, Guid id, CloudRequests requests, CancellationToken ct) => ReviewAsync(org, id, CloudOperationKind.Registry, false, requests, ct));
+        workspace.MapGet("/registry-provisioning", ReadRegistriesAsync);
     }
 
     public static void MapDeployments(this RouteGroupBuilder project)
@@ -35,11 +32,13 @@ internal static partial class CloudEndpoints
         var readyIds = operations.Where(job => job.Status == CloudOperationStatus.Succeeded).Select(job => job.Id).ToArray();
         var resources = await db.Resources.AsNoTracking().Where(row => row.OrganizationId == org && readyIds.Contains(row.Id))
             .ToListAsync(ct);
+        var names = await Names.ReadPlannedAsync(db, org, NamedKind.Registry, ct);
+        var places = (await Names.ReadConnectionsAsync(db, org, allowed.Values, ct)).ToDictionary(row => row.Id, row => row.Name);
         return Results.Ok(new
         {
             Connections = allowed.Values.Select(connection => new
             {
-                connection.Id, connection.Name, connection.Provider, connection.Scope.Account, connection.Scope.Group,
+                connection.Id, ShortName = places[connection.Id], connection.Name, connection.Provider, connection.Scope.Account, connection.Scope.Group,
                 connection.Scope.Region, App = connection.Scope.DeploymentTarget?.Name
             }),
             Operations = operations.Select(job =>
@@ -49,7 +48,7 @@ internal static partial class CloudEndpoints
                 var changed = allowed.GetValueOrDefault(job.ConnectionId)?.ScopeHash != job.ScopeHash;
                 return new
                 {
-                    job.Id, job.ConnectionId, job.Target, Status = job.Status.ToString(), job.Error, job.Actor,
+                    job.Id, ShortName = names.GetValueOrDefault(job.Id), job.ConnectionId, job.Target, Status = job.Status.ToString(), job.Error, job.Actor,
                     Input = input, ScopeChanged = changed, Description = changed ? null : target?.Description, Host = changed ? null : target?.Host,
                     Preview = job.Status == CloudOperationStatus.ReadyToApply && job.Result is not null ? PortalJson.Decode<CloudPreview>(job.Result) : null,
                     Resource = resources.Find(row => row.Id == job.Id) is { } resource ? WorkspaceEndpoints.PublicResource(resource) : null
@@ -57,12 +56,6 @@ internal static partial class CloudEndpoints
             })
         });
     }
-
-    private static async Task<IResult> RequestRegistryAsync(Guid org, RegistryRequest request, HttpContext http, CloudRequests requests, CancellationToken ct) =>
-        Queued(await requests.CreateRegistryAsync(org, request.ConnectionId, request.Name, request.RegistryName, new(Actor(http)), ct));
-
-    private static async Task<IResult> ReviewAsync(Guid org, Guid id, CloudOperationKind kind, bool apply, CloudRequests requests, CancellationToken ct) =>
-        await requests.ReviewAsync(org, id, kind, apply, ct) is { } refusal ? refusal.AsError() : Results.Accepted(value: new { Id = id });
 
     private static async Task<CloudConnection?> DeploymentConnectionAsync(ImageProject project, CloudConnections connections, PortalDb db, CancellationToken ct)
     {
@@ -105,6 +98,5 @@ internal static partial class CloudEndpoints
         db.CloudOperations.AsNoTracking().Where(row => row.OrganizationId == org && row.Kind == kind).OrderByDescending(row => row.RequestedUtc);
 
     private static IResult Conflict(string message) => Results.Conflict(new { error = message });
-    private sealed record RegistryRequest(Guid ConnectionId, string? Name, string? RegistryName);
     private sealed record DeployRequest(Guid ConnectionId, Guid PublicationId, string? Image);
 }

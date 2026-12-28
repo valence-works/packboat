@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { request, type Organization } from '../api'
+import { callApi, request, type Organization } from '../api'
 import { StatusBadge } from '../design/Primitives'
 
-type Connection = { id: string; name: string; account: string; group: string; region: string }
+type Connection = { id: string; shortName: string; name: string; account: string; group: string; region: string }
 type Setup = {
-  id: string; environmentId: string; name: string; status: 'PreviewQueued' | 'ReadyToApply' | 'ApplyQueued' | 'Succeeded' | 'Failed'
+  id: string; environmentId: string; shortName?: string; name: string; status: 'PreviewQueued' | 'ReadyToApply' | 'ApplyQueued' | 'Succeeded' | 'Failed'
   connectionId: string; scopeChanged: boolean; description?: string; error?: string; domain?: string
   postgres: boolean; files: boolean; canAddPostgres: boolean; adds: boolean
   resources?: { kind: string; name: string }[]
@@ -60,12 +60,12 @@ export function useAzureSetups(organization: Organization, token: string, active
     return () => { abort.abort(); clearTimeout(timer) }
   }, [url, active, refresh])
 
-  async function send(path: string, body: object = {}, environment?: string) {
+  async function send(path: string, body?: object, environment?: string) {
     setPending(true)
     setError(undefined)
     setNews('')
     try {
-      await request(url + path, { method: 'POST', headers: { 'X-CSRF': token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      await callApi(path, { token, organization: organization.slug, method: 'POST', body })
       setOpen(false)
       // The button that was used disappears, so the page decides where the keyboard continues.
       onSent()
@@ -73,6 +73,10 @@ export function useAzureSetups(organization: Organization, token: string, active
     } catch (reason) { setError({ message: reason instanceof Error ? reason.message : 'The request failed.', environment }) }
     finally { setPending(false) }
   }
+
+  const create = (body: { name?: string; title?: string; connection: string; postgres: boolean }, environment?: string) =>
+    send('/environments', { ...body, name: body.name ?? null }, environment)
+  const review = (setup: Setup, answer: 'approve' | 'discard') => send(`/infrastructure-changes/${setup.id}/${answer}`)
 
   // The newest request of an environment tells its status. What the last finished one created stays true.
   const known = active ? state : undefined
@@ -82,14 +86,14 @@ export function useAzureSetups(organization: Organization, token: string, active
     connections: known?.connections ?? [], missing: !!known?.oneServer && !known.connections.length, unassigned: known?.unassigned ?? [], setups, created,
     news: active ? news : '', errors: active ? [!error?.environment && error?.message, readError].filter((message): message is string => Boolean(message)) : [],
     errorAt: (environment: string) => error?.environment === environment ? error.message : undefined,
-    open: open && !!known?.connections.length, pending, send, reload: () => { setError(undefined); setNews(''); setRefresh(count => count + 1) },
+    open: open && !!known?.connections.length, pending, create, review, reload: () => { setError(undefined); setNews(''); setRefresh(count => count + 1) },
     setOpen: (value: boolean) => { setOpen(value); setError(undefined) },
   }
 }
 type AzureSetups = ReturnType<typeof useAzureSetups>
 
 export function AzureEnvironmentForm({ azure }: { azure: AzureSetups }) {
-  const { connections, unassigned, pending, send } = azure
+  const { connections, unassigned, pending, create } = azure
   const [connectionId, setConnectionId] = useState('')
   const connection = connections.find(row => row.id === connectionId) ?? connections[0]
   if (!connection) return null
@@ -97,7 +101,7 @@ export function AzureEnvironmentForm({ azure }: { azure: AzureSetups }) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const values = new FormData(event.currentTarget)
-    void send('', { connectionId: connection!.id, name: values.get('name'), postgres: values.has('postgres') })
+    void create({ title: String(values.get('name')), connection: connection!.shortName, postgres: values.has('postgres') })
   }
 
   return <form className="panel grid min-w-0 gap-3" aria-label="Create an environment in Azure" onSubmit={submit}>
@@ -117,7 +121,7 @@ export function AzureEnvironmentForm({ azure }: { azure: AzureSetups }) {
 
 /** Plans to approve, work in progress and failures. An environment that is ready only shows on its card. */
 export function AzureAttention({ azure }: { azure: AzureSetups }) {
-  const { connections, pending, send } = azure
+  const { connections, pending, create, review } = azure
   const setups = azure.setups.filter(row => row.status !== 'Succeeded')
   if (!setups.length) return null
 
@@ -141,16 +145,17 @@ export function AzureAttention({ azure }: { azure: AzureSetups }) {
             {!row.adds && <p className="text-sm">Azure charges for a load balancer and at least one public IP address for as long as this environment exists, even when no app runs. Apps, files, stored logs and secrets are charged by use.</p>}
           </>}
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="primary" disabled={pending || row.scopeChanged} onClick={() => void send(`/${row.id}/apply`)}>Approve and create</button>
-            <button type="button" className="secondary" disabled={pending} onClick={() => void send(`/${row.id}/discard`)}>Discard</button>
+            <button type="button" className="primary" disabled={pending || row.scopeChanged} onClick={() => void review(row, 'approve')}>Approve and create</button>
+            <button type="button" className="secondary" disabled={pending} onClick={() => void review(row, 'discard')}>Discard</button>
           </div>
         </>}
         {row.status === 'Failed' && <>
           <p className="notice">{row.error}</p>
           <p className="text-sm text-muted">Trying again continues with what Azure already created. If you stop, those resources stay in your resource group{row.adds && ' and the environment works as before'}. Request ID <code>{row.id}</code></p>
           <div className="flex flex-wrap gap-2">
-            {place && <button type="button" className="secondary" disabled={pending} onClick={() => void send(`/${row.id}/retry`)}>Try again</button>}
-            <button type="button" className="secondary" disabled={pending} onClick={() => void send(`/${row.id}/abandon`)}>Stop trying</button>
+            {place && <button type="button" className="secondary" disabled={pending} onClick={() =>
+              void create({ name: row.shortName, title: row.name, connection: place.shortName, postgres: row.postgres })}>Try again</button>}
+            <button type="button" className="secondary" disabled={pending} onClick={() => void review(row, 'discard')}>Stop trying</button>
           </div>
         </>}
       </li>
@@ -167,13 +172,15 @@ export function AzureEnvironmentDetails({ azure, environment }: { azure: AzureSe
   const created = azure.created(environment)
   const status = created?.status ?? setup.status
   const offers = [created?.postgres && 'a PostgreSQL server', created?.files && 'file storage'].filter(Boolean).join(' and ')
-  const canAdd = setup.status === 'Succeeded' && setup.canAddPostgres && !setup.scopeChanged && azure.connections.some(row => row.id === setup.connectionId)
+  const connection = azure.connections.find(row => row.id === setup.connectionId)
+  const canAdd = setup.status === 'Succeeded' && setup.canAddPostgres && !setup.scopeChanged
   const error = azure.errorAt(environment)
   return <>
     <StatusBadge tone={badges[status][0]}>{badges[status][1]}</StatusBadge>
     {created?.domain && <p className="env-domain">Apps get an address under <code>{created.domain}</code>.{offers && ` It has ${offers}.`}</p>}
     {error && <p className="notice" role="alert">{error}</p>}
-    {canAdd && <button type="button" className="secondary" disabled={azure.pending} onClick={() => void azure.send(`/${setup.id}/postgres`, {}, environment)}>
+    {canAdd && connection && <button type="button" className="secondary" disabled={azure.pending} onClick={() =>
+      void azure.create({ name: setup.shortName, connection: connection.shortName, postgres: true }, environment)}>
       Add PostgreSQL<span className="sr-only"> to {setup.name}</span></button>}
   </>
 }

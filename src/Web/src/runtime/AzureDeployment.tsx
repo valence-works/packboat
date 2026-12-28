@@ -3,18 +3,21 @@ import { request, type Organization } from '../api'
 import { EmptyState, Panel, StatusBadge } from '../design/Primitives'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
-import { postAzure, text } from './AzureChange'
-import { useAzure } from './azurePlaces'
+import { changeAzure, text } from './AzureChange'
+import { useAzure, type Directory } from './azurePlaces'
 import { azureTarget, copiesText, operateRoute, sizeText, type VersionRef } from './definitions'
 import './applications.css'
 import './webServer.css'
 
-type Version = VersionRef & { name: string }
+type Version = VersionRef & { name: string; shortName: string }
+// What a check through the public API says, for what somebody chose.
 type Review = {
-  ticket: string; environment: string; name: string; version: number; from?: number; site?: string; sites: string[]; address?: string
-  secrets: { service: string; name: string; saved: boolean }[]; values: { service: string; name: string; value: string; fromEnvironment: boolean }[]
-  services: { name: string; image: string; public: boolean; copies: number; cpu: number; memory: number; folder?: string; database?: string; changes?: string[] }[]; stops: string[]; changed?: string[]
+  plan: string; version: number; currentVersion?: number; publicService?: string; publicServices: string[]; address?: string
+  secrets: { service: string; name: string; saved: boolean }[]; settings: { service: string; name: string; value: string | null; fromEnvironment: boolean }[]
+  services: { name: string; image: string; new: boolean; changes: string[]; copies: number; cpu: number; memory: number; folder?: string; database?: string }[]
+  stops: string[]; changedOutside: string[]; place: AzurePlace; asked: { version: number; publicService?: string; private: boolean; replace: boolean }
 }
+type AzurePlace = Directory['environments'][number]
 type Choice = { version: string; environment: string; site?: string; replace?: boolean }
 
 const versionKey = (version: VersionRef) => version.id + '-' + version.version
@@ -50,19 +53,23 @@ export default function AzureDeployment({ organization, token, route, navigate }
     shown.current = !!review
   }, [review])
 
-  async function send<T>(path: string, body: object, done: (result: T) => void) {
+  const chosen = (from: Choice) => ({ version: versions?.find(row => versionKey(row) === from.version), place: environments.find(row => row.id === from.environment) ?? environments[0] })
+  const { version } = chosen(choice)
+  async function send<T>(version: Version, place: AzurePlace, what: 'check' | 'deploy', body: object, done: (result: T) => void) {
     setPending(true)
     setError('')
-    try { done(await postAzure<T>(root, token, path, body)) }
+    try { done(await changeAzure<T>({ token, organization: organization.slug }, version.shortName, place.shortName, what, body)) }
     catch (reason) { setError(text(reason)) }
     finally { setPending(false) }
   }
   function check(next: Choice) {
-    const version = versions?.find(row => versionKey(row) === next.version)
+    const { version, place } = chosen(next)
     if (!version) return
+    if (review && place.id !== review.place.id) { setReview(undefined); return setError('That environment is no longer available. Choose another one.') }
+    next = { ...next, environment: place.id }
     setChoice(next)
-    void send<Review>('/review', { version: { id: version.id, version: version.version }, environmentId: next.environment || environments[0].id,
-      site: next.site || undefined, private: next.site === '', replace: next.replace }, setReview)
+    const asked = { version: version.version, publicService: next.site || undefined, private: next.site === '', replace: !!next.replace }
+    void send<Review>(version, place, 'check', asked, answer => setReview({ ...answer, place, asked }))
   }
   // Somebody who already chose the place continues with the review.
   const started = useRef(false)
@@ -76,11 +83,14 @@ export default function AzureDeployment({ organization, token, route, navigate }
   function deploy(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
-    const secrets = review!.secrets.map(({ service, name }) => ({ service, name, value: String(form.get(service + '/' + name) ?? '') })).filter(secret => secret.value)
-    void send('', { ticket: review!.ticket, secrets }, () => {
-      const { id } = versions!.find(row => versionKey(row) === choice.version)!
-      navigate(location(operateRoute(id, choice.environment || environments[0].id)))
-    })
+    const secrets: Record<string, Record<string, string>> = {}
+    for (const secret of review!.secrets) {
+      const value = String(form.get(secretKey(secret)) ?? '')
+      if (value) (secrets[secret.service] ??= {})[secret.name] = value
+    }
+    // Only what somebody just saw, in the place where they saw it. The list of environments can change in the meantime.
+    const { place, asked, plan } = review!
+    void send(version!, place, 'deploy', { ...asked, secrets, basedOn: plan }, () => navigate(location(operateRoute(version!.id, place.id))))
   }
 
   return <section className="pb-applications ws-page">
@@ -94,12 +104,12 @@ export default function AzureDeployment({ organization, token, route, navigate }
         A workspace owner creates one first. Applications run inside an environment.</EmptyState>
       : review ? <form className="pa-form" onSubmit={deploy}>
         <Panel className="pa-detail">
-          <h2 tabIndex={-1} ref={focus}>{review.name} · v{review.version} in {review.environment}</h2>
-          <p>{review.from ? `This replaces v${review.from}. All services start next to the old ones, and visitors switch over only when every new one is healthy.`
+          <h2 tabIndex={-1} ref={focus}>{version!.name} · v{review.version} in {review.place.name}</h2>
+          <p>{review.currentVersion ? `This replaces v${review.currentVersion}. All services start next to the old ones, and visitors switch over only when every new one is healthy.`
             : 'All services must be healthy before the address opens.'} Azure charges for {sum(review, 'cpu')} {sum(review, 'cpu') === 1 ? 'core' : 'cores'} and {sum(review, 'memory')} GB of memory, all the time.</p>
-          {!!review.sites.length && <label>Public address<select className="field" value={review.site ?? ''} disabled={pending}
+          {!!review.publicServices.length && <label>Public address<select className="field" value={review.publicService ?? ''} disabled={pending}
             onChange={event => check({ ...choice, site: event.target.value })}>
-            {review.sites.map(name => <option key={name} value={name}>{name}</option>)}
+            {review.publicServices.map(name => <option key={name} value={name}>{name}</option>)}
             <option value="">None, only reachable inside this environment</option>
           </select></label>}
           {review.address && <p>{review.address}</p>}
@@ -108,27 +118,27 @@ export default function AzureDeployment({ organization, token, route, navigate }
               <p>{copiesText(service.copies)} · {sizeText(service)}{service.copies > 1 && ' each'}</p>
               {service.folder && <p>Keeps the files in <code>{service.folder}</code> in Azure</p>}
               {service.database && <p>Uses its own PostgreSQL database <code>{service.database}</code></p>}</div>
-            <StatusBadge tone={service.changes?.length ? 'warning' : 'neutral'}>{!service.changes ? 'New' : service.changes.length ? 'Changes: ' + service.changes.join(', ') : 'No change'}</StatusBadge>
+            <StatusBadge tone={service.changes.length ? 'warning' : 'neutral'}>{service.new ? 'New' : service.changes.length ? 'Changes: ' + service.changes.join(', ') : 'No change'}</StatusBadge>
           </li>)}
           {review.stops.map(name => <li key={name} className="pa-row"><strong>{name}</strong><StatusBadge tone="warning">Stops</StatusBadge></li>)}</ul>
-          {review.from && review.services.some(service => service.folder) && <p>Packboat makes a snapshot of the files first. A rollback doesn’t bring old files back. You can restore a snapshot in Azure.</p>}
-          {review.from && review.services.some(service => service.database) && <p>A new version may change the tables of its database. A rollback doesn’t undo that. Azure keeps backups of the PostgreSQL server for 7 days.</p>}
-          {review.values.some(value => value.fromEnvironment) && <details><summary>Values for {review.environment}</summary>
-            {review.values.filter(value => value.fromEnvironment).map(value => <p key={secretKey(value)}>{value.service} · <code>{value.name}={value.value}</code></p>)}</details>}
+          {review.currentVersion && review.services.some(service => service.folder) && <p>Packboat makes a snapshot of the files first. A rollback doesn’t bring old files back. You can restore a snapshot in Azure.</p>}
+          {review.currentVersion && review.services.some(service => service.database) && <p>A new version may change the tables of its database. A rollback doesn’t undo that. Azure keeps backups of the PostgreSQL server for 7 days.</p>}
+          {review.settings.some(value => value.fromEnvironment) && <details><summary>Values for {review.place.name}</summary>
+            {review.settings.filter(value => value.fromEnvironment).map(value => <p key={secretKey(value)}>{value.service} · <code>{value.name}{value.value === null ? '' : '=' + value.value}</code></p>)}</details>}
         </Panel>
         {!!review.secrets.length && <Panel className="pa-detail" title="Secrets">
-          <p>Packboat writes a value to the Key Vault of {review.environment} and doesn’t keep it.</p>
+          <p>Packboat writes a value to the Key Vault of {review.place.name} and doesn’t keep it.</p>
           <div className="ws-fields">{review.secrets.map(secret => <label key={secretKey(secret)}>{secret.service} · {secret.name}
             <input className="field" type="password" name={secretKey(secret)} required={!secret.saved} maxLength={8192} autoComplete="new-password"
               placeholder={secret.saved ? 'Keep the saved value' : ''}/></label>)}</div>
         </Panel>}
-        {!!review.changed?.length && <div className="notice">
-          <p>Somebody changed {review.changed.join(', ')} in Azure outside Packboat. Check what they changed before you replace it.</p>
+        {!!review.changedOutside.length && <div className="notice">
+          <p>Somebody changed {review.changedOutside.join(', ')} in Azure outside Packboat. Check what they changed before you replace it.</p>
           <label className="pa-check"><input type="checkbox" checked={!!choice.replace} disabled={pending}
             onChange={event => check({ ...choice, replace: event.target.checked })}/>Replace those changes</label>
         </div>}
         <div className="pa-actions">
-          <button className="primary" disabled={pending || !!review.changed?.length && !choice.replace}>Deploy</button>
+          <button className="primary" disabled={pending || !!review.changedOutside.length && !choice.replace}>Deploy</button>
           <button type="button" className="secondary" disabled={pending} onClick={() => { setReview(undefined); setError('') }}>Back</button>
         </div>
       </form>

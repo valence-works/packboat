@@ -4,7 +4,9 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Nuplane.Portal;
 using Nuplane.Portal.Api;
+using Nuplane.Portal.Identity;
 using Nuplane.Portal.Persistence;
 using Packboat.Client;
 using Packboat.Tests.Support;
@@ -21,28 +23,31 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
         var (ann, bo) = (await MemberAsync("ann", BuiltInRole.Owner), await MemberAsync("bo", BuiltInRole.Reader));
         using var http = await KeyAsync("admin", Owner);
         var client = new PackboatClient(http);
-        using var browser = await Portal.SignInAsync(bo.Subject);
-        async Task<HttpStatusCode> MembersAsync() => (await browser.GetAsync($"/api/orgs/{Acme.Id}/access", Stop)).StatusCode;
+        using var browser = await PersonAsync(bo.Subject);
+        var person = new PackboatClient(browser);
+        async Task<HttpStatusCode> MembersAsync() => (await browser.GetAsync("/api/v1/members", Stop)).StatusCode;
 
         var hr = (await client.Roles.SaveAsync(new("hr", [Permission.AccessManage]), Stop)).OrThrow();
         Assert.Equal((false, null, null), (hr.BuiltIn, hr.Projects, hr.Environments));
         Assert.Equal(HttpStatusCode.Forbidden, await MembersAsync());
-        var member = (await client.Members.SetRolesAsync(bo.Id, ["reader", "hr"], Stop)).OrThrow();
+        var member = (await client.Members.SetRolesAsync(bo.Id, ["reader", "hr"], ct: Stop)).OrThrow();
         Assert.Equal(["hr", "reader"], member.Roles);
         Assert.Contains(Permission.AccessManage, member.Permissions);
         Assert.Equal(HttpStatusCode.OK, await MembersAsync());
 
         // Bo may let people in, but can't make anybody more than Bo is.
-        var refused = await browser.PutAsJsonAsync($"/api/orgs/{Acme.Id}/access/members/{bo.Id}", new { Role = "Owner", CanBuild = true, CanPublish = true, Revision = 1 }, Stop);
-        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await browser.PostAsJsonAsync($"/api/orgs/{Acme.Id}/invitations", new { Email = "eve@example.com", Role = "Owner" }, Stop)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await browser.DeleteAsync($"/api/orgs/{Acme.Id}/access/members/{ann.Id}?revision={ann.Revision}", Stop)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await browser.PostAsJsonAsync($"/api/orgs/{Acme.Id}/invitations", new { Email = "eve@example.com", Role = "Developer" }, Stop)).StatusCode);
+        const string missing = "missing-permission";
+        Assert.Equal(missing, Problem(await person.Members.SetRolesAsync(bo.Id, ["owner"], ct: Stop)));
+        Assert.Equal(missing, Problem(await person.Members.RemoveAsync(ann.Id, ct: Stop)));
+        Assert.Equal(missing, Problem(await person.Invitations.CreateAsync(new("eve@example.com", ["owner"]), Stop)));
+        Assert.Equal(missing, Problem(await person.Invitations.CreateAsync(new("eve@example.com", ["developer"]), Stop)));
+        (await person.Invitations.CreateAsync(new("eve@example.com", ["hr"]), Stop)).OrThrow();
+        (await person.Invitations.RevokeAsync((await person.Invitations.ListAsync(Stop)).OrThrow().Single().Id, Stop)).OrThrow();
 
         (await client.Roles.SaveAsync(new("hr", [Permission.ApplicationsRead]), Stop)).OrThrow();
         Assert.Equal(HttpStatusCode.Forbidden, await MembersAsync());
         Assert.Equal("in-use", Problem(await client.Roles.RemoveAsync("hr", Stop)));
-        (await client.Members.SetRolesAsync(bo.Id, ["reader"], Stop)).OrThrow();
+        (await client.Members.SetRolesAsync(bo.Id, ["reader"], ct: Stop)).OrThrow();
         (await client.Roles.RemoveAsync("hr", Stop)).OrThrow();
         Assert.Equal(BuiltInRole.All.Keys, (await client.Roles.ListAsync(Stop)).OrThrow().Select(role => role.Name));
     }
@@ -58,9 +63,9 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
         var client = new PackboatClient(http);
 
         const string missing = "missing-permission";
-        Assert.Equal(missing, Problem(await client.Members.SetRolesAsync(reader.Id, ["owner"], Stop)));
-        Assert.Equal(missing, Problem(await client.Members.SetRolesAsync(admin.Id, ["reader"], Stop)));
-        Assert.Equal(missing, Problem(await client.Members.RemoveAsync(admin.Id, Stop)));
+        Assert.Equal(missing, Problem(await client.Members.SetRolesAsync(reader.Id, ["owner"], ct: Stop)));
+        Assert.Equal(missing, Problem(await client.Members.SetRolesAsync(admin.Id, ["reader"], ct: Stop)));
+        Assert.Equal(missing, Problem(await client.Members.RemoveAsync(admin.Id, ct: Stop)));
         Assert.Equal(missing, Problem(await client.Invitations.CreateAsync(new("eve@example.com", ["developer"]), Stop)));
         Assert.Equal(missing, Problem(await client.Roles.SaveAsync(new("strong", [Permission.ImagesBuild]), Stop)));
         Assert.Equal(missing, Problem(await client.Roles.SaveAsync(new("deployer", [Permission.ApplicationsRead]), Stop)));
@@ -70,54 +75,53 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
         Assert.Equal(missing, Problem(await client.Invitations.RevokeAsync(invitation.Id, Stop)));
         // Removing somebody ends the links for their address too, so that takes the same.
         var ann = await MemberAsync("ann", BuiltInRole.Reader, "Ann@example.com");
-        Assert.Equal(missing, Problem(await client.Members.RemoveAsync(ann.Id, Stop)));
+        Assert.Equal(missing, Problem(await client.Members.RemoveAsync(ann.Id, ct: Stop)));
         Assert.Equal([invitation.Id], (await client.Invitations.ListAsync(Stop)).OrThrow().Select(row => row.Id));
-        (await new PackboatClient(all).Members.RemoveAsync(ann.Id, Stop)).OrThrow();
+        (await new PackboatClient(all).Members.RemoveAsync(ann.Id, ct: Stop)).OrThrow();
         Assert.Empty((await client.Invitations.ListAsync(Stop)).OrThrow());
-        (await client.Members.RemoveAsync(reader.Id, Stop)).OrThrow();
+        (await client.Members.RemoveAsync(reader.Id, ct: Stop)).OrThrow();
         Assert.Equal(2, (await client.Members.ListAsync(Stop)).OrThrow().Length);
     }
 
     [Fact]
-    public async Task Who_only_manages_projects_makes_nobody_a_maintainer()
+    public async Task A_link_from_the_server_stays_one_when_somebody_sends_it_again()
     {
-        var project = Seed.CreateSampleProject(Acme.Id);
-        await Portal.SaveAsync(project);
-        var (ann, bo) = (await MemberAsync("ann", BuiltInRole.Owner), await MemberAsync("bo", BuiltInRole.Reader));
-        using var http = await KeyAsync("admin", Permission.All);
-        var client = new PackboatClient(http);
-        (await client.Roles.SaveAsync(new("projects", [Permission.ProjectsRead, Permission.ProjectsManage]), Stop)).OrThrow();
-        (await client.Members.SetRolesAsync(bo.Id, ["projects"], Stop)).OrThrow();
-        async Task<HttpStatusCode> MaintainAsync(Membership sender)
-        {
-            using var browser = await Portal.SignInAsync(sender.Subject);
-            return (await browser.PutAsJsonAsync($"/api/orgs/{Acme.Id}/projects/{project.Id}/releases/maintainers/{bo.Id}", new { Enabled = true }, Stop)).StatusCode;
-        }
-        Assert.Equal(HttpStatusCode.Forbidden, await MaintainAsync(bo));
-        Assert.Equal(HttpStatusCode.OK, await MaintainAsync(ann));
+        var issued = OnboardingEndpoints.Issue(Acme.Id, "bo@example.com", [BuiltInRole.Owner], (InstallationData.ByServer, "the server"), DateTime.UtcNow);
+        await Portal.SaveAsync(issued.Invite);
+        var client = new PackboatClient(await KeyAsync("admin", Owner));
+        Task<string> SenderAsync() => InDatabaseAsync(db => db.Invitations.Where(row => row.OrganizationId == Acme.Id && row.RevokedUtc == null).Select(row => row.InvitedByIssuer).SingleAsync(Stop));
+        await client.Invitations.CreateAsync(new("bo@example.com", ["owner"]), Stop).OrThrow();
+        Assert.Equal(InstallationData.ByServer, await SenderAsync());
+        // With other roles it is another invitation.
+        await client.Invitations.CreateAsync(new("bo@example.com", ["reader"]), Stop).OrThrow();
+        Assert.Equal(InstallationData.ByKey, await SenderAsync());
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_key_that_is_revoked_while_it_waits_changes_nothing(bool newOrganization)
+    [Fact]
+    public async Task What_is_open_can_be_sent_again_to_a_member_and_stays_what_it_was()
     {
-        var bo = await MemberAsync("bo", BuiltInRole.Reader);
-        using var http = await KeyAsync("admin", Permission.All);
-        // Once, so that it doesn't have to write down when it was used.
-        (await new PackboatClient(http).MeAsync(Stop)).OrThrow();
-        await using var scope = Portal.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<PortalDb>();
-        await using var tx = await db.Database.BeginTransactionAsync(Stop);
-        await Rights.LockAsync(db, Acme.Id, Stop);
-        Task change = newOrganization ? new PackboatClient(http).Installation.CreateOrganizationAsync(new("fabrikam"), Stop) : new PackboatClient(http).Members.SetRolesAsync(bo.Id, ["owner"], Stop);
-        await Task.Delay(300, Stop);
-        Assert.False(change.IsCompleted);
-        await Keys.RevokeAsync(db, Acme.Id, "admin", DateTime.UtcNow, Stop);
-        await tx.CommitAsync(Stop);
-        Assert.Equal("key-revoked", (await Assert.ThrowsAsync<PackboatException>(() => change)).Error.Code);
-        Assert.Equal([BuiltInRole.Reader], await InDatabaseAsync(db => db.Memberships.Where(row => row.Id == bo.Id).Select(row => row.Roles).SingleAsync(Stop)));
-        Assert.False(await InDatabaseAsync(db => db.Organizations.AnyAsync(row => row.Slug == "fabrikam", Stop)));
+        var client = new PackboatClient(await KeyAsync("admin", Owner));
+        var registration = Portal.Services.GetRequiredService<IConfiguration>().Registration();
+        await MemberAsync("bo", BuiltInRole.Reader, "bo@example.com");
+        async Task<OrganizationInvitation> AgainAsync(string by, string? notFor, bool isFirstOwner = false, bool evenIfMember = false)
+        {
+            await Portal.SaveAsync(OnboardingEndpoints.Issue(Acme.Id, "bo@example.com", [BuiltInRole.Owner], (by, "ann"), DateTime.UtcNow, isFirstOwner, notFor).Invite);
+            var sent = (await client.Invitations.CreateAsync(new("bo@example.com", ["owner"], evenIfMember), Stop)).OrThrow();
+            Assert.Equal(evenIfMember, sent.Invitation.EvenIfMember);
+            var open = await InDatabaseAsync(db => db.Invitations.Where(row => row.OrganizationId == Acme.Id && row.RevokedUtc == null).SingleAsync(Stop));
+            Assert.Equal(sent.Invitation.Id, open.Id);
+            (await client.Invitations.RevokeAsync(open.Id, Stop)).OrThrow();
+            return open;
+        }
+
+        Assert.Equal(InstallationData.ByServer, (await AgainAsync(InstallationData.ByServer, null)).InvitedByIssuer);
+        Assert.True((await AgainAsync(PortalHost.Issuer, null, isFirstOwner: true)).IsFirstOwner);
+        // This one waited for another provider, and that is here now.
+        Assert.Null((await AgainAsync(PortalHost.Issuer, "the provider before")).NotForRegistration);
+        // This one still waits, so it only goes to a member as the same kind.
+        Assert.Equal(registration, (await AgainAsync(PortalHost.Issuer, registration, evenIfMember: true)).NotForRegistration);
+        await Portal.SaveAsync(OnboardingEndpoints.Issue(Acme.Id, "bo@example.com", [BuiltInRole.Owner], (PortalHost.Issuer, "ann"), DateTime.UtcNow, notFor: registration).Invite);
+        Assert.Equal("already-member", Problem(await client.Invitations.CreateAsync(new("bo@example.com", ["owner"]), Stop)));
     }
 
     [Fact]
@@ -150,14 +154,15 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
         // A link for a member is only for another provider. It ends when they may do less, and not when they may do more.
         Assert.Equal("already-member", Problem(await client.Invitations.CreateAsync(new("bo@example.com", ["owner"]), Stop)));
         var second = (await client.Invitations.CreateAsync(new("bo@example.com", ["owner"], EvenIfMember: true), Stop)).OrThrow();
+        Assert.True(second.Invitation.EvenIfMember);
         Assert.Equal(HttpStatusCode.Conflict, await AcceptAsync(second));
-        (await client.Members.SetRolesAsync(bo.Id, ["developer"], Stop)).OrThrow();
+        (await client.Members.SetRolesAsync(bo.Id, ["developer"], ct: Stop)).OrThrow();
         Assert.Equal(HttpStatusCode.Conflict, await AcceptAsync(second));
-        (await client.Members.SetRolesAsync(bo.Id, ["reader"], Stop)).OrThrow();
+        (await client.Members.SetRolesAsync(bo.Id, ["reader"], ct: Stop)).OrThrow();
         Assert.Equal(HttpStatusCode.Gone, await AcceptAsync(second));
 
         // Another provider, or another registration, calls the same person something else. Whoever is only in through a group keeps the link until then too.
-        (await client.Members.SetRolesAsync(bo.Id, [], Stop)).OrThrow();
+        (await client.Members.SetRolesAsync(bo.Id, [], ct: Stop)).OrThrow();
         var third = (await client.Invitations.CreateAsync(new("bo@example.com", ["reader"], EvenIfMember: true), Stop)).OrThrow();
         Assert.Equal(HttpStatusCode.Conflict, await AcceptAsync(third));
         (await client.Groups.SetRolesAsync("/dev", [], Stop)).OrThrow();
@@ -165,12 +170,13 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
         Assert.Equal(HttpStatusCode.Conflict, await AcceptAsync(third));
         portal.Services.GetRequiredService<IConfiguration>()["Identity:ClientId"] = "another-registration";
         says["sub"] = "bo elsewhere";
+        Assert.False(Assert.Single((await client.Invitations.ListAsync(Stop)).OrThrow()).EvenIfMember);
         Assert.Equal(HttpStatusCode.OK, await AcceptAsync(third));
         var stranger = Assert.Single((await client.Members.ListAsync(Stop)).OrThrow());
         Assert.Equal(["reader"], stranger.Roles);
 
         // Whoever missed that gets a normal link, once the membership of before is gone.
-        (await client.Members.RemoveAsync(stranger.Id, Stop)).OrThrow();
+        (await client.Members.RemoveAsync(stranger.Id, ct: Stop)).OrThrow();
         Assert.Equal(HttpStatusCode.OK, await AcceptAsync((await client.Invitations.CreateAsync(new("bo@example.com", ["reader"]), Stop)).OrThrow()));
     }
 
@@ -192,7 +198,7 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
         Assert.Contains(Permission.AccessManage, bo.Permissions);
 
         (says["email"], says["groups"]) = ("bo@example.com", new[] { "/none" });
-        if (removedHere) (await client.Members.RemoveAsync(bo.Id, Stop)).OrThrow();
+        if (removedHere) (await client.Members.RemoveAsync(bo.Id, ct: Stop)).OrThrow();
         var browser = await portal.Provider.SignInAsync(portal);
         Assert.Empty((await client.Members.ListAsync(Stop)).OrThrow());
         browser.DefaultRequestHeaders.Add("X-CSRF", (await browser.GetFromJsonAsync<JsonElement>("/api/session", Stop)).GetProperty("csrfToken").GetString());
@@ -205,10 +211,10 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
         var (ann, bo) = (await MemberAsync("ann", BuiltInRole.Owner), await MemberAsync("bo", BuiltInRole.Owner));
         using var http = await KeyAsync("admin", Permission.All);
         var client = new PackboatClient(http);
-        (await client.Members.SetRolesAsync(ann.Id, ["developer"], Stop)).OrThrow();
-        Assert.Equal("last-owner", Problem(await client.Members.SetRolesAsync(bo.Id, ["developer"], Stop)));
-        Assert.Equal("last-owner", Problem(await client.Members.RemoveAsync(bo.Id, Stop)));
-        (await client.Members.SetRolesAsync(bo.Id, ["administrator"], Stop)).OrThrow();
+        (await client.Members.SetRolesAsync(ann.Id, ["developer"], ct: Stop)).OrThrow();
+        Assert.Equal("last-owner", Problem(await client.Members.SetRolesAsync(bo.Id, ["developer"], ct: Stop)));
+        Assert.Equal("last-owner", Problem(await client.Members.RemoveAsync(bo.Id, ct: Stop)));
+        (await client.Members.SetRolesAsync(bo.Id, ["administrator"], ct: Stop)).OrThrow();
         // What Ann approved for the infrastructure doesn't count any more, also when Ann becomes an owner again.
         var generations = await InDatabaseAsync(db => db.Memberships.Where(row => row.OrganizationId == Acme.Id).OrderBy(row => row.DisplayName).Select(row => row.OwnerGeneration).ToArrayAsync(Stop));
         Assert.Equal([1, 0], generations);
@@ -279,7 +285,7 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
         // What a group gives counts at once for whoever is in already.
         (await client.Groups.SetRolesAsync("/dev", ["publisher"], Stop)).OrThrow();
         Assert.Contains(Permission.ImagesPublish, (await MemberAsync())!.Permissions);
-        (await client.Members.SetRolesAsync(bo.Id, ["builder"], Stop)).OrThrow();
+        (await client.Members.SetRolesAsync(bo.Id, ["builder"], ct: Stop)).OrThrow();
         Assert.Contains(Permission.ImagesPublish, (await MemberAsync())!.Permissions);
 
         InGroups();
@@ -287,11 +293,11 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
         bo = (await MemberAsync())!;
         Assert.Empty(bo.Groups);
         Assert.DoesNotContain(Permission.ImagesPublish, bo.Permissions);
-        Assert.Equal("no-roles", Problem(await client.Members.SetRolesAsync(bo.Id, [], Stop)));
+        Assert.Equal("no-roles", Problem(await client.Members.SetRolesAsync(bo.Id, [], ct: Stop)));
 
         InGroups("/dev");
         await portal.Provider.SignInAsync(portal);
-        Assert.Empty((await client.Members.SetRolesAsync(bo.Id, [], Stop)).OrThrow().Roles);
+        Assert.Empty((await client.Members.SetRolesAsync(bo.Id, [], ct: Stop)).OrThrow().Roles);
         InGroups("/other");
         await portal.Provider.SignInAsync(portal);
         Assert.Null(await MemberAsync());
@@ -338,9 +344,9 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
         (await client.Roles.SaveAsync(new("hr", [Permission.AccessManage]), Stop)).OrThrow();
         var invitation = (await client.Invitations.CreateAsync(new("bo@example.com", ["hr"]), Stop)).OrThrow().Invitation;
 
-        Assert.Equal("no-roles", Problem(await client.Members.SetRolesAsync(reader.Id, [], Stop)));
-        Assert.Equal("unknown-role", Problem(await client.Members.SetRolesAsync(reader.Id, ["boss"], Stop)));
-        Assert.Equal("limited-role", Problem(await client.Members.SetRolesAsync(reader.Id, ["demo-only"], Stop)));
+        Assert.Equal("no-roles", Problem(await client.Members.SetRolesAsync(reader.Id, [], ct: Stop)));
+        Assert.Equal("unknown-role", Problem(await client.Members.SetRolesAsync(reader.Id, ["boss"], ct: Stop)));
+        Assert.Equal("limited-role", Problem(await client.Members.SetRolesAsync(reader.Id, ["demo-only"], ct: Stop)));
         Assert.Equal("invalid-email", Problem(await client.Invitations.CreateAsync(new("bo", ["reader"]), Stop)));
         Assert.Equal("invalid-name", Problem(await client.Roles.SaveAsync(new("HR", [Permission.AccessManage]), Stop)));
         Assert.Equal("built-in-role", Problem(await client.Roles.SaveAsync(new("owner", [Permission.AccessManage]), Stop)));
@@ -351,8 +357,8 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
         Assert.Equal("in-use", Problem(await client.Roles.SaveAsync(new("hr", [Permission.ApplicationsDeploy], null, ["demo"]), Stop)));
 
         Assert.Equal("unknown-role", Problem(await contoso.Roles.RemoveAsync("hr", Stop)));
-        Assert.Equal("unknown-member", Problem(await contoso.Members.SetRolesAsync(reader.Id, ["owner"], Stop)));
-        Assert.Equal("unknown-member", Problem(await contoso.Members.RemoveAsync(reader.Id, Stop)));
+        Assert.Equal("unknown-member", Problem(await contoso.Members.SetRolesAsync(reader.Id, ["owner"], ct: Stop)));
+        Assert.Equal("unknown-member", Problem(await contoso.Members.RemoveAsync(reader.Id, ct: Stop)));
         Assert.Equal("unknown-invitation", Problem(await contoso.Invitations.RevokeAsync(invitation.Id, Stop)));
         Assert.Empty((await contoso.Members.ListAsync(Stop)).OrThrow());
         (await client.Invitations.RevokeAsync(invitation.Id, Stop)).OrThrow();
@@ -390,13 +396,6 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
         Assert.Equal("no-website", Problem(await new PackboatClient(http).Invitations.CreateAsync(new("bo@example.com", ["reader"]), Stop)));
     }
 
-    private async Task<Membership> MemberAsync(string name, string role, string? email = null)
-    {
-        var member = new Membership { OrganizationId = Acme.Id, Issuer = PortalHost.Issuer, Subject = $"{name} {Guid.NewGuid()}", DisplayName = name, Email = email }.Give([role]);
-        await Portal.SaveAsync(member);
-        return member;
-    }
-
     private async Task<string> SecretAsync(PortalHost portal)
     {
         await using var scope = portal.Services.CreateAsyncScope();
@@ -404,5 +403,4 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
         return created!.Secret;
     }
 
-    private static string Problem<T>(Result<T> result) => result.Match(_ => "it worked", error => error.Code);
 }

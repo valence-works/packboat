@@ -36,37 +36,38 @@ internal static class Creating
 
     private static async Task<IResult> CreateEnvironmentAsync(CreateEnvironment input, HttpContext http, PortalDb db, CloudRequests requests, CancellationToken ct)
     {
-        var organization = http.Key().OrganizationId;
-        var (connection, refusal) = await CheckAsync(http, input.Name, input.Connection);
+        var organization = http.Caller().OrganizationId;
+        var name = input.Name ?? await http.FreeNameAsync(NamedKind.Environment, input.Title) ?? "";
+        var (connection, refusal) = await CheckAsync(http, name, input.Connection);
         if (connection is null) return refusal!.AsResult();
 
         // Everything that exists gets its short name here. One that is only planned has its own from the request.
         await http.NamesAsync(NamedKind.Environment);
         var named = await db.ShortNames.AsNoTracking().Where(row => row.OrganizationId == organization && row.Kind == NamedKind.Environment).ToListAsync(ct);
-        var title = input.Title ?? input.Name;
-        var id = named.Find(row => row.Name == input.Name)?.TargetId;
+        var title = input.Title ?? name;
+        var id = named.Find(row => row.Name == name)?.TargetId;
         if (id is null)
         {
             id = (await requests.IdentifyAsync(organization, title.Trim(), ct)).Id;
-            if (named.Find(row => row.TargetId == id) is { } other) return Refusal.Conflict("title-taken", $"The environment {other.Name} is already called {title}.").AsResult();
+            if (named.Find(row => row.TargetId == id) is { } other) return Refusal.Conflict("title-taken", $"There already is an environment called {title.Trim()}. Its short name is {other.Name}.").AsResult();
         }
 
         var attempts = await requests.Attempts(organization, id.Value).Where(row => row.Status != CloudOperationStatus.Discarded).OrderByDescending(row => row.RequestedUtc).ToListAsync(ct);
-        var requester = new CloudRequester(http.Actor(), input.Approve, input.Name);
+        var requester = new CloudRequester(http.Caller().Name, input.Approve, name);
         if (attempts is not [var last, ..]) return await FollowAsync(await requests.CreateEnvironmentAsync(organization, connection.Id, title, input.Postgres, requester, ct), http, db, ct);
 
-        if (last.ConnectionId != connection.Id) return OtherConnection(input.Name);
-        // Somebody asked for it in the portal, where it gets no short name before it exists.
-        if (!named.Exists(row => row.TargetId == id) && (await requests.NameAsync(last, id.Value, input.Name, ct)).Refusal is { } late) return late.AsResult();
+        if (last.ConnectionId != connection.Id) return OtherConnection(name);
+        // Older versions gave no short name to what somebody asked for in the portal.
+        if (!named.Exists(row => row.TargetId == id) && (await requests.NameAsync(last, id.Value, name, ct)).Refusal is { } late) return late.AsResult();
         if (attempts.Find(row => row.Status == CloudOperationStatus.Succeeded) is { } ready && (!input.Postgres || HasPostgres(ready))) return Results.Ok(await DescribeAsync(http, ready, ct));
         return last.Status switch
         {
             CloudOperationStatus.Succeeded => await FollowAsync(await requests.AddPostgresAsync(organization, last.Id, requester, ct), http, db, ct),
-            CloudOperationStatus.Failed => await FollowAsync(await requests.RetryEnvironmentAsync(organization, last.Id, requester, ct, input.Postgres), http, db, ct),
-            _ when input.Postgres && !HasPostgres(last) => Refusal.Conflict(AzureDeployments.Busy, $"{input.Name} is on its way without a PostgreSQL server. Ask again when it is ready.").AsResult(),
+            CloudOperationStatus.Failed => await FollowAsync(await requests.RetryEnvironmentAsync(organization, last.Id, input.Postgres, requester, ct), http, db, ct),
+            _ when input.Postgres && !HasPostgres(last) => Refusal.Conflict(AzureDeployments.Busy, $"{name} is on its way without a PostgreSQL server. Ask again when it is ready.").AsResult(),
             // Whoever says yes here didn't ask for the server and its bill.
             _ when input.Approve && !input.Postgres && !last.Approved && last.Status != CloudOperationStatus.ApplyQueued && HasPostgres(last) =>
-                Refusal.Conflict("other-plan", $"The plan for {input.Name} also has a PostgreSQL server. Ask for that too, or approve or discard the plan itself: {last.Id}.").AsResult(),
+                Refusal.Conflict("other-plan", $"The plan for {name} also has a PostgreSQL server. Ask for that too, or approve or discard the plan itself: {last.Id}.").AsResult(),
             _ => await JoinAsync(last, input.Approve, requests, http, db, ct)
         };
 
@@ -75,26 +76,27 @@ internal static class Creating
 
     private static async Task<IResult> CreateRegistryAsync(CreateRegistry input, HttpContext http, PortalDb db, CloudConnections connections, CloudRequests requests, CancellationToken ct)
     {
-        var organization = http.Key().OrganizationId;
-        var (connection, refusal) = await CheckAsync(http, input.Name, input.Connection);
+        var organization = http.Caller().OrganizationId;
+        var name = input.Name ?? await http.FreeNameAsync(NamedKind.Registry, input.Title) ?? "";
+        var (connection, refusal) = await CheckAsync(http, name, input.Connection);
         if (connection is null) return refusal!.AsResult();
 
         await http.NamesAsync(NamedKind.Registry);
-        var id = await db.ShortNames.Where(row => row.OrganizationId == organization && row.Kind == NamedKind.Registry && row.Name == input.Name).Select(row => (Guid?)row.TargetId).SingleOrDefaultAsync(ct);
+        var id = await db.ShortNames.Where(row => row.OrganizationId == organization && row.Kind == NamedKind.Registry && row.Name == name).Select(row => (Guid?)row.TargetId).SingleOrDefaultAsync(ct);
         var last = id is null ? null : await db.CloudOperations.AsNoTracking().SingleOrDefaultAsync(row => row.OrganizationId == organization && row.Id == id && row.Kind == CloudOperationKind.Registry, ct);
-        if (id is not null && last is null) return Refusal.Conflict("name-taken", $"{input.Name} is a registry that Packboat didn't create. Choose another name.").AsResult();
+        if (id is not null && last is null) return Refusal.Conflict("name-taken", $"{name} is a registry that Packboat didn't create. Choose another name.").AsResult();
         var requested = last is null ? null : PortalJson.Decode<RegistryProvisionInput>(last.Input);
         if (last is not null)
         {
             // Also after a failure, because Azure can already have a part of it. Only giving up lets go of that.
             var giveUp = last.Status == CloudOperationStatus.Failed ? $" To start over, discard {last.Id} first." : "";
-            if (last.ConnectionId != connection.Id) return OtherConnection(input.Name, giveUp);
-            if (input.AzureName is not null && input.AzureName.Trim() != requested!.RegistryName) return Refusal.Conflict("name-taken", $"The registry {input.Name} is called {requested.RegistryName} in Azure.{giveUp}").AsResult();
+            if (last.ConnectionId != connection.Id) return OtherConnection(name, giveUp);
+            if (input.AzureName is not null && input.AzureName.Trim() != requested!.RegistryName) return Refusal.Conflict("name-taken", $"The registry {name} is called {requested.RegistryName} in Azure.{giveUp}").AsResult();
             if (last.Status == CloudOperationStatus.Succeeded) return Results.Ok(await DescribeAsync(http, last, ct));
             if (last.Status != CloudOperationStatus.Failed) return await JoinAsync(last, input.Approve, requests, http, db, ct);
         }
-        return await FollowAsync(await requests.CreateRegistryAsync(organization, connection.Id, input.Title ?? requested?.Name ?? input.Name, input.AzureName ?? requested?.RegistryName ?? AzureName(organization, input.Name),
-            new(http.Actor(), input.Approve, input.Name), ct), http, db, ct);
+        return await FollowAsync(await requests.CreateRegistryAsync(organization, connection.Id, input.Title ?? requested?.Name ?? name, input.AzureName ?? requested?.RegistryName ?? AzureName(organization, name),
+            new(http.Caller().Name, input.Approve, name), ct), http, db, ct);
     }
 
     // The whole world shares these names, so a short one is taken already.
@@ -104,11 +106,11 @@ internal static class Creating
         return letters[..Math.Min(letters.Length, 40)] + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{organization:N}/{name}")))[..8];
     }
 
-    private static async Task<(Named? Connection, Refusal? Refusal)> CheckAsync(HttpContext http, string? name, string? connection)
+    private static async Task<(Named? Connection, Refusal? Refusal)> CheckAsync(HttpContext http, string name, string? connection)
     {
-        if (name is null || !ShortName.IsValid(name)) return (null, PublicApi.InvalidName);
+        if (!ShortName.IsValid(name)) return (null, PublicApi.InvalidName);
         return (await http.NamesAsync(NamedKind.Connection)).Find(row => row.Name == connection) is { } found ? (found, null)
-            : (null, new(StatusCodes.Status404NotFound, "unknown-connection", $"There is no Azure connection {connection} that this key can reach."));
+            : (null, new(StatusCodes.Status404NotFound, "unknown-connection", $"There is no Azure connection {connection} that you can reach."));
     }
 
     private static IResult OtherConnection(string name, string giveUp = "") => Refusal.Conflict("other-connection", $"{name} already belongs to another Azure connection, and it can't move.{giveUp}").AsResult();
@@ -127,30 +129,30 @@ internal static class Creating
     private static async Task<IResult> ApproveAsync(Guid change, HttpContext http, PortalDb db, CloudRequests requests, CancellationToken ct)
     {
         if (await FindAsync(http, db, change, ct) is not { } row) return Unknown(change).AsResult();
-        return await requests.ReviewAsync(http.Key().OrganizationId, change, Kind(row), true, ct) is { } refusal ? refusal.AsResult() : await FollowAsync((change, null), http, db, ct);
+        return await requests.ReviewAsync(http.Caller().OrganizationId, change, Kind(row), true, ct) is { } refusal ? refusal.AsResult() : await FollowAsync((change, null), http, db, ct);
     }
 
     private static async Task<IResult> DiscardAsync(Guid change, HttpContext http, PortalDb db, CloudRequests requests, CancellationToken ct)
     {
         if (await FindAsync(http, db, change, ct) is not { } row) return Unknown(change).AsResult();
-        var refusal = row.Status == InfrastructureStatus.Failed ? await requests.AbandonAsync(http.Key().OrganizationId, change, Kind(row), ct)
-            : await requests.ReviewAsync(http.Key().OrganizationId, change, Kind(row), false, ct);
+        var refusal = row.Status == InfrastructureStatus.Failed ? await requests.AbandonAsync(http.Caller().OrganizationId, change, Kind(row), ct)
+            : await requests.ReviewAsync(http.Caller().OrganizationId, change, Kind(row), false, ct);
         return refusal?.AsResult() ?? Results.Ok(await FindAsync(http, db, change, ct));
     }
 
     private static CloudOperationKind Kind(InfrastructureChange row) => row.Kind == InfrastructureKind.Registry ? CloudOperationKind.Registry : CloudOperationKind.Environment;
-    private static Refusal Unknown(Guid change) => new(StatusCodes.Status404NotFound, "unknown-change", $"There is no change {change} that this key can reach.");
+    private static Refusal Unknown(Guid change) => new(StatusCodes.Status404NotFound, "unknown-change", $"There is no change {change} that you can reach.");
 
     private static async Task<IResult> FollowAsync((Guid? Operation, Refusal? Refusal) queued, HttpContext http, PortalDb db, CancellationToken ct) =>
         queued.Refusal?.AsResult() ?? Results.Accepted($"{PublicApi.Path}/infrastructure-changes/{queued.Operation}", await FindAsync(http, db, queued.Operation!.Value, ct));
 
     private static IQueryable<CloudOperation> Changes(HttpContext http, PortalDb db)
     {
-        var key = http.Key();
-        var rows = db.CloudOperations.AsNoTracking().Where(row => row.OrganizationId == key.OrganizationId && (row.Kind == CloudOperationKind.Environment || row.Kind == CloudOperationKind.Registry));
-        if (key.Projects is not null) rows = rows.Where(row => row.Kind == CloudOperationKind.Environment);
-        if (key.Environments is not { } environments) return rows;
-        string[] targets = [.. environments.Select(environment => CloudRequests.Target(key.OrganizationId, environment))];
+        var caller = http.Caller();
+        var rows = db.CloudOperations.AsNoTracking().Where(row => row.OrganizationId == caller.OrganizationId && (row.Kind == CloudOperationKind.Environment || row.Kind == CloudOperationKind.Registry));
+        if (caller.Projects is not null) rows = rows.Where(row => row.Kind == CloudOperationKind.Environment);
+        if (caller.Environments is not { } environments) return rows;
+        string[] targets = [.. environments.Select(environment => CloudRequests.Target(caller.OrganizationId, environment))];
         return rows.Where(row => row.Kind == CloudOperationKind.Registry || targets.Contains(row.Target));
     }
 
@@ -161,18 +163,14 @@ internal static class Creating
 
     private static async Task<InfrastructureChange[]> DescribeAsync(HttpContext http, List<CloudOperation> rows, CancellationToken ct)
     {
-        var (organization, db) = (http.Key().OrganizationId, http.RequestServices.GetRequiredService<PortalDb>());
-        // Gives what exists a short name first.
-        await http.NamesAsync(NamedKind.Environment);
-        await http.NamesAsync(NamedKind.Registry);
+        var (organization, db) = (http.Caller().OrganizationId, http.RequestServices.GetRequiredService<PortalDb>());
         var connections = (await http.NamesAsync(NamedKind.Connection)).ToDictionary(row => row.Id, row => row.Name);
-        var names = await db.ShortNames.AsNoTracking().Where(row => row.OrganizationId == organization && (row.Kind == NamedKind.Environment || row.Kind == NamedKind.Registry))
-            .ToDictionaryAsync(row => (row.Kind, row.TargetId), row => row.Name, ct);
+        var (environments, registries) = (await Names.ReadPlannedAsync(db, organization, NamedKind.Environment, ct), await Names.ReadPlannedAsync(db, organization, NamedKind.Registry, ct));
         var titles = await db.ServiceEnvironments.AsNoTracking().Where(row => row.OrganizationId == organization).ToDictionaryAsync(row => row.Id, row => row.Name, ct);
         return [.. rows.Select(row =>
         {
             var (kind, id, title, resource) = Read(row);
-            return new InfrastructureChange(row.Id, kind == NamedKind.Registry ? InfrastructureKind.Registry : InfrastructureKind.Environment, names.GetValueOrDefault((kind, id)),
+            return new InfrastructureChange(row.Id, kind == NamedKind.Registry ? InfrastructureKind.Registry : InfrastructureKind.Environment, (kind == NamedKind.Registry ? registries : environments).GetValueOrDefault(id),
                 titles.GetValueOrDefault(id) ?? title, connections.GetValueOrDefault(row.ConnectionId), Status(row.Status), Planned(row, resource),
                 row.Actor, Reading.Utc(row.RequestedUtc), row.CompletedUtc is { } completed ? Reading.Utc(completed) : null, row.Error);
         })];

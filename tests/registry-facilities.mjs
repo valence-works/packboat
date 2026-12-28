@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { copyFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { callApi, save } from './api.mjs'
 
 export async function createRegistryFixture(directory, portalSettings) {
   // Both test processes use normal ASP.NET settings reload from a private per-run content root.
@@ -33,8 +34,8 @@ export async function proveRegistryFacilities({ owner, developer, outsider, port
   const provisioning = workspace + '/registry-provisioning'
   const harbor = `${portalUrl}/?view=harbor-review&organization=${org}&project=${owner.project.id}&facility=yard`
   const calls = async () => (await readFile(fixture.callsFile, 'utf8')).trim().split('\n').filter(Boolean)
-  const headers = actor => ({ 'X-CSRF': actor.csrfToken })
-  const post = (actor, url, data = {}) => actor.context.request.post(url, { headers: headers(actor), data })
+  const post = (actor, path, data) => callApi(portalUrl, actor, path, { organization: org, method: 'post', data })
+  const review = (id, answer) => `/infrastructure-changes/${id}/${answer}`
   async function read(actor, url) {
     const response = await actor.context.request.get(url)
     assert.equal(response.status(), 200, await response.text())
@@ -53,17 +54,17 @@ export async function proveRegistryFacilities({ owner, developer, outsider, port
   })
   const openDraft = () => page.goto(harbor + '&registry=new')
   const jobRow = name => page.getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) })
-  async function clicked(button, url) {
+  async function clicked(button, path, status = 202) {
     const [response] = await Promise.all([
-      page.waitForResponse(item => item.url() === url && item.request().method() === 'POST'), button.click(),
+      page.waitForResponse(item => item.url() === portalUrl + '/api/v1' + path && item.request().method() === 'POST'), button.click(),
     ])
-    assert.equal(response.status(), 202, await response.text())
+    assert.equal(response.status(), status, await response.text())
     return (await response.json()).id
   }
   async function preview(name, registryName) {
     await page.getByLabel('Display name', { exact: true }).fill(name)
     await page.getByLabel('Azure registry name').fill(registryName)
-    return clicked(page.getByRole('button', { name: 'Preview with Pulumi' }), provisioning)
+    return clicked(page.getByRole('button', { name: 'Preview with Pulumi' }), '/azure-registries')
   }
   try {
     await fixture.configure(org, 'westus')
@@ -93,10 +94,10 @@ export async function proveRegistryFacilities({ owner, developer, outsider, port
     const name = 'Approved fixture registry'
     const registryName = 'pbapprovedregistry'
     const host = registryName + '.azurecr.io'
-    const input = { name, registryName, connectionId: fixture.connectionId }
-    assert.equal((await post(developer, provisioning, input)).status(), 403)
-    assert.equal((await post(outsider, provisioning, input)).status(), 404)
-    assert.equal((await owner.context.request.post(provisioning, { data: input })).status(), 400)
+    const input = { name: null, title: name, azureName: registryName, connection: (await read(owner, provisioning)).connections[0].shortName }
+    assert.equal((await post(developer, '/azure-registries', input)).status(), 403)
+    assert.equal((await post(outsider, '/azure-registries', input)).status(), 401)
+    assert.equal((await owner.context.request.post(portalUrl + '/api/v1/azure-registries', { data: input })).status(), 401)
     const id = await preview(name, registryName)
     const row = jobRow(name)
     await row.getByText('Pulumi preview: 2 create', { exact: true }).waitFor()
@@ -131,14 +132,14 @@ export async function proveRegistryFacilities({ owner, developer, outsider, port
     await page.reload()
     await row.getByRole('button', { name: 'Approve and create' }).waitFor()
     assert.deepEqual(await exact(id), [reviewed])
-    assert.equal((await post(developer, provisioning + '/' + id + '/apply')).status(), 403)
-    assert.equal((await post(outsider, provisioning + '/' + id + '/apply')).status(), 404)
-    await clicked(row.getByRole('button', { name: 'Approve and create' }), provisioning + '/' + id + '/apply')
+    assert.equal((await post(developer, review(id, 'approve'))).status(), 403)
+    assert.equal((await post(outsider, review(id, 'approve'))).status(), 401)
+    await clicked(row.getByRole('button', { name: 'Approve and create' }), review(id, 'approve'))
     const made = await waitState(id, 'Succeeded')
     assert.equal(made.resource.id, id)
     assert.equal(made.resource.address, host)
     assert.equal(made.resource.managed, true)
-    assert.equal((await post(owner, provisioning + '/' + id + '/apply')).status(), 409)
+    assert.equal((await post(owner, review(id, 'approve'))).status(), 409)
     await row.getByText(/Ready to use/).waitFor()
     await page.getByRole('link', { name: 'All registry records' }).click()
     await page.getByRole('link', { name: new RegExp(name) }).click()
@@ -155,13 +156,10 @@ export async function proveRegistryFacilities({ owner, developer, outsider, port
     assert.equal(await memberPage.getByText(host, { exact: true }).count(), 0)
     await page.screenshot({ path: resolve(directory, 'harbor-registry-created.png') })
 
-    const projectInput = { name: 'Registry consumer', baseImageId: baseImage.id, registryId: id,
-      repository: 'nuplane/fixture', shellSettings: '{}' }
-    const saved = await post(owner, workspace + '/projects', projectInput)
-    assert.equal(saved.status(), 201, await saved.text())
-    const consumer = await saved.json()
+    const consumer = await save(portalUrl, owner, org, '/projects',
+      { title: 'Registry consumer', baseImage: baseImage.address, registry: made.shortName, repository: 'nuplane/fixture' })
     const facility = { id, name, address: host, managed: true,
-      consumers: [{ id: consumer.id, name: consumer.name, repository: projectInput.repository }] }
+      consumers: [{ id: consumer.id, name: consumer.name, repository: 'nuplane/fixture' }] }
     assert.deepEqual((await read(owner, inventory)).find(entry => entry.id === id), facility)
     assert.deepEqual((await read(developer, inventory)).find(entry => entry.id === id), facility)
     assert.ok(!(await read(outsider, inventory.replace(org, outsider.project.organizationId))).some(entry => entry.id === id))
@@ -183,7 +181,7 @@ export async function proveRegistryFacilities({ owner, developer, outsider, port
 
     const rejectedApply = await preview('Rejected apply', 'pbapplyfailure')
     const rejectRow = jobRow('Rejected apply')
-    await clicked(rejectRow.getByRole('button', { name: 'Approve and create' }), provisioning + '/' + rejectedApply + '/apply')
+    await clicked(rejectRow.getByRole('button', { name: 'Approve and create' }), review(rejectedApply, 'approve'))
     assert.equal((await waitState(rejectedApply, 'Failed')).resource, null)
     await rejectRow.getByRole('alert').filter({ hasText: 'Fixture rejected registry creation' }).waitFor()
 
@@ -196,8 +194,8 @@ export async function proveRegistryFacilities({ owner, developer, outsider, port
     await page.reload()
     await staleRow.getByText('The cloud connection changed after this operation was requested.').waitFor()
     assert.equal(await staleRow.getByRole('button', { name: 'Approve and create' }).isDisabled(), true)
-    assert.equal((await post(owner, provisioning + '/' + stale + '/apply')).status(), 409)
-    await clicked(staleRow.getByRole('button', { name: 'Discard preview' }), provisioning + '/' + stale + '/discard')
+    assert.equal((await post(owner, review(stale, 'approve'))).status(), 409)
+    await clicked(staleRow.getByRole('button', { name: 'Discard preview' }), review(stale, 'discard'), 200)
     assert.equal((await waitState(stale, 'Discarded')).resource, null)
     await staleRow.getByText(/Discarded/).waitFor()
     const ids = (await read(owner, inventory)).map(entry => entry.id).sort()

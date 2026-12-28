@@ -167,9 +167,10 @@ public sealed record SavedSettings(int Version, bool Changed);
 /// <param name="Private">Gives no service a public address.</param>
 /// <param name="Secrets">Values by service and then by name. They go to the Key Vault of the environment, and nothing shows them again. A secret that already has a value there can be left out.</param>
 /// <param name="Replace">Overwrites what somebody changed in Azure, outside Packboat.</param>
+/// <param name="BasedOn">The Plan of a check. Packboat then only deploys when a check would still say the same, so nothing goes along that you didn't see. Send the rest as you did for that check.</param>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record DeployApplication(int? Version = null, string? PublicService = null, bool Private = false,
-    Dictionary<string, Dictionary<string, string>>? Secrets = null, bool Replace = false);
+    Dictionary<string, Dictionary<string, string>>? Secrets = null, bool Replace = false, string? BasedOn = null);
 
 /// <summary>Goes back to the deployment before, with the version, values and secrets that it had.</summary>
 /// <param name="From">The change that you want to undo, such as the Id that a deployment gave. Packboat then refuses when something else runs, so sending it twice is safe. Without it, a second rollback goes forward again.</param>
@@ -179,8 +180,9 @@ public sealed record RollBackApplication(Guid? From = null, bool Replace = false
 
 /// <summary>Takes an application away from an environment. Its saved versions stay, and so do its database and its kept folders.</summary>
 /// <param name="Replace">Goes on when somebody changed the application in Azure, outside Packboat.</param>
+/// <param name="From">The change that brought what you want to remove. Packboat then refuses when something else runs. When nothing runs, it is the last change.</param>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record RemoveApplication(bool Replace = false);
+public sealed record RemoveApplication(bool Replace = false, Guid? From = null);
 
 /// <summary>What a deployment would do.</summary>
 /// <param name="Version">The version that it brings.</param>
@@ -192,8 +194,10 @@ public sealed record RemoveApplication(bool Replace = false);
 /// <param name="Stops">The services that run now and won't afterwards.</param>
 /// <param name="Secrets">The secrets that this version needs.</param>
 /// <param name="ChangedOutside">Services that somebody changed in Azure, as far as the last change noticed. Deploying needs Replace to overwrite them.</param>
+/// <param name="Settings">The settings that the services get, without the secrets.</param>
+/// <param name="Plan">Stands for everything in this answer. Send it back as BasedOn to deploy exactly this.</param>
 public sealed record PlannedDeployment(int Version, int? CurrentVersion, string? PublicService, string[] PublicServices, string? Address, PlannedService[] Services,
-    string[] Stops, NeededSecret[] Secrets, string[] ChangedOutside);
+    string[] Stops, NeededSecret[] Secrets, string[] ChangedOutside, PlannedSetting[] Settings, string Plan);
 
 /// <summary>A service that a deployment would bring.</summary>
 /// <param name="Name">The name in the application file.</param>
@@ -201,7 +205,18 @@ public sealed record PlannedDeployment(int Version, int? CurrentVersion, string?
 /// <param name="Copies">How many copies would run.</param>
 /// <param name="New">Whether it doesn't run yet.</param>
 /// <param name="Changes">What would be different, in words, such as image or settings. Empty for a new service.</param>
-public sealed record PlannedService(string Name, string Image, int Copies, bool New, string[] Changes);
+/// <param name="Cpu">The cores that each copy gets.</param>
+/// <param name="Memory">The memory that each copy gets, in GB.</param>
+/// <param name="Folder">The folder whose files it keeps, if there is one.</param>
+/// <param name="Database">The name of its own database, if it has one.</param>
+public sealed record PlannedService(string Name, string Image, int Copies, bool New, string[] Changes, decimal Cpu, decimal Memory, string? Folder, string? Database);
+
+/// <summary>A setting that a service would get.</summary>
+/// <param name="Service">The service that gets it.</param>
+/// <param name="Name">The name of the setting.</param>
+/// <param name="Value">The value. Empty when you don't have applications:edit, or settings:edit for one that the environment fills in.</param>
+/// <param name="FromEnvironment">Whether the environment fills it in. If not, it is the default of the version.</param>
+public sealed record PlannedSetting(string Service, string Name, string? Value, bool FromEnvironment);
 
 /// <summary>A secret that a version needs.</summary>
 /// <param name="Service">The service that gets it.</param>

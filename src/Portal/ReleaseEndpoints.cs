@@ -4,6 +4,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Nuplane.Portal.Persistence;
+using Packboat.Client;
 
 namespace Nuplane.Portal;
 
@@ -15,10 +16,22 @@ internal static class ReleaseEndpoints
         releases.MapGet("", ReadAsync);
         releases.MapGet("/candidates/{id:guid}", CompareAsync);
         releases.MapGet("/candidates/{id:guid}/availability", CandidateAvailabilityAsync);
-        releases.MapPost("/promotions", PromoteAsync).RequirePermission(Permission.ProjectsMaintain);
         releases.MapGet("/maintainers", MaintainersAsync).RequirePermission(Permission.ProjectsManage);
-        // Nobody hands out or takes away more than they have.
-        releases.MapPut("/maintainers/{id:guid}", SetMaintainerAsync).RequirePermission(Permission.ProjectsManage, Permission.ProjectsMaintain);
+    }
+
+    /// <summary>Everybody who can be a maintainer, for the page on which somebody chooses them.</summary>
+    private static async Task<IResult> MaintainersAsync(HttpContext http, PortalDb db, CancellationToken ct)
+    {
+        var project = BuildEndpoints.Project(http);
+        var assigned = db.ProjectMaintainers.Where(row => row.OrganizationId == project.OrganizationId && row.ProjectId == project.Id);
+        var members = await db.Memberships.AsNoTracking().Where(row => row.OrganizationId == project.OrganizationId)
+            .OrderBy(row => row.DisplayName ?? row.Email).ThenBy(row => row.Id).Select(row => new
+            {
+                row.Id, Name = row.DisplayName ?? row.Email,
+                IsOwner = row.Permissions.Contains(Permission.ProjectsMaintain),
+                Assigned = assigned.Any(grant => grant.MemberId == row.Id)
+            }).ToListAsync(ct);
+        return Results.Ok(members);
     }
 
     private static async Task<IResult> CandidateAvailabilityAsync(Guid id, HttpContext http, PortalDb db,
@@ -50,24 +63,16 @@ internal static class ReleaseEndpoints
 
     private static async Task<IResult> ReadAsync(HttpContext http, PortalDb db, ContainerRegistryReleases registries, CancellationToken ct)
     {
-        var project = BuildEndpoints.Project(http);
         var canPromote = http.Can(Permission.ProjectsMaintain);
-        var destination = await registries.ResolveAsync(project, ct);
-        if (destination is null) return Results.Ok(new { CanPromote = canPromote, Destination = (string?)null });
-
-        var history = await CandidatesAsync(db, project, destination, ct);
-        var actions = await db.StablePromotions.AsNoTracking().Where(row => row.OrganizationId == project.OrganizationId &&
-                row.ProjectId == project.Id && row.Destination == destination.Image)
-            .OrderByDescending(row => row.RequestedUtc).ThenByDescending(row => row.Id).Take(50).ToListAsync(ct);
-        var stable = await ReadStableAsync(registries, project, destination, ct);
+        if (await ReadPublishedAsync(db, registries, BuildEndpoints.Project(http), ct) is not var (destination, images, stable, changes)) return Results.Ok(new { CanPromote = canPromote, Destination = (string?)null });
         return Results.Ok(new
         {
             CanPromote = canPromote,
             Destination = destination.Image,
             StableDigest = stable.Digest,
             RegistryUnavailable = stable.Unavailable,
-            Candidates = history,
-            Promotions = actions.Select(PublicPromotion)
+            Candidates = images,
+            Promotions = changes.Select(PublicPromotion)
         });
     }
 
@@ -86,83 +91,46 @@ internal static class ReleaseEndpoints
             RegistryUnavailable = stable.Unavailable, Baseline = baseline, Proposed = proposed });
     }
 
-    private static async Task<IResult> PromoteAsync(PromotionRequest request, HttpContext http, PortalDb db,
-        ContainerRegistryReleases registries, TimeProvider clock, CancellationToken ct)
+    /// <summary>The images that a project published to its registry of now, and what has the tag stable there. Null when it has no registry.</summary>
+    internal static async Task<(ReleaseDestination Destination, List<Candidate> Images, StableTag Stable, List<StablePromotion> Changes)?> ReadPublishedAsync(PortalDb db, ContainerRegistryReleases registries,
+        ImageProject project, CancellationToken ct)
     {
-        var project = BuildEndpoints.Project(http);
-        var member = http.Member();
-        if (!ContainerRegistryReleases.IsDigest(request.Digest) ||
-            (request.PreviousDigest is not null && !ContainerRegistryReleases.IsDigest(request.PreviousDigest)))
-            return Results.BadRequest(new { error = "Review the current and proposed digests before promoting." });
+        if (await registries.ResolveAsync(project, ct) is not { } destination) return null;
+        var images = await CandidatesAsync(db, project, destination, ct);
+        var changes = await db.StablePromotions.AsNoTracking().Where(row => row.OrganizationId == project.OrganizationId && row.ProjectId == project.Id && row.Destination == destination.Image)
+            .OrderByDescending(row => row.RequestedUtc).ThenByDescending(row => row.Id).Take(50).ToListAsync(ct);
+        return (destination, images, await ReadStableAsync(registries, project, destination, ct), changes);
+    }
 
-        var destination = await registries.ResolveAsync(project, ct);
-        if (destination is null || destination.Image != request.Destination)
-            return Conflict("The destination changed. Review the candidate again.");
-        var publication = await PublishedOperations(db, project).SingleOrDefaultAsync(row => row.Id == request.PublicationId, ct);
-        if (publication is null || ToCandidate(publication, destination) is not { } candidate ||
-            candidate.Digest != request.Digest || await ReadBuildAsync(db, project, candidate, ct) is null)
-            return Results.NotFound();
-
+    /// <summary>Asks the worker to give an image the tag stable.</summary>
+    internal static async Task<(StablePromotion? Promotion, Refusal? Refusal)> PromoteAsync(PortalDb db, ContainerRegistryReleases registries, ImageProject project,
+        MakeStable input, (Guid Id, string Name) actor, DateTime now, CancellationToken ct)
+    {
+        if (await registries.ResolveAsync(project, ct) is not { } destination) return (null, Refusal.Conflict("no-registry", "Choose in the project settings where its images go."));
+        if (input.Repository is not null && input.Repository != destination.Image) return (null, Refusal.Conflict("changed", $"The project publishes to {destination.Image} now. Look at its images there."));
+        var digest = input.Digest;
+        var candidate = (await CandidatesAsync(db, project, destination, ct)).Find(row => row.Digest == digest);
+        if (candidate is null || await ReadBuildAsync(db, project, candidate, ct) is null)
+            return (null, Refusal.Conflict("unknown-image", $"This project didn't publish {digest} to {destination.Image}."));
         var stable = await ReadStableAsync(registries, project, destination, ct);
-        if (stable.Unavailable)
-            return Results.Json(new { error = "The registry is unavailable. Try again after checking the registry connection." }, statusCode: 503);
-        if (stable.Digest != request.PreviousDigest) return Conflict("Stable changed. Review the current digest and try again.");
-        if (stable.Digest == candidate.Digest) return Conflict("This candidate is already stable.");
+        if (stable.Unavailable) return (null, new(StatusCodes.Status503ServiceUnavailable, "registry-unavailable", "The registry is unavailable. Try again after checking the registry connection."));
+        if (input.BasedOn is not null && input.BasedOn != (stable.Digest ?? "")) return (null, Refusal.Conflict("changed", "Stable changed. Look at the current image and try again."));
+        if (stable.Digest == digest) return (null, Refusal.Conflict("already-stable", "This image is already stable."));
 
         var promotion = new StablePromotion
         {
             Id = Guid.NewGuid(), OrganizationId = project.OrganizationId, ProjectId = project.Id,
             PublicationId = candidate.Id, RegistryId = destination.RegistryId, Destination = destination.Image,
-            Digest = candidate.Digest, PreviousDigest = stable.Digest, ActorId = member.Id,
-            ActorName = OrganizationAccess.DisplayName(http.User) ?? member.DisplayName ?? member.Email ?? member.Id.ToString(),
-            RequestedUtc = clock.GetUtcNow().UtcDateTime
+            Digest = digest, PreviousDigest = stable.Digest, ActorId = actor.Id, ActorName = actor.Name, RequestedUtc = now
         };
         db.StablePromotions.Add(promotion);
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException error) when (error.InnerException is
             SqlException { Number: 2601 or 2627 } or SqliteException { SqliteExtendedErrorCode: 2067 })
         {
-            return Conflict("Another promotion for this repository is in progress.");
+            return (null, Refusal.Conflict(AzureDeployments.Busy, "Another image of this repository is becoming stable right now. Try again when that is done."));
         }
-        return Results.Accepted(value: PublicPromotion(promotion));
-    }
-
-    private static async Task<IResult> MaintainersAsync(HttpContext http, PortalDb db, CancellationToken ct)
-    {
-        var project = BuildEndpoints.Project(http);
-        var assigned = Maintainers(db, project);
-        var members = await db.Memberships.AsNoTracking().Where(row => row.OrganizationId == project.OrganizationId)
-            .OrderBy(row => row.DisplayName ?? row.Email).ThenBy(row => row.Id).Select(row => new
-            {
-                row.Id, Name = row.DisplayName ?? row.Email,
-                IsOwner = row.Permissions.Contains(Permission.ProjectsMaintain),
-                Assigned = assigned.Any(grant => grant.MemberId == row.Id)
-            }).ToListAsync(ct);
-        return Results.Ok(members);
-    }
-
-    private static async Task<IResult> SetMaintainerAsync(Guid id, MaintainerRequest request, HttpContext http, PortalDb db, CancellationToken ct)
-    {
-        var project = BuildEndpoints.Project(http);
-        var member = await db.Memberships.AsNoTracking().SingleOrDefaultAsync(row =>
-            row.OrganizationId == project.OrganizationId && row.Id == id, ct);
-        if (member is null) return Results.NotFound();
-        if (member.Permissions.Contains(Permission.ProjectsMaintain)) return Conflict("Organization owners already maintain every project.");
-        var assigned = Maintainers(db, project).Where(row => row.MemberId == id);
-        if (request.Enabled is not { } enabled)
-            return Results.BadRequest(new { error = "Choose whether this member maintains the project." });
-        if (!enabled)
-            await assigned.ExecuteDeleteAsync(ct);
-        else if (!await assigned.AnyAsync(ct))
-        {
-            db.ProjectMaintainers.Add(new ProjectMaintainer { OrganizationId = project.OrganizationId, ProjectId = project.Id, MemberId = id });
-            try { await db.SaveChangesAsync(ct); }
-            catch (DbUpdateException)
-            {
-                if (!await assigned.AnyAsync(ct)) return Conflict("This membership changed. Refresh the maintainer list.");
-            }
-        }
-        return Results.Ok(new { Id = id, Enabled = enabled });
+        return (promotion, null);
     }
 
     private static async Task<StableTag> ReadStableAsync(ContainerRegistryReleases registries, ImageProject project,
@@ -253,10 +221,6 @@ internal static class ReleaseEndpoints
             ResultJson = operation.ResultJson, PackageId = package.PackageId, Version = package.Version
         };
 
-    private static IQueryable<ProjectMaintainer> Maintainers(PortalDb db, ImageProject project) =>
-        db.ProjectMaintainers.AsNoTracking().Where(row => row.OrganizationId == project.OrganizationId && row.ProjectId == project.Id);
-
-    private static IResult Conflict(string error) => Results.Conflict(new { error });
     private static DateTime Utc(DateTime time) => DateTime.SpecifyKind(time, DateTimeKind.Utc);
 
     private static object PublicPromotion(StablePromotion row) => new
@@ -278,7 +242,5 @@ internal static class ReleaseEndpoints
     }
     private sealed record LockedPackage(string Id, string[] Versions);
     private sealed record BuildSnapshot(Candidate Candidate, string BaseImage, string BaseDigest, LockedPackage[] Packages, JsonElement ShellSettings);
-    private sealed record StableTag(string? Digest, bool Unavailable);
-    private sealed record MaintainerRequest(bool? Enabled);
-    private sealed record PromotionRequest(Guid PublicationId, string? Digest, string? PreviousDigest, string? Destination);
+    internal sealed record StableTag(string? Digest, bool Unavailable);
 }

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { readMembers, setRole } from './people.mjs'
 
 export async function proveMonitoringAuthority({owner,developer,portalUrl,project,externalDraft,projectLaunch,docker,directory,until,dispatchGate,repositoryHost,localImages}) {
   const org = project.organizationId, api = portalUrl + '/api/orgs/' + org
@@ -9,7 +10,6 @@ export async function proveMonitoringAuthority({owner,developer,portalUrl,projec
   const originalBerth = projectLaunch?.berthApi ?? directBerth
   const path = projectLaunch ? '/demo/hello' : '/v2/'
   const page = await owner.context.newPage()
-  const access = api + '/access'
   const call = (actor,method,url,data) => actor.context.request[method](url,{headers:{'X-CSRF':actor.csrfToken},data})
   async function json(response,status = 200) {
     response = await response
@@ -45,15 +45,14 @@ export async function proveMonitoringAuthority({owner,developer,portalUrl,projec
     active.delete(berth)
   }
   async function cycleOwner() {
-    const members = await get(access)
-    const original = members.members.find(m => m.id === members.self)
-    const other = members.members.find(m => m.email === 'pilot-dev@example.invalid')
-    const edit = (actor,member,role) => json(call(actor,'put',access + '/members/' + member.id,
-      {role,revision:member.revision,canBuild:member.canBuild,canPublish:member.canPublish}))
-    const admin = await edit(owner,other,'Owner')
-    const demoted = await edit(developer,original,'Developer')
-    const restored = await edit(developer,demoted,'Owner')
-    await json(call(owner,'put',access + '/members/' + admin.id,{role:other.role,revision:admin.revision,canBuild:other.canBuild,canPublish:other.canPublish}))
+    const members = await readMembers(portalUrl,owner,org)
+    const original = members.find(m => m.roles.includes('owner'))
+    const other = members.find(m => m.email === 'pilot-dev@example.invalid')
+    const edit = (actor,member,role) => json(setRole(portalUrl,actor,org,member,role))
+    const admin = await edit(owner,other,'owner')
+    const demoted = await edit(developer,original,'developer')
+    const restored = await edit(developer,demoted,'owner')
+    await edit(owner,admin,other.roles[0])
     assert.equal(restored.id,original.id)
     assert.equal(restored.revision,original.revision + 2)
     return {membership:restored.id,before:original.revision,restored:restored.revision}

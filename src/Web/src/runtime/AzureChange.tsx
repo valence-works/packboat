@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { HttpError, request } from '../api'
+import { callApi, HttpError } from '../api'
 import { StatusBadge } from '../design/Primitives'
 import { badge } from './ApplicationList'
 import { azureStatus, type Application } from './azurePlaces'
@@ -9,10 +9,9 @@ const failed = { Deploy: 'The deployment failed', Rollback: 'The rollback failed
 const tones = { Waiting: 'neutral', Starting: 'neutral', Healthy: 'success', Serving: 'success', Stopped: 'neutral', Failed: 'error' } as const
 
 export const text = (reason: unknown) => reason instanceof HttpError ? reason.message : 'Could not reach Packboat.'
-export const postAzure = <T,>(root: string, token: string, path: string, body: object) => request<T>(root + '/azure-applications' + path,
-  { method: 'POST', headers: { 'X-CSRF': token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+export const changeAzure = <T,>(caller: { token: string; organization: string }, application: string, environment: string, what: 'check' | 'deploy' | Change, body: object) =>
+  callApi<T>(`/applications/${application}/environments/${environment}/${what}`, { ...caller, method: 'POST', body })
 export const names = (list: string[]) => list.join(', ').replace(/, ([^,]*)$/, ' and $1')
-export const changeAzure = (row: Application, action: Change) => `/${row.environmentId}/${row.definitionId}/${action}`
 // A state can last for days, so the day is there when it isn't today.
 export const time = (utc: string) => {
   const at = new Date(utc)

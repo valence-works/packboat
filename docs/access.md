@@ -2,7 +2,7 @@
 
 Packboat decides with permissions, such as `applications:deploy`. A role is a name for a set of them. People get roles from an invitation, from an owner, or from their group at the provider that signs them in. Programs have [a key](public-api.md#get-a-key), which can also get what a role allows.
 
-Everything on this page is under `/api/v1` and takes `access:manage`, unless it says something else. From C#, it is in `Members`, `Invitations`, `Roles`, `Groups` and `Installation` of [the client](public-api.md#from-c). In the portal, only owners see the page for this. There they invite and remove people, make them an owner or a developer, and choose whether a developer builds and publishes images.
+Everything on this page is under `/api/v1` and takes `access:manage`, unless it says something else. From C#, it is in `Members`, `Invitations`, `Roles`, `Groups` and `Installation` of [the client](public-api.md#from-c). In the portal, it is under **Settings → People and access** for everybody with `access:manage`. There they invite and remove people and choose their roles. Roles, groups and keys go through the API.
 
 ## Roles
 
@@ -38,7 +38,7 @@ curl https://packboat.example.com/api/v1/roles --header "Authorization: Bearer $
 | `GET /members` | Shows who is in, with their roles, groups and permissions |
 | `PUT /members/{id}` | Gives a member these `roles` instead of the ones they have |
 | `DELETE /members/{id}` | Takes away all access at once |
-| `GET /invitations` | Shows the invitations that somebody can still accept |
+| `GET /invitations` | Shows the invitations that are still open. With `evenIfMember`, the link only works after a change of provider |
 | `POST /invitations` | Invites somebody: `email` and `roles`. For a member, see [another provider](sign-in.md#settings) |
 | `DELETE /invitations/{id}` | Makes the link stop working |
 
@@ -48,7 +48,7 @@ A member who came in through a group has an email address here only when the pro
 
 - **Nobody hands out more than they have.** That goes for people and keys, for members, invitations, groups and roles. Changing or removing somebody who may do more is refused too. Only a key can be stopped by everybody with `access:manage`, because a leaked one has to stop fast.
 - **An organization with an owner keeps one.** Packboat refuses to remove the last member with the role `owner` or `administrator`, or to take that role away. An owner because of a group doesn't count, because the provider can end that.
-- **A member with other roles than the portal knows** keeps them. The portal shows them, and only the API changes them.
+- **Removing somebody doesn't stop the keys that they made.** `GET /keys` shows who made which, and [any of them can be revoked](public-api.md#rules-for-keys).
 
 ## Groups at your provider
 
@@ -74,9 +74,10 @@ A Packboat can hold more than one organization. They share the server and the pr
 | Address | What it does |
 | --- | --- |
 | `GET /organizations` | Shows all of them |
-| `POST /organizations` | Makes one: `name` and `title` |
+| `POST /organizations` | Makes one: `name`, `title`, and to invite somebody `owner` with an email address. `sampleProject` puts an example in it. |
+| `POST /organizations/{name}/first-owner` | Invites another first owner with `email`, as long as nobody accepted the first invitation |
 | `GET /installation` | Shows the version of Packboat, whether it has a website, and what is wrong with its backup |
 
-The answer to a new organization has the first key for it, which owns the organization for 90 days. A key works in one organization, so go on with that one: invite people, or make a key for a pipeline. Then revoke it. When you lose that answer, make another key with `sudo packboat key create --organization acme` on [one server](one-server.md). On another Packboat, run `echo '{"name":"second-key"}' | dotnet Nuplane.Portal.dll --installation create-key acme` in the folder of the portal, with [its settings](sign-in.md#without-the-website). Then revoke `first-key`.
+Without an `owner`, the answer to a new organization has the first key for it, which owns the organization for 90 days. A key works in one organization, so go on with that one: invite people, or make a key for a pipeline. Then revoke it. When you lose that answer, make another key with `sudo packboat key create --organization acme` on [one server](one-server.md). On another Packboat, run `echo '{"name":"second-key"}' | dotnet Nuplane.Portal.dll --installation create-key acme` in the folder of the portal, with [its settings](sign-in.md#without-the-website). Then revoke `first-key`.
 
 On [one server](one-server.md), add `--organization acme` to `sudo packboat key`, `user invite` and `azure connect` when there is more than one.

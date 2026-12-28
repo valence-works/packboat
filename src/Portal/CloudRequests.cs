@@ -6,10 +6,10 @@ using Nuplane.Portal.Persistence;
 namespace Nuplane.Portal;
 
 /// <summary>Who asks, and whether the worker may go on right after its plan. Without that, somebody has to look at the plan first.</summary>
-/// <param name="Name">The short name for something new. Without it, it gets one from its title when a program first asks.</param>
-internal sealed record CloudRequester(string Actor, bool Approved = false, string? Name = null);
+/// <param name="Name">The short name for something new.</param>
+internal sealed record CloudRequester(string Actor, bool Approved, string Name);
 
-/// <summary>Asks for environments and registries in the cloud, for the portal and for programs.</summary>
+/// <summary>Asks for environments and registries in the cloud.</summary>
 internal sealed class CloudRequests(PortalDb db, CloudConnections connections, TimeProvider clock)
 {
     public const string NotWaiting = "not-waiting";
@@ -27,11 +27,9 @@ internal sealed class CloudRequests(PortalDb db, CloudConnections connections, T
             return (null, Refusal.Conflict("title-taken", "This registry name or address is already registered."));
         var id = Guid.NewGuid();
         // This one takes over from the attempts at the same registry that failed, also the name. Anything else keeps its name, and then the database refuses this one.
-        var earlier = await db.ShortNames.Where(row => row.OrganizationId == org && row.Kind == NamedKind.Registry &&
-            db.CloudOperations.Any(attempt => attempt.OrganizationId == org && attempt.Id == row.TargetId && attempt.Target == target.Id && attempt.Status == CloudOperationStatus.Failed)).ToListAsync(ct);
-        db.ShortNames.RemoveRange(earlier);
-        if ((requester.Name ?? earlier.FirstOrDefault()?.Name) is { } name)
-            db.ShortNames.Add(new() { OrganizationId = org, Kind = NamedKind.Registry, TargetId = id, Name = name });
+        db.ShortNames.RemoveRange(await db.ShortNames.Where(row => row.OrganizationId == org && row.Kind == NamedKind.Registry &&
+            db.CloudOperations.Any(attempt => attempt.OrganizationId == org && attempt.Id == row.TargetId && attempt.Target == target.Id && attempt.Status == CloudOperationStatus.Failed)).ToListAsync(ct));
+        db.ShortNames.Add(new() { OrganizationId = org, Kind = NamedKind.Registry, TargetId = id, Name = requester.Name });
         return await QueueAsync(connection, CloudOperationKind.Registry, target.Id, new RegistryProvisionInput(title, registry), requester, ct, id);
     }, ct);
 
@@ -62,17 +60,16 @@ internal sealed class CloudRequests(PortalDb db, CloudConnections connections, T
         return await QueueEnvironmentAsync(connection, input with { Postgres = true }, requester, ct);
     }, ct);
 
-    /// <param name="postgres">Whether it gets a PostgreSQL server now. Without it, that stays as it was.</param>
-    public Task<(Guid? Operation, Refusal? Refusal)> RetryEnvironmentAsync(Guid org, Guid id, CloudRequester requester, CancellationToken ct, bool? postgres = null) => InTurnAsync(org, async () =>
+    /// <param name="postgres">Whether it gets a PostgreSQL server now.</param>
+    public Task<(Guid? Operation, Refusal? Refusal)> RetryEnvironmentAsync(Guid org, Guid id, bool postgres, CloudRequester requester, CancellationToken ct) => InTurnAsync(org, async () =>
     {
         var failed = await FindAsync(org, id, CloudOperationKind.Environment, ct);
         if (failed is null || await connections.FindAsync(db, org, failed.ConnectionId, ct) is not { } connection) return (null, Unknown);
         if (failed.Status != CloudOperationStatus.Failed || await IsReplacedAsync(failed, ct)) return (null, Changed("Only the last failed attempt can be repeated."));
-        var input = PortalJson.Decode<EnvironmentProvisionInput>(failed.Input);
-        return await QueueEnvironmentAsync(connection, input with { Postgres = postgres ?? input.Postgres }, requester, ct);
+        return await QueueEnvironmentAsync(connection, PortalJson.Decode<EnvironmentProvisionInput>(failed.Input) with { Postgres = postgres }, requester, ct);
     }, ct);
 
-    /// <summary>Gives an environment that somebody asked for in the portal its short name.</summary>
+    /// <summary>Gives an environment its short name when an older version didn't.</summary>
     public Task<(Guid? Operation, Refusal? Refusal)> NameAsync(CloudOperation asked, Guid environment, string name, CancellationToken ct) => InTurnAsync(asked.OrganizationId, async () =>
     {
         var busy = Refusal.Conflict(AzureDeployments.Busy, $"Somebody else changed {name} at the same moment. Try again.");
@@ -159,8 +156,8 @@ internal sealed class CloudRequests(PortalDb db, CloudConnections connections, T
         if (!input.Postgres && (await Attempts(org, id).Where(row => row.Error != null && row.Result != null).Select(row => row.Input).ToListAsync(ct))
             .Exists(attempt => PortalJson.Decode<EnvironmentProvisionInput>(attempt).Postgres))
             return (null, Refusal.Conflict("postgres-started", "An earlier attempt already started on a PostgreSQL server for this environment. Keep it, or choose another name."));
-        if (requester.Name is { } name && !await db.ShortNames.AnyAsync(row => row.OrganizationId == org && row.Kind == NamedKind.Environment && row.TargetId == id, ct))
-            db.ShortNames.Add(new() { OrganizationId = org, Kind = NamedKind.Environment, TargetId = id, Name = name });
+        if (!await db.ShortNames.AnyAsync(row => row.OrganizationId == org && row.Kind == NamedKind.Environment && row.TargetId == id, ct))
+            db.ShortNames.Add(new() { OrganizationId = org, Kind = NamedKind.Environment, TargetId = id, Name = requester.Name });
         return await QueueAsync(connection, CloudOperationKind.Environment, Target(org, id), input, requester, ct);
     }
 

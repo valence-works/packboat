@@ -136,15 +136,30 @@ public sealed class CreatingTests : ApiTests
     }
 
     [Fact]
-    public async Task An_environment_that_somebody_asked_for_in_the_portal_gets_the_name_of_the_request()
+    public async Task An_environment_from_before_short_names_gets_the_name_of_the_request()
     {
         using var http = await ManagerAsync();
         var asked = await ReadAsync(await CreateAsync(http, new CreateEnvironment("live", "azure", "Live")));
-        // The portal gives no short name.
+        // An older portal gave none.
         await InDatabaseAsync(db => db.ShortNames.Where(row => row.OrganizationId == Acme.Id && row.Kind == NamedKind.Environment).ExecuteDeleteAsync(Stop));
         var joined = await ReadAsync(await CreateAsync(http, new CreateEnvironment("production", "azure", "Live")));
         Assert.Equal((asked.Id, "production"), (joined.Id, joined.Name));
         Assert.Equal(asked.Id, (await ReadAsync(await CreateAsync(http, new CreateEnvironment("production", "azure", "Live")))).Id);
+    }
+
+    [Fact]
+    public async Task What_comes_with_only_a_title_is_new_and_gets_a_short_name()
+    {
+        await EnvironmentAsync("West Europe");
+        using var http = await PersonAsync((await MemberAsync("Olivia", "owner")).Subject);
+        Assert.Equal(HttpStatusCode.Created, (await http.PostAsJsonAsync("/api/v1/azure-connections", Login, Stop)).StatusCode);
+        var staging = await ReadAsync(await CreateAsync(http, new CreateEnvironment(null, "azure", " West  europe! ")));
+        Assert.Equal(("west-europe-2", "West  europe!", "Olivia"), (staging.Name, staging.Title, staging.RequestedBy));
+        await RefusedAsync(await CreateAsync(http, new CreateEnvironment(null, "azure", "West Europe")), HttpStatusCode.Conflict, "title-taken");
+        await RefusedAsync(await CreateAsync(http, new CreateEnvironment(null, "azure", "West  Europe!")), HttpStatusCode.Conflict, "title-taken");
+        await RefusedAsync(await CreateAsync(http, new CreateEnvironment(null, "azure", "line\nbreak")), HttpStatusCode.BadRequest, "invalid-title");
+        await RefusedAsync(await CreateAsync(http, new CreateEnvironment(null, "azure")), HttpStatusCode.BadRequest, "invalid-name");
+        Assert.Equal("our-images", (await ReadAsync(await CreateAsync(http, new CreateRegistry(null, "azure", "Our images", "ouracmeimages")))).Name);
     }
 
     [Fact]
@@ -195,7 +210,7 @@ public sealed class CreatingTests : ApiTests
         // The second one looked before the first was saved.
         await using var scope = Portal.Services.CreateAsyncScope();
         var connection = await InDatabaseAsync(db => db.CloudConnections.Where(row => row.OrganizationId == Acme.Id).Select(row => row.Id).SingleAsync(Stop));
-        var (operation, refusal) = await scope.ServiceProvider.GetRequiredService<CloudRequests>().CreateRegistryAsync(Acme.Id, connection, "Other", "acmesecond", new("somebody", Name: "images"), Stop);
+        var (operation, refusal) = await scope.ServiceProvider.GetRequiredService<CloudRequests>().CreateRegistryAsync(Acme.Id, connection, "Other", "acmesecond", new("somebody", false, "images"), Stop);
         Assert.Equal((null, "busy"), (operation, refusal?.Code));
         Assert.Equal(first.Id, await InDatabaseAsync(db => db.ShortNames.Where(row => row.OrganizationId == Acme.Id && row.Kind == NamedKind.Registry && row.Name == "images").Select(row => row.TargetId).SingleAsync(Stop)));
     }
@@ -283,19 +298,11 @@ public sealed class CreatingTests : ApiTests
     }
 
     [Fact]
-    public async Task A_later_attempt_at_the_same_registry_takes_over_its_name()
+    public async Task A_failed_registry_frees_its_name_when_another_one_goes_on_in_its_place()
     {
         using var http = await ManagerAsync();
         var failed = await ReadAsync(await CreateAsync(http, new CreateRegistry("images", "azure", AzureName: "acmetwice")));
         await SetAsync(failed.Id, CloudOperationStatus.Failed, error: "It stopped.");
-        // Somebody tries again in the portal, which has no short names.
-        await using var scope = Portal.Services.CreateAsyncScope();
-        var connection = await InDatabaseAsync(db => db.CloudConnections.Where(row => row.OrganizationId == Acme.Id).Select(row => row.Id).SingleAsync(Stop));
-        var (inPortal, _) = await scope.ServiceProvider.GetRequiredService<CloudRequests>().CreateRegistryAsync(Acme.Id, connection, "Our images", "acmetwice", new("somebody"), Stop);
-        Assert.Equal(inPortal, (await ReadAsync(await CreateAsync(http, new CreateRegistry("images", "azure")))).Id);
-
-        // With another name, the first one is free.
-        await SetAsync(inPortal!.Value, CloudOperationStatus.Failed, error: "It stopped.");
         await ReadAsync(await CreateAsync(http, new CreateRegistry("company", "azure", AzureName: "acmetwice")));
         await ReadAsync(await CreateAsync(http, new CreateRegistry("images", "azure", AzureName: "acmethird")));
     }

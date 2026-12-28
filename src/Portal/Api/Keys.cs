@@ -11,9 +11,9 @@ internal static class Keys
 
     public static void MapKeys(this IEndpointRouteBuilder api)
     {
-        api.MapGet("/me", MeAsync).RequirePermission().WithSummary("Shows which key you use and what it may do").Produces<Me>();
+        api.MapGet("/me", MeAsync).RequirePermission().WithSummary("Shows which key you use and what it may do").Produces<Me>().Refuses(StatusCodes.Status404NotFound);
         var keys = api.MapGroup("/keys").WithTags("Keys").RequirePermission(Permission.AccessManage);
-        keys.MapGet("", async (HttpContext http, PortalDb db, CancellationToken ct) => Results.Ok(await ListAsync(db, http.Key().OrganizationId, ct)))
+        keys.MapGet("", async (HttpContext http, PortalDb db, CancellationToken ct) => Results.Ok(await ListAsync(db, http.Caller().OrganizationId, ct)))
             .WithSummary("Lists the keys of the organization that aren't revoked").Produces<Key[]>();
         keys.MapPost("", PostAsync).WithSummary("Makes a key").Produces<CreatedKey>(StatusCodes.Status201Created)
             .Refuses(StatusCodes.Status400BadRequest, StatusCodes.Status409Conflict);
@@ -22,7 +22,7 @@ internal static class Keys
 
     private static async Task<IResult> MeAsync(HttpContext http, PortalDb db, CancellationToken ct)
     {
-        var key = http.Key();
+        if (http.Caller().Key is not { } key) return new Refusal(StatusCodes.Status404NotFound, "no-key", "You are signed in as a person, without a key.").AsResult();
         var organization = await db.Organizations.AsNoTracking().SingleAsync(row => row.Id == key.OrganizationId, ct);
         return Results.Ok(new Me(new(organization.Slug, organization.Name), (await DescribeAsync(db, key.OrganizationId, [key], ct)).Single()));
     }
@@ -32,7 +32,7 @@ internal static class Keys
         CreatedKey? created = null;
         var refusal = await People.ChangeAsync(http, db, async maker =>
         {
-            (created, var refused) = await CreateAsync(db, maker.Organization, input, http.Key().Permissions, http.Key().Name, clock.GetUtcNow().UtcDateTime, ct);
+            (created, var refused) = await CreateAsync(db, maker.Organization, input, maker.Giver.Permissions, http.Caller().Name, clock.GetUtcNow().UtcDateTime, ct);
             return refused;
         }, ct);
         return refusal?.AsResult() ?? Results.Json(created, statusCode: StatusCodes.Status201Created);
@@ -50,7 +50,7 @@ internal static class Keys
         await Active(db, organization).Where(row => row.Name == name).ExecuteUpdateAsync(set => set.SetProperty(row => row.RevokedUtc, now), ct) > 0;
 
     /// <summary>Nobody can give a permission that they don't have.</summary>
-    public static async Task<(CreatedKey? Created, Refusal? Refusal)> CreateAsync(PortalDb db, Guid organization, CreateKey input, string[] own, string maker,
+    public static async Task<(CreatedKey? Created, Refusal? Refusal)> CreateAsync(PortalDb db, Guid organization, CreateKey input, IReadOnlyCollection<string> own, string maker,
         DateTime now, CancellationToken ct)
     {
         if (input.Name is null || !ShortName.IsValid(input.Name))
@@ -88,7 +88,7 @@ internal static class Keys
     private static IQueryable<ApiKey> Active(PortalDb db, Guid organization) => db.ApiKeys.Where(row => row.OrganizationId == organization && row.RevokedUtc == null);
 
     /// <summary>Copies what a role allows. The key keeps that when the role changes later.</summary>
-    private static async Task<(Grant? Grant, Refusal? Refusal)> FromRoleAsync(PortalDb db, Guid organization, string name, CreateKey input, string[] own, CancellationToken ct)
+    private static async Task<(Grant? Grant, Refusal? Refusal)> FromRoleAsync(PortalDb db, Guid organization, string name, CreateKey input, IReadOnlyCollection<string> own, CancellationToken ct)
     {
         if (input.Permissions is not null) return (null, Refusal.Invalid("role-and-permissions", "Choose a role or permissions, not both."));
         var roles = await People.RolesAsync(db, organization, ct);

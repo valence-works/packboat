@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json.Serialization;
+using Nuplane.Portal.Api;
 using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal;
@@ -25,9 +26,13 @@ internal static partial class OciRuntimeEndpoints
         // Definitions belong to the organization. Reading or saving one does not select a target.
         var library = applications.MapGroup("/definitions").RequirePermission(Permission.ApplicationsEdit);
         library.MapGet("/", async (Guid org, PortalDb db, CancellationToken ct) =>
-            await db.ApplicationVersions.AsNoTracking().Where(v => v.OrganizationId == org)
+        {
+            var names = await Names.ReadPlannedAsync(db, org, NamedKind.Application, ct);
+            return (await db.ApplicationVersions.AsNoTracking().Where(v => v.OrganizationId == org)
                 .OrderByDescending(v => v.CreatedUtc).ThenByDescending(v => v.Version)
-                .Select(v => new { Id = v.DefinitionId, v.Version, v.Name, v.CreatedUtc }).ToListAsync(ct));
+                .Select(v => new { Id = v.DefinitionId, v.Version, v.Name, v.CreatedUtc }).ToListAsync(ct))
+                .Select(v => new { v.Id, v.Version, v.Name, v.CreatedUtc, ShortName = names.GetValueOrDefault(v.Id) });
+        });
         library.MapGet("/{id:guid}/{version:int}", async (Guid org, Guid id, int version, PortalDb db, CancellationToken ct) =>
             await LoadDefinition(org, id, version, db, ct) is { } saved ? Results.Ok(saved) : Results.NotFound());
         library.MapPost("/", SaveVersionAsync);

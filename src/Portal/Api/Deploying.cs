@@ -26,12 +26,12 @@ internal static class Deploying
                 ChangeAsync(AzureApplicationAction.Rollback, input?.From, input?.Replace ?? false, http, db, deployments, ct))
             .WithSummary("Goes back to the deployment before").Produces<DeploymentChange>(StatusCodes.Status202Accepted);
         changing.MapPost("/remove", (string application, string environment, RemoveApplication? input, HttpContext http, PortalDb db, AzureDeployments deployments, CancellationToken ct) =>
-                ChangeAsync(AzureApplicationAction.Remove, null, input?.Replace ?? false, http, db, deployments, ct))
+                ChangeAsync(AzureApplicationAction.Remove, input?.From, input?.Replace ?? false, http, db, deployments, ct))
             .WithSummary("Takes an application away from an environment").Produces<DeploymentChange>(StatusCodes.Status202Accepted);
     }
 
     private static async Task<IResult> ReadAsync(string application, string environment, HttpContext http, AzureDeployments deployments, CancellationToken ct) =>
-        (await deployments.ReadAsync(http.Key().OrganizationId, ct, [Target(http)])) is [var deployed] ? Results.Ok(Describe(deployed, environment)) : NotDeployed(http, StatusCodes.Status404NotFound).AsResult();
+        (await deployments.ReadAsync(http.Caller().OrganizationId, ct, [Target(http)])) is [var deployed] ? Results.Ok(Describe(deployed, environment)) : NotDeployed(http, StatusCodes.Status404NotFound).AsResult();
 
     private static async Task<IResult> ChangesAsync(string application, string environment, HttpContext http, PortalDb db, CancellationToken ct) =>
         Results.Ok((await Changes(http, db).OrderByDescending(row => row.RequestedUtc).Take(History).ToListAsync(ct)).Select(Describe));
@@ -47,10 +47,14 @@ internal static class Deploying
         if (plan is null) return refusal!.AsResult();
         if (AzureDeployments.Problem(plan.Reviewed.Secrets, Secrets(input)) is { } wrong) return wrong.AsResult();
         var release = plan.Reviewed.Input.Release!;
+        // Everywhere else, the values in the file of a version and those of an environment take these permissions.
+        bool Sees(bool fromEnvironment) => http.Caller().Permissions.Contains(fromEnvironment ? Permission.SettingsEdit : Permission.ApplicationsEdit);
         return Results.Ok(new PlannedDeployment(release.Version.Version, plan.State.Current?.Version.Version, plan.Site, plan.Sites, plan.Address,
             [.. release.Services.Select(service => (Service: service, Changes: plan.Differences(service)))
-                .Select(row => new PlannedService(row.Service.Name, row.Service.Image, row.Service.Copies, row.Changes is null, row.Changes ?? []))],
-            [.. plan.Stops], [.. plan.Reviewed.Secrets.Select(secret => new NeededSecret(secret.Service, secret.Name, secret.Saved))], plan.ChangedOutside));
+                .Select(row => new PlannedService(row.Service.Name, row.Service.Image, row.Service.Copies, row.Changes is null, row.Changes ?? [], row.Service.Cpu, row.Service.Memory,
+                    row.Service.Folder?.Path, row.Service.Database?.Name))],
+            [.. plan.Stops], [.. plan.Reviewed.Secrets.Select(secret => new NeededSecret(secret.Service, secret.Name, secret.Saved))], plan.ChangedOutside,
+            [.. plan.Values.Select(value => new PlannedSetting(value.Service, value.Name, Sees(value.FromEnvironment) ? value.Value : null, value.FromEnvironment))], plan.Fingerprint));
     }
 
     private static async Task<IResult> DeployAsync(string application, string environment, DeployApplication? input, HttpContext http, PortalDb db, AzureDeployments deployments, CancellationToken ct)
@@ -58,7 +62,8 @@ internal static class Deploying
         input ??= new();
         var (place, plan, refusal) = await PlanAsync(input, http, db, deployments, ct);
         if (plan is null) return refusal!.AsResult();
-        return await FollowAsync(await deployments.DeployAsync(http.Key().OrganizationId, place!, plan.Reviewed, Secrets(input), http.Actor(), ct), http, db, ct);
+        if (input.BasedOn is { } seen && seen != plan.Fingerprint) return AzureDeployments.Outdated.AsResult();
+        return await FollowAsync(await deployments.DeployAsync(http.Caller().OrganizationId, place!, plan.Reviewed, Secrets(input), http.Caller().Name, ct), http, db, ct);
     }
 
     // A service without secrets can be null here, because JSON can say that.
@@ -67,17 +72,17 @@ internal static class Deploying
 
     private static async Task<IResult> ChangeAsync(AzureApplicationAction action, Guid? from, bool replace, HttpContext http, PortalDb db, AzureDeployments deployments, CancellationToken ct)
     {
-        var (organization, id) = (http.Key().OrganizationId, http.Named(NamedKind.Application).Id);
+        var (organization, id) = (http.Caller().OrganizationId, http.Named(NamedKind.Application).Id);
         var (place, refusal) = await PlaceAsync(http, deployments, ct);
         if (place is null) return refusal!.AsResult();
         var state = await deployments.StateAsync(organization, place.Id, id, ct);
         if (AzureDeployments.Shown(state, action) is null) return (state.Busy ? AzureDeployments.StillBusy : NotDeployed(http, StatusCodes.Status409Conflict)).AsResult();
-        return await FollowAsync(await deployments.ChangeAsync(organization, place, id, action, state, from is null || from == state.BroughtBy, replace, http.Actor(), ct), http, db, ct);
+        return await FollowAsync(await deployments.ChangeAsync(organization, place, id, action, state, from is null || from == (state.BroughtBy ?? state.Last?.Id), replace, http.Caller().Name, ct), http, db, ct);
     }
 
     private static async Task<(Place? Place, DeploymentPlan? Plan, Refusal? Refusal)> PlanAsync(DeployApplication input, HttpContext http, PortalDb db, AzureDeployments deployments, CancellationToken ct)
     {
-        var (organization, application) = (http.Key().OrganizationId, http.Named(NamedKind.Application));
+        var (organization, application) = (http.Caller().OrganizationId, http.Named(NamedKind.Application));
         if (input is { Private: true, PublicService: not null }) return (null, null, Refusal.Invalid(AzureDeployments.NoPublicService, "Choose a public service or make the application private, not both."));
         var (place, refusal) = await PlaceAsync(http, deployments, ct);
         if (place is null) return (null, null, refusal);
@@ -90,7 +95,7 @@ internal static class Deploying
     private static async Task<(Place? Place, Refusal? Refusal)> PlaceAsync(HttpContext http, AzureDeployments deployments, CancellationToken ct)
     {
         var environment = http.Named(NamedKind.Environment);
-        return await deployments.PlaceAsync(http.Key().OrganizationId, environment.Id, ct) is { } place ? (place, null)
+        return await deployments.PlaceAsync(http.Caller().OrganizationId, environment.Id, ct) is { } place ? (place, null)
             : (null, Refusal.Conflict("not-connected", $"Packboat can't change {environment.Name} now. Its connection to Azure was changed or removed, or it isn't finished."));
     }
 
@@ -104,11 +109,11 @@ internal static class Deploying
     private static Refusal NotDeployed(HttpContext http, int status) =>
         new(status, "not-deployed", $"{http.Named(NamedKind.Application).Name} isn't deployed to {http.Named(NamedKind.Environment).Name}.");
 
-    private static string Target(HttpContext http) => AzureApplication.Target(http.Key().OrganizationId, http.Named(NamedKind.Environment).Id, http.Named(NamedKind.Application).Id);
+    private static string Target(HttpContext http) => AzureApplication.Target(http.Caller().OrganizationId, http.Named(NamedKind.Environment).Id, http.Named(NamedKind.Application).Id);
 
     private static IQueryable<CloudOperation> Changes(HttpContext http, PortalDb db)
     {
-        var (organization, target) = (http.Key().OrganizationId, Target(http));
+        var (organization, target) = (http.Caller().OrganizationId, Target(http));
         return db.CloudOperations.AsNoTracking().Where(row => row.OrganizationId == organization && row.Kind == CloudOperationKind.Application && row.Target == target);
     }
 

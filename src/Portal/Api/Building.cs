@@ -24,14 +24,14 @@ internal static class Building
 
     private static async Task<IResult> UploadAsync(string project, HttpContext http, PortalDb db, ArtifactStore artifacts, CancellationToken ct)
     {
-        var row = await db.Projects.AsNoTracking().SingleAsync(row => row.OrganizationId == http.Key().OrganizationId && row.Id == http.Named(NamedKind.Project).Id, ct);
+        var row = await db.Projects.AsNoTracking().SingleAsync(row => row.OrganizationId == http.Caller().OrganizationId && row.Id == http.Named(NamedKind.Project).Id, ct);
         var (package, refusal) = await BuildEndpoints.ReceiveAsync(row, http.Request, db, artifacts, ct);
         return package is null ? refusal!.AsResult() : Results.Ok(new ProjectPackage(package.PackageId, package.Version));
     }
 
     private static async Task<IResult> StartAsync(string project, StartBuild? input, HttpContext http, PortalDb db, ProjectBuilds builds, CancellationToken ct)
     {
-        var (started, refusal) = await builds.StartAsync(http.Key().OrganizationId, http.Named(NamedKind.Project).Id, input?.Packages ?? [], http.Actor(), ct);
+        var (started, refusal) = await builds.StartAsync(http.Caller().OrganizationId, http.Named(NamedKind.Project).Id, input?.Packages ?? [], http.Caller().Name, ct);
         if (started is null) return refusal!.AsResult();
         return Results.Accepted($"{PublicApi.Path}/projects/{project}/builds/{started.Id}", (await DescribeAsync(Builds(http, db).Where(row => row.Id == started.Id), db, ct)).Single());
     }
@@ -63,7 +63,7 @@ internal static class Building
 
     private static IQueryable<ProjectBuild> Builds(HttpContext http, PortalDb db)
     {
-        var (organization, project) = (http.Key().OrganizationId, http.Named(NamedKind.Project).Id);
+        var (organization, project) = (http.Caller().OrganizationId, http.Named(NamedKind.Project).Id);
         return db.ProjectBuilds.AsNoTracking().Where(row => row.OrganizationId == organization && row.ProjectId == project);
     }
 

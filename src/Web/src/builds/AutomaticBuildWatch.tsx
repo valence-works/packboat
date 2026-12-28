@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react'
-import { request } from '../api'
+import { callProject, request, type Project } from '../api'
 
 type Watch = { enabled: boolean; packageId: string; versionRange: string; includePrerelease: boolean; revision: number }
 type Settings = {
@@ -7,7 +7,7 @@ type Settings = {
   baseline: { buildId: string; packageId: string; version: string; matchesProject: boolean } | null
 }
 
-export function AutomaticBuildWatch({ base, token }: { base: string; token: string }) {
+export function AutomaticBuildWatch({ project, base, token }: { project: Project; base: string; token: string }) {
   const [settings, setSettings] = useState<Settings>()
   const [draft, setDraft] = useState<Watch>()
   const [notice, setNotice] = useState('')
@@ -43,11 +43,10 @@ export function AutomaticBuildWatch({ base, token }: { base: string; token: stri
     setNotice('')
     setError('')
     try {
-      await request(url, {
-        method: 'PUT', headers: { 'X-CSRF': token, 'Content-Type': 'application/json' },
-        body: JSON.stringify(draft),
-      })
-      if (await load()) setNotice('Package watch saved.')
+      if (draft.enabled) await callProject(project, token, '/automatic-builds', { method: 'PUT', body: {
+        package: draft.packageId, versions: draft.versionRange, prereleases: draft.includePrerelease, basedOn: draft.revision } })
+      else await callProject(project, token, '/automatic-builds?basedOn=' + draft.revision, { method: 'DELETE' })
+      if (await load()) setNotice(draft.enabled ? 'Package watch saved.' : 'Automatic builds are off.')
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not save this watch.') }
     finally { setBusy(false) }
   }
@@ -73,17 +72,17 @@ export function AutomaticBuildWatch({ base, token }: { base: string; token: stri
         </label>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="grid min-w-0 gap-1">Watched package
-            <input className="field" required maxLength={100} value={draft.packageId}
+            <input className="field" required disabled={!draft.enabled} maxLength={100} value={draft.packageId}
               onChange={event => setDraft({ ...draft, packageId: event.target.value })} />
           </label>
           <label className="grid min-w-0 gap-1">Allowed version range
-            <input className="field" required maxLength={240} placeholder="[1.0,2.0)" value={draft.versionRange}
+            <input className="field" required disabled={!draft.enabled} maxLength={240} placeholder="[1.0,2.0)" value={draft.versionRange}
               onChange={event => setDraft({ ...draft, versionRange: event.target.value })} />
           </label>
         </div>
         <p className="text-sm text-muted">Watch the root package of the explicit baseline.</p>
         <label className="flex items-center gap-2">
-          <input type="checkbox" checked={draft.includePrerelease}
+          <input type="checkbox" checked={draft.includePrerelease} disabled={!draft.enabled}
             onChange={event => setDraft({ ...draft, includePrerelease: event.target.checked })} /> Include prereleases
         </label>
         <button className="primary justify-self-start">Save package watch</button>

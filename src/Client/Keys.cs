@@ -18,7 +18,7 @@ public sealed record Organization(string Name, string Title);
 /// <param name="Permissions">What the key may do, such as applications:read.</param>
 /// <param name="Projects">The only projects that the key reaches. Null when it reaches all of them.</param>
 /// <param name="Environments">The only environments that the key reaches. Null when it reaches all of them.</param>
-/// <param name="CreatedBy">Who made the key: another key, or the server itself.</param>
+/// <param name="CreatedBy">Who made the key: a member, another key, or the server itself.</param>
 /// <param name="CreatedAt">When it was made.</param>
 /// <param name="ExpiresAt">From this moment on, the key is refused.</param>
 /// <param name="LastUsedAt">When it was last used, to the minute. Empty when it never was.</param>

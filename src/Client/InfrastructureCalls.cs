@@ -54,6 +54,19 @@ public sealed class FeedCalls
     public Task<Result<Feed>> SaveAsync(SaveFeed feed, CancellationToken ct = default) => connection.SendAsync<Feed>(HttpMethod.Post, "feeds", feed, ct);
 }
 
+/// <summary>Public images that projects can start from.</summary>
+public sealed class BaseImageCalls
+{
+    private readonly Connection connection;
+    internal BaseImageCalls(Connection connection) => this.connection = connection;
+
+    /// <summary>Lists the images.</summary>
+    public Task<Result<BaseImage[]>> ListAsync(CancellationToken ct = default) => connection.GetAsync<BaseImage[]>("base-images", ct);
+
+    /// <summary>Adds an image to the list. When it is there already, nothing happens.</summary>
+    public Task<Result<BaseImage>> SaveAsync(SaveBaseImage image, CancellationToken ct = default) => connection.SendAsync<BaseImage>(HttpMethod.Post, "base-images", image, ct);
+}
+
 /// <summary>What Packboat creates in Azure, from the plan to the end.</summary>
 public sealed class InfrastructureCalls
 {

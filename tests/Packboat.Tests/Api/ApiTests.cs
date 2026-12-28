@@ -57,6 +57,23 @@ public abstract class ApiTests(PortalHost portal) : IClassFixture<PortalHost>, I
         return id;
     }
 
+    protected async Task<Membership> MemberAsync(string name, string role, string? email = null)
+    {
+        var member = new Membership { OrganizationId = Acme.Id, Issuer = PortalHost.Issuer, Subject = $"{name} {Guid.NewGuid()}", DisplayName = name, Email = email }.Give([role]);
+        await Portal.SaveAsync(member);
+        return member;
+    }
+
+    protected static string Problem<T>(Result<T> result) => result.Match(_ => "it worked", error => error.Code);
+
+    /// <summary>Somebody on a page of the portal, which is about this organization.</summary>
+    protected async Task<HttpClient> PersonAsync(string subject, Organization? organization = null)
+    {
+        var browser = await Portal.SignInAsync(subject);
+        browser.DefaultRequestHeaders.Add(Caller.OrganizationHeader, (organization ?? Acme).Slug);
+        return browser;
+    }
+
     protected HttpClient Client(string secret)
     {
         var http = Portal.CreateClient(new() { AllowAutoRedirect = false });

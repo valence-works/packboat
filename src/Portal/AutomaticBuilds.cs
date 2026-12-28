@@ -3,17 +3,14 @@ using System.Text;
 using Microsoft.EntityFrameworkCore;
 using NuGet.Versioning;
 using Nuplane.Portal.Persistence;
+using Packboat.Client;
 using Wolverine.EntityFrameworkCore;
 
 namespace Nuplane.Portal;
 
 internal static class AutomaticBuildEndpoints
 {
-    internal static void MapAutomaticBuilds(this RouteGroupBuilder project)
-    {
-        project.MapGet("/automatic-builds", ReadAsync);
-        project.MapPut("/automatic-builds", SaveAsync).RequirePermission(Permission.ProjectsMaintain);
-    }
+    internal static void MapAutomaticBuilds(this RouteGroupBuilder project) => project.MapGet("/automatic-builds", ReadAsync);
 
     private static async Task<IResult> ReadAsync(HttpContext http, PortalDb db, CancellationToken ct)
     {
@@ -34,29 +31,23 @@ internal static class AutomaticBuildEndpoints
         });
     }
 
-    private static async Task<IResult> SaveAsync(WatchChange request, HttpContext http, PortalDb db, CancellationToken ct)
+    internal static async Task<(ProjectPackageWatch? Watch, Refusal? Refusal)> StoreAsync(ImageProject project, SaveAutomaticBuilds request, PortalDb db, CancellationToken ct)
     {
-        var (watch, refusal) = await StoreAsync(BuildEndpoints.Project(http), request with { Revision = request.Revision ?? 0 }, db, ct);
-        return watch is null ? refusal!.AsError() : Results.Ok(new { watch.Revision });
-    }
-
-    internal static async Task<(ProjectPackageWatch? Watch, Refusal? Refusal)> StoreAsync(ImageProject project, WatchChange request, PortalDb db, CancellationToken ct)
-    {
-        var id = request.PackageId?.Trim().ToLowerInvariant();
-        var range = request.VersionRange?.Trim();
+        var id = request.Package?.Trim().ToLowerInvariant();
+        var range = request.Versions?.Trim();
         if (id is null || !PackageIdentity.IsId(id) || range is not { Length: > 0 and <= 240 } || !VersionRange.TryParse(range, out var versions) || versions.IsFloating)
             return (null, Refusal.Invalid("invalid-package", "Enter an exact package ID and a NuGet version range such as [1.0,2.0)."));
-        if (request.Enabled && project.FeedId is null) return (null, Refusal.Conflict("no-feed", "Assign a source package feed to enable automatic builds."));
-        if (request.Enabled && await AutomaticBuildService.BaselineAsync(db, project, ct) is { } baseline && PortalJson.Decode<OperationInput>(baseline.InputJson).NuGetId != id)
+        if (project.FeedId is null) return (null, Refusal.Conflict("no-feed", "Assign a source package feed to enable automatic builds."));
+        if (await AutomaticBuildService.BaselineAsync(db, project, ct) is { } baseline && PortalJson.Decode<OperationInput>(baseline.InputJson).NuGetId != id)
             return (null, Refusal.Conflict("other-package", "Watch the package used by the latest verified explicit build."));
 
-        var changed = Refusal.Conflict(AzureDeployments.Busy, "The package watch changed. Refresh and retry.");
+        var changed = Refusal.Conflict("changed", "Somebody else changed the automatic builds of this project. Look at them again.");
         var watch = await db.PackageWatches.FindAsync([project.OrganizationId, project.Id], ct);
-        // A program sends everything it wants, and has no page that can be out of date.
-        if (request.Revision is { } revision && (watch?.Revision ?? 0) != revision) return (null, changed);
+        // Who sees that nothing is set up, sends 0. The revision of what somebody stopped counts as well.
+        if (request.BasedOn is { } revision && revision != (watch?.Revision ?? 0) && (revision != 0 || watch!.Enabled)) return (null, changed);
         if (watch is null) db.PackageWatches.Add(watch = new() { OrganizationId = project.OrganizationId, ProjectId = project.Id, PackageId = id, VersionRange = range });
-        else if (watch.Enabled == request.Enabled && watch.PackageId == id && watch.VersionRange == range && watch.IncludePrerelease == request.IncludePrerelease) return (watch, null);
-        (watch.PackageId, watch.VersionRange, watch.Enabled, watch.IncludePrerelease) = (id, range, request.Enabled, request.IncludePrerelease);
+        else if (watch.Enabled && watch.PackageId == id && watch.VersionRange == range && watch.IncludePrerelease == request.Prereleases) return (watch, null);
+        (watch.PackageId, watch.VersionRange, watch.Enabled, watch.IncludePrerelease) = (id, range, true, request.Prereleases);
         watch.Revision++;
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { return (null, changed); }
@@ -64,8 +55,6 @@ internal static class AutomaticBuildEndpoints
             Microsoft.Data.Sqlite.SqliteException { SqliteExtendedErrorCode: 1555 or 2067 }) { return (null, changed); }
         return (watch, null);
     }
-
-    internal sealed record WatchChange(bool Enabled, string? PackageId, string? VersionRange, bool IncludePrerelease, int? Revision);
 }
 
 internal sealed class AutomaticBuildService(IServiceScopeFactory scopes, IConfiguration configuration, IHostEnvironment environment,

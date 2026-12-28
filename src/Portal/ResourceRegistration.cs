@@ -10,10 +10,10 @@ namespace Nuplane.Portal;
 /// <param name="Title">The name as people read it.</param>
 internal sealed record ResourceInput(string? Title, string? Address, string? Username, string? Password);
 
-/// <summary>Saves the package feeds, registries and base images that already exist somewhere, for the portal and for programs.</summary>
+/// <summary>Saves the package feeds, registries and base images that already exist somewhere.</summary>
 internal sealed class ResourceRegistration(PortalDb db, WorkspaceCredentials credentials, ConfiguredFeed feed, IConfiguration config, IHostEnvironment environment, IHttpClientFactory clients)
 {
-    /// <param name="name">The short name. Without it, it gets one from its title when a program first asks.</param>
+    /// <param name="name">The short name. A base image has none.</param>
     public async Task<(WorkspaceResource? Resource, Refusal? Refusal)> AddAsync(Guid org, ResourceKind kind, ResourceInput input, string? name, CancellationToken ct)
     {
         var (title, address) = (input.Title?.Trim(), input.Address?.Trim());

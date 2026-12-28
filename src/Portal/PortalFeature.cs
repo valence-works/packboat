@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using MinimalEndpoints;
+using Nuplane.Portal.Api;
 using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal;
@@ -22,7 +23,6 @@ public sealed class PortalFeature : IWebShellFeature
         api.MapEndpointGroup().MapEndpointsFrom(typeof(PortalFeature).Assembly);
         api.MapGet("/projects", ProjectsAsync);
         api.MapOnboarding();
-        api.MapOrganizationAccess();
         api.MapWorkspace();
         api.MapConnectedSystem();
         api.MapOciRuntime();
@@ -87,22 +87,32 @@ public sealed class PortalFeature : IWebShellFeature
             member.OrganizationId == project.OrganizationId && member.Issuer == issuer && member.Subject == subject && member.Permissions.Contains(Permission.ProjectsRead)));
     }
 
-    private static async Task<IResult> ProjectsAsync(PortalDb db, ClaimsPrincipal user, CancellationToken ct) =>
-        Results.Ok(await (from project in VisibleProjects(db, user)
+    private static async Task<IResult> ProjectsAsync(PortalDb db, ClaimsPrincipal user, CancellationToken ct)
+    {
+        var rows = await (from project in VisibleProjects(db, user)
             join org in db.Organizations on project.OrganizationId equals org.Id
             select new
             {
-                project.Id, project.OrganizationId, Organization = org.Name, project.Name, project.Revision,
+                project.Id, project.OrganizationId, Organization = org.Name, OrganizationSlug = org.Slug, project.Name, project.Revision,
                 NeedsBaseImage = project.BaseImage == "",
                 LatestBuild = db.Operations.Where(op => op.OrganizationId == project.OrganizationId &&
                         op.ProjectId == project.Id && op.Kind == OperationKind.Build)
                     .OrderByDescending(op => op.CreatedUtc).ThenBy(op => op.Id)
                     .Select(op => new { op.Id, Status = op.Status.ToString(), Stage = op.Stage == null ? null : op.Stage.ToString(),
                         CreatedUtc = DateTime.SpecifyKind(op.CreatedUtc, DateTimeKind.Utc) }).FirstOrDefault()
-            }).ToListAsync(ct));
+            }).ToListAsync(ct);
+        var names = new Dictionary<Guid, string>();
+        foreach (var organization in rows.Select(row => row.OrganizationId).Distinct())
+            foreach (var (id, name) in await Names.ReadPlannedAsync(db, organization, NamedKind.Project, ct)) names[id] = name;
+        // The public API calls a project by its short name. Somebody can have made this one after the names were read.
+        return Results.Ok(rows.Select(row => new
+        {
+            row.Id, row.OrganizationId, row.Organization, row.OrganizationSlug, row.Name, ShortName = names.GetValueOrDefault(row.Id), row.Revision, row.NeedsBaseImage, row.LatestBuild
+        }));
+    }
 }
 
-public sealed record PortalSession(string Name, string CsrfToken, bool CanProvisionOrganizations, string? Subject, bool WebServers, string? BackupWarning);
+public sealed record PortalSession(string Name, string CsrfToken, bool CanProvisionOrganizations, string? Subject, bool WebServers, bool SendsInvitations, string? BackupWarning);
 
 [Get("session")]
 public sealed class SessionEndpoint(IAntiforgery antiforgery, PortalDb db) : ApiEndpointWithoutRequest<PortalSession>
@@ -118,7 +128,7 @@ public sealed class SessionEndpoint(IAntiforgery antiforgery, PortalDb db) : Api
         var host = HttpContext.Features.Get<PortalHostServices>()!.Provider;
         var canProvision = await host.GetRequiredService<IAuthorizationService>().AuthorizeAsync(user, Permission.InstallationManage);
         return new PortalSession(name ?? "Developer", token, canProvision.Succeeded, user.FindFirstValue("sub"),
-            host.GetRequiredService<WebServers>().Enabled,
+            host.GetRequiredService<WebServers>().Enabled, host.GetRequiredService<InvitationEmail>().Enabled,
             await OnboardingEndpoints.MembershipsFor(db, user).Allowed(Permission.InfrastructureManage).AnyAsync(ct)
                 ? await host.GetRequiredService<BackupWarning>().ReadAsync(ct) : null);
     }

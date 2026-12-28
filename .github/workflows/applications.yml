@@ -38,6 +38,8 @@ jobs:
           - name: Web hosting
             flags: --web-hosting
             caddy: true
+          - name: Setting up a project
+            flags: --project-onboarding
     steps:
       - uses: actions/checkout@v4
         with:

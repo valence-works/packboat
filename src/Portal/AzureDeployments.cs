@@ -1,5 +1,6 @@
 using System.Net;
 using System.Security.Cryptography;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Nuplane.Portal.Persistence;
 
@@ -21,6 +22,10 @@ internal sealed record DeploymentPlan(ReviewedApplication Reviewed, AzureApplica
     public IEnumerable<string> Stops => State.Current?.Services.Where(old => After.All(service => service.Name != old.Name)).Select(old => old.Name) ?? [];
     /// <summary>The last attempt found that somebody changed these services in Azure. Deploying needs an explicit yes to replace that.</summary>
     public string[] ChangedOutside => State.Last is { Status: CloudOperationStatus.Failed } failed ? AzureApplicationState.Progress(failed)?.Changed ?? [] : [];
+    /// <summary>Is the same for as long as a new plan would do the same. So a program can say what it saw, and nobody has to keep that.</summary>
+    public string Fingerprint => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
+        // Every plan has a new ID, and that means nothing.
+        PortalJson.Encode(Reviewed with { Input = Reviewed.Input with { Release = Reviewed.Input.Release! with { Id = Guid.Empty } } }))));
     /// <returns>Null for a service that doesn't run yet.</returns>
     public string[]? Differences(AzureService service) => State.Current?.Services.FirstOrDefault(old => old.Name == service.Name) is { } before ? AzureReleasePlan.Differences(before, service) : null;
 }
@@ -38,6 +43,7 @@ internal sealed class AzureDeployments(PortalDb db, CloudConnections connections
     IConfiguration config, TimeProvider clock)
 {
     public const string Busy = "busy", NoPublicService = "invalid-public-service";
+    public static readonly Refusal Outdated = Refusal.Conflict("changed", "Something changed since you looked at this. Check it again before you deploy.");
     public static readonly Refusal StillBusy = Refusal.Conflict(Busy, "A change to this application is still running. Wait until it is done.");
 
     /// <summary>Environments that Pulumi finished and whose cloud connection is still the approved one.</summary>

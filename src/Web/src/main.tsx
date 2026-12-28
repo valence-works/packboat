@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { ProfileEditor } from './builds/ProfileEditor'
 import { BuildProject } from './builds/BuildProject'
 import { ProjectReleases } from './builds/ProjectReleases'
-import { HttpError, request, type Session, type Project, type Organization } from './api'
+import { canManage, HttpError, request, type Session, type Project, type Organization } from './api'
 import { AcceptInvitation, clearInvitation, OrganizationSetup, readInvitation } from './onboarding/Onboarding'
 import { MemberResources, OrganizationWorkspace } from './workspace/OrganizationWorkspace'
 import { BuildHeading, ProjectList } from './workspace/ProjectList'
@@ -150,7 +150,7 @@ function App() {
   const project = unavailableOrganization && projectContext ? undefined : requestedProject && requestedProject.organizationId === organization?.id ? requestedProject
     : !locationState.project || !projectContext ? organizationProjects[0] : undefined
   const owner = organization?.role === 'Owner'
-  const canManageAccess = session.canProvisionOrganizations || owner
+  const canManageAccess = canManage(session, organization)
   const view = !organization && canManageAccess ? 'access'
     : (locationState.view === 'access' && !canManageAccess) ||
       (projectContext && !project) ? 'projects' : locationState.view

@@ -6,7 +6,7 @@ import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
 import { badge } from './ApplicationList'
 import type { Edge } from './application'
-import { azureBadge, ChangeDetails, ChangeState, changeAzure, ConfirmChange, earlier, names, postAzure, text, time, type Change } from './AzureChange'
+import { azureBadge, ChangeDetails, ChangeState, changeAzure, ConfirmChange, earlier, names, text, time, type Change } from './AzureChange'
 import { AzureMail } from './AzureMail'
 import { azurePlace, azureVersion, type Application } from './azurePlaces'
 import { azureRoute, copiesText, versionRoute, type VersionSummary } from './definitions'
@@ -34,14 +34,14 @@ const between = (from: string, to: string | number = Date.now()) => new Date(to)
 const databaseServer = 'database server'
 
 /** One application in one Azure environment, drawn as it was designed, with the health of each service. */
-export function AzureOperate({ row, root, token, canManage, history, location, navigate, refresh }: {
-  row: Application; root: string; token: string; canManage: boolean; history: VersionSummary[]
+export function AzureOperate({ row, root, organization, token, canManage, history, location, navigate, refresh }: {
+  row: Application; root: string; organization: string; token: string; canManage: boolean; history: VersionSummary[]
   location: (id?: string) => WorkspaceLocation; navigate: (next: WorkspaceLocation) => void; refresh: () => void
 }) {
   const [canvas, setCanvas] = useState<Canvas>()
   const [unread, setUnread] = useState('')
   const [chosen, choose] = useState<string>()
-  const [asked, setAsked] = useState<{ action: Change; release: string; operation: string }>()
+  const [asked, setAsked] = useState<{ action: Change; release: string; operation: string; from: string }>()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const motion = useSignalMotion()
@@ -93,10 +93,10 @@ export function AzureOperate({ row, root, token, canManage, history, location, n
   const trouble = state && state.state !== 'Ready' ? troubles.get(state.service) : undefined
   // Packboat can't know that a deployment caused it, but shortly after one, going back is the first thing to try.
   const suspect = canvas?.release === row.release && canvas.suspect && !!troubled && troubled !== server
-  const manage = canManage && !busy && !!row.environment
+  const manage = canManage && !busy && !!row.environmentShortName && !!row.environment
   // The question is about what ran when it was asked. A change by somebody else takes it away.
   const confirm = manage && asked?.release === row.release && asked.operation === operation.id ? asked.action : undefined
-  const ask = (action: Change) => { setError(''); setAsked({ action, release: row.release, operation: operation.id }) }
+  const ask = (action: Change) => { setError(''); setAsked({ action, release: row.release, operation: operation.id, from: row.broughtBy }) }
   useEffect(() => setError(''), [row.release, operation.id])
   const problems = canvas?.problems ?? []
   const recent = problems.filter(problem => between(problem.untilUtc ?? problem.sinceUtc) < 7 * day || !problem.untilUtc)
@@ -105,7 +105,7 @@ export function AzureOperate({ row, root, token, canManage, history, location, n
     setPending(true)
     setError('')
     try {
-      await postAzure(root, token, changeAzure(row, asked!.action), { release: asked!.release, replace })
+      await changeAzure({ token, organization }, row.shortName, row.environmentShortName!, asked!.action, { from: asked!.from, replace })
       setAsked(undefined)
       refresh()
     } catch (reason) { setError(text(reason)) }

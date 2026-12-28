@@ -26,14 +26,14 @@ internal static class AzureConnecting
     private static async Task<IResult> ListAsync(HttpContext http, PortalDb db, CloudConnections connections, CancellationToken ct)
     {
         var names = (await http.NamesAsync(NamedKind.Connection)).ToDictionary(row => row.Id, row => row.Name);
-        return Results.Ok((await connections.ForOrganizationAsync(db, http.Key().OrganizationId, ct)).Where(row => row.Scope is AzureCloudScope && names.ContainsKey(row.Id))
+        return Results.Ok((await connections.ForOrganizationAsync(db, http.Caller().OrganizationId, ct)).Where(row => row.Scope is AzureCloudScope && names.ContainsKey(row.Id))
             .Select(row => Describe(row, names[row.Id])).OrderBy(row => row.Name, StringComparer.Ordinal));
     }
 
     private static async Task<IResult> SaveAsync(SaveAzureConnection input, HttpContext http, PortalDb db, CloudConnections connections, WorkspaceCredentials credentials,
         IHttpClientFactory clients, TimeProvider clock, CancellationToken ct)
     {
-        var organization = http.Key().OrganizationId;
+        var organization = http.Caller().OrganizationId;
         if (input.Name is not null && !ShortName.IsValid(input.Name))
             return Refusal.Invalid("invalid-name", $"Name the connection with lowercase letters, digits and hyphens, at most {ShortName.MaxLength} characters.").AsResult();
         var title = input.Title?.Trim();
@@ -88,7 +88,7 @@ internal static class AzureConnecting
         {
             var row = await db.CloudConnections.SingleOrDefaultAsync(row => row.OrganizationId == organization && row.Id == id, ct);
             if (row is null) return Changed(name);
-            (row.Name, row.Credential, row.SavedBy, row.SavedUtc, row.Revision) = (title ?? row.Name, credential, http.Actor(), now, row.Revision + 1);
+            (row.Name, row.Credential, row.SavedBy, row.SavedUtc, row.Revision) = (title ?? row.Name, credential, http.Caller().Name, now, row.Revision + 1);
         }
         else
         {
@@ -99,7 +99,7 @@ internal static class AzureConnecting
             db.ShortNames.Add(new() { OrganizationId = organization, Kind = NamedKind.Connection, TargetId = id, Name = name });
             db.CloudConnections.Add(new()
             {
-                Id = id, OrganizationId = organization, Name = title ?? group, Provider = "azure", Place = $"{input.Subscription}/{group}".ToLowerInvariant(), Credential = credential, SavedBy = http.Actor(), SavedUtc = now,
+                Id = id, OrganizationId = organization, Name = title ?? group, Provider = "azure", Place = $"{input.Subscription}/{group}".ToLowerInvariant(), Credential = credential, SavedBy = http.Caller().Name, SavedUtc = now,
                 Settings = PortalJson.Encode(new Dictionary<string, string>
                 {
                     ["Azure:TenantId"] = input.Tenant.ToString(), ["Azure:SubscriptionId"] = input.Subscription.ToString(), ["Azure:ClientId"] = input.Client.ToString(),
@@ -123,7 +123,7 @@ internal static class AzureConnecting
 
     private static async Task<IResult> RemoveAsync(string connection, HttpContext http, PortalDb db, CloudConnections connections, CancellationToken ct)
     {
-        var (organization, id) = (http.Key().OrganizationId, http.Named(NamedKind.Connection).Id);
+        var (organization, id) = (http.Caller().OrganizationId, http.Named(NamedKind.Connection).Id);
         if (await connections.FindAsync(db, organization, id, ct) is { FromServer: true })
             return Refusal.Conflict("from-server", $"The connection {connection} is in the configuration of the server. Remove it there.").AsResult();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);

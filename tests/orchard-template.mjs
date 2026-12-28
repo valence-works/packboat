@@ -1,10 +1,10 @@
 import { completeOrchardSetup } from './orchard-setup.mjs'
+import { freePort } from './free-port.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -27,10 +27,7 @@ const siteName = 'Packboat ' + org
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim()
 const artifacts = await mkdtemp(join(tmpdir(), 'packboat-orchard-'))
 const key = randomBytes(32).toString('hex')
-const socket = createServer().listen(0, '127.0.0.1')
-await once(socket, 'listening')
-const origin = 'http://127.0.0.1:' + socket.address().port
-await new Promise(resolve => socket.close(resolve))
+const origin = `http://127.0.0.1:${await freePort()}`
 const berth = origin + '/berths/' + org + '/' + slot
 const assemblies = fileURLToPath(new URL('../src/Runner/bin/Debug/net10.0/', import.meta.url))
 const fixtureRuns = []

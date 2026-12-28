@@ -3,6 +3,7 @@ import { createRequire } from 'node:module'
 import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
+import { secretOf } from '../../tests/people.mjs'
 const { chromium } = createRequire(new URL('../../src/Web/package.json', import.meta.url))('playwright')
 const [url, file, action] = process.argv.slice(2)
 const browser = await chromium.launch({ executablePath: process.env.PORTAL_BROWSER_EXECUTABLE || undefined })
@@ -27,12 +28,13 @@ async function signIn(name) {
 try {
   if (action === 'setup') {
     const operator = await signIn('portal-operator')
-    const invite = await (await operator.send('/api/operator/organizations', {
-      name:'Local pilot', slug:'local-pilot', ownerEmail:'pilot-owner@example.invalid', includeSampleProject:true
+    const { invitation } = await (await operator.send('/api/v1/organizations', {
+      name:'local-pilot', title:'Local pilot', owner:'pilot-owner@example.invalid', sampleProject:true
     })).json()
-    const { send } = await signIn('pilot-owner')
-    await send('/api/invitations/redeem', {token:invite.token})
-    const org = invite.organizationId, serviceId = randomUUID()
+    const { page, send } = await signIn('pilot-owner')
+    await send('/api/invitations/redeem', {token:secretOf(invitation.link)})
+    const organizations = await (await page.request.get(url + '/api/organizations')).json()
+    const org = organizations.find(row => row.slug === 'local-pilot').id, serviceId = randomUUID()
     const put = (path, data) => send('/api/orgs/' + org + '/system/' + path, { ...data, expectedRevision:0 }, 'PUT')
     await put('services/' + serviceId, {name:'Purchase approvals'})
     const placements = []

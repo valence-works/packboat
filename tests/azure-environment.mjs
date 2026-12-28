@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { callApi } from './api.mjs'
 
 /** An owner creates an environment in Azure. The provider is a fixture; tests/Packboat.Tests runs the real Pulumi program. */
 export async function proveAzureEnvironment({ owner, outsider, org, portalUrl, directory, fixture, until }) {
   const { page, context, csrfToken } = owner
   const api = `${portalUrl}/api/orgs/${org}/workspace/environment-provisioning`
-  const post = (actor, path = '', data = {}) => actor.context.request.post(api + path, { data, headers: { 'X-CSRF': actor.csrfToken } })
+  const post = (actor, path, data) => callApi(portalUrl, actor, path, { organization: org, method: 'post', data })
+  let connection
+  const create = (actor, title, more = {}) => post(actor, '/environments', { name: null, title, connection, ...more })
+  const review = (actor, id, answer) => post(actor, `/infrastructure-changes/${id}/${answer}`)
   const read = async () => (await context.request.get(api)).json()
   const calls = async () => (await readFile(fixture.callsFile, 'utf8')).trim().split('\n').filter(Boolean)
   const system = `${portalUrl}/api/orgs/${org}/system`
@@ -26,13 +30,13 @@ export async function proveAzureEnvironment({ owner, outsider, org, portalUrl, d
 
   await fixture.configure(org, 'westeurope')
   await until(async () => (await read()).connections.length === 1, 'The Azure connection was not loaded')
-  const connectionId = fixture.connectionId
+  connection = (await read()).connections[0].shortName
   // Only an owner of this organization can read or request anything.
   assert.equal((await outsider.context.request.get(api)).status(), 404)
-  assert.equal((await post(outsider, '', { connectionId, name: 'Staging' })).status(), 404)
-  assert.equal((await context.request.post(api, { data: { connectionId, name: 'Staging' } })).status(), 400)
-  assert.equal((await post(owner, '', { connectionId: crypto.randomUUID(), name: 'Staging' })).status(), 404)
-  for (const name of ['', '   ', 'x'.repeat(121), 'line\nbreak']) assert.equal((await post(owner, '', { connectionId, name })).status(), 400)
+  assert.equal((await context.request.post(portalUrl + '/api/v1/environments', { data: { name: 'staging', connection } })).status(), 401)
+  assert.equal((await create(owner, 'Staging', { connection: 'nowhere' })).status(), 404)
+  assert.equal((await create(outsider, 'Staging')).status(), 401)
+  for (const title of ['', '   ', 'x'.repeat(121), 'line\nbreak']) assert.equal((await create(owner, title)).status(), 400)
 
   // Preview, by keyboard. Nothing is created yet.
   await overview()
@@ -46,7 +50,7 @@ export async function proveAzureEnvironment({ owner, outsider, org, portalUrl, d
   await row('Staging').getByText('at least one public IP address', { exact: false }).waitFor()
   assert.deepEqual(await calls(), ['preview environment Staging'])
   assert.deepEqual(await environments(), [])
-  assert.equal((await post(owner, '', { connectionId, name: 'staging' })).status(), 409, 'One request per environment, whatever the casing')
+  assert.equal((await create(owner, 'staging')).status(), 409, 'One request per environment, whatever the casing')
   await screen('plan')
   await page.setViewportSize({ width: 390, height: 844 })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'The plan overflows on a phone')
@@ -57,7 +61,7 @@ export async function proveAzureEnvironment({ owner, outsider, org, portalUrl, d
   await fixture.configure(org, 'northeurope')
   const [reviewed] = (await read()).operations
   await until(async () => (await read()).operations[0].scopeChanged, 'The changed connection was not noticed')
-  assert.equal((await post(owner, `/${reviewed.id}/apply`)).status(), 409)
+  assert.equal((await review(owner, reviewed.id, 'approve')).status(), 409)
   await overview()
   await row('Staging').getByText('The Azure connection changed', { exact: false }).waitFor()
   assert.ok(await button('Approve and create').isDisabled())
@@ -86,8 +90,8 @@ export async function proveAzureEnvironment({ owner, outsider, org, portalUrl, d
   const [created] = operations
   assert.equal(created.environmentId, staging.id)
   assert.equal(reviewed.environmentId, staging.id, 'Asking again must address the same Azure resources')
-  assert.equal((await post(owner, `/${created.id}/apply`)).status(), 409)
-  assert.equal((await post(owner, '', { connectionId, name: 'Staging' })).status(), 409)
+  assert.equal((await review(owner, created.id, 'approve')).status(), 409)
+  assert.equal((await create(owner, 'Staging')).status(), 409)
 
   // An environment that already has a name but runs nowhere keeps its identity.
   const production = crypto.randomUUID()
@@ -101,7 +105,7 @@ export async function proveAzureEnvironment({ owner, outsider, org, portalUrl, d
   await row('Interrupted').getByText('Fixture stopped halfway', { exact: false }).waitFor()
   await screen('failed')
   // The failed attempt already took the environment, so nobody else can use it or its name.
-  assert.equal((await post(owner, '', { connectionId, name: 'Interrupted' })).status(), 409)
+  assert.equal((await create(owner, 'Interrupted')).status(), 409)
   const [failed] = (await read()).operations
   // A new name must not lead to a second set of Azure resources.
   const { revision } = (await environments()).find(item => item.id === production)
@@ -120,15 +124,13 @@ export async function proveAzureEnvironment({ owner, outsider, org, portalUrl, d
   assert.deepEqual((await calls()).slice(-2), ['preview environment Interrupted', 'apply environment Interrupted'], 'The Azure names stay')
   assert.equal((await read()).operations.filter(item => item.environmentId === production).length, 2)
   assert.equal((await environments()).length, 2)
-  for (const action of ['retry', 'abandon']) assert.equal((await post(owner, `/${failed.id}/${action}`)).status(), 409)
-  assert.equal((await post(outsider, `/${failed.id}/retry`)).status(), 404)
+  assert.equal((await review(owner, failed.id, 'discard')).status(), 409)
+  assert.equal((await review(outsider, failed.id, 'discard')).status(), 401)
 
   // A database server is added to an environment that is ready. Until the owner approves, and when they change their mind, nothing changes.
   const add = () => card('Production').getByRole('button', { name: 'Add PostgreSQL to Production', exact: true }).click()
-  const [ready] = (await read()).operations
-  assert.equal((await post(outsider, `/${ready.id}/postgres`)).status(), 404)
   // A refusal is told where the owner pressed the button.
-  await page.route('**/postgres', route => route.fulfill({ status: 409, contentType: 'application/json', body: '{"error":"This environment changed."}' }), { times: 1 })
+  await page.route('**/api/v1/environments', route => route.fulfill({ status: 409, contentType: 'application/problem+json', body: '{"detail":"This environment changed."}' }), { times: 1 })
   await add()
   await card('Production').getByRole('alert').getByText('This environment changed.', { exact: true }).waitFor()
   await page.setViewportSize({ width: 320, height: 800 })
@@ -154,8 +156,8 @@ export async function proveAzureEnvironment({ owner, outsider, org, portalUrl, d
   await page.getByRole('status').getByText('Production now has a PostgreSQL server.', { exact: true }).waitFor()
   await card('Production').getByText('It has a PostgreSQL server and file storage.', { exact: false }).waitFor()
   assert.equal(await page.getByRole('button', { name: 'Add PostgreSQL' }).count(), 0, 'Staging stands for the environments that can not get one')
-  assert.match((await (await post(owner, `/${created.id}/postgres`)).json()).error, /created before Packboat had databases/)
-  assert.equal((await post(owner, `/${(await read()).operations[0].id}/postgres`)).status(), 409)
+  assert.match((await (await create(owner, 'Staging', { name: created.shortName, postgres: true })).json()).detail, /created before Packboat had databases/)
+  assert.equal((await create(owner, 'Production', { name: (await read()).operations[0].shortName, postgres: true })).status(), 200, 'It has one already')
   assert.equal((await environments()).length, 2)
 
   // Stopping after a failure frees the environment. A request error stays readable while the page keeps polling.
@@ -166,7 +168,7 @@ export async function proveAzureEnvironment({ owner, outsider, org, portalUrl, d
   await button('Create in Azure').click()
   await name.fill('Production')
   await button('Show the plan').click()
-  await page.getByRole('alert').getByText('already runs somewhere', { exact: false }).waitFor()
+  await page.getByRole('alert').getByText('There already is an environment called Production', { exact: false }).waitFor()
   await button('Close').click()
   await row('Refused').getByRole('button', { name: 'Stop trying', exact: true }).click()
   await row('Refused').waitFor({ state: 'detached' })
@@ -174,24 +176,24 @@ export async function proveAzureEnvironment({ owner, outsider, org, portalUrl, d
 
   // A failed attempt may have left a part of the server behind, which a plan without one would have to delete.
   const attempt = async postgres => {
-    assert.equal((await post(owner, '', { connectionId, name: 'Oversized', postgres })).status(), 202)
+    assert.equal((await create(owner, 'Oversized', { postgres })).status(), 202)
     await until(async () => (await read()).operations[0].status === 'ReadyToApply', 'The plan did not arrive')
     return (await read()).operations[0].id
   }
-  assert.equal((await post(owner, `/${await attempt(true)}/discard`)).status(), 202, 'A plan that nobody approved leaves nothing behind')
-  assert.equal((await post(owner, `/${await attempt(false)}/discard`)).status(), 202)
+  assert.equal((await review(owner, await attempt(true), 'discard')).status(), 200, 'A plan that nobody approved leaves nothing behind')
+  assert.equal((await review(owner, await attempt(false), 'discard')).status(), 200)
   const oversized = await attempt(true)
-  assert.equal((await post(owner, `/${oversized}/apply`)).status(), 202)
+  assert.equal((await review(owner, oversized, 'approve')).status(), 202)
   await until(async () => (await read()).operations[0].status === 'Failed', 'The attempt did not fail')
-  assert.equal((await post(owner, `/${oversized}/abandon`)).status(), 202)
-  const without = await post(owner, '', { connectionId, name: 'Oversized' })
+  assert.equal((await review(owner, oversized, 'discard')).status(), 200)
+  const without = await create(owner, 'Oversized')
   assert.equal(without.status(), 409)
-  assert.match((await without.json()).error, /already started on a PostgreSQL server/)
+  assert.match((await without.json()).detail, /already started on a PostgreSQL server/)
 
   // Renaming releases the name, and a new environment must not reuse the old one's resources.
   assert.equal((await context.request.put(`${system}/environments/${staging.id}`, { data: { name: 'Acceptance', expectedRevision: staging.revision },
     headers: { 'X-CSRF': csrfToken } })).status(), 200)
-  const again = await post(owner, '', { connectionId, name: 'Staging' })
+  const again = await create(owner, 'Staging')
   assert.equal(again.status(), 202, await again.text())
   assert.notEqual((await read()).operations[0].environmentId, staging.id)
   console.log('An owner reviewed, approved and retried Azure environments; discarded and changed plans created nothing')

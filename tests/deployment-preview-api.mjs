@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { save } from './api.mjs'
 
 export async function checkDeploymentPreviewApi({ owner, developer, outsider, portalUrl, organizationId, environments, placements, service }) {
   const orgApi = `${portalUrl}/api/orgs/${organizationId}`
@@ -75,10 +76,9 @@ export async function checkDeploymentPreviewApi({ owner, developer, outsider, po
   // Dedicated source and placement keep fixture mutations separate from the preview reads.
   const workspace = await json(await get(owner, orgApi + '/workspace'))
   const template = workspace.projects.find(row => row.baseImageId && row.registryId)
-  const source = await json(await owner.context.request.post(orgApi + '/workspace/projects', { headers, data: {
-    name: 'Preview check sources', baseImageId: template.baseImageId, registryId: template.registryId,
-    repository: 'nuplane/preview-check', shellSettings: workspace.starterSettings,
-  } }), 201)
+  const resource = id => workspace.resources.find(row => row.id === id)
+  const source = await save(portalUrl, owner, organizationId, '/projects', { title: 'Preview check sources', baseImage: resource(template.baseImageId).address,
+    registry: resource(template.registryId).shortName, repository: 'nuplane/preview-check', settings: JSON.parse(workspace.starterSettings) })
   const serviceId = randomUUID()
   const monitorId = randomUUID()
   const monitorName = 'Preview check service'
@@ -103,13 +103,12 @@ export async function checkDeploymentPreviewApi({ owner, developer, outsider, po
   assert.deepEqual(existing.binding, proposed.binding)
   assert.deepEqual(await readSystem(), withMonitor)
 
-  const sourceUrl = orgApi + '/workspace/projects/' + source.id
-  const renamed = await json(await put(sourceUrl, { ...source, name: 'Renamed preview sources' }))
+  const renamed = await save(portalUrl, owner, organizationId, '/projects', { name: source.shortName, title: 'Renamed preview sources' })
   const refreshed = await preview(reuse)
   assert.equal(refreshed.monitor.projectName, renamed.name)
   assert.equal(refreshed.monitor.revision, existing.monitor.revision)
   assert.notEqual(refreshed.fingerprint, existing.fingerprint)
-  await json(await put(sourceUrl, { ...renamed, name: source.name }))
+  await save(portalUrl, owner, organizationId, '/projects', { name: source.shortName, title: source.name })
   const restored = await preview(reuse)
   assert.deepEqual(restored.monitor, existing.monitor)
   assert.notEqual(restored.fingerprint, existing.fingerprint)

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {writeFile} from 'node:fs/promises'
 import {resolve} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
+import {readMembers,setRole} from './people.mjs'
 
 export async function proveSettings(ctx) {
   const {other,root,page,field,link,button,screen,submit,directory,first,path,docker,key,read,request,post,
@@ -203,23 +204,22 @@ export async function proveSettings(ctx) {
   await settle(recovered.operation,'Restored')
   assert.deepEqual(await state(),reset)
   const next=await ctx.newBuilder()
-  const access=ctx.portalUrl+'/api/orgs/'+ctx.org+'/access'
-  const members=await (await page.request.get(access)).json()
-  const otherMember=members.members.find(m=>m.email==='pilot-dev@example.invalid')
+  const members=await readMembers(ctx.portalUrl,ctx.owner,ctx.org)
+  const self=members.find(m=>m.roles.includes('owner'))
+  const otherMember=members.find(m=>m.email==='pilot-dev@example.invalid')
   async function role(member,value) {
-    const response=await page.request.put(access+'/members/'+member.id,{headers:{'X-CSRF':ctx.owner.csrfToken},
-      data:{role:value,revision:member.revision,canBuild:member.canBuild,canPublish:member.canPublish}})
+    const response=await setRole(ctx.portalUrl,ctx.owner,ctx.org,member,value)
     assert.equal(response.status(),200)
     return response.json()
   }
-  const approver=await role(otherMember,'Owner')
+  const approver=await role(otherMember,'owner')
   const alternate=(action,data)=>next.context.request.post(root+'/applications'+route(action),{data,headers:{'X-CSRF':next.csrfToken}})
   const change=await (await alternate('/review',edit(6,'change-owner'))).json()
   assert.ok(change.ticket)
   const approved=await (await alternate('/apply',{ticket:change.ticket})).json()
   for(let i=0;i<100 && !stopped(reset.relay.container);i++)await delay(100)
   assert.ok(stopped(reset.relay.container))
-  await role(approver,'Developer')
+  await role(approver,'developer')
   const expired=await settle(approved.operation,'Recovery')
   assert.ok(expired.outcome.history.some(e=>e.action==='Replacement ready' && e.service==='client'))
   assert.ok(expired.outcome.history.some(e=>e.action.includes('Approval or target')))
@@ -237,7 +237,7 @@ export async function proveSettings(ctx) {
   await screen('recovery-owner')
   await submit('Recover services',route('/recover'))
   const adopted=await settle(approved.operation,'Restored')
-  assert.equal(adopted.outcome.history.find(e=>e.action==='Recovery approved').owner,members.self)
+  assert.equal(adopted.outcome.history.find(e=>e.action==='Recovery approved').owner,self.id)
   assert.equal(adopted.outcome.history[0].owner,approver.id)
   assert.deepEqual(await state(),reset)
   console.log('Approval loss paused after the first replacement. Another owner inspected both services and recovered. Stale approval refused.')

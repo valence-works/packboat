@@ -1,16 +1,7 @@
 POST   /api/invitations/preview [] every member
 POST   /api/invitations/redeem [] every member
-POST   /api/operator/organizations [] administrator
-POST   /api/operator/organizations/{slug}/owner-invitations [] administrator
 GET    /api/organizations [] every member
-GET    /api/orgs/{org:guid}/access [access:manage] administrator, owner
-DELETE /api/orgs/{org:guid}/access/invitations/{invitation:guid} [access:manage] administrator, owner
-POST   /api/orgs/{org:guid}/access/invitations/{invitation:guid}/resend [access:manage] administrator, owner
-DELETE /api/orgs/{org:guid}/access/members/{member:guid} [access:manage] administrator, owner
-PUT    /api/orgs/{org:guid}/access/members/{member:guid} [access:manage] administrator, owner
-POST   /api/orgs/{org:guid}/invitations [access:manage] administrator, owner
 GET    /api/orgs/{org:guid}/projects/{project:guid}/automatic-builds [projects:read] every member
-PUT    /api/orgs/{org:guid}/projects/{project:guid}/automatic-builds [projects:maintain] administrator, owner, maintainer
 GET    /api/orgs/{org:guid}/projects/{project:guid}/berth [projects:read] every member
 POST   /api/orgs/{org:guid}/projects/{project:guid}/berth [applications:deploy] administrator, owner, developer, builder
 GET    /api/orgs/{org:guid}/projects/{project:guid}/berth/{launch:guid}/logs [projects:read] every member
@@ -56,8 +47,6 @@ GET    /api/orgs/{org:guid}/projects/{project:guid}/releases [projects:read] eve
 GET    /api/orgs/{org:guid}/projects/{project:guid}/releases/candidates/{id:guid} [projects:read] every member
 GET    /api/orgs/{org:guid}/projects/{project:guid}/releases/candidates/{id:guid}/availability [projects:read] every member
 GET    /api/orgs/{org:guid}/projects/{project:guid}/releases/maintainers [projects:manage] administrator, owner
-PUT    /api/orgs/{org:guid}/projects/{project:guid}/releases/maintainers/{id:guid} [projects:manage + projects:maintain] administrator, owner
-POST   /api/orgs/{org:guid}/projects/{project:guid}/releases/promotions [projects:maintain] administrator, owner, maintainer
 GET    /api/orgs/{org:guid}/runtime/applications [applications:read] every member
 POST   /api/orgs/{org:guid}/runtime/applications [applications:deploy] administrator, owner, developer, builder
 POST   /api/orgs/{org:guid}/runtime/applications/{id:guid}/binding [applications:deploy] administrator, owner, developer, builder
@@ -100,13 +89,9 @@ GET    /api/orgs/{org:guid}/runtime/applications/websites [applications:read] ev
 POST   /api/orgs/{org:guid}/runtime/applications/websites [applications:deploy] administrator, owner, developer, builder
 POST   /api/orgs/{org:guid}/runtime/applications/websites/review [applications:deploy] administrator, owner, developer, builder
 GET    /api/orgs/{org:guid}/runtime/azure-applications [applications:read] every member
-POST   /api/orgs/{org:guid}/runtime/azure-applications [applications:deploy] administrator, owner, developer, builder
 GET    /api/orgs/{org:guid}/runtime/azure-applications/{environment:guid}/{definition:guid} [applications:read] every member
 GET    /api/orgs/{org:guid}/runtime/azure-applications/{environment:guid}/{definition:guid}/mail [applications:deploy] administrator, owner, developer, builder
 POST   /api/orgs/{org:guid}/runtime/azure-applications/{environment:guid}/{definition:guid}/mail [applications:deploy] administrator, owner, developer, builder
-POST   /api/orgs/{org:guid}/runtime/azure-applications/{environment:guid}/{definition:guid}/remove [applications:deploy] administrator, owner, developer, builder
-POST   /api/orgs/{org:guid}/runtime/azure-applications/{environment:guid}/{definition:guid}/rollback [applications:deploy] administrator, owner, developer, builder
-POST   /api/orgs/{org:guid}/runtime/azure-applications/review [applications:deploy] administrator, owner, developer, builder
 GET    /api/orgs/{org:guid}/runtime/berth [applications:read] every member
 POST   /api/orgs/{org:guid}/runtime/berth [applications:deploy] administrator, owner, developer, builder
 GET    /api/orgs/{org:guid}/runtime/berth/{id:guid}/logs [applications:read] every member
@@ -170,20 +155,8 @@ PUT    /api/orgs/{org:guid}/system/placements/{id:guid} [infrastructure:manage] 
 PUT    /api/orgs/{org:guid}/system/services/{id:guid} [infrastructure:manage] administrator, owner
 GET    /api/orgs/{org:guid}/workspace [infrastructure:manage] administrator, owner
 GET    /api/orgs/{org:guid}/workspace/environment-provisioning [infrastructure:manage] administrator, owner
-POST   /api/orgs/{org:guid}/workspace/environment-provisioning [infrastructure:manage] administrator, owner
-POST   /api/orgs/{org:guid}/workspace/environment-provisioning/{id:guid}/abandon [infrastructure:manage] administrator, owner
-POST   /api/orgs/{org:guid}/workspace/environment-provisioning/{id:guid}/apply [infrastructure:manage] administrator, owner
-POST   /api/orgs/{org:guid}/workspace/environment-provisioning/{id:guid}/discard [infrastructure:manage] administrator, owner
-POST   /api/orgs/{org:guid}/workspace/environment-provisioning/{id:guid}/postgres [infrastructure:manage] administrator, owner
-POST   /api/orgs/{org:guid}/workspace/environment-provisioning/{id:guid}/retry [infrastructure:manage] administrator, owner
-POST   /api/orgs/{org:guid}/workspace/projects [projects:manage] administrator, owner
-PUT    /api/orgs/{org:guid}/workspace/projects/{project:guid} [projects:manage] administrator, owner
 GET    /api/orgs/{org:guid}/workspace/registry-facilities [infrastructure:read] every member
 GET    /api/orgs/{org:guid}/workspace/registry-provisioning [infrastructure:manage] administrator, owner
-POST   /api/orgs/{org:guid}/workspace/registry-provisioning [infrastructure:manage] administrator, owner
-POST   /api/orgs/{org:guid}/workspace/registry-provisioning/{id:guid}/apply [infrastructure:manage] administrator, owner
-POST   /api/orgs/{org:guid}/workspace/registry-provisioning/{id:guid}/discard [infrastructure:manage] administrator, owner
 GET    /api/orgs/{org:guid}/workspace/resources [infrastructure:read] every member
-POST   /api/orgs/{org:guid}/workspace/resources [infrastructure:manage] administrator, owner
 GET    /api/projects [] every member
 GET    /api/session [] every member

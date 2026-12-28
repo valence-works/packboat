@@ -13,7 +13,7 @@ internal sealed record AccessGiver(string Issuer, string Subject, IReadOnlyColle
 internal sealed class AccessControl(PortalDb db, TimeProvider clock, IConfiguration configuration)
 {
     private static readonly Refusal LastOwner = Refusal.Conflict("last-owner", "The organization must have at least one owner.");
-    private static readonly Refusal MemberChanged = Refusal.Conflict(AzureDeployments.Busy, "This membership changed. Refresh the list and try again.");
+    private static readonly Refusal MemberChanged = Refusal.Conflict("changed", "Somebody else changed this member. Look at the list again.");
     private static readonly Refusal UnknownMember = new(StatusCodes.Status404NotFound, "unknown-member", "There is no such member.");
     private static readonly Refusal UnknownInvitation = new(StatusCodes.Status404NotFound, "unknown-invitation", "This invitation is no longer pending.");
 
@@ -52,21 +52,23 @@ internal sealed class AccessControl(PortalDb db, TimeProvider clock, IConfigurat
         return await SaveAsync(ct) ? null : MemberChanged;
     }
 
-    /// <summary>Makes an invitation, without sending it.</summary>
-    /// <param name="replace">Whether earlier links for this address stop working, and members are refused.</param>
+    /// <summary>Makes an invitation, without sending it. Earlier links for this address stop working.</summary>
     /// <param name="evenIfMember">Whether members are invited after all, with a link that only works after a change of provider.</param>
-    public async Task<(OrganizationInvitation? Invitation, string? Token, Refusal? Refusal)> InviteAsync(Guid organization, string? address, string[]? roles, bool replace, bool evenIfMember, AccessGiver giver, CancellationToken ct)
+    public async Task<(OrganizationInvitation? Invitation, string? Token, Refusal? Refusal)> InviteAsync(Guid organization, string? address, string[]? roles, bool evenIfMember, AccessGiver giver, CancellationToken ct)
     {
         if (OnboardingEndpoints.ParseEmail(address) is not { } email) return (null, null, Refusal.Invalid("invalid-email", "Enter a valid email address."));
         if (await CheckAsync(organization, roles, giver, ct) is { } refusal) return (null, null, refusal);
-        if (replace)
-        {
-            var normalized = email.ToUpperInvariant();
-            if (!evenIfMember && await db.Memberships.AnyAsync(row => row.OrganizationId == organization && row.Email != null && row.Email.ToUpper() == normalized, ct))
-                return (null, null, Refusal.Conflict("already-member", "Somebody with this email address is a member already. Change their roles instead. When they lost access because Packboat changed to another sign-in provider, remove them first. To prepare such a change, send evenIfMember."));
-            if (await RevokeAsync(organization, email, giver, ct) is { } more) return (null, null, more);
-        }
-        var (invitation, token) = OnboardingEndpoints.Issue(organization, email, [.. roles!.Distinct()], (giver.Issuer, giver.Subject), clock.GetUtcNow().UtcDateTime, notFor: evenIfMember ? configuration.Registration() : null);
+        var normalized = email.ToUpperInvariant();
+        var replaced = await To(organization, email).AsNoTracking().ToListAsync(ct);
+        // A link that a member can use now, such as one from the server or from before a change of provider, can be sent again.
+        var again = replaced.Exists(row => row.NotForRegistration != configuration.Registration() && row.Roles.ToHashSet().SetEquals(roles!));
+        if (!evenIfMember && !again && await db.Memberships.AnyAsync(row => row.OrganizationId == organization && row.Email != null && row.Email.ToUpper() == normalized, ct))
+            return (null, null, Refusal.Conflict("already-member", "Somebody with this email address is a member already. Change their roles instead. When they lost access because Packboat changed to another sign-in provider, remove them first. To prepare such a change, invite them through the API with evenIfMember."));
+        if (await RevokeAsync(organization, email, giver, ct) is { } more) return (null, null, more);
+        // Only a link from the server can make an owner of a member, so the same one sent again stays one from the server.
+        var by = replaced.Find(row => row.InvitedByIssuer == InstallationData.ByServer && row.Roles.ToHashSet().SetEquals(roles!)) is { } server ? (server.InvitedByIssuer, server.InvitedBySubject) : (giver.Issuer, giver.Subject);
+        var (invitation, token) = OnboardingEndpoints.Issue(organization, email, [.. roles!.Distinct()], by, clock.GetUtcNow().UtcDateTime,
+            isFirstOwner: Rights.IsOwner(roles!) && replaced.Exists(row => row.IsFirstOwner), notFor: evenIfMember ? configuration.Registration() : null);
         db.Invitations.Add(invitation);
         await db.SaveChangesAsync(ct);
         return (invitation, token, null);
