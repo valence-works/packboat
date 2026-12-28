@@ -104,6 +104,7 @@ var invitationSecrets = invitationEmailEnabled ? [
   { name: 'invitation-keycloak', value: invitationKeycloakSecret }
 ] : []
 var invitationEnv = invitationEmailEnabled ? [
+  { name: 'CShells__Shells__api__Features__Keycloak', value: 'true' }
   { name: 'InvitationEmail__PortalOrigin', value: 'https://${environmentName}-portal.${environment.properties.defaultDomain}' }
   { name: 'InvitationEmail__Sender', value: invitationSmtpSender }
   { name: 'InvitationEmail__SmtpHost', value: invitationSmtpHost }

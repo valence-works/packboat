@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -26,21 +27,38 @@ public sealed class PortalHost : WebApplicationFactory<PortalFeature>
     /// <summary>Where the portal gets packages.</summary>
     internal SimulatedFeed Packages { get; } = new();
 
+    /// <summary>False for a Packboat that only works with keys.</summary>
+    internal bool Website { get; init; } = true;
+    /// <summary>Signs people in for real. Without it, a header says who sends a request.</summary>
+    internal SimulatedProvider? Provider { get; init; }
+    internal Dictionary<string, string> More { get; init; } = [];
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
         builder.UseSetting("ConnectionStrings:Portal", $"Data Source={Path.Combine(_folder, "portal.db")}");
         builder.UseSetting("Portal:Artifacts", Path.Combine(_folder, "artifacts"));
         builder.UseSetting("Oci:PublicDockerHub", "true");
-        builder.UseSetting("Identity:Authority", Issuer);
-        builder.UseSetting("Identity:ClientSecret", "unused");
-        builder.UseSetting("Identity:OperatorSubjects:0", "operator");
+        if (Website)
+        {
+            builder.UseSetting("Identity:Authority", Issuer);
+            builder.UseSetting("Identity:ClientSecret", "unused");
+            builder.UseSetting("Identity:OperatorSubjects:0", "operator");
+        }
+        else builder.UseSetting("Portal:Website", "false");
+        foreach (var (name, value) in More) builder.UseSetting(name, value);
         builder.ConfigureLogging(logging => logging.ClearProviders());
-        builder.ConfigureTestServices(services => services.AddSingleton<IAzureApplicationAccess>(Vault)
-            .AddAuthentication(options => options.DefaultScheme = options.DefaultAuthenticateScheme = options.DefaultChallengeScheme = HeaderSignIn.Scheme)
-            .AddScheme<AuthenticationSchemeOptions, HeaderSignIn>(HeaderSignIn.Scheme, null).Services
-            .AddHttpClient(OciRegistry.PublicClient).ConfigurePrimaryHttpMessageHandler(() => Images).Services
-            .AddHttpClient(WorkspaceNetwork.Client).ConfigurePrimaryHttpMessageHandler(() => Packages));
+        builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<IAzureApplicationAccess>(Vault);
+            services.AddHttpClient(OciRegistry.PublicClient).ConfigurePrimaryHttpMessageHandler(() => Images);
+            services.AddHttpClient(WorkspaceNetwork.Client).ConfigurePrimaryHttpMessageHandler(() => Packages);
+            if (Provider is { } provider)
+                services.Configure<OpenIdConnectOptions>(OpenIdConnectDefaults.AuthenticationScheme, options => options.BackchannelHttpHandler = provider);
+            else if (Website)
+                services.AddAuthentication(options => options.DefaultScheme = options.DefaultAuthenticateScheme = options.DefaultChallengeScheme = HeaderSignIn.Scheme)
+                    .AddScheme<AuthenticationSchemeOptions, HeaderSignIn>(HeaderSignIn.Scheme, null);
+        });
     }
 
     internal async Task SaveAsync(params object[] rows)

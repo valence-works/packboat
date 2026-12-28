@@ -1,4 +1,5 @@
 using Nuplane.Portal.Api;
+using Nuplane.Portal.Identity;
 using Nuplane.Portal.Persistence;
 using Packboat.Client;
 
@@ -18,8 +19,7 @@ internal static class InstallationCommands
         using var host = builder.Build();
         await using var scope = host.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PortalDb>();
-        var issuer = builder.Configuration["Identity:Authority"]!.TrimEnd('/');
-        try { return await ChangeAsync(db, issuer, command, input); }
+        try { return await ChangeAsync(db, builder.Configuration.Authority(), command, input); }
         catch (InvalidOperationException error)
         {
             await Console.Error.WriteLineAsync(error.Message);
@@ -27,21 +27,23 @@ internal static class InstallationCommands
         }
     }
 
-    private static async Task<int> ChangeAsync(PortalDb db, string issuer, string command, TextReader input)
+    private static async Task<int> ChangeAsync(PortalDb db, string? authority, string command, TextReader input)
     {
+        // Only what is about people needs this.
+        string Issuer() => authority ?? throw new InvalidOperationException("Set Identity:Authority to the address of your OpenID Connect provider.");
         switch (command)
         {
             case "require-unused":
                 await InstallationData.RequireUnusedAsync(db, CancellationToken.None);
                 return 0;
             case "create-organization":
-                await InstallationData.CreateOrganizationAsync(db, issuer, PortalJson.Decode<FirstOwner>(await input.ReadToEndAsync()), CancellationToken.None);
+                await InstallationData.CreateOrganizationAsync(db, Issuer(), PortalJson.Decode<FirstOwner>(await input.ReadToEndAsync()), CancellationToken.None);
                 return 0;
             case "end-sessions":
                 await InstallationData.EndSessionsAsync(db, PortalJson.Decode<string>(await input.ReadToEndAsync()), DateTime.UtcNow, CancellationToken.None);
                 return 0;
             case "move-members":
-                await InstallationData.MoveMembersAsync(db, issuer, CancellationToken.None);
+                await InstallationData.MoveMembersAsync(db, Issuer(), CancellationToken.None);
                 return 0;
             case "organization":
                 Console.WriteLine(await InstallationData.OrganizationAsync(db, CancellationToken.None));

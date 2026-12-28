@@ -4,6 +4,8 @@
 | --- | --- |
 | [User guide](guide.md) | Do something in the portal |
 | [Packboat on one server](one-server.md) | Install your own Packboat |
+| [Signing in](sign-in.md) | Use your own provider, or no website at all |
+| [The API](public-api.md) | Let a program do the work |
 | [Testing](testing.md) | Run or extend the checks |
 | [Product guide](product/README.md) | Understand the vision, roadmap and current state |
 | [Decisions](product/decisions/README.md) | Know why a boundary exists |

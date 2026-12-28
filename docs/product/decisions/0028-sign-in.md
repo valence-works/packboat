@@ -1,0 +1,21 @@
+# 0028 · Any provider for signing in, or none
+
+28 December 2026. Owner approved the [design of the public API](https://claude.ai/artifact/Myr3uKjdi9tRaA54wDgQ9Q), which this is the fifth step of. [How to use it](../../sign-in.md).
+
+## Decision
+
+- **OpenID Connect is the module.** Entra, Auth0, Keycloak and IdentityServer all speak it, and .NET has it built in. A provider only needs settings, not code.
+- **What only one provider can do is a CShells feature.** Making accounts for invited people is the first, in [`Keycloak`](../../../src/Portal/Identity/Keycloak.cs). Without it, Packboat sends the invitation itself.
+- **Signing in belongs to the server, not to a CShells feature.** The design wanted a feature. But the session guards the whole site, a provider sends people back to `/signin-oidc`, and both are outside the shell at `/api`. In CShells 0.0.36 a shell's own sign-in only counts for requests that are already inside that shell. This follows from reading its code; it wasn't tried.
+- **One setting switches the website off**, and signing in with it. Pages without anyone who can sign in are of no use, and neither is a provider without pages.
+- **A website without a provider doesn't start.** It would otherwise look installed, and nobody could get in.
+- **The provider decides whether an email address is verified, and you choose the claim.** Entra says it in `xms_edov`. Packboat turns that into the standard claim when someone signs in, so the rest of the code knows one.
+- **Permissions never come from the provider.** Packboat reads them from its own database on every request.
+
+## Consequences
+
+An installation that lets Packboat make accounts in Keycloak has to turn the feature on. `portal-host.bicep` does that when the invitation settings are there.
+
+## Tried
+
+Tests sign someone in with a simulated provider, from the first page to joining an organization, with each way to say that an address is verified. Another starts Packboat without the website and without a provider, and uses it with a key. A real Entra comes at the end of this step.

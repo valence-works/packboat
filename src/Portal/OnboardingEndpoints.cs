@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
+using Nuplane.Portal.Identity;
 using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal;
@@ -225,7 +226,7 @@ internal static partial class OnboardingEndpoints
             // Execute after the owner authorization filter has committed the invitation.
             var host = http.Features.Get<PortalHostServices>()!.Provider;
             var delivery = host.GetRequiredService<InvitationEmail>();
-            var sent = delivery.Enabled && await delivery.SendAsync(invite, organization, token, http.RequestAborted);
+            var sent = delivery.Enabled && await delivery.SendAsync(invite, organization, token, http.RequestServices.GetService<IInvitationAccounts>(), http.RequestAborted);
             if (sent)
             {
                 var now = host.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime;

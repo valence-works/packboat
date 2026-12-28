@@ -27,7 +27,7 @@ Open `http://localhost:5315` and sign in as `acme-dev` with password `nuplane-lo
 3. Choose **Build image**, then **Publish candidate**.
 4. Copy the Docker run command from the published candidate, run it, and open `http://127.0.0.1:8080/demo/hello`.
 
-To deploy an image you already have, open **Applications → Deploy an image**. The [user guide](docs/guide.md) covers every other task. Programs use the [API](docs/public-api.md).
+To deploy an image you already have, open **Applications → Deploy an image**. The [user guide](docs/guide.md) covers every other task. Programs use the [API](docs/public-api.md). People [sign in](docs/sign-in.md) with your own provider.
 
 ## How it fits together
 

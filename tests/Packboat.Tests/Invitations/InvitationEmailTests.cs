@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nuplane.Portal;
+using Nuplane.Portal.Identity;
 using Packboat.Tests.Support;
 
 namespace Packboat.Tests.Invitations;
@@ -30,18 +31,14 @@ public sealed class InvitationEmailTests
                 default: return new(HttpStatusCode.NotFound);
             }
         }));
-        var email = new InvitationEmail(Settings.Of(("Identity:Authority", "https://id.example/realms/acme"), ("InvitationEmail:PortalOrigin", "https://packboat.example"),
-            ("InvitationEmail:KeycloakClientSecret", "secret")), new Clients(keycloak), TimeProvider.System, NullLogger<InvitationEmail>.Instance);
+        var settings = Settings.Of(("Identity:Authority", "https://id.example/realms/acme"), ("InvitationEmail:PortalOrigin", "https://packboat.example"),
+            ("InvitationEmail:KeycloakClientSecret", "secret"));
+        var email = new InvitationEmail(settings, NullLogger<InvitationEmail>.Instance);
 
         Assert.True(await email.SendAsync(new() { Email = "bo@example.com", TokenHash = "", InvitedByIssuer = "", InvitedBySubject = "", ExpiresUtc = DateTime.UtcNow.AddDays(7) },
-            "Acme", "token", TestContext.Current.CancellationToken));
+            "Acme", "token", new KeycloakAccounts(keycloak, settings, TimeProvider.System), TestContext.Current.CancellationToken));
         Assert.Equal(["VERIFY_EMAIL", "UPDATE_PASSWORD"], JsonSerializer.Deserialize<string[]>(actions!)!);
     }
 
     private static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK) { Content = new StringContent(body, null, "application/json") };
-
-    private sealed class Clients(HttpClient client) : IHttpClientFactory
-    {
-        public HttpClient CreateClient(string name) => client;
-    }
 }
