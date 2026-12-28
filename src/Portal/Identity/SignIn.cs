@@ -19,6 +19,9 @@ internal static class SignIn
     /// <summary>The address of the provider. Memberships refer to the issuer in its tokens, which some providers write differently.</summary>
     public static string? Authority(this IConfiguration configuration) => configuration["Identity:Authority"]?.TrimEnd('/') is { Length: > 0 } authority ? authority : null;
 
+    /// <summary>What the provider calls this Packboat.</summary>
+    private static string Client(this IConfiguration configuration) => configuration["Identity:ClientId"] is { Length: > 0 } client ? client : "nuplane-portal";
+
     public static void AddSignIn(this WebApplicationBuilder builder)
     {
         var (settings, local) = (builder.Configuration.GetSection("Identity"), builder.Environment.IsDevelopment());
@@ -37,7 +40,7 @@ internal static class SignIn
                 options.Cookie.Name = InstallationNamespace.Of(builder.Configuration) + ".session";
                 options.Cookie.HttpOnly = true;
                 options.Cookie.SecurePolicy = local ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
-                options.Events.OnValidatePrincipal = context => SignedIn.RejectEndedAsync(context, builder.Configuration.Authority()!);
+                options.Events.OnValidatePrincipal = context => SignedIn.RejectEndedAsync(context, builder.Configuration.Authority()!, builder.Configuration.Client());
                 options.Events.OnRedirectToLogin = context =>
                 {
                     context.Response.StatusCode = StatusCodes.Status401Unauthorized;
@@ -52,7 +55,7 @@ internal static class SignIn
             .AddOpenIdConnect(options =>
             {
                 options.Authority = authority;
-                options.ClientId = settings["ClientId"] ?? "nuplane-portal";
+                options.ClientId = builder.Configuration.Client();
                 options.ClientSecret = settings["ClientSecret"] ?? throw new InvalidOperationException("Set Identity:ClientSecret.");
                 options.RequireHttpsMetadata = !(local && new Uri(authority).IsLoopback);
                 if (settings["MetadataAddress"] is { Length: > 0 })
@@ -78,7 +81,7 @@ internal static class SignIn
                     if (context.Principal?.Identity is ClaimsIdentity identity)
                     {
                         identity.AddClaim(new Claim(PortalFeature.IssuerClaim, context.SecurityToken.Issuer));
-                        SignedIn.Mark(identity, builder.Configuration.Authority()!, TimeProvider.System.GetUtcNow());
+                        SignedIn.Mark(identity, builder.Configuration.Authority()!, builder.Configuration.Client(), TimeProvider.System.GetUtcNow());
                     }
                     return Task.CompletedTask;
                 };

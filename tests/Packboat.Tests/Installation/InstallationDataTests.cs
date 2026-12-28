@@ -102,7 +102,7 @@ public sealed class InstallationDataTests : IAsyncLifetime
         static ClaimsPrincipal Person(string subject, DateTime at)
         {
             var identity = new ClaimsIdentity([new("sub", subject)]);
-            SignedIn.Mark(identity, Address, new(at));
+            SignedIn.Mark(identity, Address, "packboat", new(at));
             return new(identity);
         }
     }
