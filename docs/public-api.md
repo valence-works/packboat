@@ -211,6 +211,12 @@ sudo packboat key create --name pipeline --permission applications:deploy --perm
 - **An application has no limit of its own.** This key can deploy every application of the organization, but only to Demo.
 - **`access:manage`, `installation:manage` and `infrastructure:manage` don't go together with a limit**, because they are about the whole organization.
 
+The role of [an organization](access.md#roles) saves you the list: `--role pipeline` instead of every `--permission`.
+
+## Members, roles and organizations
+
+A program can do everything that an administrator does: invite people, give roles to them or to a group at your provider, and make organizations. [Who may do what](access.md)
+
 ## Rules for keys
 
 - **A key belongs to one organization**, and can't reach another one. It keeps working when the person who made it leaves.

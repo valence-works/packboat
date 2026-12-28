@@ -89,7 +89,7 @@ The installation puts the command in `/usr/local/bin`, so from then on it works 
 | `sudo packboat user invite <email>` | Makes a link with which someone who can sign in becomes an owner, also someone who is a member already. For the first owner at your own provider, and for when no owner can get in any more. |
 | `sudo packboat user reset <email>` | Gives someone who lost their password or phone a new one-time password. They add an authenticator app again. Every browser where they are signed in has to sign in again, so this also stops a thief. It takes about a minute, and nobody can sign in meanwhile. |
 | `sudo packboat provider` | Gives Packboat a new client secret for your own sign-in provider, or changes its other settings. |
-| `sudo packboat key create` | Makes a key with which a program can use the [API](public-api.md), and shows it once. `sudo packboat key list` shows the keys without their secret, and `sudo packboat key revoke <name>` stops one at once. |
+| `sudo packboat key create` | Makes a key with which a program can use the [API](public-api.md), and shows it once. `sudo packboat key list` shows the keys without their secret, and `sudo packboat key revoke <name>` stops one at once. With [more organizations](access.md#more-organizations), say which one with `--organization`. |
 | `sudo packboat backup` | Makes a backup now. `--to <place>` changes the place, `--sheet` shows the recovery sheet again, and `--notify <address>` calls a web address after every good backup. |
 | `sudo packboat restore` | Brings Packboat back on an empty server. |
 | `sudo packboat address <name>` | Moves Packboat to another name. Everyone keeps their account and their role. A provider of your own first has to allow the new addresses. |

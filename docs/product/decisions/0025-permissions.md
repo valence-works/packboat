@@ -6,7 +6,7 @@
 
 Code asks for a permission, never for a role. A role is only a name for a set of permissions.
 
-- **The names are in [`Permission`](../../../src/Persistence/Permissions.cs)**, next to `Rights`, the only place that knows what each role allows.
+- **The names are in [`Permission`](../../../src/Persistence/Permissions.cs)**, next to [`BuiltInRole`](../../../src/Persistence/Roles.cs), the only place that knows what each role allows.
 - **Every address of an organization states its permission** with `RequirePermission`. One filter checks it before any other code of Packboat runs, in [`Access`](../../../src/Portal/Access.cs). An address that states nothing refuses everyone.
 - **The permission closest to the address counts**, so an address can ask for something else than its group.
 - **Someone from outside the organization gets 404**, someone without the permission gets 403.
@@ -38,4 +38,4 @@ Before the merge, an independent review ran `main` and this change side by side:
 
 ## Later steps
 
-Keys use the same permissions, limited to projects and environments. Roles that an organization defines itself are stored in the database, and replace the sets in `Rights`. The portal still looks at the role and the two switches; it moves to permissions with the rest of the portal.
+Keys use the same permissions, limited to projects and environments. The switches of before became roles, and an organization can define its own: [decision 0030](0030-access.md). The portal still looks at the role and the two switches; it moves to permissions with the rest of the portal.

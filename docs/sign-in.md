@@ -15,7 +15,7 @@ Register Packboat as a web application with a secret at your provider. Allow the
 | `Identity:ClientSecret` | Its secret |
 | `Identity:VerifiedEmailClaim` | The claim that says the email address was checked. The default is `email_verified` |
 | `Identity:ReadUserInfo` | `true` when the provider leaves the email address out of the ID token |
-| `Identity:OperatorSubjects:0` | Your ID (`sub`) at the provider. An operator creates organizations and invites their first owner. To find your ID, sign in once, open `/api/session` and copy `subject` |
+| `Identity:OperatorSubjects:0` | Your ID (`sub`) at the provider. An operator creates organizations and invites their first owner, like somebody with the role `administrator`. To find your ID, sign in once, open `/api/session` and copy `subject` |
 
 Packboat recognizes people by the provider together with their ID there, never by their email address.
 
@@ -34,6 +34,18 @@ Not tried with a real Entra yet, only with a simulated provider.
 - Entra has no claim that says that a mailbox was checked. `xms_edov` says that the owner of the email domain was verified. In your own tenant your administrators decide who has which address, and an invitation also needs its secret link. Don't use this with a tenant that you don't trust.
 - For `Identity:OperatorSubjects`, don't use the object ID that Entra shows. It is another number.
 - Entra gives people another ID in every application. A new registration makes everyone a stranger, so keep the first one.
+
+## Groups
+
+Packboat can give [roles to a group](access.md#groups-at-your-provider) at your provider. The provider then has to send the groups of somebody who signs in.
+
+| Setting | |
+| --- | --- |
+| `Identity:GroupsClaim` | The claim with the groups, in the ID token or the user info. The default is `groups` |
+| `Identity:GroupsScope` | A scope to ask for, when the provider only sends groups then |
+
+- **Entra** sends the ID of each group, not its name. Under **Token configuration**, add a groups claim to the ID token. Choose **Groups assigned to the application**, because Entra leaves the claim out for somebody with more than 200 groups. Packboat then sees no groups at all. [Groups in Entra](https://learn.microsoft.com/en-us/security/zero-trust/develop/configure-tokens-group-claims-app-roles)
+- **Keycloak** needs a mapper of the type **Group Membership** on the client. By default it sends the whole path, such as `/developers`.
 
 ## Invitations by email
 
@@ -65,10 +77,10 @@ The second one shows the key once. It may do everything, so use it to make [keys
 
 ## Let an owner in from the server
 
-For a Packboat with one organization, when you turn the website on later, or when no owner can sign in any more:
+When you turn the website on later, or when no owner can sign in any more:
 
 ```sh
 echo '"ann@example.com"' | dotnet Nuplane.Portal.dll --installation invite-owner
 ```
 
-It shows a secret. Within seven days, open `https://packboat.example.com/#invite=` followed by that secret, and sign in with this email address.
+It shows a secret. Within seven days, open `https://packboat.example.com/#invite=` followed by that secret, and sign in with this email address. With more than one organization, add its short name after `invite-owner`.

@@ -31,6 +31,7 @@
 | [0027 · Builds for programs and the .NET client](0027-api-client.md) | Owner approved | Builds in one request, results instead of exceptions, and how the client is released |
 | [0028 · Any provider for signing in, or none](0028-sign-in.md) | Owner approved | OpenID Connect by settings, Keycloak's extras as a feature, and a switch for the website |
 | [0029 · Infrastructure through the API](0029-infrastructure.md) | Owner approved | Logins for Azure in the database, next to those of the server |
+| [0030 · Access through the API](0030-access.md) | Owner approved | Members keep the result of their roles, and groups count when somebody signs in |
 
 The [typed relationship API](../../api/connected-system.md) implements decision 0002. The [versioned deployment template contract](../../deployment-template-contract.md) and [protected distribution proof](../../protected-distribution.md) describe the two other executable foundations.
 
