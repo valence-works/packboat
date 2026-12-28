@@ -159,7 +159,10 @@ public sealed class ProjectSetupTests : ApiTests
         await http.PostAsJsonAsync(Projects, new SaveProject("api", "company"), Stop);
         await http.PostAsJsonAsync(Projects, new SaveProject("blog", "company"), Stop);
         await RefusedAsync(await http.PostAsJsonAsync(Projects, new SaveProject("api", Repository: "blog"), Stop), HttpStatusCode.Conflict, "repository-taken");
-        await RefusedAsync(await http.PostAsJsonAsync(Projects, new SaveProject("new", "company", Repository: "blog"), Stop), HttpStatusCode.Conflict, "repository-taken");
+        await RefusedAsync(await http.PostAsJsonAsync(Projects, new SaveProject("api", Repository: " blog"), Stop), HttpStatusCode.Conflict, "repository-taken");
+        // The same registry under another name.
+        await http.PostAsJsonAsync(Registries, Company with { Name = "again", Title = "Again" }, Stop);
+        await RefusedAsync(await http.PostAsJsonAsync(Projects, new SaveProject("new", "again", Repository: "blog"), Stop), HttpStatusCode.Conflict, "repository-taken");
         Assert.Equal(HttpStatusCode.OK, (await http.PostAsJsonAsync(Projects, new SaveProject("api", Repository: "api"), Stop)).StatusCode);
     }
 
@@ -171,5 +174,8 @@ public sealed class ProjectSetupTests : ApiTests
         foreach (var answer in await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => http.PostAsJsonAsync(Feeds, feed, Stop))))
             if (!answer.IsSuccessStatusCode) await RefusedAsync(answer, HttpStatusCode.Conflict, "busy");
         Assert.Equal(HttpStatusCode.OK, (await http.PostAsJsonAsync(Feeds, feed, Stop)).StatusCode);
+        await http.PostAsJsonAsync(Registries, Company, Stop);
+        foreach (var answer in await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => http.PostAsJsonAsync(Projects, new SaveProject("api", "company"), Stop))))
+            if (!answer.IsSuccessStatusCode) await RefusedAsync(answer, HttpStatusCode.Conflict, "busy");
     }
 }

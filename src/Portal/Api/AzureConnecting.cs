@@ -44,10 +44,11 @@ internal static class AzureConnecting
         if (!credentials.Enabled)
             return Refusal.Conflict("no-encryption-key", "This Packboat has no key to encrypt secrets with. Set Workspace:CredentialKey on the server.").AsResult();
 
+        var names = await http.NamesAsync(NamedKind.Connection);
         // Environments and applications belong to one connection, and Packboat recognizes it by all its values except the secret.
         var existing = (await connections.ForOrganizationAsync(db, organization, ct)).Find(row => row.Scope is AzureCloudScope scope &&
             scope.SubscriptionId == input.Subscription && string.Equals(scope.ResourceGroup, group, StringComparison.OrdinalIgnoreCase));
-        var names = await http.NamesAsync(NamedKind.Connection);
+        if (existing is not null && !names.Exists(row => row.Id == existing.Id)) return Changed(input.Name ?? group);
         var name = names.Find(row => row.Id == existing?.Id)?.Name ?? input.Name ?? ShortName.From(title ?? group, NamedKind.Connection, new HashSet<string>());
         if (existing is { FromServer: true })
             return Refusal.Conflict("from-server", $"The configuration of the server already has a connection to {group}, called {name}. Change it there, such as with sudo packboat azure connect.").AsResult();
@@ -130,7 +131,8 @@ internal static class AzureConnecting
             !db.Resources.Any(made => made.OrganizationId == organization && made.CloudConnectionId == id) &&
             !db.CloudOperations.Any(made => made.OrganizationId == organization && made.ConnectionId == id && made.Status != CloudOperationStatus.Discarded &&
                 !(made.Kind == CloudOperationKind.Registry && made.Status == CloudOperationStatus.Failed))).ExecuteDeleteAsync(ct);
-        if (removed == 0) return Refusal.Conflict("in-use", $"Packboat made environments or registries with {connection}, and needs it to change them.").AsResult();
+        if (removed == 0 && await db.CloudConnections.AnyAsync(row => row.OrganizationId == organization && row.Id == id, ct))
+            return Refusal.Conflict("in-use", $"Packboat made environments or registries with {connection}, and needs it to change them.").AsResult();
         await db.ShortNames.Where(row => row.OrganizationId == organization && row.Kind == NamedKind.Connection && row.TargetId == id).ExecuteDeleteAsync(ct);
         await transaction.CommitAsync(ct);
         return Results.NoContent();
