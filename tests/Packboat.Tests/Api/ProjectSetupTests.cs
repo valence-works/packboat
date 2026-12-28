@@ -38,7 +38,7 @@ public sealed class ProjectSetupTests : ApiTests
             Assert.Equal("""{"CShells":{}}""", project.Settings.GetRawText());
             await packboat.Projects.BuildAutomaticallyAsync("webshop-api", new("Webshop.Api", "[1.0,2.0)"), Stop).OrThrow();
         }
-        Assert.Equal(new AutomaticBuilds("webshop.api", "[1.0,2.0)"), (await packboat.Projects.GetSettingsAsync("webshop-api", Stop).OrThrow()).AutomaticBuilds);
+        Assert.Equal(new AutomaticBuilds("webshop.api", "[1.0,2.0)", false), (await packboat.Projects.GetSettingsAsync("webshop-api", Stop).OrThrow()).AutomaticBuilds);
         // Another revision would end the builds that are going on.
         Assert.Equal(0, await InDatabaseAsync(db => db.Projects.Where(row => row.OrganizationId == Acme.Id).Select(row => row.Revision).SingleAsync(Stop)));
         Assert.Equal(["packages"], (await packboat.Feeds.ListAsync(Stop).OrThrow()).Select(row => row.Name));
@@ -72,6 +72,41 @@ public sealed class ProjectSetupTests : ApiTests
     }
 
     [Fact]
+    public async Task What_a_request_leaves_out_stays_as_it_is()
+    {
+        using var http = await ManagerAsync();
+        var packboat = new PackboatClient(http);
+        await packboat.Feeds.SaveAsync(new("packages", SimulatedFeed.Address, "reader", "secret"), Stop).OrThrow();
+        Assert.True((await packboat.Feeds.SaveAsync(new("packages", SimulatedFeed.Address), Stop).OrThrow()).HasLogin);
+        Assert.False((await packboat.Feeds.SaveAsync(new("packages", SimulatedFeed.Address, "", ""), Stop).OrThrow()).HasLogin);
+
+        // A new organization starts with this project, which has no registry yet.
+        await InDatabaseAsync(async db =>
+        {
+            db.Projects.Add(Seed.CreateSampleProject(Acme.Id));
+            return await db.SaveChangesAsync(Stop);
+        });
+        var sample = Assert.Single(await packboat.Projects.ListAsync(Stop).OrThrow());
+        var renamed = await packboat.Projects.SaveAsync(new(sample.Name, Title: "Hello"), Stop).OrThrow();
+        Assert.Equal(("Hello", null, null), (renamed.Title, renamed.Registry, renamed.Repository));
+        await packboat.Registries.SaveAsync(Company, Stop).OrThrow();
+        Assert.Equal(sample.Name, (await packboat.Projects.SaveAsync(new(sample.Name, "company", BaseImage: Seed.BaseImage), Stop).OrThrow()).Repository);
+    }
+
+    [Fact]
+    public async Task Every_base_image_can_be_used_and_a_refused_project_leaves_none_behind()
+    {
+        using var http = await ManagerAsync();
+        var packboat = new PackboatClient(http);
+        await packboat.Registries.SaveAsync(Company, Stop).OrThrow();
+        var path = "ghcr.io/" + string.Concat(Enumerable.Repeat("acme/", 20));
+        foreach (var image in new[] { path + "base:RC1", path + "base:rc1", path.Replace("ghcr.io", "docker.io") + "base:rc1" })
+            Assert.Equal(image, (await packboat.Projects.SaveAsync(new("api", "company", BaseImage: image), Stop).OrThrow()).BaseImage);
+        await RefusedAsync(await http.PostAsJsonAsync(Projects, new SaveProject("api", Repository: "Not Valid", BaseImage: "ghcr.io/acme/other:1"), Stop), HttpStatusCode.BadRequest, "invalid-project");
+        Assert.Equal(3, await InDatabaseAsync(db => db.Resources.CountAsync(row => row.OrganizationId == Acme.Id && row.Kind == ResourceKind.BaseImage, Stop)));
+    }
+
+    [Fact]
     public async Task A_mistake_gets_a_code()
     {
         using var http = await ManagerAsync();
@@ -87,8 +122,8 @@ public sealed class ProjectSetupTests : ApiTests
         await RefusedAsync(await http.PostAsJsonAsync(Projects, new SaveProject("api", "company", BaseImage: "example.com/base:1"), Stop), HttpStatusCode.BadRequest, "invalid-base-image");
         await RefusedAsync(await http.PostAsJsonAsync(Projects, new SaveProject("api", "company", Repository: "Not Valid"), Stop), HttpStatusCode.BadRequest, "invalid-project");
         Assert.Equal(HttpStatusCode.Created, (await http.PostAsJsonAsync(Projects, new SaveProject("api", "company"), Stop)).StatusCode);
-        await RefusedAsync(await http.PutAsJsonAsync(Projects + "/api/automatic-builds", new AutomaticBuilds("Webshop.Api", "[1.0,2.0)"), Stop), HttpStatusCode.Conflict, "no-feed");
-        await RefusedAsync(await http.PutAsJsonAsync(Projects + "/api/automatic-builds", new AutomaticBuilds("Webshop.Api", "1.*"), Stop), HttpStatusCode.BadRequest, "invalid-package");
+        await RefusedAsync(await http.PutAsJsonAsync(Projects + "/api/automatic-builds", new SaveAutomaticBuilds("Webshop.Api", "[1.0,2.0)"), Stop), HttpStatusCode.Conflict, "no-feed");
+        await RefusedAsync(await http.PutAsJsonAsync(Projects + "/api/automatic-builds", new SaveAutomaticBuilds("Webshop.Api", "1.*"), Stop), HttpStatusCode.BadRequest, "invalid-package");
     }
 
     [Fact]

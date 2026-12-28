@@ -36,7 +36,7 @@ internal static class AutomaticBuildEndpoints
 
     private static async Task<IResult> SaveAsync(WatchChange request, HttpContext http, PortalDb db, CancellationToken ct)
     {
-        var (watch, refusal) = await StoreAsync(BuildEndpoints.Project(http), request, db, ct);
+        var (watch, refusal) = await StoreAsync(BuildEndpoints.Project(http), request with { Revision = request.Revision ?? 0 }, db, ct);
         return watch is null ? refusal!.AsError() : Results.Ok(new { watch.Revision });
     }
 

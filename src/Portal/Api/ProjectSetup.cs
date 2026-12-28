@@ -38,14 +38,16 @@ internal static class ProjectSetup
         var project = known is null ? new ImageProject { OrganizationId = organization, Id = Guid.NewGuid(), Name = input.Title ?? input.Name, BaseImage = "", ShellSettings = "{}" }
             : await db.Projects.SingleAsync(row => row.OrganizationId == organization && row.Id == known.Id, ct);
         if (known is null && input.Registry is null) return Refusal.Invalid("no-registry", "A new project needs a registry for its images. Send its short name.").AsResult();
+        // Refusing the project also takes back a base image that is new.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var baseImage = project.BaseImageId;
-        if ((input.BaseImage ?? (known is null ? Seed.BaseImage : null)) is { } image)
+        if ((input.BaseImage ?? (known is null ? Seed.BaseImage : null)) is { } image && (baseImage is null || image.Trim() != project.BaseImage))
         {
             (baseImage, var refusal) = await BaseImageAsync(db, organization, image.Trim(), ct);
             if (refusal is not null) return refusal.AsResult();
         }
         var registry = input.Registry is null ? project.RegistryId : registries.Find(row => row.Name == input.Registry)!.Id;
-        var repository = input.Repository ?? project.Repository ?? await RepositoryAsync(db, configuration, organization, registry, input.Name, ct);
+        var repository = input.Repository ?? project.Repository ?? (registry is null ? null : await RepositoryAsync(db, configuration, organization, registry, input.Name, ct));
         var wanted = new WorkspaceEndpoints.ProjectInput(input.Title ?? project.Name, baseImage, input.Feed switch { null => project.FeedId, "" => null, var feed => feeds.Find(row => row.Name == feed)!.Id },
             registry, repository, Settings(input.Settings, project.ShellSettings), null);
         if (await WorkspaceEndpoints.ApplyAsync(project, wanted, db, configuration, ct) is { } wrong) return wrong.AsResult();
@@ -57,7 +59,11 @@ internal static class ProjectSetup
         }
         // A new revision ends the builds that are going on, so nothing may look like a change when it isn't.
         else if (db.Entry(project).State == EntityState.Modified) project.Revision++;
-        try { await db.SaveChangesAsync(ct); }
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
         catch (DbUpdateException error) when (error is DbUpdateConcurrencyException || known is null)
         {
             db.ChangeTracker.Clear();
@@ -80,11 +86,13 @@ internal static class ProjectSetup
     /// <summary>The portal keeps a list of base images to choose from. A program only sends the image.</summary>
     private static async Task<(Guid? Id, Refusal? Refusal)> BaseImageAsync(PortalDb db, Guid organization, string image, CancellationToken ct)
     {
-        var rows = db.Resources.AsNoTracking().Where(row => row.OrganizationId == organization && row.Kind == ResourceKind.BaseImage);
-        if (await rows.Where(row => row.Address == image).OrderBy(row => row.NameKey).Select(row => (Guid?)row.Id).FirstOrDefaultAsync(ct) is { } known) return (known, null);
+        var rows = await db.Resources.AsNoTracking().Where(row => row.OrganizationId == organization && row.Kind == ResourceKind.BaseImage).OrderBy(row => row.NameKey).ToListAsync(ct);
+        // Not in the database, because SQL Server sees no difference between the tags RC1 and rc1.
+        if (rows.Find(row => row.Address == image) is { } known) return (known.Id, null);
         if (!WorkspaceAddresses.IsBaseImage(image)) return (null, Refusal.Invalid("invalid-base-image", "Send a public image from ghcr.io, mcr.microsoft.com or docker.io, with a tag or a digest."));
         // Its name is only for the list in the portal. The end says most, because that has the version.
-        var name = image[Math.Max(0, image.Length - 100)..];
+        var name = image[Math.Max(0, image.Length - 90)..];
+        for (var number = 2; rows.Exists(row => row.NameKey == name.ToUpperInvariant()); number++) name = $"{image[Math.Max(0, image.Length - 90)..]} ({number})";
         var row = new WorkspaceResource { Id = Guid.NewGuid(), OrganizationId = organization, Kind = ResourceKind.BaseImage, Name = name, NameKey = name.ToUpperInvariant(), Address = image };
         db.Resources.Add(row);
         try { await db.SaveChangesAsync(ct); }
@@ -96,7 +104,7 @@ internal static class ProjectSetup
         return (row.Id, null);
     }
 
-    private static async Task<IResult> AutomateAsync(string project, AutomaticBuilds input, HttpContext http, PortalDb db, CancellationToken ct)
+    private static async Task<IResult> AutomateAsync(string project, SaveAutomaticBuilds input, HttpContext http, PortalDb db, CancellationToken ct)
     {
         var (watch, refusal) = await AutomaticBuildEndpoints.StoreAsync(await ProjectAsync(http, db, http.Named(NamedKind.Project).Id, ct), new(true, input.Package, input.Versions, input.Prereleases, null), db, ct);
         return watch is null ? refusal!.AsResult() : Results.Ok(Describe(watch));

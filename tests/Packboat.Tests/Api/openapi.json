@@ -1687,7 +1687,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AutomaticBuilds"
+                "$ref": "#/components/schemas/SaveAutomaticBuilds"
               }
             }
           },
@@ -3248,26 +3248,25 @@
       "AutomaticBuilds": {
         "required": [
           "package",
-          "versions"
+          "versions",
+          "prereleases"
         ],
         "type": "object",
         "properties": {
           "package": {
             "type": "string",
-            "description": "The package ID, such as Webshop.Api. It is the first package of the project."
+            "description": "The package ID."
           },
           "versions": {
             "type": "string",
-            "description": "Which versions count, as a NuGet version range such as [1.0,2.0)."
+            "description": "Which versions count, as a NuGet version range."
           },
           "prereleases": {
             "type": "boolean",
-            "description": "Whether prereleases count too.",
-            "default": false
+            "description": "Whether prereleases count too."
           }
         },
-        "additionalProperties": false,
-        "description": "Builds an image when the feed of the project has a new version of a package. Publishing stays a separate step."
+        "description": "What starts a build of a project by itself."
       },
       "AzureConnection": {
         "required": [
@@ -3887,7 +3886,7 @@
               "null",
               "string"
             ],
-            "description": "The Azure connection. Empty when that is gone."
+            "description": "The Azure connection. Empty when that is gone, or when this key can't see it."
           },
           "status": {
             "description": "How far it is.",
@@ -4439,7 +4438,7 @@
               "null",
               "string"
             ],
-            "description": "The Azure connection that Packboat made it with. Empty for a registry that already existed."
+            "description": "The Azure connection that Packboat made it with. Empty for a registry that already existed, or when this key can't see the connection."
           }
         },
         "description": "A registry that holds images."
@@ -4504,6 +4503,30 @@
         },
         "additionalProperties": false,
         "description": "An application to save. That makes it, or adds a version. When nothing changed, nothing is saved."
+      },
+      "SaveAutomaticBuilds": {
+        "required": [
+          "package",
+          "versions"
+        ],
+        "type": "object",
+        "properties": {
+          "package": {
+            "type": "string",
+            "description": "The package ID, such as Webshop.Api. It is the first package of the project."
+          },
+          "versions": {
+            "type": "string",
+            "description": "Which versions count, as a NuGet version range such as [1.0,2.0)."
+          },
+          "prereleases": {
+            "type": "boolean",
+            "description": "Whether prereleases count too.",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "description": "Builds an image when the feed of the project has a new version of a package. Publishing stays a separate step."
       },
       "SaveAzureConnection": {
         "required": [
@@ -4645,7 +4668,7 @@
               "null",
               "string"
             ],
-            "description": "The name to sign in with. A public feed needs none."
+            "description": "The name to sign in with. A public feed needs none. Without a username and password, a feed that exists keeps what it has. Two empty texts take that away."
           },
           "password": {
             "type": [

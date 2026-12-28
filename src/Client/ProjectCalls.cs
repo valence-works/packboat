@@ -20,7 +20,7 @@ public sealed class ProjectCalls
     public Task<Result<ProjectSettings>> GetSettingsAsync(string project, CancellationToken ct = default) => connection.GetAsync<ProjectSettings>(Address(project) + "/settings", ct);
 
     /// <summary>Lets the project build by itself when its feed has a new version of a package.</summary>
-    public Task<Result<AutomaticBuilds>> BuildAutomaticallyAsync(string project, AutomaticBuilds builds, CancellationToken ct = default) =>
+    public Task<Result<AutomaticBuilds>> BuildAutomaticallyAsync(string project, SaveAutomaticBuilds builds, CancellationToken ct = default) =>
         connection.SendAsync<AutomaticBuilds>(HttpMethod.Put, Address(project) + "/automatic-builds", builds, ct);
 
     /// <summary>Stops the automatic builds of a project.</summary>

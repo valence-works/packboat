@@ -18,13 +18,13 @@ internal sealed class ResourceRegistration(PortalDb db, WorkspaceCredentials cre
     {
         var (title, address) = (input.Title?.Trim(), input.Address?.Trim());
         if (title is not { Length: > 0 and <= 100 } || address is not { Length: > 0 and <= 512 }) return (null, Refusal.Invalid("invalid-address", "Enter a resource name and address."));
-        var (credential, refusal) = await CheckAsync(kind, address, input, ct);
-        if (refusal is not null) return (null, refusal);
-
         var (id, key) = (Guid.NewGuid(), title.ToUpperInvariant());
         Task<bool> IsTakenAsync() => db.Resources.AnyAsync(row => row.OrganizationId == org && row.Kind == kind && row.NameKey == key, ct);
         var taken = Refusal.Conflict("title-taken", "That resource name already exists for this type.");
         if (await IsTakenAsync()) return (null, taken);
+        var (credential, refusal) = await CheckAsync(kind, address, input, ct);
+        if (refusal is not null) return (null, refusal);
+
         var resource = new WorkspaceResource { Id = id, OrganizationId = org, Kind = kind, Name = title, NameKey = key, Address = address, Credential = Protect(org, id, credential) };
         db.Resources.Add(resource);
         if (name is not null) db.ShortNames.Add(new() { OrganizationId = org, Kind = kind == ResourceKind.Feed ? NamedKind.Feed : NamedKind.Registry, TargetId = id, Name = name });

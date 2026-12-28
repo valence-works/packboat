@@ -56,12 +56,22 @@ internal static class Creating
         if (attempts is not [var last, ..]) return await FollowAsync(await requests.CreateEnvironmentAsync(organization, connection.Id, title, input.Postgres, requester, ct), http, db, ct);
 
         if (last.ConnectionId != connection.Id) return OtherConnection(input.Name);
+        // Somebody asked for it in the portal, where it gets no short name before it exists.
+        if (!named.Exists(row => row.TargetId == id))
+        {
+            db.ShortNames.Add(new() { OrganizationId = organization, Kind = NamedKind.Environment, TargetId = id.Value, Name = input.Name });
+            try { await db.SaveChangesAsync(ct); }
+            catch (DbUpdateException) { return Refusal.Conflict(AzureDeployments.Busy, $"Somebody else asked for {input.Name} at the same moment. Try again.").AsResult(); }
+        }
         if (attempts.Find(row => row.Status == CloudOperationStatus.Succeeded) is { } ready && (!input.Postgres || HasPostgres(ready))) return Results.Ok(await DescribeAsync(http, ready, ct));
         return last.Status switch
         {
             CloudOperationStatus.Succeeded => await FollowAsync(await requests.AddPostgresAsync(organization, last.Id, requester, ct), http, db, ct),
             CloudOperationStatus.Failed => await FollowAsync(await requests.RetryEnvironmentAsync(organization, last.Id, requester, ct, input.Postgres), http, db, ct),
             _ when input.Postgres && !HasPostgres(last) => Refusal.Conflict(AzureDeployments.Busy, $"{input.Name} is on its way without a PostgreSQL server. Ask again when it is ready.").AsResult(),
+            // Whoever says yes here didn't ask for the server and its bill.
+            _ when input.Approve && !input.Postgres && !last.Approved && last.Status != CloudOperationStatus.ApplyQueued && HasPostgres(last) =>
+                Refusal.Conflict("other-plan", $"The plan for {input.Name} also has a PostgreSQL server. Ask for that too, or approve or discard the plan itself: {last.Id}.").AsResult(),
             _ => await JoinAsync(last, input.Approve, requests, http, db, ct)
         };
 
@@ -108,10 +118,12 @@ internal static class Creating
     /// <summary>Somebody already asked for this, and it isn't done.</summary>
     private static async Task<IResult> JoinAsync(CloudOperation active, bool approve, CloudRequests requests, HttpContext http, PortalDb db, CancellationToken ct)
     {
-        if (!approve || active.Approved || active.Status == CloudOperationStatus.ApplyQueued) return await FollowAsync((active.Id, null), http, db, ct);
-        if (active.Status != CloudOperationStatus.ReadyToApply)
+        var waits = active.Status == CloudOperationStatus.ReadyToApply;
+        if (!approve || active.Status == CloudOperationStatus.ApplyQueued || active.Approved && !waits) return await FollowAsync((active.Id, null), http, db, ct);
+        if (!waits)
             return Refusal.Conflict(AzureDeployments.Busy, "Somebody asked for this without saying yes, and Packboat is still planning it. Try again in a minute.").AsResult();
-        return await requests.ReviewAsync(active.OrganizationId, active.Id, active.Kind, true, ct) is { } refusal ? refusal.AsResult() : await FollowAsync((active.Id, null), http, db, ct);
+        // Another program can be faster with the same yes.
+        return await requests.ReviewAsync(active.OrganizationId, active.Id, active.Kind, true, ct) is { Code: not CloudRequests.NotWaiting } refusal ? refusal.AsResult() : await FollowAsync((active.Id, null), http, db, ct);
     }
 
     private static async Task<IResult> ApproveAsync(Guid change, HttpContext http, PortalDb db, CloudRequests requests, CancellationToken ct)

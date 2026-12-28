@@ -24,7 +24,7 @@ public sealed record CreateRegistry(string Name, string Connection, string? Titl
 /// <param name="Name">The short name, such as images. It never changes.</param>
 /// <param name="Title">The name as people read it.</param>
 /// <param name="Address">Where it is, such as acmeimages.azurecr.io.</param>
-/// <param name="Connection">The Azure connection that Packboat made it with. Empty for a registry that already existed.</param>
+/// <param name="Connection">The Azure connection that Packboat made it with. Empty for a registry that already existed, or when this key can't see the connection.</param>
 public sealed record Registry(string Name, string Title, string Address, string? Connection);
 
 /// <summary>A registry that already exists, such as one that your company uses.</summary>
@@ -43,7 +43,7 @@ public sealed record SaveRegistry(string Name, string Address, string Username, 
 /// <summary>A NuGet feed that projects get packages from.</summary>
 /// <param name="Name">The short name, such as company. It never changes.</param>
 /// <param name="Address">The address of its index, such as https://api.nuget.org/v3/index.json.</param>
-/// <param name="Username">The name to sign in with. A public feed needs none.</param>
+/// <param name="Username">The name to sign in with. A public feed needs none. Without a username and password, a feed that exists keeps what it has. Two empty texts take that away.</param>
 /// <param name="Password">The password or token. Packboat encrypts it, and nobody can read it again.</param>
 /// <param name="Title">The name as people read it. It only counts for a new one. Without it, that is the short name.</param>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -65,7 +65,7 @@ public sealed record Feed(string Name, string Title, string Address, bool HasLog
 /// <param name="Kind">What it is.</param>
 /// <param name="Name">The short name. Empty when somebody asked for it in the portal and it doesn't exist yet.</param>
 /// <param name="Title">The name as people read it.</param>
-/// <param name="Connection">The Azure connection. Empty when that is gone.</param>
+/// <param name="Connection">The Azure connection. Empty when that is gone, or when this key can't see it.</param>
 /// <param name="Status">How far it is.</param>
 /// <param name="Creates">What Azure is going to create. Empty before Packboat knows that, and when it is done.</param>
 /// <param name="RequestedBy">Who asked for it.</param>
@@ -100,7 +100,7 @@ public enum InfrastructureStatus
     Unknown,
     /// <summary>Packboat finds out what Azure has to create.</summary>
     Planning,
-    /// <summary>The plan is ready and waits for a yes. Nothing exists yet.</summary>
+    /// <summary>The plan is ready and waits for a yes. Azure does nothing yet.</summary>
     Waiting,
     /// <summary>Azure is creating it.</summary>
     Creating,

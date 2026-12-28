@@ -92,7 +92,7 @@ internal static partial class CloudEndpoints
         };
         db.CloudOperations.Add(operation);
         try { await db.SaveChangesAsync(ct); }
-        catch (DbUpdateException error) when (error.InnerException is
+        catch (DbUpdateException error) when (error is DbUpdateConcurrencyException || error.InnerException is
             SqlException { Number: 2601 or 2627 } or SqliteException { SqliteExtendedErrorCode: 2067 or 1555 })
         {
             if (id.HasValue && await MatchesStoredAsync(db, operation, ct)) return (operation.Id, null);

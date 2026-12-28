@@ -37,7 +37,13 @@ public sealed record ProjectSettings(string Name, string Title, string? Registry
 /// <param name="Versions">Which versions count, as a NuGet version range such as [1.0,2.0).</param>
 /// <param name="Prereleases">Whether prereleases count too.</param>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record AutomaticBuilds(string Package, string Versions, bool Prereleases = false);
+public sealed record SaveAutomaticBuilds(string Package, string Versions, bool Prereleases = false);
+
+/// <summary>What starts a build of a project by itself.</summary>
+/// <param name="Package">The package ID.</param>
+/// <param name="Versions">Which versions count, as a NuGet version range.</param>
+/// <param name="Prereleases">Whether prereleases count too.</param>
+public sealed record AutomaticBuilds(string Package, string Versions, bool Prereleases);
 
 /// <summary>A NuGet package of a project.</summary>
 /// <param name="Id">The package ID, in lowercase.</param>

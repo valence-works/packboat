@@ -74,11 +74,11 @@ curl https://packboat.example.com/api/v1/environments --header "Authorization: B
 
 A registry goes to `/azure-registries`, with a `name` and a `connection`. Both take `infrastructure:manage`.
 
-**First you see what Azure will create.** The answer is `202` with the change, and `Location` has its address. When its `status` is `waiting`, `creates` lists every resource and nothing exists yet. Say yes with `POST /infrastructure-changes/{id}/approve`, or no with `/discard`. A plan only creates things. Packboat refuses one that would change or delete something.
+**First you see what Azure will create.** The answer is `202` with the change, and `Location` has its address. When its `status` is `waiting`, `creates` lists every resource that is still missing, and Azure does nothing yet. Say yes with `POST /infrastructure-changes/{id}/approve`, or no with `/discard`. A plan only creates things. Packboat refuses one that would change or delete something.
 
 - **A script can say yes in advance** with `"approve": true`. An environment then takes about ten minutes.
 - **Azure sends a bill for what it creates**, also for an environment without applications.
-- **Sending the same request again is safe.** It shows what is going on or ready, and goes on where it failed.
+- **Sending the same request again is safe.** It shows what is going on or ready, and goes on where it failed. A yes in advance is refused with `other-plan` when somebody else already asked for the same environment with a PostgreSQL server.
 - **For a PostgreSQL server later, send the request again** with `"postgres": true`.
 - **If `status` is `failed`, `error` says why.** What Azure already created stays there. With `/discard` you give up and the name is free again.
 - **Packboat can't delete an environment or a registry yet.** Delete it in Azure.
@@ -100,8 +100,8 @@ curl https://packboat.example.com/api/v1/projects --header "Authorization: Beare
 }'
 ```
 
-- **Packboat tries a registry or feed before it saves it.** It encrypts the password, and the API never shows it. For a new password, send the same request again. The address can't change, because projects use it.
-- **What you leave out of a project stays as it is.** A new project gets the path `repository` from its name, and as `baseImage` the CShells host. An empty `feed` takes the feed away.
+- **Packboat tries a registry or feed before it saves it.** It encrypts the password, and the API never shows it. For a new password, send the same request again. Without a username and password, a feed keeps the ones that it has. The address can't change, because projects use it.
+- **What you leave out of a project stays as it is.** A new project gets the path `repository` from its name, after the prefix of this Packboat in a registry that Packboat created, and as `baseImage` the CShells host. An empty `feed` takes the feed away.
 - **`settings` is a JSON object with the settings of the CShells host.** Everybody who can see the project can read them, so keep secrets out. [Values for an environment](#save-an-application) are the place for those.
 - **When nothing changed, nothing happens.** A real change ends a build that is going on.
 - **Automatic builds start from the last image that you built with the current settings.** So build one yourself first, and again after you change the settings of the project.

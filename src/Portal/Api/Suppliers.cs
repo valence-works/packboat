@@ -37,6 +37,7 @@ internal static class Suppliers
             var row = await db.Resources.AsNoTracking().SingleAsync(row => row.OrganizationId == organization && row.Id == known.Id, ct);
             if (row.CloudConnectionId is not null) return Refusal.Conflict("name-taken", $"Packboat created the registry {name} itself, and needs no password for it.").AsResult();
             if (row.Address != input.Address?.Trim()) return Refusal.Conflict("other-address", $"{name} is {row.Address}. Projects use it, so its address can't change. Choose another name.").AsResult();
+            if (input is { Username: null, Password: null }) return await AnswerAsync(StatusCodes.Status200OK);
             return await resources.RenewAsync(row, input, ct) is { } refusal ? refusal.AsResult() : await AnswerAsync(StatusCodes.Status200OK);
         }
         // An environment or registry that is on its way already has its name.
@@ -51,14 +52,17 @@ internal static class Suppliers
     private static async Task<Registry[]> RegistriesAsync(HttpContext http, PortalDb db, CancellationToken ct)
     {
         var connections = (await http.NamesAsync(NamedKind.Connection)).ToDictionary(row => row.Id, row => row.Name);
+        // The names first, because the worker can add a registry in between.
+        var names = await http.NamesAsync(NamedKind.Registry);
         var rows = await ResourcesAsync(http, db, ResourceKind.Registry, ct);
-        return [.. (await http.NamesAsync(NamedKind.Registry)).Select(row => new Registry(row.Name, row.Title, rows[row.Id].Address, connections.GetValueOrDefault(rows[row.Id].CloudConnectionId ?? Guid.Empty)))];
+        return [.. names.Select(row => new Registry(row.Name, row.Title, rows[row.Id].Address, connections.GetValueOrDefault(rows[row.Id].CloudConnectionId ?? Guid.Empty)))];
     }
 
     private static async Task<Feed[]> FeedsAsync(HttpContext http, PortalDb db, CancellationToken ct)
     {
+        var names = await http.NamesAsync(NamedKind.Feed);
         var rows = await ResourcesAsync(http, db, ResourceKind.Feed, ct);
-        return [.. (await http.NamesAsync(NamedKind.Feed)).Select(row => new Feed(row.Name, row.Title, rows[row.Id].Address, rows[row.Id].Credential is not null))];
+        return [.. names.Select(row => new Feed(row.Name, row.Title, rows[row.Id].Address, rows[row.Id].Credential is not null))];
     }
 
     private static Task<Dictionary<Guid, WorkspaceResource>> ResourcesAsync(HttpContext http, PortalDb db, ResourceKind kind, CancellationToken ct)

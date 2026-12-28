@@ -123,6 +123,31 @@ public sealed class CreatingTests : ApiTests
     }
 
     [Fact]
+    public async Task A_yes_in_advance_is_no_yes_to_a_database_server_that_somebody_else_asked_for()
+    {
+        using var http = await ManagerAsync();
+        var plan = await ReadAsync(await CreateAsync(http, new CreateEnvironment("demo", "azure", Postgres: true)));
+        await SetAsync(plan.Id, CloudOperationStatus.ReadyToApply, new CloudPreview(new Dictionary<string, int>(), []));
+        await RefusedAsync(await CreateAsync(http, new CreateEnvironment("demo", "azure", Approve: true)), HttpStatusCode.Conflict, "other-plan");
+        Assert.Equal(InfrastructureStatus.Waiting, (await http.GetFromJsonAsync<InfrastructureChange>($"{Changes}/{plan.Id}", Stop))!.Status);
+        Assert.Equal(InfrastructureStatus.Creating, (await ReadAsync(await CreateAsync(http, new CreateEnvironment("demo", "azure", Postgres: true, Approve: true)))).Status);
+        // Now it is approved, so the shorter request only follows it.
+        Assert.Equal(plan.Id, (await ReadAsync(await CreateAsync(http, new CreateEnvironment("demo", "azure", Approve: true)))).Id);
+    }
+
+    [Fact]
+    public async Task An_environment_that_somebody_asked_for_in_the_portal_gets_the_name_of_the_request()
+    {
+        using var http = await ManagerAsync();
+        var asked = await ReadAsync(await CreateAsync(http, new CreateEnvironment("live", "azure", "Live")));
+        // The portal gives no short name.
+        await InDatabaseAsync(db => db.ShortNames.Where(row => row.OrganizationId == Acme.Id && row.Kind == NamedKind.Environment).ExecuteDeleteAsync(Stop));
+        var joined = await ReadAsync(await CreateAsync(http, new CreateEnvironment("production", "azure", "Live")));
+        Assert.Equal((asked.Id, "production"), (joined.Id, joined.Name));
+        Assert.Equal(asked.Id, (await ReadAsync(await CreateAsync(http, new CreateEnvironment("production", "azure", "Live")))).Id);
+    }
+
+    [Fact]
     public async Task Asking_twice_gives_the_same_change_and_a_yes_can_come_later()
     {
         using var http = await ManagerAsync();

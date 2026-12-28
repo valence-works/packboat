@@ -25,4 +25,4 @@
 - **A project only changes where the request says so.** A pipeline that sets the feed then doesn't undo the title that somebody gave it in the portal.
 - **A program sends the address of a base image**, and not the name that the portal has for it. Packboat adds it to that list when it isn't there yet.
 - **A key with a limit can change its projects, but not make others.** A new project would be outside its limit.
-- **Automatic builds are the same ones as in the portal**, and nobody has to publish what they make.
+- **Automatic builds are the same ones as in the portal.** They still don't publish their image, because a person looks first at what changed along.

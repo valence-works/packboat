@@ -24,6 +24,7 @@ namespace Packboat.Client;
 [JsonSerializable(typeof(Feed[]))]
 [JsonSerializable(typeof(SaveProject))]
 [JsonSerializable(typeof(ProjectSettings))]
+[JsonSerializable(typeof(SaveAutomaticBuilds))]
 [JsonSerializable(typeof(AutomaticBuilds))]
 [JsonSerializable(typeof(Project[]))]
 [JsonSerializable(typeof(ProjectPackage))]

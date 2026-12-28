@@ -12,6 +12,7 @@ internal sealed record CloudRequester(string Actor, bool Approved = false, strin
 /// <summary>Asks for environments and registries in the cloud, for the portal and for programs.</summary>
 internal sealed class CloudRequests(PortalDb db, CloudConnections connections, TimeProvider clock)
 {
+    public const string NotWaiting = "not-waiting";
     private static readonly Refusal Unknown = new(StatusCodes.Status404NotFound, "unknown-change", "There is no such request, or its connection to Azure is gone.");
     private static Refusal Changed(string message) => Refusal.Conflict("changed", message);
 
@@ -84,7 +85,7 @@ internal sealed class CloudRequests(PortalDb db, CloudConnections connections, T
             .SetProperty(row => row.ActiveTarget, row => apply ? row.ActiveTarget : null)
             .SetProperty(row => row.Plan, row => apply ? row.Plan : null)
             .SetProperty(row => row.CompletedUtc, row => apply ? null : clock.GetUtcNow().UtcDateTime), ct);
-        if (updated == 0) return Refusal.Conflict("not-waiting", "This preview is no longer awaiting review.");
+        if (updated == 0) return Refusal.Conflict(NotWaiting, "This preview is not waiting for a review.");
         if (!apply) await ForgetNameAsync(job, ct);
         await transaction.CommitAsync(ct);
         return null;
