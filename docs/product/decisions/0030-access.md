@@ -11,6 +11,7 @@
 - **A role with a limit is for keys only.** The portal's pages can't show a part of an organization yet. Until they can, such a role would promise people something that it doesn't do.
 - **One place decides who may give what**, [`AccessControl`](../../../src/Portal/AccessControl.cs), for the portal and for the API.
 
+- **An invitation is a choice of its own.** It ends when somebody gives that member less or removes them, and not when a role or a group allows less. Otherwise nobody could invite people for another provider first, and then take the roles from the groups of this one.
 - **Everybody who manages access can stop any key**, also one that may do more. That is the exception to not taking away more than you have, because a leaked key has to stop fast.
 
 ## Groups

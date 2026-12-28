@@ -326,6 +326,7 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
         Assert.Equal("limited-role", Problem(await client.Groups.SetRolesAsync("staff", ["demo-only"], Stop)));
         Assert.Equal("unknown-role", Problem(await client.Groups.SetRolesAsync("staff", ["boss"], Stop)));
         Assert.Equal("invalid-group", Problem(await client.Groups.SetRolesAsync(" ", ["reader"], Stop)));
+        Assert.Equal("invalid-group", Problem(await client.Groups.SetRolesAsync("/dev ", ["reader"], Stop)));
         Assert.Equal("no-roles", Problem(await client.Groups.SetRolesAsync("staff", null!, Stop)));
         Assert.Equal("in-use", Problem(await client.Roles.RemoveAsync("hr", Stop)));
         Assert.Equal(["admins"], (await client.Groups.ListAsync(Stop)).OrThrow().Select(group => group.Name));
