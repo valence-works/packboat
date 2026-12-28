@@ -53,6 +53,7 @@ public sealed class InvitationEmailTests
         var answer = await owner.PostAsJsonAsync($"/api/orgs/{organization.Id}/invitations", new { email = "bo@example.com" }, TestContext.Current.CancellationToken);
 
         Assert.True(answer.IsSuccessStatusCode, await answer.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        Assert.Contains("\"emailDelivery\":\"sent\"", await answer.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.Equal(["VERIFY_EMAIL", "UPDATE_PASSWORD"], JsonSerializer.Deserialize<string[]>(actions!)!);
     }
 

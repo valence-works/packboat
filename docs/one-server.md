@@ -34,7 +34,7 @@ It asks for the name of your Packboat, your organization, [who signs people in](
 - **A one-time password.** Open the address, sign in, choose a password and add the authenticator app. With another choice for signing in, you get a link or the command for a key instead.
 - **The recovery sheet.** Keep it outside the server, such as in a password manager. Without it, nobody can restore a backup.
 
-If the installation stops halfway, run `sudo ./packboat install` again. It continues with the same passwords and keys, and your last answers count. If it says that Packboat is already installed, only the end was cut short. `sudo packboat status` checks the address again, and `sudo ./packboat backup` sets up the hourly backups. If you missed the one-time password, `sudo packboat user reset <email>` gives you a new one. If you missed the link for the owner, `sudo packboat user invite <email>` makes another. If you missed the recovery sheet, `sudo packboat backup --sheet` shows it again.
+If the installation stops halfway, run `sudo ./packboat install` again. It continues with the same passwords and keys, and your last answers count. If it says that Packboat is already installed, only the end was cut short. `sudo ./packboat status` checks the address again, and `sudo ./packboat backup` sets up the hourly backups. If you didn't choose a place for them yet, add `--to` and the place. If you missed the one-time password, `sudo packboat user reset <email>` gives you a new one. If you missed the link for the owner, `sudo packboat user invite <email>` makes another. If you missed the recovery sheet, `sudo packboat backup --sheet` shows it again.
 
 ## Who signs people in
 

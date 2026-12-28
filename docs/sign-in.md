@@ -19,7 +19,7 @@ Register Packboat as a web application with a secret at your provider. Allow the
 
 Packboat recognizes people by the provider together with their ID there, never by their email address.
 
-**Changing to another provider** signs everyone out and makes them strangers. While the old one still works, an owner invites everyone again, themselves too, so that everyone has a link. After the change everyone opens their own link, within seven days. When nobody can get into the organization any more, [let an owner in from the server](#let-an-owner-in-from-the-server).
+**Changing to another provider** signs everyone out and makes them strangers. While the old one still works, an owner invites everyone again, themselves too, so that everyone has a link. After the change everyone opens their own link, within seven days. In the portal, a link for a developer always lets them build and publish images. For somebody with less, [invite them through the API](access.md#members-and-invitations) with the roles that they have now. Also replace the IDs in `Identity:OperatorSubjects`, because an ID can belong to somebody else at another provider. When nobody can get into the organization any more, [let an owner in from the server](#let-an-owner-in-from-the-server).
 
 An invitation also needs the email address it was sent to, and a provider that says it checked that address. The secret link alone isn't enough.
 
@@ -62,7 +62,7 @@ Without these settings, whoever invites someone copies the link and sends it.
 
 ## Accounts in Keycloak
 
-People need an account at your provider before they can accept an invitation. In Keycloak, Packboat can make it for them, and Keycloak then mails them to choose a password. Turn on `CShells:Shells:api:Features:Keycloak` and follow [the setup](../deploy/azure/README.md#deliver-organization-invitations).
+People need an account at your provider before they can accept an invitation. In Keycloak, Packboat can make it for them, and Keycloak then mails them to choose a password. Turn on `CShells:Shells:api:Features:Keycloak` and follow [the setup](../deploy/azure/README.md#deliver-organization-invitations). Without the Azure template, give the portal the secret as `InvitationEmail:KeycloakClientSecret`.
 
 ## Without the website
 
@@ -75,7 +75,7 @@ echo '{"organization":"Acme"}' | dotnet Nuplane.Portal.dll --installation create
 echo '{"name":"first-key"}' | dotnet Nuplane.Portal.dll --installation create-key
 ```
 
-The second one shows the key once. It may do everything, so use it to make [keys that can do less](public-api.md#get-a-key).
+The second one shows the key once. It may do everything, so use it to make [keys that can do less](public-api.md#get-a-key). For a key that can do less from the start, add for example `"permissions":["applications:read"]`.
 
 ## Let an owner in from the server
 

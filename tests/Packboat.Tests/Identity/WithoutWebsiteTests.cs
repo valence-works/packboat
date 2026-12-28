@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Nuplane.Portal;
 using Nuplane.Portal.Persistence;
@@ -150,6 +151,24 @@ public sealed class WithoutWebsiteTests
 
         Assert.Equal(HttpStatusCode.OK, (await browser.DeleteAsync($"/api/orgs/{organization}/access/members/{bo.Id}?revision={bo.Revision}", Stop)).StatusCode);
         Assert.Equal(HttpStatusCode.Gone, (await browser.PostAsJsonAsync("/api/invitations/redeem", new { Token = link }, Stop)).StatusCode);
+    }
+
+    [Fact]
+    public async Task What_a_command_logs_stays_out_of_its_answer()
+    {
+        var folder = Directory.CreateTempSubdirectory("packboat-");
+        try
+        {
+            var database = $"Data Source={Path.Combine(folder.FullName, "portal.db")};Pooling=False";
+            await using (var db = new SqlitePortalDb(new DbContextOptionsBuilder<SqlitePortalDb>().UseSqlite(database).Options)) await db.Database.MigrateAsync(Stop);
+            var (code, answer, log) = await Packboat.Cli.Shell.RunAsync("dotnet", [typeof(InstallationCommands).Assembly.Location, "--installation", "is-deploying"], folder.FullName, null, new Dictionary<string, string>
+            {
+                ["ConnectionStrings__Portal"] = database, ["Portal__Database"] = "Sqlite", ["Portal__Artifacts"] = folder.FullName, ["Logging__LogLevel__Default"] = "Information"
+            }, Stop);
+            Assert.Equal((0, "no"), (code, answer.Trim()));
+            Assert.Contains("SELECT", log);
+        }
+        finally { folder.Delete(recursive: true); }
     }
 
     internal static async Task<string> CommandAsync(PortalHost portal, string command, string input, string? organization = null)

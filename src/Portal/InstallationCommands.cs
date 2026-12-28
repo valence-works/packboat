@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Console;
 using Nuplane.Portal.Api;
 using Nuplane.Portal.Identity;
 using Nuplane.Portal.Persistence;
@@ -19,6 +20,8 @@ internal static class InstallationCommands
     {
         var builder = Host.CreateApplicationBuilder();
         builder.Logging.SetMinimumLevel(LogLevel.Warning);
+        // The packboat command reads the answer from the normal output, so a warning must not end up in it.
+        builder.Services.Configure<ConsoleLoggerOptions>(options => options.LogToStandardErrorThreshold = LogLevel.Trace);
         builder.AddPortalInfrastructure();
         using var host = builder.Build();
         await using var scope = host.Services.CreateAsyncScope();
