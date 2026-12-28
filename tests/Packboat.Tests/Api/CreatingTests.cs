@@ -188,6 +188,19 @@ public sealed class CreatingTests : ApiTests
     }
 
     [Fact]
+    public async Task A_registry_does_not_take_a_name_that_another_one_got_a_moment_ago()
+    {
+        using var http = await ManagerAsync();
+        var first = await ReadAsync(await CreateAsync(http, new CreateRegistry("images", "azure", AzureName: "acmefirst")));
+        // The second one looked before the first was saved.
+        await using var scope = Portal.Services.CreateAsyncScope();
+        var connection = await InDatabaseAsync(db => db.CloudConnections.Where(row => row.OrganizationId == Acme.Id).Select(row => row.Id).SingleAsync(Stop));
+        var (operation, refusal) = await scope.ServiceProvider.GetRequiredService<CloudRequests>().CreateRegistryAsync(Acme.Id, connection, "Other", "acmesecond", new("somebody", Name: "images"), Stop);
+        Assert.Equal((null, "busy"), (operation, refusal?.Code));
+        Assert.Equal(first.Id, await InDatabaseAsync(db => db.ShortNames.Where(row => row.OrganizationId == Acme.Id && row.Kind == NamedKind.Registry && row.Name == "images").Select(row => row.TargetId).SingleAsync(Stop)));
+    }
+
+    [Fact]
     public async Task Giving_up_on_a_registry_frees_every_name_that_was_tried_for_it()
     {
         using var http = await ManagerAsync();

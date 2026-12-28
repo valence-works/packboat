@@ -89,6 +89,16 @@ public sealed class AzureConnectingTests : ApiTests
     }
 
     [Fact]
+    public async Task A_name_stays_with_the_connection_that_got_it_while_azure_looked_at_another_login()
+    {
+        using var http = await ManagerAsync();
+        Portal.Azure.Meanwhile = async () => Assert.Equal(HttpStatusCode.Created, (await SaveAsync(http, Login with { Name = "production", ResourceGroup = "blog" })).StatusCode);
+        await RefusedAsync(await SaveAsync(http, Login with { Name = "production" }), HttpStatusCode.Conflict, "name-taken");
+        var saved = Assert.Single((await http.GetFromJsonAsync<AzureConnection[]>(Address, Stop))!);
+        Assert.Equal(("production", "blog"), (saved.Name, saved.ResourceGroup));
+    }
+
+    [Fact]
     public async Task A_name_is_free_again_when_the_server_forgot_its_connection()
     {
         await Portal.SaveAsync(new ShortName { OrganizationId = Acme.Id, Kind = NamedKind.Connection, TargetId = Guid.NewGuid(), Name = "shop" });

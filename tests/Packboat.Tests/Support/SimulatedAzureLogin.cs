@@ -18,7 +18,16 @@ internal sealed class SimulatedAzureLogin : HttpMessageHandler
     /// <summary>What Azure answers instead, such as 503.</summary>
     public HttpStatusCode? Fails { get; set; }
 
-    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) => Fails is { } status ? new(status) : request.RequestUri!.AbsolutePath switch
+    /// <summary>What somebody else does while Azure looks at the next login.</summary>
+    public Func<Task>? Meanwhile { get; set; }
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        if (Meanwhile is { } other) { Meanwhile = null; await other(); }
+        return await AnswerAsync(request, ct);
+    }
+
+    private async Task<HttpResponseMessage> AnswerAsync(HttpRequestMessage request, CancellationToken ct) => Fails is { } status ? new(status) : request.RequestUri!.AbsolutePath switch
     {
         var path when path.EndsWith("/token", StringComparison.Ordinal) => (await request.Content!.ReadAsStringAsync(ct)).Contains($"client_secret={Secret}&", StringComparison.Ordinal) ? Token()
             : Json(HttpStatusCode.Unauthorized, """{"error_description":"AADSTS7000222: The provided client secret keys are expired. Trace ID: 1"}"""),
