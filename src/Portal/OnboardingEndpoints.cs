@@ -124,7 +124,9 @@ internal static partial class OnboardingEndpoints
         if (await access.CheckAsync(org, previous.Roles, OrganizationAccess.Giver(http), ct) is { } refusal) return refusal.AsError();
 
         var organization = await db.Organizations.Where(row => row.Id == org).Select(row => row.Name).SingleAsync(ct);
-        var (replacement, token) = Issue(org, previous.Email, previous.Roles, http.User, clock, previous.IsFirstOwner);
+        // Only a link from the server can make an owner of a member, so it stays one from the server.
+        var by = previous.InvitedByIssuer == InstallationData.ByServer ? (previous.InvitedByIssuer, previous.InvitedBySubject) : Sender(http.User);
+        var (replacement, token) = Issue(org, previous.Email, previous.Roles, by, clock.GetUtcNow().UtcDateTime, previous.IsFirstOwner);
         previous.RevokedUtc = replacement.CreatedUtc;
         db.Invitations.Add(replacement);
         try { await db.SaveChangesAsync(ct); }
@@ -210,11 +212,10 @@ internal static partial class OnboardingEndpoints
     }
 
     private static (OrganizationInvitation Invite, string Token) Issue(Guid org, string email,
-        string[] roles, ClaimsPrincipal user, TimeProvider clock, bool isFirstOwner = false)
-    {
-        var by = (user.FindFirstValue(PortalFeature.IssuerClaim)!, user.FindFirstValue("sub")!);
-        return Issue(org, email, roles, by, clock.GetUtcNow().UtcDateTime, isFirstOwner);
-    }
+        string[] roles, ClaimsPrincipal user, TimeProvider clock, bool isFirstOwner = false) =>
+        Issue(org, email, roles, Sender(user), clock.GetUtcNow().UtcDateTime, isFirstOwner);
+
+    private static (string Issuer, string Subject) Sender(ClaimsPrincipal user) => (user.FindFirstValue(PortalFeature.IssuerClaim)!, user.FindFirstValue("sub")!);
 
     internal static (OrganizationInvitation Invite, string Token) Issue(Guid org, string email, string[] roles, (string Issuer, string Subject) by, DateTime now, bool isFirstOwner = false)
     {

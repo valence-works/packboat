@@ -87,6 +87,25 @@ public sealed class WithoutWebsiteTests
         Assert.Equal("Developer", (await bo.GetFromJsonAsync<JsonElement>("/api/organizations", Stop)).EnumerateArray().Single().GetProperty("role").GetString());
     }
 
+    [Fact]
+    public async Task An_owner_who_was_removed_doesnt_come_back_with_an_open_link_from_the_server()
+    {
+        using var provider = new SimulatedProvider(new() { ["email"] = "bo@example.com", ["email_verified"] = true });
+        await using var portal = new PortalHost { Provider = provider };
+        await CommandAsync(portal, "create-organization", """{"organization":"Acme"}""");
+        Guid organization;
+        await using (var scope = portal.Services.CreateAsyncScope()) organization = await InstallationData.OrganizationAsync(scope.ServiceProvider.GetRequiredService<PortalDb>(), Stop);
+        // Bo had another address when joining, so the link doesn't look like one for this member.
+        var bo = new Membership { OrganizationId = organization, Issuer = PortalHost.Issuer, Subject = "bo", Email = "bo@old.example" }.Give([BuiltInRole.Owner]);
+        await portal.SaveAsync(bo, new Membership { OrganizationId = organization, Issuer = PortalHost.Issuer, Subject = "ann" }.Give([BuiltInRole.Owner]));
+        var link = (await CommandAsync(portal, "invite-owner", "\"bo@example.com\"")).Trim();
+        var browser = await provider.SignInAsync(portal);
+        browser.DefaultRequestHeaders.Add("X-CSRF", (await browser.GetFromJsonAsync<JsonElement>("/api/session", Stop)).GetProperty("csrfToken").GetString());
+
+        Assert.Equal(HttpStatusCode.OK, (await browser.DeleteAsync($"/api/orgs/{organization}/access/members/{bo.Id}?revision={bo.Revision}", Stop)).StatusCode);
+        Assert.Equal(HttpStatusCode.Gone, (await browser.PostAsJsonAsync("/api/invitations/redeem", new { Token = link }, Stop)).StatusCode);
+    }
+
     internal static async Task<string> CommandAsync(PortalHost portal, string command, string input)
     {
         await using var scope = portal.Services.CreateAsyncScope();
