@@ -1,6 +1,8 @@
 # The API
 
-For programs that work with Packboat, such as a pipeline. It is under `/api/v1` of your Packboat, and it is being built: [the roadmap](product/roadmap.md) says which part comes when. Until then it can change.
+For programs that work with Packboat, such as a pipeline. From C#, use [the client](#from-c). To deploy from GitHub, copy [the example](../samples/github-pipeline/README.md).
+
+The API is under `/api/v1` of your Packboat, and it is being built: [the roadmap](product/roadmap.md) says which part comes when. Until then it can change.
 
 ## Get a key
 
@@ -34,6 +36,7 @@ curl https://packboat.example.com/api/v1/me --header "Authorization: Bearer pack
 | `/applications/webshop/versions/3` | One version as an [application file](application-file.md) | `applications:edit` |
 | `/environments` | The environments in Azure | `infrastructure:read` |
 | `/projects` | The projects, with the newest published image of each | `projects:read` |
+| `/projects/webshop-api/builds` | The last 100 builds that programs started | `projects:read` |
 | `/applications/webshop/environments/demo` | What runs in Demo, how it runs, and the last change | `applications:read` |
 | `/applications/webshop/environments/demo/changes` | The last 100 deployments, rollbacks and removals | `applications:read` |
 
@@ -57,7 +60,37 @@ jq --null-input --rawfile file webshop.yaml '{ name: "webshop", file: $file }' |
 - **The order in the file doesn't matter.** A tag that refers to another image now does make a new version.
 - **Send `basedOn` with the version that you edited**, and Packboat refuses with `newer-version` when somebody saved another one in the meantime. Without it, yours becomes the newest.
 
+**To change only images, send them to `/applications/webshop/images`.** The rest of the newest version stays as it is.
+
+```json
+{ "images": { "api": "ghcr.io/acme/webshop-api:2.4.0" } }
+```
+
 What an environment fills in itself, such as values and copies, is at `/applications/webshop/environments/demo/settings`. Read it with `GET` and replace it with `PUT`. Both take `settings:edit`. It takes effect with the next deployment.
+
+## Build an image
+
+These are under `/projects/webshop-api`. Make the project in the portal first, with its base image, registry and package feed. To follow a build, a key also needs `projects:read`.
+
+| Address | What it does | Permission |
+| --- | --- | --- |
+| `POST /packages` | Adds a package. The body is the `.nupkg` file, as `application/octet-stream`. | `images:build` |
+| `POST /builds` | Builds an image and publishes it | `images:build` and `images:publish` |
+| `GET /builds/{id}` | Shows how far it is, and in the end the image with its digest | `projects:read` |
+| `GET /builds/{id}/log` | Its log, as text | `projects:read` |
+
+```sh
+curl https://packboat.example.com/api/v1/projects/webshop-api/builds \
+  --header "Authorization: Bearer $KEY" --json '{ "packages": { "Webshop.Api": "2.4.0" } }'
+```
+
+- **Name only what changes.** The other packages stay as they are in the newest published image. Without `packages`, you build the same ones again on the newest base image.
+- **Packboat gets a version that it doesn't have from the feed of the project**, or else from the one that the previous version came from. When a feed stops working, give every package that came from it a newer version, from the new feed or by uploading it. You only upload a package that isn't there.
+- **A version never changes.** Another file with the same version is refused with `package-differs`.
+- **`otherChanges` lists what changed along**, because your packages need it. The build doesn't stop for that. Look at it before you deploy if you want to decide yourself.
+- **One build at a time per project.** Another one is refused with `busy`. A build also stops before it publishes when somebody changes the settings of the project, or publishes another image in the portal, in the meantime.
+- **It goes on when Packboat restarts.** Only a step that the build program was working on at that moment fails, and then you start again. After two hours, a build that is still not done ends.
+- **The image is published only after the test start** that every build gets.
 
 ## Deploy an application
 
@@ -75,7 +108,7 @@ curl https://packboat.example.com/api/v1/applications/webshop/environments/demo/
   --header "Authorization: Bearer $KEY" --json '{ "version": 3, "secrets": { "api": { "ApiKey": "..." } } }'
 ```
 
-**A change takes minutes, so the answer comes before it is done.** It is `202` with the change, and `Location` has its address. Ask that address every few seconds until `status` is no longer `running`. If it is `failed`, `error` says why. After a failed deployment or rollback, the old version keeps serving. A failed removal can have taken away a part, and you can send it again.
+**A change takes minutes, so the answer comes before it is done.** It is `202` with the change, and `Location` has its address. Ask that address every few seconds until `status` is no longer `running`. If it is `failed`, `error` says why. After a failed deployment or rollback, Packboat brings back the old version. If Azure refuses that too, `error` says so, and you deploy again. A failed removal can have taken away a part, and you can send it again.
 
 - **Without `version`, you deploy the newest.**
 - **A secret goes to the Key Vault of the environment and never comes out.** Send it the first time, or when it changes. `/check` shows which ones still need a value.
@@ -85,6 +118,20 @@ curl https://packboat.example.com/api/v1/applications/webshop/environments/demo/
 - **One change at a time.** Until it is done, others are refused with `busy`.
 - **Packboat doesn't overwrite what somebody changed in Azure.** The change then fails, and `changedOutside` names the services. Send `replace` to overwrite them.
 - **The history shows the name of the key** with `(key)` after it.
+
+## From C#
+
+```sh
+dotnet add package ValenceWorks.Packboat.Client
+```
+
+It works with .NET 10 and later, also in a trimmed app and in a [C# file without a project](../samples/github-pipeline/deploy.cs). [What it looks like](../src/Client/README.md).
+
+- **Every call gives a result**, with either the value or an `Error` with a `code` as below. The client has a few of its own: `build-failed`, `deployment-failed`, `rollback-failed`, `removal-failed`, `changed-outside` and, for a package that isn't on your disk, `no-file`. `Then` goes on after a success, `Match` handles both, and `OrThrow` is for a script that has to stop.
+- **An exception means that something is broken:** Packboat can't be reached, it doesn't accept the key, or it has an error inside.
+- **`BuildAsync`, `DeployAsync`, `RollBackAsync` and `RemoveAsync` wait until the work is done.** They wait up to five minutes for a Packboat that restarts in between. The ones that begin with `Start` don't wait.
+- **It has the version number of Packboat.** Until 1.0, a new one can change what you call, so use the version that you installed.
+- **It never sends a change twice.** If your app does that for every request, turn it off for this client.
 
 ## Limit a key
 

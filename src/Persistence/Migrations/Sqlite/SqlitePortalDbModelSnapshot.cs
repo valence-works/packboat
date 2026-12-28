@@ -895,6 +895,59 @@ namespace Persistence.Migrations.Sqlite
                     b.ToTable("Packages");
                 });
 
+            modelBuilder.Entity("Nuplane.Portal.Persistence.ProjectBuild", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("BaselineId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("CompletedUtc")
+                        .IsConcurrencyToken()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Error")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Image")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("OperationId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OtherChanges")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RequestedBy")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RequestedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Step")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("OrganizationId", "ProjectId", "Id");
+
+                    b.HasIndex("OrganizationId", "ProjectId")
+                        .IsUnique()
+                        .HasFilter("[CompletedUtc] IS NULL");
+
+                    b.HasIndex("OrganizationId", "ProjectId", "RequestedUtc");
+
+                    b.ToTable("ProjectBuilds");
+                });
+
             modelBuilder.Entity("Nuplane.Portal.Persistence.ProjectMaintainer", b =>
                 {
                     b.Property<Guid>("OrganizationId")
@@ -1371,6 +1424,15 @@ namespace Persistence.Migrations.Sqlite
                     b.HasOne("Nuplane.Portal.Persistence.ImageProject", null)
                         .WithMany()
                         .HasForeignKey("OrganizationId", "ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Nuplane.Portal.Persistence.ProjectBuild", b =>
+                {
+                    b.HasOne("Nuplane.Portal.Persistence.Operation", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "ProjectId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

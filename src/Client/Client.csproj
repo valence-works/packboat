@@ -3,7 +3,23 @@
     <AssemblyName>Packboat.Client</AssemblyName>
     <RootNamespace>Packboat.Client</RootNamespace>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <!-- It becomes the package ValenceWorks.Packboat.Client once it can also send requests. -->
-    <IsPackable>false</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
+    <PackageId>ValenceWorks.Packboat.Client</PackageId>
+    <!-- A release gives it the same version as Packboat. -->
+    <Version>0.0.0-local</Version>
+    <Description>Defines, builds and deploys applications with Packboat, from C#.</Description>
+    <Authors>Valence Works</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/valence-works/packboat</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/valence-works/packboat</RepositoryUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>packboat;deployment;containers;azure</PackageTags>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <DebugType>embedded</DebugType>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Http" />
+    <InternalsVisibleTo Include="Packboat.Tests" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
 </Project>

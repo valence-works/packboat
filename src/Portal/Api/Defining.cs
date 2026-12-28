@@ -16,6 +16,9 @@ internal static class Defining
         applications.MapPost("", SaveAsync).RequirePermission(Permission.ApplicationsEdit)
             .WithSummary("Makes an application, or adds a version to it when something changed").Produces<SavedApplication>().Produces<SavedApplication>(StatusCodes.Status201Created)
             .Refuses(StatusCodes.Status400BadRequest, StatusCodes.Status404NotFound, StatusCodes.Status409Conflict).ExplainsTrouble();
+        applications.MapPost("/{application}/images", UseImagesAsync).RequirePermission(Permission.ApplicationsEdit)
+            .WithSummary("Gives services of an application another image, and keeps everything else").Produces<SavedApplication>()
+            .Refuses(StatusCodes.Status400BadRequest, StatusCodes.Status404NotFound, StatusCodes.Status409Conflict).ExplainsTrouble();
         var settings = applications.MapGroup("/{application}/environments/{environment}/settings").RequirePermission(Permission.SettingsEdit);
         settings.MapGet("", ReadSettingsAsync).WithSummary("Shows what an environment fills in for an application").Produces<EnvironmentSettings>().Refuses(StatusCodes.Status404NotFound);
         settings.MapPut("", SaveSettingsAsync).WithSummary("Replaces what an environment fills in for an application").Produces<SavedSettings>()
@@ -59,6 +62,31 @@ internal static class Defining
                 return Results.Json(new SavedApplication(name, definition.Name, saved.Reference.Version, Changed: true), statusCode: latest is null ? StatusCodes.Status201Created : StatusCodes.Status200OK);
             if (refusal!.Code != OciRuntimeEndpoints.NewerVersion) return refusal.AsResult();
             if (attempt == Attempts) return Crowded(name);
+        }
+    }
+
+    private static async Task<IResult> UseImagesAsync(string application, UseImages input, HttpContext http, PortalDb db, LocalBerthClient runner, IConfiguration config, OciRegistry registries, CancellationToken ct)
+    {
+        var (organization, id) = (http.Key().OrganizationId, http.Named(NamedKind.Application).Id);
+        if (input.Images is not { Count: > 0 }) return Refusal.Invalid("invalid-image", "Name at least one service with its image.").AsResult();
+        var images = new Dictionary<string, (ImageIdentity Image, string? Tag)>();
+        try { foreach (var (service, image) in input.Images) images.Add(service, ApplicationFile.Image(image ?? "")); }
+        catch (ApplicationFileException problem) { return Refusal.Invalid("invalid-image", problem.Message).AsResult(); }
+
+        for (var attempt = 1; ; attempt++)
+        {
+            var latest = (await OciRuntimeEndpoints.LatestDefinition(organization, id, db, ct))!;
+            var services = latest.Definition.Services;
+            if (images.Keys.FirstOrDefault(name => !services.Any(service => service.Name == name)) is { } missing)
+                return Refusal.Conflict("unknown-service", $"{application} has no service {missing}. It has {string.Join(", ", services.Select(service => service.Name))}.").AsResult();
+            var changed = latest.Definition with { Services = [.. services.Select(service => images.TryGetValue(service.Name, out var image) ? service with { Image = image.Image, Tag = image.Tag } : service)] };
+            var (definition, wrong) = await OciRuntimeEndpoints.LookUpAsync(organization, new(changed, new Dictionary<string, long>()), latest.Reference, runner, db, config, registries, ct);
+            if (definition is null) return wrong!.AsResult();
+            if (Meaning(definition) == Meaning(latest.Definition)) return Results.Ok(new SavedApplication(application, definition.Name, latest.Reference.Version, Changed: false));
+            var (saved, refusal) = await OciRuntimeEndpoints.StoreVersionAsync(organization, definition, latest.Reference, null, null, runner, db, config, ct);
+            if (saved is not null) return Results.Ok(new SavedApplication(application, definition.Name, saved.Reference.Version, Changed: true));
+            if (refusal!.Code != OciRuntimeEndpoints.NewerVersion) return refusal.AsResult();
+            if (attempt == Attempts) return Crowded(application);
         }
     }
 

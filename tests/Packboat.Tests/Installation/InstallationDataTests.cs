@@ -216,7 +216,7 @@ public sealed class InstallationDataTests : IAsyncLifetime
         var package = new PackageVersion { Id = Guid.NewGuid(), OrganizationId = busy.OrganizationId, ProjectId = project.Id, PackageId = "Shop", Version = "1.0.0", Sha512 = "hash" };
         var build = new Operation { Id = Guid.NewGuid(), OrganizationId = busy.OrganizationId, ProjectId = project.Id, PackageId = package.Id, Kind = OperationKind.Build, Status = OperationStatus.Running, InputJson = "{}" };
         var mail = new ApplicationMail { OrganizationId = busy.OrganizationId, Target = "shop", Name = "shop-down", Email = "ann@example.com", Actor = "Ann", Applied = "{}", Confirmed = true };
-        db.AddRange(project, package, build, mail);
+        db.AddRange(project, package, build, mail, new ProjectBuild { OrganizationId = busy.OrganizationId, ProjectId = project.Id, Id = build.Id, OperationId = build.Id, RequestedBy = "pipeline", RequestedUtc = DateTime.UtcNow });
         await db.SaveChangesAsync(Stop);
         await InstallationData.StopUnfinishedWorkAsync(db, Stop);
         db.ChangeTracker.Clear();
@@ -225,6 +225,7 @@ public sealed class InstallationDataTests : IAsyncLifetime
         Assert.Equal((CloudOperationStatus.Failed, null, null), (rows[busy.Id].Status, rows[busy.Id].ActiveTarget, rows[busy.Id].LeaseUntilUtc));
         Assert.Contains("restored from a backup", rows[busy.Id].Error, StringComparison.Ordinal);
         Assert.Equal(OperationStatus.Failed, (await db.Operations.SingleAsync(Stop)).Status);
+        Assert.Contains("restored from a backup", (await db.ProjectBuilds.SingleAsync(row => row.CompletedUtc != null, Stop)).Error, StringComparison.Ordinal);
         // Somebody may have switched it off since. The worker finds out what Azure has.
         var after = await db.ApplicationMails.SingleAsync(Stop);
         Assert.Equal(("ann@example.com", null, null, true), (after.Email, after.Applied, after.Confirmed, after.StartedUtc is not null));

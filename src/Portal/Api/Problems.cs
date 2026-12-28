@@ -30,7 +30,7 @@ internal static class Problems
         StatusCodes.Status404NotFound => new(status, "unknown-address", "The API has no such address."),
         StatusCodes.Status405MethodNotAllowed => new(status, "wrong-method", "This address doesn't support that HTTP method."),
         StatusCodes.Status413PayloadTooLarge => new(status, "too-large", "The request is too large."),
-        StatusCodes.Status415UnsupportedMediaType => new(status, "invalid-request", "Send the body as application/json."),
+        StatusCodes.Status415UnsupportedMediaType => new(status, "invalid-request", "Send the body as application/json, or a package as application/octet-stream."),
         >= 500 => new(status, "internal-error", "Something went wrong inside Packboat. Its log says what."),
         _ => new(status, "refused", "Packboat refused this request.")
     };

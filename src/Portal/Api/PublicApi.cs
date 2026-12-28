@@ -55,10 +55,14 @@ internal static class PublicApi
         api.MapReading();
         api.MapDefining();
         api.MapDeploying();
+        api.MapBuilding();
     }
 
     /// <summary>The key that sent this request.</summary>
     public static ApiKey Key(this HttpContext http) => (ApiKey)http.Items[typeof(ApiKey)]!;
+
+    /// <summary>How the history shows this key. People and keys choose their own names, and it must not mix them up.</summary>
+    public static string Actor(this HttpContext http) => $"{http.Key().Name} (key)";
 
     /// <summary>The permissions that this address asks for and the key doesn't have.</summary>
     public static string[] Missing(HttpContext http) => [.. (Access.RequiredBy(http.GetEndpoint()!) ?? []).Except(http.Items[typeof(ApiKey)] is ApiKey key ? key.Permissions : [])];

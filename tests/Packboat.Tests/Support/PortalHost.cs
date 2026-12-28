@@ -23,6 +23,8 @@ public sealed class PortalHost : WebApplicationFactory<PortalFeature>
     /// <summary>Where the portal looks up images.</summary>
     internal SimulatedDockerHub Images { get; } = new();
     internal SimulatedKeyVault Vault { get; } = new();
+    /// <summary>Where the portal gets packages.</summary>
+    internal SimulatedFeed Packages { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -37,7 +39,8 @@ public sealed class PortalHost : WebApplicationFactory<PortalFeature>
         builder.ConfigureTestServices(services => services.AddSingleton<IAzureApplicationAccess>(Vault)
             .AddAuthentication(options => options.DefaultScheme = options.DefaultAuthenticateScheme = options.DefaultChallengeScheme = HeaderSignIn.Scheme)
             .AddScheme<AuthenticationSchemeOptions, HeaderSignIn>(HeaderSignIn.Scheme, null).Services
-            .AddHttpClient(OciRegistry.PublicClient).ConfigurePrimaryHttpMessageHandler(() => Images));
+            .AddHttpClient(OciRegistry.PublicClient).ConfigurePrimaryHttpMessageHandler(() => Images).Services
+            .AddHttpClient(WorkspaceNetwork.Client).ConfigurePrimaryHttpMessageHandler(() => Packages));
     }
 
     internal async Task SaveAsync(params object[] rows)

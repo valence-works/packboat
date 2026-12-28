@@ -16,7 +16,7 @@ internal sealed class ApplicationFileException(string message, long? line = null
 }
 
 /// <param name="Definition">An image without a digest has an empty one. Packboat still has to look it up.</param>
-/// <param name="ImageLines">Where the image of each service is, for an error that only shows up later.</param>
+/// <param name="ImageLines">Where the image of each service is, for an error that only shows up later. Empty when there is no file.</param>
 internal sealed record ReadApplication(ApplicationDefinition Definition, IReadOnlyDictionary<string, long> ImageLines);
 
 /// <summary>
@@ -204,9 +204,11 @@ internal static class ApplicationFile
         return links;
     }
 
-    private static (ImageIdentity Image, string? Tag) Image(Field field)
+    private static (ImageIdentity Image, string? Tag) Image(Field field) => Image(field.Value(), field.Line);
+
+    /// <summary>Reads an image as people write it, such as nginx:1 or ghcr.io/acme/web@sha256:….</summary>
+    public static (ImageIdentity Image, string? Tag) Image(string text, long? line = null)
     {
-        var text = field.Value();
         var (rest, digest) = text.Split('@') is [var before, var after] ? (before, after) : (text, "");
         var slash = rest.IndexOf('/');
         var host = slash < 0 ? "" : rest[..slash];
@@ -215,7 +217,7 @@ internal static class ApplicationFile
         var (path, tag) = repository.IndexOf(':') is var colon and >= 0 ? (repository[..colon], repository[(colon + 1)..]) : (repository, null);
         if (registry == "docker.io" && !path.Contains('/')) path = "library/" + path;
         if (!WorkspaceAddresses.IsRepository(path) || tag is not null && !OciSources.IsTag(tag) || digest.Length > 0 && !ContainerRegistryReleases.IsDigest(digest) || text.EndsWith('@'))
-            throw new ApplicationFileException("Write an image as registry/name:tag, with or without @sha256:….", field.Line);
+            throw new ApplicationFileException("Write an image as registry/name:tag, with or without @sha256:….", line);
         return (new(registry, path, digest), tag ?? (digest.Length > 0 ? null : "latest"));
     }
 

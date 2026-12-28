@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Nuplane.Portal.Persistence;
 using Packboat.Client;
 using Packboat.Tests.Support;
+using ApplicationDefinition = Nuplane.Portal.Persistence.ApplicationDefinition;
 
 namespace Packboat.Tests.Api;
 
@@ -69,6 +70,38 @@ public sealed class DefiningTests(PortalHost portal) : ApiTests(portal)
         // A script that tries once more after a lost answer isn't a conflict.
         Assert.Equal(new("my-shop", "My shop", 2, false), await SaveAsync(http, Shop.Replace("blue", "red"), basedOn: 1));
         Assert.Equal(3, (await SaveAsync(http, Shop.Replace("blue", "green"))).Version);
+    }
+
+    [Fact]
+    public async Task A_pipeline_can_replace_only_the_images_that_it_built()
+    {
+        using var http = await EditorAsync();
+        await SaveAsync(http, Shop + "\n  jobs:\n    image: acme/jobs:1");
+        var built = $"docker.io/acme/web@{Portal.Images.Digest("acme/web", "2")}";
+        Assert.Equal(new("my-shop", "My shop", 2, true), await UseAsync(new() { ["web"] = built }));
+        var file = (await http.GetFromJsonAsync<ApplicationContent>("/api/v1/applications/my-shop/versions/2", Stop))!.File;
+        Assert.Contains("image: " + built, file);
+        Assert.Contains($"image: docker.io/acme/jobs:1@{Portal.Images.Digest("acme/jobs", "1")}", file);
+        Assert.Contains("Color: blue", file);
+        // A pipeline that runs again changes nothing. A tag works too.
+        Assert.False((await UseAsync(new() { ["web"] = built })).Changed);
+        Assert.Equal(3, (await UseAsync(new() { ["web"] = "acme/web:3", ["jobs"] = "acme/jobs:2" })).Version);
+
+        await RefusedAsync(await SendAsync(new() { ["api"] = built }), HttpStatusCode.Conflict, "unknown-service");
+        foreach (var wrong in new Dictionary<string, string>?[] { null, [], new() { ["web"] = "acme/web@" }, new() { ["web"] = null! } })
+            await RefusedAsync(await SendAsync(wrong!), HttpStatusCode.BadRequest, "invalid-image");
+        var missing = await SendAsync(new() { ["web"] = "acme/web:missing" });
+        // There is no file, so the message must not name a line.
+        Assert.StartsWith("docker.io/acme/web has no tag missing", (await missing.Content.ReadFromJsonAsync<Problem>(Stop))!.Detail);
+        Assert.Equal(3, (await http.GetFromJsonAsync<Application>("/api/v1/applications/my-shop", Stop))!.Version);
+
+        Task<HttpResponseMessage> SendAsync(Dictionary<string, string> images) => http.PostAsJsonAsync("/api/v1/applications/my-shop/images", new UseImages(images), Stop);
+        async Task<SavedApplication> UseAsync(Dictionary<string, string> images)
+        {
+            var answer = await SendAsync(images);
+            Assert.True(answer.IsSuccessStatusCode, await answer.Content.ReadAsStringAsync(Stop));
+            return (await answer.Content.ReadFromJsonAsync<SavedApplication>(Stop))!;
+        }
     }
 
     [Fact]

@@ -37,4 +37,8 @@ public sealed record NewKey(string Name, string[] Permissions, DateTimeOffset? E
 /// <summary>A key that was just made.</summary>
 /// <param name="Key">The key.</param>
 /// <param name="Secret">What to send with every request. Packboat shows it only this once.</param>
-public sealed record CreatedKey(Key Key, string Secret);
+public sealed record CreatedKey(Key Key, string Secret)
+{
+    /// <summary>Leaves out the secret, because this text ends up in logs.</summary>
+    public override string ToString() => $"{nameof(CreatedKey)} {{ {nameof(Key)} = {Key} }}";
+}

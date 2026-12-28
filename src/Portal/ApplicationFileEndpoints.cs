@@ -54,9 +54,17 @@ internal static partial class OciRuntimeEndpoints
     internal static async Task<(ApplicationDefinition? Definition, Refusal? Refusal)> ReadDefinitionAsync(Guid org, string? text, DefinitionReference? parent, LocalBerthClient runner,
         PortalDb db, IConfiguration config, OciRegistry registries, CancellationToken ct)
     {
+        try { return await LookUpAsync(org, ApplicationFile.Read(text), parent, runner, db, config, registries, ct); }
+        catch (ApplicationFileException problem) { return (null, problem.Refusal); }
+    }
+
+    /// <summary>Looks up the images of an application that have no digest yet, or that this application didn't have before.</summary>
+    internal static async Task<(ApplicationDefinition? Definition, Refusal? Refusal)> LookUpAsync(Guid org, ReadApplication application, DefinitionReference? parent, LocalBerthClient runner,
+        PortalDb db, IConfiguration config, OciRegistry registries, CancellationToken ct)
+    {
         try
         {
-            var (definition, lines) = ApplicationFile.Read(text);
+            var (definition, lines) = application;
             // Anything that is wrong without a registry should not cost a call to one.
             if ((definition with { Services = [.. definition.Services.Select(service => service.Image.Digest.Length > 0 ? service : service with { Image = service.Image with { Digest = AnyDigest } })] })
                 .Validate() is { } mistake) return (null, new ApplicationFileException(mistake).Refusal);
@@ -71,7 +79,7 @@ internal static partial class OciRuntimeEndpoints
                 var written = (service.Image, service.Tag);
                 if (!found.TryGetValue(written, out var image))
                     found[written] = image = known.Any(old => (old.Image, old.Tag) == written) ? service.Image
-                        : await PinAsync(org, service, sources, registries, lines[service.Name], ct);
+                        : await PinAsync(org, service, sources, registries, lines.TryGetValue(service.Name, out var line) ? line : null, ct);
                 services.Add(service with { Image = image });
             }
             definition = definition with { Services = [.. services] };
@@ -80,7 +88,7 @@ internal static partial class OciRuntimeEndpoints
         catch (ApplicationFileException problem) { return (null, problem.Refusal); }
     }
 
-    private static async Task<ImageIdentity> PinAsync(Guid org, WorkloadSpec service, IReadOnlyCollection<OciSource> sources, OciRegistry registries, long line, CancellationToken ct)
+    private static async Task<ImageIdentity> PinAsync(Guid org, WorkloadSpec service, IReadOnlyCollection<OciSource> sources, OciRegistry registries, long? line, CancellationToken ct)
     {
         var image = service.Image;
         var name = $"{image.Registry}/{image.Repository}";

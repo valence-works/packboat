@@ -58,7 +58,7 @@ internal static class Deploying
         input ??= new();
         var (place, plan, refusal) = await PlanAsync(input, http, db, deployments, ct);
         if (plan is null) return refusal!.AsResult();
-        return await FollowAsync(await deployments.DeployAsync(http.Key().OrganizationId, place!, plan.Reviewed, Secrets(input), Actor(http), ct), http, db, ct);
+        return await FollowAsync(await deployments.DeployAsync(http.Key().OrganizationId, place!, plan.Reviewed, Secrets(input), http.Actor(), ct), http, db, ct);
     }
 
     // A service without secrets can be null here, because JSON can say that.
@@ -72,7 +72,7 @@ internal static class Deploying
         if (place is null) return refusal!.AsResult();
         var state = await deployments.StateAsync(organization, place.Id, id, ct);
         if (AzureDeployments.Shown(state, action) is null) return (state.Busy ? AzureDeployments.StillBusy : NotDeployed(http, StatusCodes.Status409Conflict)).AsResult();
-        return await FollowAsync(await deployments.ChangeAsync(organization, place, id, action, state, from is null || from == state.BroughtBy, replace, Actor(http), ct), http, db, ct);
+        return await FollowAsync(await deployments.ChangeAsync(organization, place, id, action, state, from is null || from == state.BroughtBy, replace, http.Actor(), ct), http, db, ct);
     }
 
     private static async Task<(Place? Place, DeploymentPlan? Plan, Refusal? Refusal)> PlanAsync(DeployApplication input, HttpContext http, PortalDb db, AzureDeployments deployments, CancellationToken ct)
@@ -103,9 +103,6 @@ internal static class Deploying
 
     private static Refusal NotDeployed(HttpContext http, int status) =>
         new(status, "not-deployed", $"{http.Named(NamedKind.Application).Name} isn't deployed to {http.Named(NamedKind.Environment).Name}.");
-
-    // People and keys choose their own names, and the history must not mix them up.
-    private static string Actor(HttpContext http) => $"{http.Key().Name} (key)";
 
     private static string Target(HttpContext http) => AzureApplication.Target(http.Key().OrganizationId, http.Named(NamedKind.Environment).Id, http.Named(NamedKind.Application).Id);
 

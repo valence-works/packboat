@@ -25,7 +25,7 @@ internal static class ProfileEndpoints
         var feeds = await ProfileFeeds.AvailableAsync(http, db, feed, ct);
         return Results.Ok(new { PlanId = plan?.Id, PlanStatus = plan?.Status.ToString(), project.ProfilePlanId, ProjectRevision = project.Revision,
             PackageIds = input?.DirectPackages().Select(p => p.PackageId) ?? [],
-            ShellSettings = input is not null && (input.ProjectRevision == project.Revision || input.ProjectSettingsHash == Hash(project.ShellSettings)) ? input.ShellSettings : project.ShellSettings,
+            ShellSettings = input is null ? project.ShellSettings : SettingsOf(input, project),
             Feeds = feeds.Select(s => new { s.Id, s.Name }) });
     }
 
@@ -65,7 +65,7 @@ internal static class ProfileEndpoints
         try
         {
             return await BuildEndpoints.QueuePlanAsync(project, packages[0], http, db, config, ct, request.ShellSettings.GetRawText(),
-                packages.Skip(1).Select(p => new ProfilePackage(p.Id, p.PackageId, p.Version, p.Sha512, p.SourceFeed)).ToArray(), sourceIds);
+                Others(packages), sourceIds);
         }
         catch (DbUpdateConcurrencyException) { return ProfileChanged(); }
     }
@@ -85,6 +85,14 @@ internal static class ProfileEndpoints
         }
         return ProfileSettingValidation.Check(settings, features, ct);
     }
+
+    /// <summary>The settings of this image, unless somebody changed those of the project since.</summary>
+    internal static string SettingsOf(OperationInput image, ImageProject project) =>
+        image.ProjectRevision == project.Revision || image.ProjectSettingsHash == Hash(project.ShellSettings) ? image.ShellSettings : project.ShellSettings;
+
+    /// <summary>The packages after the first one, as an operation stores them.</summary>
+    internal static ProfilePackage[] Others(IEnumerable<PackageVersion> packages) =>
+        [.. packages.Skip(1).Select(package => new ProfilePackage(package.Id, package.PackageId, package.Version, package.Sha512, package.SourceFeed))];
 
     internal static string Hash(string settings) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(settings)));
 

@@ -133,6 +133,11 @@ public enum Health
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SaveApplication(string File, string? Name = null, int? BasedOn = null);
 
+/// <summary>Other images for services of an application.</summary>
+/// <param name="Images">Images by service, such as the one that a build published. Services that you don't name keep theirs.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record UseImages(Dictionary<string, string> Images);
+
 /// <summary>What saving did.</summary>
 /// <param name="Name">The short name.</param>
 /// <param name="Title">The name as people read it.</param>

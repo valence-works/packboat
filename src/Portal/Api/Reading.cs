@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Nuplane.Portal.Persistence;
 using Packboat.Client;
+using ApplicationDefinition = Nuplane.Portal.Persistence.ApplicationDefinition;
 using ApplicationVersion = Packboat.Client.ApplicationVersion;
 
 namespace Nuplane.Portal.Api;

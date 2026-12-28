@@ -40,7 +40,7 @@ To deploy an image you already have, open **Applications → Deploy an image**. 
 | [Runner](src/Runner) | Builds images and runs containers on local Docker or Kubernetes |
 | [Persistence](src/Persistence) | EF Core model and migrations, plus contracts shared by the other projects |
 | [Cli](src/Cli) | The `packboat` command that installs and maintains Packboat on one server |
-| [Client](src/Client) | The types of the API for programs, which become the .NET SDK |
+| [Client](src/Client) | The .NET client for the API, which also holds the types that the portal uses for it |
 | [HelloFeature](src/HelloFeature) | Sample package for the walkthrough above |
 
 Local data and build artifacts live under `.artifacts/dev`. EF Core uses SQLite by default and also supports SQL Server. The local runner shares your Docker daemon, so build only inputs you trust.
