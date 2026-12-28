@@ -43,6 +43,8 @@ public sealed class OrganizationInvitation
     public required string TokenHash { get; init; }
     public required string[] Roles { get; init; }
     public bool IsFirstOwner { get; init; }
+    /// <summary>Whether it went to a member, who needs it when another provider signs people in.</summary>
+    public bool ForAnotherProvider { get; init; }
     public required string InvitedByIssuer { get; init; }
     public required string InvitedBySubject { get; init; }
     public DateTime CreatedUtc { get; init; }

@@ -838,6 +838,9 @@ namespace Persistence.Migrations.Sqlite
                         .HasMaxLength(120)
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("ForAnotherProvider")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("IsFirstOwner")
                         .HasColumnType("INTEGER");
 

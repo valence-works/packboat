@@ -129,6 +129,10 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
         http.DefaultRequestHeaders.Authorization = new("Bearer", await SecretAsync(portal));
         var client = new PackboatClient(http);
         (await client.Groups.SetRolesAsync("/dev", ["reader"], Stop)).OrThrow();
+        // They came in with another address, and the one of the invitation counts from now on.
+        says["email"] = "bo@old.example";
+        await portal.Provider!.SignInAsync(portal);
+        says["email"] = "bo@example.com";
         var first = (await client.Invitations.CreateAsync(new("bo@example.com", ["publisher"]), Stop)).OrThrow();
         async Task<HttpStatusCode> AcceptAsync(CreatedInvitation invitation)
         {
@@ -138,18 +142,21 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
         }
         Assert.Equal(HttpStatusCode.OK, await AcceptAsync(first));
         var bo = Assert.Single((await client.Members.ListAsync(Stop)).OrThrow());
+        Assert.Equal("bo@example.com", bo.Email);
         Assert.Equal(["publisher"], bo.Roles);
         Assert.Equal(["/dev"], bo.Groups);
 
-        // With a role of their own, a link is only for another provider. It ends together with that role.
+        // A link for a member is only for another provider. It ends when they lose a role.
         Assert.Equal("already-member", Problem(await client.Invitations.CreateAsync(new("bo@example.com", ["owner"]), Stop)));
         var second = (await client.Invitations.CreateAsync(new("bo@example.com", ["owner"], EvenIfMember: true), Stop)).OrThrow();
         Assert.Equal(HttpStatusCode.Conflict, await AcceptAsync(second));
-        (await client.Members.SetRolesAsync(bo.Id, [], Stop)).OrThrow();
+        (await client.Members.SetRolesAsync(bo.Id, ["reader"], Stop)).OrThrow();
         Assert.Equal(HttpStatusCode.Gone, await AcceptAsync(second));
 
-        // Another provider, or another registration, calls the same person something else.
+        // Another provider, or another registration, calls the same person something else. Whoever is only in through a group keeps the link until then too.
+        (await client.Members.SetRolesAsync(bo.Id, [], Stop)).OrThrow();
         var third = (await client.Invitations.CreateAsync(new("bo@example.com", ["reader"], EvenIfMember: true), Stop)).OrThrow();
+        Assert.Equal(HttpStatusCode.Conflict, await AcceptAsync(third));
         (says["sub"], says["groups"]) = ("bo elsewhere", Array.Empty<string>());
         Assert.Equal(HttpStatusCode.OK, await AcceptAsync(third));
         Assert.Contains((await client.Members.ListAsync(Stop)).OrThrow(), member => member.Id != bo.Id && member.Roles is ["reader"]);

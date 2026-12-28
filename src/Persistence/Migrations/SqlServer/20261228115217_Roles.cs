@@ -39,6 +39,13 @@ namespace Persistence.Migrations.SqlServer
                 nullable: false,
                 defaultValue: "[]");
 
+            migrationBuilder.AddColumn<bool>(
+                name: "ForAnotherProvider",
+                table: "Invitations",
+                type: "bit",
+                nullable: false,
+                defaultValue: false);
+
             // What the two switches of before allowed stays exactly the same. The permissions are here too, because the worker can look before the new portal does.
             foreach (var (role, permissions, condition) in new[]
             {
@@ -158,6 +165,10 @@ namespace Persistence.Migrations.SqlServer
                 $"CanPublish = CASE WHEN {Fits(Has("images:publish"), "owner", "administrator", "developer", "publisher")} THEN 1 ELSE 0 END");
             migrationBuilder.Sql("UPDATE Invitations SET Role = CASE WHEN Roles = '[\"owner\"]' THEN 1 ELSE 0 END, " +
                 "RevokedUtc = CASE WHEN Roles IN ('[\"owner\"]', '[\"developer\"]') THEN RevokedUtc ELSE COALESCE(RevokedUtc, CreatedUtc) END WHERE RedeemedUtc IS NULL");
+
+            migrationBuilder.DropColumn(
+                name: "ForAnotherProvider",
+                table: "Invitations");
 
             migrationBuilder.DropColumn(
                 name: "Groups",
