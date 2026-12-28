@@ -391,7 +391,8 @@ namespace Persistence.Migrations.SqlServer
 
                     b.Property<string>("Group")
                         .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
+                        .HasColumnType("nvarchar(200)")
+                        .UseCollation("Latin1_General_100_BIN2");
 
                     b.PrimitiveCollection<string>("Roles")
                         .IsRequired()
@@ -893,7 +894,8 @@ namespace Persistence.Migrations.SqlServer
 
                     b.Property<string>("Name")
                         .HasMaxLength(60)
-                        .HasColumnType("nvarchar(60)");
+                        .HasColumnType("nvarchar(60)")
+                        .UseCollation("Latin1_General_100_BIN2");
 
                     b.PrimitiveCollection<string>("Environments")
                         .HasColumnType("nvarchar(max)");

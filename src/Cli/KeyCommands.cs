@@ -48,7 +48,7 @@ internal static class KeyCommands
         if (keys.Length == 0) return;
         Console.WriteLine("\nThese keys work again, also when you revoked one after this backup:");
         foreach (var line in Lines(keys, now)) Console.WriteLine($"  {line}");
-        Console.WriteLine("Check them. To revoke one, run: sudo packboat key revoke <name>");
+        Console.WriteLine($"Check them. To revoke one, run: sudo packboat key revoke <name>{(keys.DistinctBy(row => row.Organization).Count() > 1 ? " --organization <organization>" : "")}");
     }
 
     internal static IEnumerable<string> Lines(OrganizationKey[] rows, DateTimeOffset now)

@@ -74,6 +74,8 @@ services:
       Identity__ClientSecret: ${PACKBOAT_CLIENT_SECRET}
       Identity__VerifiedEmailClaim: ${PACKBOAT_VERIFIED_EMAIL_CLAIM:-email_verified}
       Identity__ReadUserInfo: ${PACKBOAT_READ_USER_INFO:-false}
+      Identity__GroupsClaim: ${PACKBOAT_GROUPS_CLAIM:-groups}
+      Identity__GroupsScope: ${PACKBOAT_GROUPS_SCOPE:-}
       Portal__BackupStatus: /data/backup/status.json
       # Images for an application come from Docker Hub and from the registries under Settings.
       Oci__PublicDockerHub: "true"

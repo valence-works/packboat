@@ -28,7 +28,7 @@ public sealed class KeyCalls
     public Task<Result<Key[]>> ListAsync(CancellationToken ct = default) => connection.GetAsync<Key[]>("keys", ct);
 
     /// <summary>Makes a key. Its secret is in the answer, and nobody can read it again.</summary>
-    public Task<Result<CreatedKey>> CreateAsync(NewKey key, CancellationToken ct = default) => connection.SendAsync<CreatedKey>(HttpMethod.Post, "keys", key, ct);
+    public Task<Result<CreatedKey>> CreateAsync(CreateKey key, CancellationToken ct = default) => connection.SendAsync<CreatedKey>(HttpMethod.Post, "keys", key, ct);
 
     /// <summary>Revokes a key at once.</summary>
     public Task<Result<Nothing>> RevokeAsync(string name, CancellationToken ct = default) => connection.SendAsync<Nothing>(HttpMethod.Delete, "keys/" + Connection.Part(name), null, ct);

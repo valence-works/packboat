@@ -29,7 +29,7 @@ public sealed record Invitation(Guid Id, string Email, string[] Roles, DateTimeO
 /// <param name="Email">Their address at the provider that signs people in.</param>
 /// <param name="Roles">The names of the roles that they get. You can only give roles that allow nothing more than you may do yourself.</param>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record NewInvitation(string Email, string[] Roles);
+public sealed record CreateInvitation(string Email, string[] Roles);
 
 /// <summary>An invitation that was just made.</summary>
 /// <param name="Invitation">The invitation. Its SentAt says whether Packboat mailed it.</param>

@@ -15,17 +15,19 @@ var provider = new Option<string?>("--provider") { Description = "The address of
 var clientId = new Option<string?>("--client-id") { Description = "The ID of Packboat at your own provider. Its secret comes from the environment variable PACKBOAT_CLIENT_SECRET." };
 var verifiedClaim = new Option<string?>("--verified-email-claim") { Description = "The claim with which your own provider says that an email address was checked. Normally email_verified, or xms_edov for Entra." };
 var userInfo = new Option<bool?>("--read-user-info") { Description = "For a provider of your own that leaves the email address out of the ID token. With false it stops again." };
-var install = new Command("install", "Install Packboat on this server. It asks for what you don't give as an option.") { address, https, organization, signIn, provider, clientId, verifiedClaim, userInfo, name, ownerEmail };
+var groupsClaim = new Option<string?>("--groups-claim") { Description = "The claim in which your own provider sends the groups of a person. Normally groups." };
+var groupsScope = new Option<string?>("--groups-scope") { Description = "The scope to ask for, when your own provider only sends groups then" };
+var install = new Command("install", "Install Packboat on this server. It asks for what you don't give as an option.") { address, https, organization, signIn, provider, clientId, verifiedClaim, userInfo, groupsClaim, groupsScope, name, ownerEmail };
 var backupTo = new Option<string?>("--backup-to") { Description = $"Where backups go: {BackupPlace.Forms}, or none" };
 var backupUser = new Option<string?>("--backup-user") { Description = "The access key ID, for an s3 address" };
 signIn.AcceptOnlyFromAmong("keycloak", "provider", "nobody");
 install.Add(backupTo);
 install.Add(backupUser);
 install.SetAction((input, ct) => InstallCommand.RunAsync(new(input.GetValue(address), input.GetValue(https), input.GetValue(organization),
-    input.GetValue(signIn), new(input.GetValue(provider), input.GetValue(clientId), input.GetValue(verifiedClaim), input.GetValue(userInfo)), input.GetValue(name), input.GetValue(ownerEmail), new(input.GetValue(backupTo), input.GetValue(backupUser))), ct));
+    input.GetValue(signIn), new(input.GetValue(provider), input.GetValue(clientId), input.GetValue(verifiedClaim), input.GetValue(userInfo), input.GetValue(groupsClaim), input.GetValue(groupsScope)), input.GetValue(name), input.GetValue(ownerEmail), new(input.GetValue(backupTo), input.GetValue(backupUser))), ct));
 
-var changeProvider = new Command("provider", "Give Packboat a new client secret for your own sign-in provider, or change its other settings") { provider, clientId, verifiedClaim, userInfo };
-changeProvider.SetAction((input, ct) => ProviderCommand.RunAsync(new(input.GetValue(provider), input.GetValue(clientId), input.GetValue(verifiedClaim), input.GetValue(userInfo)), ct));
+var changeProvider = new Command("provider", "Give Packboat a new client secret for your own sign-in provider, or change its other settings") { provider, clientId, verifiedClaim, userInfo, groupsClaim, groupsScope };
+changeProvider.SetAction((input, ct) => ProviderCommand.RunAsync(new(input.GetValue(provider), input.GetValue(clientId), input.GetValue(verifiedClaim), input.GetValue(userInfo), input.GetValue(groupsClaim), input.GetValue(groupsScope)), ct));
 
 var status = new Command("status", "Show whether Packboat works");
 status.SetAction(async (_, ct) => await StatusCommand.RunAsync(ct) ? 0 : 1);

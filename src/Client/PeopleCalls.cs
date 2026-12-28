@@ -27,7 +27,7 @@ public sealed class InvitationCalls
     public Task<Result<Invitation[]>> ListAsync(CancellationToken ct = default) => connection.GetAsync<Invitation[]>("invitations", ct);
 
     /// <summary>Invites somebody, and mails the link when Packboat can send mail. An earlier link for the same address stops working.</summary>
-    public Task<Result<CreatedInvitation>> CreateAsync(NewInvitation invitation, CancellationToken ct = default) =>
+    public Task<Result<CreatedInvitation>> CreateAsync(CreateInvitation invitation, CancellationToken ct = default) =>
         connection.SendAsync<CreatedInvitation>(HttpMethod.Post, "invitations", invitation, ct);
 
     /// <summary>Makes the link of an invitation stop working.</summary>

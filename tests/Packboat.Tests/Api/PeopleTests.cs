@@ -65,8 +65,74 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
         Assert.Equal(missing, Problem(await client.Roles.SaveAsync(new("deployer", [Permission.ApplicationsRead]), Stop)));
         Assert.Equal(missing, Problem(await client.Roles.RemoveAsync("deployer", Stop)));
         Assert.Equal(missing, Problem(await client.Keys.CreateAsync(new("strong", Role: "deployer"), Stop)));
+        var invitation = (await new PackboatClient(all).Invitations.CreateAsync(new("ann@example.com", ["developer"]), Stop)).OrThrow().Invitation;
+        Assert.Equal(missing, Problem(await client.Invitations.RevokeAsync(invitation.Id, Stop)));
         (await client.Members.RemoveAsync(reader.Id, Stop)).OrThrow();
         Assert.Equal(2, (await client.Members.ListAsync(Stop)).OrThrow().Length);
+    }
+
+    [Fact]
+    public async Task Who_only_manages_projects_makes_nobody_a_maintainer()
+    {
+        var project = Seed.CreateSampleProject(Acme.Id);
+        await Portal.SaveAsync(project);
+        var (ann, bo) = (await MemberAsync("ann", BuiltInRole.Owner), await MemberAsync("bo", BuiltInRole.Reader));
+        using var http = await KeyAsync("admin", Permission.All);
+        var client = new PackboatClient(http);
+        (await client.Roles.SaveAsync(new("projects", [Permission.ProjectsRead, Permission.ProjectsManage]), Stop)).OrThrow();
+        (await client.Members.SetRolesAsync(bo.Id, ["projects"], Stop)).OrThrow();
+        async Task<HttpStatusCode> MaintainAsync(Membership sender)
+        {
+            using var browser = await Portal.SignInAsync(sender.Subject);
+            return (await browser.PutAsJsonAsync($"/api/orgs/{Acme.Id}/projects/{project.Id}/releases/maintainers/{bo.Id}", new { Enabled = true }, Stop)).StatusCode;
+        }
+        Assert.Equal(HttpStatusCode.Forbidden, await MaintainAsync(bo));
+        Assert.Equal(HttpStatusCode.OK, await MaintainAsync(ann));
+    }
+
+    [Fact]
+    public async Task A_key_that_is_revoked_while_it_waits_changes_nothing()
+    {
+        var bo = await MemberAsync("bo", BuiltInRole.Reader);
+        using var http = await KeyAsync("admin", Permission.All);
+        // Once, so that it doesn't have to write down when it was used.
+        (await new PackboatClient(http).MeAsync(Stop)).OrThrow();
+        await using var scope = Portal.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PortalDb>();
+        await using var tx = await db.Database.BeginTransactionAsync(Stop);
+        await Rights.LockAsync(db, Acme.Id, Stop);
+        var change = new PackboatClient(http).Members.SetRolesAsync(bo.Id, ["owner"], Stop);
+        await Task.Delay(300, Stop);
+        Assert.False(change.IsCompleted);
+        await Keys.RevokeAsync(db, Acme.Id, "admin", DateTime.UtcNow, Stop);
+        await tx.CommitAsync(Stop);
+        Assert.Equal("key-revoked", (await Assert.ThrowsAsync<PackboatException>(() => change)).Error.Code);
+        Assert.Equal([BuiltInRole.Reader], await InDatabaseAsync(db => db.Memberships.Where(row => row.Id == bo.Id).Select(row => row.Roles).SingleAsync(Stop)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_owner_through_a_group_doesnt_come_back_with_a_link_from_the_server(bool removedHere)
+    {
+        var says = new Dictionary<string, object> { ["email"] = "bo@old.example", ["email_verified"] = true, ["groups"] = new[] { "/admins" } };
+        await using var portal = new PortalHost { Provider = new(says) };
+        await portal.SaveAsync(Acme);
+        var link = (await Identity.WithoutWebsiteTests.CommandAsync(portal, "invite-owner", "\"bo@example.com\"")).Trim();
+        using var http = portal.CreateClient();
+        http.DefaultRequestHeaders.Authorization = new("Bearer", await SecretAsync(portal));
+        var client = new PackboatClient(http);
+        (await client.Groups.SetRolesAsync("/admins", ["owner"], Stop)).OrThrow();
+        await portal.Provider!.SignInAsync(portal);
+        var bo = Assert.Single((await client.Members.ListAsync(Stop)).OrThrow());
+        Assert.Contains(Permission.AccessManage, bo.Permissions);
+
+        (says["email"], says["groups"]) = ("bo@example.com", new[] { "/none" });
+        if (removedHere) (await client.Members.RemoveAsync(bo.Id, Stop)).OrThrow();
+        var browser = await portal.Provider.SignInAsync(portal);
+        Assert.Empty((await client.Members.ListAsync(Stop)).OrThrow());
+        browser.DefaultRequestHeaders.Add("X-CSRF", (await browser.GetFromJsonAsync<JsonElement>("/api/session", Stop)).GetProperty("csrfToken").GetString());
+        Assert.Equal(HttpStatusCode.Gone, (await browser.PostAsJsonAsync("/api/invitations/redeem", new { Token = link }, Stop)).StatusCode);
     }
 
     [Fact]
@@ -125,7 +191,8 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
     [InlineData(true)]
     public async Task A_group_at_the_provider_gives_roles(bool inUserInfo)
     {
-        var (says, more) = (new Dictionary<string, object> { ["email"] = "bo@example.com" }, new Dictionary<string, object>());
+        // Nobody checked this address, so it could be somebody else's.
+        var (says, more) = (new Dictionary<string, object> { ["email"] = "bo@example.com", ["preferred_username"] = "bo" }, new Dictionary<string, object>());
         void InGroups(params string[] groups) => (inUserInfo ? more : says)["groups"] = groups;
         await using var portal = new PortalHost { Provider = new(says, more), More = new() { ["Identity:ReadUserInfo"] = inUserInfo.ToString() } };
         await portal.SaveAsync(Acme, Contoso);
@@ -141,7 +208,7 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
         (await client.Groups.SetRolesAsync("/dev", ["reader"], Stop)).OrThrow();
         using var browser = await portal.Provider.SignInAsync(portal);
         var bo = (await MemberAsync())!;
-        Assert.Equal((BuiltInRole.All["reader"].Length, "bo@example.com"), (bo.Permissions.Length, bo.Email));
+        Assert.Equal((BuiltInRole.All["reader"].Length, "bo", null), (bo.Permissions.Length, bo.Name, bo.Email));
         Assert.Equal(["/dev"], bo.Groups);
         Assert.Single((await browser.GetFromJsonAsync<JsonElement>("/api/organizations", Stop)).EnumerateArray());
 

@@ -2,7 +2,7 @@
 
 Packboat decides with permissions, such as `applications:deploy`. A role is a name for a set of them. People get roles from an invitation, from an owner, or from their group at the provider that signs them in. Programs have [a key](public-api.md#get-a-key), which can also get what a role allows.
 
-Everything on this page is under `/api/v1` and takes `access:manage`, unless it says something else. From C#, it is in `Members`, `Invitations`, `Roles`, `Groups` and `Installation` of [the client](public-api.md#from-c). In the portal, owners invite and remove people, make them an owner or a developer, and choose whether a developer builds and publishes images.
+Everything on this page is under `/api/v1` and takes `access:manage`, unless it says something else. From C#, it is in `Members`, `Invitations`, `Roles`, `Groups` and `Installation` of [the client](public-api.md#from-c). In the portal, only owners see the page for this. There they invite and remove people, make them an owner or a developer, and choose whether a developer builds and publishes images.
 
 ## Roles
 
@@ -44,7 +44,9 @@ curl https://packboat.example.com/api/v1/roles --header "Authorization: Bearer $
 
 The answer to an invitation has the `link`, once. Packboat also mails it when [email is set up](sign-in.md#invitations-by-email), and `sentAt` says whether that worked. The link works once, within seven days, for somebody who signs in with that email address. When you invite the same address again, the earlier link stops working.
 
-- **Nobody hands out more than they have.** That goes for people and keys, for members, invitations, groups and roles. Changing or removing somebody who may do more is refused too.
+A member who came in through a group has an email address here only when the provider says that it checked it.
+
+- **Nobody hands out more than they have.** That goes for people and keys, for members, invitations, groups and roles. Changing or removing somebody who may do more is refused too. Only a key can be stopped by everybody with `access:manage`, because a leaked one has to stop fast.
 - **An organization with an owner keeps one.** Packboat refuses to remove the last member with the role `owner` or `administrator`, or to take that role away. An owner because of a group doesn't count, because the provider can end that.
 - **A member with other roles than the portal knows** keeps them. The portal shows them, and only the API changes them.
 

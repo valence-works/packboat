@@ -11,6 +11,8 @@
 - **A role with a limit is for keys only.** The portal's pages can't show a part of an organization yet. Until they can, such a role would promise people something that it doesn't do.
 - **One place decides who may give what**, [`AccessControl`](../../../src/Portal/AccessControl.cs), for the portal and for the API.
 
+- **Everybody who manages access can stop any key**, also one that may do more. That is the exception to not taking away more than you have, because a leaked key has to stop fast.
+
 ## Groups
 
 - **Packboat reads groups when somebody signs in, and never asks the provider in between.** That works with every OpenID Connect provider and needs no extra rights there. A change at the provider therefore counts from the next sign-in.
@@ -21,6 +23,10 @@
 
 - **A new organization comes with a key instead of an invitation.** It works without a website, and with it the sender does everything else, such as inviting an owner.
 - **That key may do more than its maker.** Whoever may make organizations decides who owns them, so this is the one exception to handing out no more than you have. It only counts inside the new organization.
+
+## Updating
+
+The version before can't read the new tables. Stop the portal and the worker before the new ones start, as `packboat update` does. Going back to the version before gives a member with roles that it doesn't know fewer rights, and ends the invitations that it can't express. Everybody could always read there, so everybody can again.
 
 ## The history
 

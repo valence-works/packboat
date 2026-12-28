@@ -62,7 +62,7 @@ internal static class InstallationCommands
                 return 0;
             case "create-key":
                 // Whoever controls the server controls Packboat, so a key from here can do everything unless it asks for less.
-                var asked = PortalJson.Decode<NewKey>(await input.ReadToEndAsync());
+                var asked = PortalJson.Decode<CreateKey>(await input.ReadToEndAsync());
                 if (asked is { Role: null, Permissions: not { Length: > 0 } } and not { Projects: null, Environments: null })
                     throw new InvalidOperationException("Choose with --permission or --role what a limited key may do, such as applications:deploy.");
                 var (created, refusal) = await Keys.CreateAsync(db, await InstallationData.OrganizationAsync(db, CancellationToken.None, organization),

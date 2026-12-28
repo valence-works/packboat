@@ -159,6 +159,9 @@ public sealed class Operation
 
 public abstract class PortalDb(DbContextOptions options) : DbContext(options)
 {
+    /// <summary>Lets SQL Server compare text exactly, as SQLite and .NET do. Otherwise it ignores capitals.</summary>
+    internal const string Exact = "Latin1_General_100_BIN2";
+
     public DbSet<ApplicationVersion> ApplicationVersions => Set<ApplicationVersion>();
     public DbSet<ApplicationSettingsVersion> ApplicationSettings => Set<ApplicationSettingsVersion>();
     public DbSet<Organization> Organizations => Set<Organization>();
@@ -206,8 +209,8 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
         MonitoringModel.Configure(model);
         ConnectedSystemModel.Configure(model, Database.IsSqlServer());
         ApiKey.Configure(model);
-        OrganizationRole.Configure(model);
-        Persistence.GroupRoles.Configure(model);
+        OrganizationRole.Configure(model, Database.IsSqlServer());
+        Persistence.GroupRoles.Configure(model, Database.IsSqlServer());
         ShortName.Configure(model);
         SavedCloudConnection.Configure(model);
         ProjectBuild.Configure(model);
@@ -229,8 +232,8 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
             entity.Property(x => x.Revision).IsConcurrencyToken();
             if (Database.IsSqlServer())
             {
-                entity.Property(x => x.Issuer).UseCollation("Latin1_General_100_BIN2");
-                entity.Property(x => x.Subject).UseCollation("Latin1_General_100_BIN2");
+                entity.Property(x => x.Issuer).UseCollation(Exact);
+                entity.Property(x => x.Subject).UseCollation(Exact);
             }
             entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId)
                 .OnDelete(DeleteBehavior.Restrict);

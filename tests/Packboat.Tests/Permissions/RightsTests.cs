@@ -74,6 +74,21 @@ public sealed class RightsTests
             // What owners approved for the infrastructure still counts.
             await Rights.RefreshAsync(db, Org, stop);
             Assert.All(await db.Memberships.AsNoTracking().ToListAsync(stop), member => Assert.Equal((3, 2), (member.Revision, member.OwnerGeneration)));
+
+            // Going back gives nobody more than they have.
+            db.ChangeTracker.Clear();
+            db.Roles.Add(new() { OrganizationId = Org, Name = "hr", Permissions = [Permission.AccessManage] });
+            db.Roles.Add(new() { OrganizationId = Org, Name = "images", Permissions = [Permission.ImagesBuild] });
+            await db.SaveChangesAsync(stop);
+            var rules = await AccessRules.ReadAsync(db, Org, stop);
+            db.Memberships.AddRange(new[] { "hr", "images" }.Select(role => new Membership { OrganizationId = Org, Issuer = "x", Subject = role }.Give([role], rules)));
+            db.Invitations.Add(new() { Id = Guid.NewGuid(), OrganizationId = Org, Email = "2@example.com", Roles = ["reader"], TokenHash = "hash 2", InvitedByIssuer = "x", InvitedBySubject = "owner", ExpiresUtc = DateTime.UtcNow });
+            await db.SaveChangesAsync(stop);
+            await db.GetService<IMigrator>().MigrateAsync("ApprovedInAdvance", stop);
+            Assert.Equal(["builder 0 1 0", "developer 0 1 1", "hr 0 0 0", "images 0 0 0", "owner 1 1 1", "publisher 0 0 1", "reader 0 0 0"],
+                await db.Database.SqlQueryRaw<string>("SELECT Subject || ' ' || Role || ' ' || CanBuild || ' ' || CanPublish AS Value FROM Memberships ORDER BY Subject").ToListAsync(stop));
+            Assert.Equal(["0@example.com 0 0", "1@example.com 1 0", "2@example.com 0 1"],
+                await db.Database.SqlQueryRaw<string>("SELECT Email || ' ' || Role || ' ' || (RevokedUtc IS NOT NULL) AS Value FROM Invitations ORDER BY Email").ToListAsync(stop));
         }
         finally { folder.Delete(recursive: true); }
     }

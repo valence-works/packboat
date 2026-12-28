@@ -13,7 +13,8 @@ namespace Nuplane.Portal.Identity;
 /// </summary>
 internal static class SignIn
 {
-    private const string EmailVerified = "email_verified", UserName = "preferred_username";
+    public const string EmailVerified = "email_verified";
+    private const string UserName = "preferred_username";
 
     /// <summary>The address of the provider. Memberships refer to the issuer in its tokens, which some providers write differently.</summary>
     public static string? Authority(this IConfiguration configuration) => configuration["Identity:Authority"]?.TrimEnd('/') is { Length: > 0 } authority ? authority : null;

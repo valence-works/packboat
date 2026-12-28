@@ -27,16 +27,21 @@ internal static class Keys
         return Results.Ok(new Me(new(organization.Slug, organization.Name), (await DescribeAsync(db, key.OrganizationId, [key], ct)).Single()));
     }
 
-    private static async Task<IResult> PostAsync(NewKey input, HttpContext http, PortalDb db, TimeProvider clock, CancellationToken ct)
+    private static async Task<IResult> PostAsync(CreateKey input, HttpContext http, PortalDb db, TimeProvider clock, CancellationToken ct)
     {
-        var maker = http.Key();
-        var (created, refusal) = await CreateAsync(db, maker.OrganizationId, input, maker.Permissions, maker.Name, clock.GetUtcNow().UtcDateTime, ct);
+        CreatedKey? created = null;
+        var refusal = await People.ChangeAsync(http, db, async maker =>
+        {
+            (created, var refused) = await CreateAsync(db, maker.Organization, input, http.Key().Permissions, http.Key().Name, clock.GetUtcNow().UtcDateTime, ct);
+            return refused;
+        }, ct);
         return refusal?.AsResult() ?? Results.Json(created, statusCode: StatusCodes.Status201Created);
     }
 
     private static async Task<IResult> DeleteAsync(string name, HttpContext http, PortalDb db, TimeProvider clock, CancellationToken ct) =>
-        await RevokeAsync(db, http.Key().OrganizationId, name, clock.GetUtcNow().UtcDateTime, ct) ? Results.NoContent()
-            : new Refusal(StatusCodes.Status404NotFound, "unknown-key", $"There is no key {name}.").AsResult();
+        (await People.ChangeAsync(http, db, async sender =>
+            // Also a key that may do more than the sender. One that leaked has to stop fast.
+            await RevokeAsync(db, sender.Organization, name, clock.GetUtcNow().UtcDateTime, ct) ? null : new(StatusCodes.Status404NotFound, "unknown-key", $"There is no key {name}."), ct))?.AsResult() ?? Results.NoContent();
 
     public static async Task<Key[]> ListAsync(PortalDb db, Guid organization, CancellationToken ct) =>
         await DescribeAsync(db, organization, await Active(db, organization).AsNoTracking().OrderBy(row => row.Name).ToListAsync(ct), ct);
@@ -45,7 +50,7 @@ internal static class Keys
         await Active(db, organization).Where(row => row.Name == name).ExecuteUpdateAsync(set => set.SetProperty(row => row.RevokedUtc, now), ct) > 0;
 
     /// <summary>Nobody can give a permission that they don't have.</summary>
-    public static async Task<(CreatedKey? Created, Refusal? Refusal)> CreateAsync(PortalDb db, Guid organization, NewKey input, string[] own, string maker,
+    public static async Task<(CreatedKey? Created, Refusal? Refusal)> CreateAsync(PortalDb db, Guid organization, CreateKey input, string[] own, string maker,
         DateTime now, CancellationToken ct)
     {
         if (input.Name is null || !ShortName.IsValid(input.Name))
@@ -83,7 +88,7 @@ internal static class Keys
     private static IQueryable<ApiKey> Active(PortalDb db, Guid organization) => db.ApiKeys.Where(row => row.OrganizationId == organization && row.RevokedUtc == null);
 
     /// <summary>Copies what a role allows. The key keeps that when the role changes later.</summary>
-    private static async Task<(Grant? Grant, Refusal? Refusal)> FromRoleAsync(PortalDb db, Guid organization, string name, NewKey input, string[] own, CancellationToken ct)
+    private static async Task<(Grant? Grant, Refusal? Refusal)> FromRoleAsync(PortalDb db, Guid organization, string name, CreateKey input, string[] own, CancellationToken ct)
     {
         if (input.Permissions is not null) return (null, Refusal.Invalid("role-and-permissions", "Choose a role or permissions, not both."));
         var roles = await People.RolesAsync(db, organization, ct);

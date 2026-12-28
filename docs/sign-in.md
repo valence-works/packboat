@@ -44,6 +44,8 @@ Packboat can give [roles to a group](access.md#groups-at-your-provider) at your 
 | `Identity:GroupsClaim` | The claim with the groups, in the ID token or the user info. The default is `groups` |
 | `Identity:GroupsScope` | A scope to ask for, when the provider only sends groups then |
 
+On one server with a provider of your own, set them with `--groups-claim` and `--groups-scope` of `sudo packboat provider`.
+
 - **Entra** sends the ID of each group, not its name. Under **Token configuration**, add a groups claim to the ID token. For somebody with more than 200 groups, Entra leaves all of them out, and Packboat then sees none. If that can happen, choose **Groups assigned to the application**. That needs a P1 license, and only counts direct members. [Groups in Entra](https://learn.microsoft.com/en-us/security/zero-trust/develop/configure-tokens-group-claims-app-roles)
 - **Keycloak** needs a mapper of the type **Group Membership** on the client. By default it sends the whole path, such as `/developers`.
 

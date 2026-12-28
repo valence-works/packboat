@@ -56,7 +56,7 @@ GET    /api/orgs/{org:guid}/projects/{project:guid}/releases [projects:read] eve
 GET    /api/orgs/{org:guid}/projects/{project:guid}/releases/candidates/{id:guid} [projects:read] every member
 GET    /api/orgs/{org:guid}/projects/{project:guid}/releases/candidates/{id:guid}/availability [projects:read] every member
 GET    /api/orgs/{org:guid}/projects/{project:guid}/releases/maintainers [projects:manage] administrator, owner
-PUT    /api/orgs/{org:guid}/projects/{project:guid}/releases/maintainers/{id:guid} [projects:manage] administrator, owner
+PUT    /api/orgs/{org:guid}/projects/{project:guid}/releases/maintainers/{id:guid} [projects:manage + projects:maintain] administrator, owner
 POST   /api/orgs/{org:guid}/projects/{project:guid}/releases/promotions [projects:maintain] administrator, owner, maintainer
 GET    /api/orgs/{org:guid}/runtime/applications [applications:read] every member
 POST   /api/orgs/{org:guid}/runtime/applications [applications:deploy] administrator, owner, developer, builder

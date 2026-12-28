@@ -489,7 +489,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NewKey"
+                "$ref": "#/components/schemas/CreateKey"
               }
             }
           },
@@ -849,7 +849,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NewInvitation"
+                "$ref": "#/components/schemas/CreateInvitation"
               }
             }
           },
@@ -4329,6 +4329,87 @@
         "additionalProperties": false,
         "description": "An environment to create in Azure, or one that has to get a PostgreSQL server too."
       },
+      "CreateInvitation": {
+        "required": [
+          "email",
+          "roles"
+        ],
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "Their address at the provider that signs people in."
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names of the roles that they get. You can only give roles that allow nothing more than you may do yourself."
+          }
+        },
+        "additionalProperties": false,
+        "description": "Somebody to invite."
+      },
+      "CreateKey": {
+        "required": [
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Lowercase letters, digits and hyphens, at most 60 characters."
+          },
+          "permissions": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "What the key may do. You can only give permissions that you have yourself. Leave it out when you choose a role."
+          },
+          "expiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "One year from now when empty. A key with access:manage or installation:manage lasts 90 days at most.",
+            "format": "date-time"
+          },
+          "projects": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The short names of the only projects that the key may reach. Null for all of them."
+          },
+          "environments": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The short names of the only environments that the key may reach, such as demo. Null for all of them."
+          },
+          "role": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Gives the key what this role allows now, such as pipeline. A later change of the role doesn't change the key."
+          }
+        },
+        "additionalProperties": false,
+        "description": "A key to make."
+      },
       "CreateOrganization": {
         "required": [
           "name"
@@ -5065,87 +5146,6 @@
           }
         },
         "description": "A secret that a version needs."
-      },
-      "NewInvitation": {
-        "required": [
-          "email",
-          "roles"
-        ],
-        "type": "object",
-        "properties": {
-          "email": {
-            "type": "string",
-            "description": "Their address at the provider that signs people in."
-          },
-          "roles": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "The names of the roles that they get. You can only give roles that allow nothing more than you may do yourself."
-          }
-        },
-        "additionalProperties": false,
-        "description": "Somebody to invite."
-      },
-      "NewKey": {
-        "required": [
-          "name"
-        ],
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "description": "Lowercase letters, digits and hyphens, at most 60 characters."
-          },
-          "permissions": {
-            "type": [
-              "null",
-              "array"
-            ],
-            "items": {
-              "type": "string"
-            },
-            "description": "What the key may do. You can only give permissions that you have yourself. Leave it out when you choose a role."
-          },
-          "expiresAt": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "description": "One year from now when empty. A key with access:manage or installation:manage lasts 90 days at most.",
-            "format": "date-time"
-          },
-          "projects": {
-            "type": [
-              "null",
-              "array"
-            ],
-            "items": {
-              "type": "string"
-            },
-            "description": "The short names of the only projects that the key may reach. Null for all of them."
-          },
-          "environments": {
-            "type": [
-              "null",
-              "array"
-            ],
-            "items": {
-              "type": "string"
-            },
-            "description": "The short names of the only environments that the key may reach, such as demo. Null for all of them."
-          },
-          "role": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "description": "Gives the key what this role allows now, such as pipeline. A later change of the role doesn't change the key."
-          }
-        },
-        "additionalProperties": false,
-        "description": "A key to make."
       },
       "Organization": {
         "required": [

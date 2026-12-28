@@ -29,14 +29,11 @@ internal sealed class AccessControl(PortalDb db, TimeProvider clock)
         if (member is null) return (null, refusal);
         // Somebody who gets a role from a group doesn't need one here.
         if ((roles is not [] || member.Groups.Length == 0) && await CheckAsync(organization, roles, giver, ct) is { } wrong) return (null, wrong);
-        if (Rights.IsOwner(member.Roles) && !Rights.IsOwner(roles!))
-        {
-            if (await IsLastOwnerAsync(member, ct)) return (null, LastOwner);
-            await EndServerLinksAsync(organization, ct);
-        }
+        if (Rights.IsOwner(member.Roles) && !Rights.IsOwner(roles!) && await IsLastOwnerAsync(member, ct)) return (null, LastOwner);
         var rules = await AccessRules.ReadAsync(db, organization, ct);
-        var before = member.Roles;
+        var (before, owned) = (member.Roles, Owns(member, rules));
         if (!before.SequenceEqual(member.Give(roles!, rules).Roles)) member.Revision++;
+        if (owned && !Owns(member, rules)) await EndServerLinksAsync(organization, ct);
         return await SaveAsync(ct) ? (member, null) : (null, MemberChanged);
     }
 
@@ -44,11 +41,8 @@ internal sealed class AccessControl(PortalDb db, TimeProvider clock)
     {
         var (member, refusal) = await FindAsync(organization, id, revision, giver, ct);
         if (member is null) return refusal;
-        if (Rights.IsOwner(member.Roles))
-        {
-            if (await IsLastOwnerAsync(member, ct)) return LastOwner;
-            await EndServerLinksAsync(organization, ct);
-        }
+        if (Rights.IsOwner(member.Roles) && await IsLastOwnerAsync(member, ct)) return LastOwner;
+        if (Owns(member, await AccessRules.ReadAsync(db, organization, ct))) await EndServerLinksAsync(organization, ct);
         // Otherwise they come back in with a link that they still have.
         if (member.Email is { } email) await RevokeAsync(To(organization, email), ct);
         db.Memberships.Remove(member);
@@ -77,9 +71,10 @@ internal sealed class AccessControl(PortalDb db, TimeProvider clock)
         return (invitation, token, null);
     }
 
-    public async Task<Refusal?> RevokeInvitationAsync(Guid organization, Guid id, CancellationToken ct)
+    public async Task<Refusal?> RevokeInvitationAsync(Guid organization, Guid id, AccessGiver giver, CancellationToken ct)
     {
         if (await Pending(organization).SingleOrDefaultAsync(row => row.Id == id, ct) is not { } invitation) return UnknownInvitation;
+        if (await CheckAsync(organization, invitation.Roles, giver, ct) is { } more) return more;
         invitation.RevokedUtc = clock.GetUtcNow().UtcDateTime;
         return await SaveAsync(ct) ? null : Refusal.Conflict(AzureDeployments.Busy, "This invitation just changed. Refresh the list and try again.");
     }
@@ -127,6 +122,7 @@ internal sealed class AccessControl(PortalDb db, TimeProvider clock)
         if (roles.Length > 0 && await CheckAsync(organization, roles, giver, ct) is { } refusal) return refusal;
         var known = await db.GroupRoles.SingleOrDefaultAsync(row => row.OrganizationId == organization && row.Group == group, ct);
         if (known is not null && await CheckAsync(organization, known.Roles, giver, ct) is { } more) return more;
+        if (known is not null && Rights.IsOwner(known.Roles) && !Rights.IsOwner(roles)) await EndServerLinksAsync(organization, ct);
         roles = [.. roles.Distinct().Order(StringComparer.Ordinal)];
         if (known is null && roles.Length > 0) db.GroupRoles.Add(new() { OrganizationId = organization, Group = group, Roles = roles });
         else if (known is not null && roles.Length > 0) known.Roles = roles;
@@ -148,14 +144,17 @@ internal sealed class AccessControl(PortalDb db, TimeProvider clock)
             await Rights.LockAsync(db, organization, ct);
             var rules = await AccessRules.ReadAsync(db, organization, ct);
             var member = await members.SingleOrDefaultAsync(row => row.OrganizationId == organization, ct);
+            var owned = member is not null && Owns(member, rules);
             if (member is not null) member.Revision++;
             else if (Rights.Counting(groups, rules).Length == 0) continue;
             else db.Memberships.Add(member = new()
             {
                 OrganizationId = organization, Issuer = person.FindFirstValue(PortalFeature.IssuerClaim)!, Subject = person.FindFirstValue("sub")!,
-                Email = OnboardingEndpoints.ParseEmail(person.FindFirstValue("email")), DisplayName = OrganizationAccess.DisplayName(person)
+                // An address that nobody checked can be somebody else's.
+                Email = person.FindFirstValue(Identity.SignIn.EmailVerified) == "true" ? OnboardingEndpoints.ParseEmail(person.FindFirstValue("email")) : null, DisplayName = OrganizationAccess.DisplayName(person)
             });
             member.PutIn(groups, rules);
+            if (owned && !Owns(member, rules)) await EndServerLinksAsync(organization, ct);
             if (member is { Roles.Length: 0, Groups.Length: 0 }) db.Memberships.Remove(member);
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
@@ -195,6 +194,9 @@ internal sealed class AccessControl(PortalDb db, TimeProvider clock)
         if (revision is not null && member.Revision != revision) return (null, MemberChanged);
         return Exceeds(member.Permissions, giver) is { } more ? (null, more) : (member, null);
     }
+
+    /// <summary>Whether somebody is an owner now, also through a group.</summary>
+    private static bool Owns(Membership member, AccessRules rules) => Rights.IsOwner(Rights.RolesOf(member, rules));
 
     private async Task<bool> IsLastOwnerAsync(Membership member, CancellationToken ct) =>
         !(await db.Memberships.AsNoTracking().Where(row => row.OrganizationId == member.OrganizationId && row.Id != member.Id).Select(row => row.Roles).ToListAsync(ct)).Exists(Rights.IsOwner);

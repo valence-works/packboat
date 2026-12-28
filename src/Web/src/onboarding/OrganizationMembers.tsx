@@ -94,7 +94,9 @@ export function OrganizationMembers({ organization, token, invitationsRevision, 
   }
 
   function isLastOwner(member: Member) {
-    return member.role === 'Owner' && access?.members.filter(row => row.role === 'Owner').length === 1
+    // The provider can end what a group gives, so only an owner without one counts.
+    const isOwner = (row: Member) => row.otherRoles?.some(role => role === 'owner' || role === 'administrator') ?? row.role === 'Owner'
+    return isOwner(member) && access?.members.filter(isOwner).length === 1
   }
 
   return <>

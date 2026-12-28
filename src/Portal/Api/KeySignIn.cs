@@ -24,7 +24,7 @@ internal sealed class KeySignIn(IOptionsMonitor<AuthenticationSchemeOptions> opt
         if (key is null || !CryptographicOperations.FixedTimeEquals(key.SecretHash, sent!.Value.Hash)) return Refuse("key-invalid", "This key doesn't exist.");
 
         var now = TimeProvider.GetUtcNow().UtcDateTime;
-        if (key.RevokedUtc is not null) return Refuse("key-revoked", $"The key {key.Name} was revoked.");
+        if (key.RevokedUtc is not null) return Refuse(Revoked(key.Name).Code, Revoked(key.Name).Message);
         if (key.ExpiresUtc <= now) return Refuse("key-expired", $"The key {key.Name} expired on {key.ExpiresUtc:yyyy-MM-dd}.");
 
         // Writing it down for every request would cost more than most requests do.
@@ -44,6 +44,8 @@ internal sealed class KeySignIn(IOptionsMonitor<AuthenticationSchemeOptions> opt
 
     protected override Task HandleForbiddenAsync(AuthenticationProperties properties) =>
         MissingPermission(PublicApi.Missing(Context)).AsResult().ExecuteAsync(Context);
+
+    public static Refusal Revoked(string name) => new(StatusCodes.Status401Unauthorized, "key-revoked", $"The key {name} was revoked.");
 
     public static Refusal MissingPermission(IEnumerable<string> permissions) =>
         new(StatusCodes.Status403Forbidden, "missing-permission", $"The key doesn't have {string.Join(" and ", permissions)}.");

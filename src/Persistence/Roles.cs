@@ -15,10 +15,11 @@ public sealed class OrganizationRole
 
     public bool IsLimited => (Projects ?? Environments) is not null;
 
-    internal static void Configure(ModelBuilder model) => model.Entity<OrganizationRole>(entity =>
+    internal static void Configure(ModelBuilder model, bool sqlServer) => model.Entity<OrganizationRole>(entity =>
     {
         entity.HasKey(x => new { x.OrganizationId, x.Name });
-        entity.Property(x => x.Name).HasMaxLength(ShortName.MaxLength);
+        var name = entity.Property(x => x.Name).HasMaxLength(ShortName.MaxLength);
+        if (sqlServer) name.UseCollation(PortalDb.Exact);
         entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
     });
 }
@@ -33,10 +34,11 @@ public sealed class GroupRoles
     public required string Group { get; init; }
     public required string[] Roles { get; set; }
 
-    internal static void Configure(ModelBuilder model) => model.Entity<GroupRoles>(entity =>
+    internal static void Configure(ModelBuilder model, bool sqlServer) => model.Entity<GroupRoles>(entity =>
     {
         entity.HasKey(x => new { x.OrganizationId, x.Group });
-        entity.Property(x => x.Group).HasMaxLength(MaxLength);
+        var group = entity.Property(x => x.Group).HasMaxLength(MaxLength);
+        if (sqlServer) group.UseCollation(PortalDb.Exact);
         entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
     });
 }

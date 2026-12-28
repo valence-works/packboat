@@ -71,7 +71,7 @@ namespace Persistence.Migrations.SqlServer
                 columns: table => new
                 {
                     OrganizationId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    Group = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
+                    Group = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false, collation: "Latin1_General_100_BIN2"),
                     Roles = table.Column<string>(type: "nvarchar(max)", nullable: false)
                 },
                 constraints: table =>
@@ -90,7 +90,7 @@ namespace Persistence.Migrations.SqlServer
                 columns: table => new
                 {
                     OrganizationId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    Name = table.Column<string>(type: "nvarchar(60)", maxLength: 60, nullable: false),
+                    Name = table.Column<string>(type: "nvarchar(60)", maxLength: 60, nullable: false, collation: "Latin1_General_100_BIN2"),
                     Permissions = table.Column<string>(type: "nvarchar(max)", nullable: false),
                     Projects = table.Column<string>(type: "nvarchar(max)", nullable: true),
                     Environments = table.Column<string>(type: "nvarchar(max)", nullable: true)
@@ -144,9 +144,13 @@ namespace Persistence.Migrations.SqlServer
                 nullable: false,
                 defaultValue: 0);
 
-            migrationBuilder.Sql("UPDATE Memberships SET Role = CASE WHEN Permissions LIKE '%\"access:manage\"%' THEN 1 ELSE 0 END, " +
-                "CanBuild = CASE WHEN Permissions LIKE '%\"images:build\"%' THEN 1 ELSE 0 END, CanPublish = CASE WHEN Permissions LIKE '%\"images:publish\"%' THEN 1 ELSE 0 END");
-            migrationBuilder.Sql("UPDATE Invitations SET Role = CASE WHEN Roles LIKE '%\"owner\"%' THEN 1 ELSE 0 END");
+            // The old switches can say less. Whoever doesn't fit gets fewer rights, and never more, except that everybody could always read.
+            static string Has(params string[] permissions) => string.Join(" AND ", permissions.Select(permission => $"Permissions LIKE '%\"{permission}\"%'"));
+            var build = Has("applications:edit", "applications:deploy", "settings:edit", "images:build");
+            var owner = $"{build} AND {Has("projects:manage", "projects:maintain", "images:publish", "infrastructure:manage", "access:manage")}";
+            migrationBuilder.Sql($"UPDATE Memberships SET Role = CASE WHEN {owner} THEN 1 ELSE 0 END, CanBuild = CASE WHEN {build} THEN 1 ELSE 0 END, CanPublish = CASE WHEN {Has("images:publish")} THEN 1 ELSE 0 END");
+            migrationBuilder.Sql("UPDATE Invitations SET Role = CASE WHEN Roles = '[\"owner\"]' THEN 1 ELSE 0 END, " +
+                "RevokedUtc = CASE WHEN Roles IN ('[\"owner\"]', '[\"developer\"]') THEN RevokedUtc ELSE COALESCE(RevokedUtc, CreatedUtc) END WHERE RedeemedUtc IS NULL");
 
             migrationBuilder.DropColumn(
                 name: "Groups",

@@ -33,7 +33,7 @@ public sealed record Key(string Name, string Start, string[] Permissions, string
 /// <param name="Environments">The short names of the only environments that the key may reach, such as demo. Null for all of them.</param>
 /// <param name="Role">Gives the key what this role allows now, such as pipeline. A later change of the role doesn't change the key.</param>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record NewKey(string Name, string[]? Permissions = null, DateTimeOffset? ExpiresAt = null, string[]? Projects = null, string[]? Environments = null, string? Role = null);
+public sealed record CreateKey(string Name, string[]? Permissions = null, DateTimeOffset? ExpiresAt = null, string[]? Projects = null, string[]? Environments = null, string? Role = null);
 
 /// <summary>A key that was just made.</summary>
 /// <param name="Key">The key.</param>

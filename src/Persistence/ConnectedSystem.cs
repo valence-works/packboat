@@ -90,7 +90,7 @@ internal static class ConnectedSystemModel
         entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
         entity.Property(x => x.Name).HasMaxLength(120);
         var key = entity.Property(x => x.NameKey).HasMaxLength(120);
-        if (sqlServer) key.UseCollation("Latin1_General_100_BIN2");
+        if (sqlServer) key.UseCollation(PortalDb.Exact);
         entity.HasIndex(x => new { x.OrganizationId, x.NameKey }).IsUnique();
         entity.Property(x => x.Revision).IsConcurrencyToken();
     }

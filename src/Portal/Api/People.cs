@@ -68,7 +68,7 @@ internal static class People
     private static async Task<IResult> RemoveMemberAsync(Guid id, HttpContext http, PortalDb db, AccessControl access, CancellationToken ct) =>
         (await ChangeAsync(http, db, giver => access.RemoveAsync(giver.Organization, id, null, giver.Giver, ct), ct))?.AsResult() ?? Results.NoContent();
 
-    private static async Task<IResult> InviteAsync(NewInvitation input, HttpContext http, PortalDb db, AccessControl access, CancellationToken ct)
+    private static async Task<IResult> InviteAsync(CreateInvitation input, HttpContext http, PortalDb db, AccessControl access, CancellationToken ct)
     {
         if (http.RequestServices.GetService<InvitationEmail>() is not { } email)
             return Refusal.Conflict("no-website", "This Packboat has no website, so there is nothing that people can sign in to. Give a program a key instead.").AsResult();
@@ -86,7 +86,7 @@ internal static class People
     }
 
     private static async Task<IResult> RevokeAsync(Guid id, HttpContext http, PortalDb db, AccessControl access, CancellationToken ct) =>
-        (await ChangeAsync(http, db, giver => access.RevokeInvitationAsync(giver.Organization, id, ct), ct))?.AsResult() ?? Results.NoContent();
+        (await ChangeAsync(http, db, giver => access.RevokeInvitationAsync(giver.Organization, id, giver.Giver, ct), ct))?.AsResult() ?? Results.NoContent();
 
     private static async Task<IResult> SaveRoleAsync(SaveRole input, HttpContext http, PortalDb db, AccessControl access, CancellationToken ct)
     {
@@ -106,12 +106,14 @@ internal static class People
     private static async Task<IResult> RemoveRoleAsync(string name, HttpContext http, PortalDb db, AccessControl access, CancellationToken ct) =>
         (await ChangeAsync(http, db, giver => access.DeleteRoleAsync(giver.Organization, name, giver.Giver, ct), ct))?.AsResult() ?? Results.NoContent();
 
-    /// <summary>Makes one change of access, and keeps nothing of it when it is refused.</summary>
-    private static async Task<Refusal?> ChangeAsync(HttpContext http, PortalDb db, Func<(Guid Organization, AccessGiver Giver), Task<Refusal?>> change, CancellationToken ct)
+    /// <summary>Makes one change of access, and keeps nothing of it when it is refused. Only one goes at a time.</summary>
+    public static async Task<Refusal?> ChangeAsync(HttpContext http, PortalDb db, Func<(Guid Organization, AccessGiver Giver), Task<Refusal?>> change, CancellationToken ct)
     {
         var key = http.Key();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await Rights.LockAsync(db, key.OrganizationId, ct);
+        // Somebody can have revoked it while it waited for its turn.
+        if (!await db.ApiKeys.AnyAsync(row => row.Id == key.Id && row.RevokedUtc == null, ct)) return KeySignIn.Revoked(key.Name);
         var refusal = await change((key.OrganizationId, new(InstallationData.ByKey, key.Name, key.Permissions)));
         if (refusal is null) await tx.CommitAsync(ct);
         return refusal;

@@ -17,8 +17,8 @@ internal static class OrganizationAccess
         access.MapPut("/members/{member:guid}", UpdateMemberAsync);
         access.MapDelete("/members/{member:guid}", async (Guid org, Guid member, int revision, HttpContext http, AccessControl control, CancellationToken ct) =>
             (await control.RemoveAsync(org, member, revision, Giver(http), ct))?.AsError() ?? Results.Ok(new { Id = member }));
-        access.MapDelete("/invitations/{invitation:guid}", async (Guid org, Guid invitation, AccessControl control, CancellationToken ct) =>
-            (await control.RevokeInvitationAsync(org, invitation, ct))?.AsError() ?? Results.Ok(new { Id = invitation }));
+        access.MapDelete("/invitations/{invitation:guid}", async (Guid org, Guid invitation, HttpContext http, AccessControl control, CancellationToken ct) =>
+            (await control.RevokeInvitationAsync(org, invitation, Giver(http), ct))?.AsError() ?? Results.Ok(new { Id = invitation }));
         access.MapPost("/invitations/{invitation:guid}/resend", OnboardingEndpoints.ResendAsync);
     }
 

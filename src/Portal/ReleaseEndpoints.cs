@@ -17,7 +17,8 @@ internal static class ReleaseEndpoints
         releases.MapGet("/candidates/{id:guid}/availability", CandidateAvailabilityAsync);
         releases.MapPost("/promotions", PromoteAsync).RequirePermission(Permission.ProjectsMaintain);
         releases.MapGet("/maintainers", MaintainersAsync).RequirePermission(Permission.ProjectsManage);
-        releases.MapPut("/maintainers/{id:guid}", SetMaintainerAsync).RequirePermission(Permission.ProjectsManage);
+        // Nobody hands out or takes away more than they have.
+        releases.MapPut("/maintainers/{id:guid}", SetMaintainerAsync).RequirePermission(Permission.ProjectsManage, Permission.ProjectsMaintain);
     }
 
     private static async Task<IResult> CandidateAvailabilityAsync(Guid id, HttpContext http, PortalDb db,
