@@ -42,7 +42,7 @@ public sealed class ResetTests : IDisposable
         Assert.DoesNotContain("enabled=true", await File.ReadAllTextAsync(Log, TestContext.Current.CancellationToken));
     }
 
-    private Task ResetAsync() => new SignIn(new(new(folder.FullName, new()))).ResetAsync("account-1", "one-time", TestContext.Current.CancellationToken);
+    private Task ResetAsync() => new KeycloakAccounts(new(new(folder.FullName, new()))).ResetAsync("account-1", "one-time", TestContext.Current.CancellationToken);
 
     private void Docker(string script)
     {

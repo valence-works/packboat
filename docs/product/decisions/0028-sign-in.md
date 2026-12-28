@@ -12,6 +12,14 @@
 - **The provider decides whether an email address is verified, and you choose the claim.** Entra has no such claim. The closest is `xms_edov`, which says that the owner of the email domain was verified. With your own tenant, where your administrators decide who has which address, that is enough together with the secret link. Packboat turns that into the standard claim when someone signs in, so the rest of the code knows one.
 - **Permissions never come from the provider.** Packboat reads them from its own database on every request.
 
+## On one server
+
+- **Three choices: the included Keycloak, a provider of your own, or nobody.** Keycloak stays the normal one, because it needs nothing from outside.
+- **One Compose file.** Keycloak and its database are in a profile, so Docker Compose leaves them out. Every command reads the choice from `.env`. An installation from before has none, and keeps its Keycloak.
+- **The first owner at another provider gets an invitation link**, because their ID there isn't known before they sign in.
+- **The server can always invite an owner.** Whoever controls the server controls Packboat anyway, and a mistake at the provider must not lock everybody out.
+- **The choice can't be changed after the installation yet.** Everybody would become a stranger, and that needs steps of its own.
+
 ## Consequences
 
 An installation that lets Packboat make accounts in Keycloak has to turn the feature on. `portal-host.bicep` does that when it gets the secret for it. A portal with that secret and without the feature doesn't start, because people would get an invitation without an account.
@@ -20,4 +28,4 @@ Who changes to another provider signs everybody out. Members of before are stran
 
 ## Tried
 
-Tests sign someone in with a simulated provider, from the first page to joining an organization, with each way to say that an address is verified. Another starts Packboat without the website and without a provider, and uses it with a key. A real Entra comes at the end of this step.
+Tests sign someone in with a simulated provider, from the first page to joining an organization, with each way to say that an address is verified. Another starts Packboat without the website and without a provider, and uses it with a key. `tests/one-server-headless.mjs` installs, moves and restores a Packboat without website, and installs one that sends people to Google. Nobody signs in there. A real Entra comes at the end of this step.

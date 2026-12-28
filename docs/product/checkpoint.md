@@ -6,15 +6,15 @@ The [roadmap](roadmap.md) decides what comes next. A next step named in a sectio
 
 Keep only the current work here. When a delivery is no longer current, move its section to the top of the [delivery history](history.md).
 
-## The public API · step 4 of 8
+## The public API · step 5 of 8
 
 Packboat now decides with permissions such as `applications:deploy` instead of roles, with one check for every address. Nobody's rights changed. A test calls every address as every kind of member and compares the answers with a recorded list. [Decision 0025](decisions/0025-permissions.md)
 
 A program can use `/api/v1` with a key. `sudo packboat key create` makes the first one, and that key can make others. A key can be limited to some projects and environments. The API shows applications, their versions and how they run, environments and projects, each by a short name.
 
-A program can also save an application from its file, fill in values for an environment, deploy, roll back and remove, and follow that. It can also upload a package, and build and publish an image with it, in one request. The .NET client `ValenceWorks.Packboat.Client` does all of this from C#, and there is [an example for GitHub](../../samples/github-pipeline/README.md). The client appears on nuget.org with the next release, after the owner linked the account. Other sign-in services come next. [How to use it](../public-api.md) · [Decision 0026](decisions/0026-api-keys.md) · [Decision 0027](decisions/0027-api-client.md)
+A program can also save an application from its file, fill in values for an environment, deploy, roll back and remove, and follow that. It can also upload a package, and build and publish an image with it, in one request. The .NET client `ValenceWorks.Packboat.Client` does all of this from C#, and there is [an example for GitHub](../../samples/github-pipeline/README.md). The client appears on nuget.org with the next release, after the owner linked the account. People can sign in with any OpenID Connect provider, or Packboat runs without its website and without Keycloak, also on one server. Infrastructure through the API comes next. [Signing in](../sign-in.md) · [Decision 0028](decisions/0028-sign-in.md) · [How to use the API](../public-api.md) · [Decision 0026](decisions/0026-api-keys.md) · [Decision 0027](decisions/0027-api-client.md)
 
-The .NET tests use the real portal with simulated images and a simulated Key Vault. The vertical slice runs the example against the real portal, worker and runner, up to the deployment. No program has deployed to a real Azure through the API yet.
+The .NET tests use the real portal with simulated images and a simulated Key Vault. The vertical slice runs the example against the real portal, worker and runner, up to the deployment. No program has deployed to a real Azure through the API yet, and nobody has signed in with a real Entra.
 
 ## The real status of applications in Azure · step 4 of 4
 

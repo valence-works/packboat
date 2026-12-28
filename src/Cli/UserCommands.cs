@@ -4,35 +4,52 @@ internal static class UserCommands
 {
     public static async Task AddAsync(string value, string? givenName, CancellationToken ct)
     {
-        var email = SignIn.Email(value);
-        var (reading, _, accounts) = await OpenAsync(ct);
+        var email = KeycloakAccounts.Email(value);
+        var (reading, _, existing) = await OpenAsync(ct);
         using (reading)
-            if (await accounts.FindAsync(email, ct) is not null)
+            if (await existing.FindAsync(email, ct) is not null)
                 throw new CommandException($"{email} can already sign in. For a new password, run: sudo packboat user reset {email}");
         // Other commands go on while somebody types.
         var name = Questions.Ask(givenName, "--name", "Name of this person:", Questions.Text);
-        var (only, address, signIn) = await OpenAsync(ct);
+        var (only, address, accounts) = await OpenAsync(ct);
         using var changing = only;
         var password = Secrets.OneTimePassword();
-        await signIn.AddAsync(email, name, password, ct);
+        await accounts.AddAsync(email, name, password, ct);
         ShowPassword(address, email, password);
         Console.WriteLine("They don't see anything yet. Invite them in Packboat, under Settings.");
     }
 
     public static async Task ResetAsync(string value, CancellationToken ct)
     {
-        var email = SignIn.Email(value);
-        var (only, address, signIn) = await OpenAsync(ct);
+        var email = KeycloakAccounts.Email(value);
+        var (only, address, accounts) = await OpenAsync(ct);
         using var _ = only;
-        var account = await signIn.FindAsync(email, ct) ?? throw new CommandException($"{email} has no account. To create one, run: sudo packboat user add {email}");
+        var account = await accounts.FindAsync(email, ct) ?? throw new CommandException($"{email} has no account. To create one, run: sudo packboat user add {email}");
         var password = Secrets.OneTimePassword();
         Console.WriteLine("This takes about a minute. Nobody can sign in meanwhile, but whoever is signed in can go on.");
-        try { await signIn.ResetAsync(account, password, ct); }
+        try { await accounts.ResetAsync(account, password, ct); }
         catch (CommandException error)
         {
             throw new CommandException($"{error.Message}\nThe reset is not complete. {email} may be unable to sign in, and may still be signed in where they already were. Run this command again.");
         }
         ShowPassword(address, email, password);
+    }
+
+    /// <summary>For the first owner at a provider of your own, and for when no owner can sign in any more.</summary>
+    public static async Task InviteAsync(string value, CancellationToken ct)
+    {
+        var email = KeycloakAccounts.Email(value);
+        var (only, installation) = await Installation.ChangeAsync(finished: true, ct);
+        using var _ = only;
+        if (installation.Settings.SignInWith() is SignInWith.Nobody) throw new CommandException(NoWebsite);
+        await InviteAsync(installation, email, ct);
+    }
+
+    public static async Task InviteAsync(Installation installation, string email, CancellationToken ct)
+    {
+        var secret = (await new Compose(installation).ChangeDatabaseAsync("invite-owner", email, ct)).Trim();
+        await Console.Error.WriteLineAsync($"\nWith this link, {email} becomes an owner of your organization. It works once, within seven days. Sign in with that email address:");
+        Console.WriteLine($"{PublicAddress.From(installation.Settings).Url}/#invite={secret}");
     }
 
     public static void ShowPassword(PublicAddress address, string email, string password) => Console.WriteLine($"""
@@ -44,9 +61,15 @@ internal static class UserCommands
         """);
 
     /// <summary>Never during an update, because one that goes back would undo the change.</summary>
-    private static async Task<(IDisposable Lock, PublicAddress Address, SignIn SignIn)> OpenAsync(CancellationToken ct)
+    private static async Task<(IDisposable Lock, PublicAddress Address, KeycloakAccounts Accounts)> OpenAsync(CancellationToken ct)
     {
         var (only, installation) = await Installation.ChangeAsync(finished: true, ct);
-        return (only, PublicAddress.From(installation.Settings), new(new Compose(installation)));
+        if (installation.Settings.SignInWith() is SignInWith.Keycloak) return (only, PublicAddress.From(installation.Settings), new(new Compose(installation)));
+        only.Dispose();
+        throw new CommandException(installation.Settings.SignInWith() is SignInWith.Provider
+            ? $"People sign in {installation.Settings.Describe()}, so change their account there. To make someone an owner of your organization, run: sudo packboat user invite <email>"
+            : NoWebsite);
     }
+
+    private const string NoWebsite = "This Packboat has no website, so nobody signs in. Programs use a key: sudo packboat key create";
 }

@@ -9,13 +9,18 @@ var email = new Argument<string>("email") { Description = "The email address of 
 var address = new Option<string?>("--address") { Description = "The name under which people open Packboat, such as packboat.example.com" };
 var organization = new Option<string?>("--organization") { Description = "The name of your organization" };
 var ownerEmail = new Option<string?>("--email") { Description = "Your email address, for signing in" };
-var install = new Command("install", "Install Packboat on this server. It asks for what you don't give as an option.") { address, https, organization, name, ownerEmail };
+var signIn = new Option<SignInWith?>("--sign-in") { Description = "keycloak: Packboat brings its own Keycloak. provider: your own OpenID Connect provider, such as Microsoft Entra. nobody: no website, only the API." };
+var provider = new Option<string?>("--provider") { Description = "The address of your own provider" };
+var clientId = new Option<string?>("--client-id") { Description = "The ID of Packboat at your own provider. Its secret comes from the environment variable PACKBOAT_CLIENT_SECRET." };
+var verifiedClaim = new Option<string?>("--verified-email-claim") { Description = "The claim with which your own provider says that an email address was checked. Normally email_verified, or xms_edov for Entra." };
+var userInfo = new Option<bool>("--read-user-info") { Description = "For a provider of your own that leaves the email address out of the ID token" };
+var install = new Command("install", "Install Packboat on this server. It asks for what you don't give as an option.") { address, https, organization, signIn, provider, clientId, verifiedClaim, userInfo, name, ownerEmail };
 var backupTo = new Option<string?>("--backup-to") { Description = $"Where backups go: {BackupPlace.Forms}, or none" };
 var backupUser = new Option<string?>("--backup-user") { Description = "The access key ID, for an s3 address" };
 install.Add(backupTo);
 install.Add(backupUser);
 install.SetAction((input, ct) => InstallCommand.RunAsync(new(input.GetValue(address), input.GetValue(https), input.GetValue(organization),
-    input.GetValue(name), input.GetValue(ownerEmail), new(input.GetValue(backupTo), input.GetValue(backupUser))), ct));
+    input.GetValue(signIn), new(input.GetValue(provider), input.GetValue(clientId), input.GetValue(verifiedClaim), input.GetValue(userInfo)), input.GetValue(name), input.GetValue(ownerEmail), new(input.GetValue(backupTo), input.GetValue(backupUser))), ct));
 
 var status = new Command("status", "Show whether Packboat works");
 status.SetAction(async (_, ct) => await StatusCommand.RunAsync(ct) ? 0 : 1);
@@ -24,6 +29,8 @@ var add = new Command("add", "Let someone sign in. An owner then invites them in
 add.SetAction((input, ct) => UserCommands.AddAsync(input.GetValue(email)!, input.GetValue(name), ct));
 var reset = new Command("reset", "Give someone a new one-time password, and let them add a new authenticator app") { email };
 reset.SetAction((input, ct) => UserCommands.ResetAsync(input.GetValue(email)!, ct));
+var invite = new Command("invite", "Make a link with which someone becomes an owner of your organization") { email };
+invite.SetAction((input, ct) => UserCommands.InviteAsync(input.GetValue(email)!, ct));
 
 var keyName = new Option<string?>("--name") { Description = "A name to recognize the key by, such as pipeline" };
 var permission = new Option<string[]>("--permission") { Description = "What the key may do, such as applications:read. Give it more than once for more. Without it, the key may do everything.", DefaultValueFactory = _ => [] };
@@ -81,7 +88,7 @@ licenses.SetAction(_ =>
 });
 
 var root = new RootCommand("Installs and maintains Packboat on one server. Applications are managed in Packboat itself.")
-    { install, new Command("azure", "Manage the access to Azure") { connect }, status, new Command("user", "Manage who can sign in") { add, reset },
+    { install, new Command("azure", "Manage the access to Azure") { connect }, status, new Command("user", "Manage who can sign in") { add, reset, invite },
         new Command("key", "Manage the keys with which programs use the API") { createKey, listKeys, revokeKey }, move, backup, restore, update, licenses };
 // A terminal that closes stops the command like Ctrl+C does. Stopping takes a moment, because what was off has to be on again.
 using var closed = new CancellationTokenSource();

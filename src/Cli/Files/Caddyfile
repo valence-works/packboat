@@ -12,8 +12,11 @@
 {$PACKBOAT_SITE} {
 	encode zstd gzip
 
-	# Signing in. The administration of the sign-in service stays inside this server.
-	@identity path /identity/realms/packboat/* /identity/resources/*
+	# Signing in with the included Keycloak. Its administration stays inside this server.
+	@identity {
+		path /identity/realms/packboat/* /identity/resources/*
+		expression `"{$PACKBOAT_SIGN_IN}" == "keycloak"`
+	}
 	handle @identity {
 		reverse_proxy keycloak:8080 {
 			import public

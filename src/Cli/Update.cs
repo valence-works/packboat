@@ -102,7 +102,7 @@ internal sealed class Update(Installation installation)
         var address = PublicAddress.From(installation.Settings);
         await installation.WriteAsync(address, await Machine.DockerGroupAsync(ct), ct);
         await installation.ProtectDataAsync(ct);
-        await compose.StartAsync(ct, [.. Compose.Services.Except(["worker", "caddy"])]);
+        await compose.StartAsync(ct, [.. compose.Services.Except(["worker", "caddy"])]);
         await File.WriteAllTextAsync(WorkerStarted, "", ct);
         await compose.StartAsync(ct, "worker");
         ct.ThrowIfCancellationRequested();

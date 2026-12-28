@@ -91,6 +91,9 @@ internal sealed class Installation
         Settings["PACKBOAT_IMAGES"] = Images;
         Settings["PACKBOAT_DOCKER_GROUP"] = dockerGroup;
         Settings.Add("PACKBOAT_WORKSPACE_KEY", Secrets.Key);
+        // An installation from before there was a choice.
+        if (!Settings.Has("PACKBOAT_WEBSITE")) Settings.Choose(Settings.SignInWith(), null);
+        // Also the ones for Keycloak when it isn't used, because Docker Compose warns about every name that it can't find.
         foreach (var secret in new[] { "CLIENT_SECRET", "RUNNER_TOKEN", "PULUMI_PASSPHRASE", "KEYCLOAK_DATABASE_PASSWORD", "KEYCLOAK_ADMIN_SECRET" })
             Settings.Add("PACKBOAT_" + secret, Secrets.Random);
 

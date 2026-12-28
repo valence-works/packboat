@@ -2,7 +2,7 @@
 
 People sign in to Packboat's website with a provider of your choice. Any provider that supports OpenID Connect works, such as Keycloak, Microsoft Entra, Auth0 or Duende IdentityServer. Programs don't sign in; they use [the API](public-api.md) with a key.
 
-`packboat install` on [one server](one-server.md) still sets up its own Keycloak. Choosing another provider there comes next.
+On [one server](one-server.md#who-signs-people-in), `packboat install` asks for this. The rest of this page is for a Packboat that you configure yourself, and explains what a provider needs.
 
 ## Settings
 

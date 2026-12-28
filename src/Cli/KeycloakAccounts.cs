@@ -8,7 +8,7 @@ namespace Packboat.Cli;
 /// The accounts in Keycloak. Its administration can't be reached over the network, so this uses the tool inside its container.
 /// Everything secret goes through standard input, because everyone on a server can read the arguments of a program.
 /// </summary>
-internal sealed class SignIn(Compose compose)
+internal sealed class KeycloakAccounts(Compose compose)
 {
     private const string Prepare = """
         set -euo pipefail

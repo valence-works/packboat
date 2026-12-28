@@ -49,7 +49,7 @@ internal static class UpdateCommand
         else
         {
             // This works also when the installed release doesn't.
-            await new Compose(installation).StartAsync(ct, "keycloak-database");
+            if (installation.Settings.SignInWith() is SignInWith.Keycloak) await new Compose(installation).StartAsync(ct, "keycloak-database");
             await backup.RunAsync(ct);
         }
         await new Update(installation).RunAsync(ct);

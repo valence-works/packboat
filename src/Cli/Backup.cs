@@ -85,7 +85,7 @@ internal sealed class Backup(Installation installation)
     }
 
     /// <summary>
-    /// Copies what changes: the two databases, Pulumi's record of what exists in Azure, and the settings. They have to fit together,
+    /// Copies what changes: the databases, Pulumi's record of what exists in Azure, and the settings. They have to fit together,
     /// so the worker is off meanwhile. The website stays up, and an image that is being built is not interrupted.
     /// </summary>
     private async Task CopyAsync(CancellationToken ct)
@@ -99,7 +99,8 @@ internal sealed class Backup(Installation installation)
             await compose.ChangeDatabaseAsync("copy-database", null, ct);
             File.Move(Path.Combine(installation.Data("database"), "copy.db"), Path.Combine(Copy, "portal.db"));
             await Shell.ReadAsync("cp", ["-a", installation.Data("pulumi"), Path.Combine(Copy, "pulumi")], ct: ct);
-            await File.WriteAllTextAsync(Path.Combine(Copy, "keycloak.sql"), await compose.RunAsync(ct, null, "exec", "-T", "keycloak-database", "pg_dump", "-U", "keycloak", "keycloak"), ct);
+            if (installation.Settings.SignInWith() is SignInWith.Keycloak)
+                await File.WriteAllTextAsync(Path.Combine(Copy, "keycloak.sql"), await compose.RunAsync(ct, null, "exec", "-T", "keycloak-database", "pg_dump", "-U", "keycloak", "keycloak"), ct);
             foreach (var name in new[] { Installation.SettingsFile, Installation.OverrideFile, AzureConnections.FileName })
                 if (File.Exists(Path.Combine(installation.Folder, name))) File.Copy(Path.Combine(installation.Folder, name), Path.Combine(Copy, name));
         }
