@@ -109,10 +109,7 @@ internal sealed class ApplicationMailService(IServiceScopeFactory scopes, IEnume
         try
         {
             var environment = PortalJson.Decode<AzureApplicationInput>(last.Input).EnvironmentId;
-            var connection = connections.Find(last.OrganizationId, last.ConnectionId);
-            if (connection?.ScopeHash != last.ScopeHash || !implementations.TryGetValue(connection.Provider, out var provider) ||
-                await AzurePlace.FindAsync(db, connection, environment, ct) is not { } place)
-                throw new CloudOperationException("The approved cloud connection changed or is unavailable.");
+            var (provider, connection, place) = await AzurePlace.OfAsync(db, last, connections, implementations, ct);
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
             limit.CancelAfter(Limit);
             confirmed = await provider.MailAsync(connection, place, environment, row.Name, wanted, limit.Token);

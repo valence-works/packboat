@@ -37,7 +37,7 @@ internal sealed class CloudWorkspace : IAsyncDisposable
             db.Organizations.Add(new Organization { Id = workspace.Organization, Name = "Fixture", Slug = "fixture" });
             return await db.SaveChangesAsync(Stop);
         });
-        await workspace.AddEnvironmentAsync("calm-sea.example", DateTime.UtcNow);
+        await workspace.AddEnvironmentAsync("calm-sea.example", Clock.Start.UtcDateTime);
         return workspace;
     }
 

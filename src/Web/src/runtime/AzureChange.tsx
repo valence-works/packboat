@@ -11,6 +11,7 @@ const tones = { Waiting: 'neutral', Starting: 'neutral', Healthy: 'success', Ser
 export const text = (reason: unknown) => reason instanceof HttpError ? reason.message : 'Could not reach Packboat.'
 export const postAzure = <T,>(root: string, token: string, path: string, body: object) => request<T>(root + '/azure-applications' + path,
   { method: 'POST', headers: { 'X-CSRF': token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+export const names = (list: string[]) => list.join(', ').replace(/, ([^,]*)$/, ' and $1')
 export const changeAzure = (row: Application, action: Change) => `/${row.environmentId}/${row.definitionId}/${action}`
 // A state can last for days, so the day is there when it isn't today.
 export const time = (utc: string) => {
@@ -49,9 +50,9 @@ export function ConfirmChange({ row, action, pending, change, cancel }: {
 }) {
   const { current, previous, operation } = row
   const [replace, setReplace] = useState(false)
-  const kept = [current?.services.some(service => service.folder) && 'files', current?.services.some(service => service.database) && 'databases'].filter(Boolean)
+  const kept = [current?.services.some(service => service.folder) && 'files', current?.services.some(service => service.database) && 'databases'].filter(kind => typeof kind === 'string')
   return <div className="pa-detail">
-    <p>{action === 'remove' ? 'Deletes the Container Apps of this application. ' + `The ${[...kept, 'secrets'].join(', ').replace(/, ([^,]*)$/, ' and $1')} stay in Azure, so you can deploy it again.`
+    <p>{action === 'remove' ? 'Deletes the Container Apps of this application. ' + `The ${names([...kept, 'secrets'])} stay in Azure, so you can deploy it again.`
       : `Starts v${previous?.version.version} again with the settings, secrets, copies and size it had. ${kept.length ? `Its ${kept.join(' and ')} stay as they are now. ` : ''}Visitors switch over when it is healthy.`}</p>
     {!!operation.changed?.length && <label className="pa-check"><input type="checkbox" checked={replace} onChange={event => setReplace(event.target.checked)}/>
       Replace what somebody changed in Azure ({operation.changed.join(', ')})</label>}

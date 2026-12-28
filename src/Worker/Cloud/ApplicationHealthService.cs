@@ -104,10 +104,7 @@ internal sealed class ApplicationHealthService(IServiceScopeFactory scopes, IEnu
         var db = scope.ServiceProvider.GetRequiredService<PortalDb>();
         var started = clock.GetUtcNow().UtcDateTime;
         if (!await ClaimAsync(db, last, row, started, ct)) return;
-        var connection = connections.Find(last.OrganizationId, last.ConnectionId);
-        if (connection?.ScopeHash != last.ScopeHash || !implementations.TryGetValue(connection.Provider, out var provider) ||
-            await AzurePlace.FindAsync(db, connection, PortalJson.Decode<AzureApplicationInput>(last.Input).EnvironmentId, ct) is not { } place)
-            throw new CloudOperationException("The approved cloud connection changed or is unavailable.");
+        var (provider, connection, place) = await AzurePlace.OfAsync(db, last, connections, implementations, ct);
 
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(pace.Limit);
@@ -153,6 +150,17 @@ internal sealed class ApplicationHealthService(IServiceScopeFactory scopes, IEnu
 
 internal static class AzurePlace
 {
+    /// <summary>Where an application runs, as approved for its last change.</summary>
+    public static async Task<(ICloudProvider Provider, CloudConnection Connection, AzureEnvironment Place)> OfAsync(PortalDb db, CloudOperation last,
+        CloudConnections connections, IReadOnlyDictionary<string, ICloudProvider> implementations, CancellationToken ct)
+    {
+        var connection = connections.Find(last.OrganizationId, last.ConnectionId);
+        if (connection?.ScopeHash != last.ScopeHash || !implementations.TryGetValue(connection.Provider, out var provider) ||
+            await FindAsync(db, connection, PortalJson.Decode<AzureApplicationInput>(last.Input).EnvironmentId, ct) is not { } place)
+            throw new CloudOperationException("The approved cloud connection changed or is unavailable.");
+        return (provider, connection, place);
+    }
+
     /// <summary>The environment, unless it was made through another cloud connection than the approved one.</summary>
     public static async Task<AzureEnvironment?> FindAsync(PortalDb db, CloudConnection connection, Guid environment, CancellationToken ct)
     {
