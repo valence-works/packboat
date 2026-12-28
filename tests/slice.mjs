@@ -460,11 +460,18 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     return { ...actor, project, api }
   }
 
+  async function saveAccess(member) {
+    const save = member.getByRole('button', { name: 'Save access', exact: true })
+    await save.click()
+    // The form explains the roles in the same words as the row, so only its absence says that it was saved.
+    await save.waitFor({ state: 'detached' })
+  }
+
   async function makeReaderOnPage(member) {
     await member.getByRole('button', { name: 'Edit access' }).click()
     await member.getByLabel('developer', { exact: true }).uncheck()
     await member.getByLabel('reader', { exact: true }).check()
-    await member.getByRole('button', { name: 'Save access', exact: true }).click()
+    await saveAccess(member)
     await member.getByText('Sees applications, projects and infrastructure', { exact: true }).waitFor()
   }
 
@@ -1748,7 +1755,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await member.getByRole('button', { name: 'Edit access' }).click()
   await member.getByLabel('reader', { exact: true }).uncheck()
   await member.getByLabel('owner', { exact: true }).check()
-  await member.getByRole('button', { name: 'Save access', exact: true }).click()
+  await saveAccess(member)
   await member.getByText('Everything in this organization', { exact: true }).waitFor()
   assert.equal(await membersStatus(developer), 200)
   assert.equal((await callApi(portalUrl, owner, '/invitations', { organization: org, method: 'post', data: { email: 'pilot-dev@example.invalid', roles: ['owner'] } })).status(), 409)
