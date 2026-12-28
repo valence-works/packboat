@@ -4576,6 +4576,7 @@
             "description": "The name as people read it. Without it, that is the resource group."
           }
         },
+        "additionalProperties": false,
         "description": "Connects Packboat to a resource group in Azure, or gives an existing connection a new secret."
       },
       "SavedApplication": {

@@ -23,6 +23,7 @@
 
 - **Sending again only gives a new login.** An address that could change would send the packages or images of every project to another place, at once and without a warning.
 - **A project only changes where the request says so.** A pipeline that sets the feed then doesn't undo the title that somebody gave it in the portal.
-- **A program sends the address of a base image**, and not the name that the portal has for it. Packboat adds it to that list when it isn't there yet.
+- **A program sends the address of a base image**, and not the name that the portal has for it. Packboat adds it to that list when it isn't there yet and the key has `infrastructure:manage`. Everybody chooses from that list, so a key for one project can't change it.
 - **A key with a limit can change its projects, but not make others.** A new project would be outside its limit.
+- **A program can't give two projects the same repository.** One of them would replace the `stable` tag of the other. The portal still allows it, and such projects keep working.
 - **Automatic builds are the same ones as in the portal.** They still don't publish their image, because a person looks first at what changed along.

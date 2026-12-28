@@ -58,6 +58,7 @@ public sealed class AzureConnectingTests : ApiTests
         await RefusedAsync(await SaveAsync(http, Login with { ResourceGroup = "../other" }), HttpStatusCode.BadRequest, "invalid-login");
         await RefusedAsync(await SaveAsync(http, Login with { Client = Guid.Empty }), HttpStatusCode.BadRequest, "invalid-login");
         await RefusedAsync(await SaveAsync(http, Login with { Name = "My Azure" }), HttpStatusCode.BadRequest, "invalid-name");
+        Assert.Equal(HttpStatusCode.BadRequest, (await http.PostAsJsonAsync(Address, new { Login.Tenant, Login.Subscription, Login.Client, Login.ResourceGroup, Login.Secret, Titel = "Shop" }, Stop)).StatusCode);
         Assert.Empty((await http.GetFromJsonAsync<AzureConnection[]>(Address, Stop))!);
     }
 
@@ -70,6 +71,11 @@ public sealed class AzureConnectingTests : ApiTests
         await RefusedAsync(await SaveAsync(http, Login with { Name = "blog" }), HttpStatusCode.Conflict, "already-connected");
         await RefusedAsync(await SaveAsync(http, Login with { ResourceGroup = "blog-apps" }), HttpStatusCode.Conflict, "name-taken");
         Assert.Equal(HttpStatusCode.Created, (await SaveAsync(http, Login with { ResourceGroup = "blog-apps", Name = "blog" })).StatusCode);
+
+        // The same client, but made again in Azure.
+        var another = $"{Guid.NewGuid()}";
+        await InDatabaseAsync(db => db.CloudConnections.ExecuteUpdateAsync(set => set.SetProperty(row => row.Settings, row => row.Settings.Replace($"{SimulatedAzureLogin.Principal}", another)), Stop));
+        await RefusedAsync(await SaveAsync(http, Login), HttpStatusCode.Conflict, "other-login");
     }
 
     [Fact]

@@ -97,8 +97,11 @@ internal sealed class CloudRequests(PortalDb db, CloudConnections connections, T
         if (await FindAsync(org, id, kind, ct) is not { } failed) return Unknown;
         if (failed.Status != CloudOperationStatus.Failed || await IsReplacedAsync(failed, ct)) return Changed("Only the last failed attempt can be stopped.");
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await db.CloudOperations.Where(row => row.OrganizationId == org && row.Target == failed.Target && row.Status == CloudOperationStatus.Failed)
+        // Again in the same statement, because somebody can ask for it once more in the meantime.
+        var stopped = await db.CloudOperations.Where(row => row.OrganizationId == org && row.Target == failed.Target && row.Status == CloudOperationStatus.Failed &&
+                !db.CloudOperations.Any(later => later.OrganizationId == org && later.Target == failed.Target && later.RequestedUtc > failed.RequestedUtc && later.Status != CloudOperationStatus.Discarded))
             .ExecuteUpdateAsync(set => set.SetProperty(row => row.Status, CloudOperationStatus.Discarded), ct);
+        if (stopped == 0) return Changed("Only the last failed attempt can be stopped.");
         if (kind == CloudOperationKind.Environment)
         {
             var environment = AzureEnvironment.TargetId(PortalJson.Decode<EnvironmentProvisionInput>(failed.Input).EnvironmentId);
@@ -165,7 +168,9 @@ internal sealed class CloudRequests(PortalDb db, CloudConnections connections, T
         var org = dropped.OrganizationId;
         if (dropped.Kind == CloudOperationKind.Registry)
         {
-            await db.ShortNames.Where(row => row.OrganizationId == org && row.Kind == NamedKind.Registry && row.TargetId == dropped.Id).ExecuteDeleteAsync(ct);
+            // Giving up also ends earlier attempts at the same registry, and those can have another name.
+            await db.ShortNames.Where(row => row.OrganizationId == org && row.Kind == NamedKind.Registry && db.CloudOperations.Any(attempt => attempt.OrganizationId == org &&
+                attempt.Id == row.TargetId && attempt.Target == dropped.Target && attempt.Status == CloudOperationStatus.Discarded)).ExecuteDeleteAsync(ct);
             return;
         }
         var id = PortalJson.Decode<EnvironmentProvisionInput>(dropped.Input).EnvironmentId;

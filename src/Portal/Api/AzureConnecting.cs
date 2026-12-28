@@ -76,6 +76,10 @@ internal static class AzureConnecting
             }).AsResult();
         }
 
+        // Azure gives a login that was made again another identity, while roles and approvals belong to the old one.
+        if (existing is not null && existing.AzureScope().PublisherPrincipalId != principal)
+            return Refusal.Conflict("other-login", $"The login of {name} was made again in Azure, so it is another one now. What Packboat made in {group} belongs to the old one.").AsResult();
+
         var id = existing?.Id ?? Guid.NewGuid();
         var credential = credentials.Protect(organization, id, input.Client.ToString(), secret);
         var now = clock.GetUtcNow().UtcDateTime;
@@ -121,12 +125,12 @@ internal static class AzureConnecting
         if (await connections.FindAsync(db, organization, id, ct) is { FromServer: true })
             return Refusal.Conflict("from-server", $"The connection {connection} is in the configuration of the server. Remove it there.").AsResult();
         // A registry that failed left nothing that Packboat can go on with, but an environment did.
-        if (await db.Resources.AnyAsync(row => row.OrganizationId == organization && row.CloudConnectionId == id, ct) ||
-            await db.CloudOperations.AnyAsync(row => row.OrganizationId == organization && row.ConnectionId == id && row.Status != CloudOperationStatus.Discarded &&
-                !(row.Kind == CloudOperationKind.Registry && row.Status == CloudOperationStatus.Failed), ct))
-            return Refusal.Conflict("in-use", $"Packboat made environments or registries with {connection}, and needs it to change them.").AsResult();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await db.CloudConnections.Where(row => row.OrganizationId == organization && row.Id == id).ExecuteDeleteAsync(ct);
+        var removed = await db.CloudConnections.Where(row => row.OrganizationId == organization && row.Id == id &&
+            !db.Resources.Any(made => made.OrganizationId == organization && made.CloudConnectionId == id) &&
+            !db.CloudOperations.Any(made => made.OrganizationId == organization && made.ConnectionId == id && made.Status != CloudOperationStatus.Discarded &&
+                !(made.Kind == CloudOperationKind.Registry && made.Status == CloudOperationStatus.Failed))).ExecuteDeleteAsync(ct);
+        if (removed == 0) return Refusal.Conflict("in-use", $"Packboat made environments or registries with {connection}, and needs it to change them.").AsResult();
         await db.ShortNames.Where(row => row.OrganizationId == organization && row.Kind == NamedKind.Connection && row.TargetId == id).ExecuteDeleteAsync(ct);
         await transaction.CommitAsync(ct);
         return Results.NoContent();

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Packboat.Client;
 
 /// <summary>A login for Azure, and the resource group in which Packboat works with it.</summary>
@@ -19,6 +21,7 @@ public sealed record AzureConnection(string Name, string Title, Guid Tenant, Gui
 /// <param name="Secret">The secret of the login. Packboat encrypts it, and nobody can read it again.</param>
 /// <param name="Name">The short name for a new connection. Without it, Packboat makes one from the title or the resource group.</param>
 /// <param name="Title">The name as people read it. Without it, that is the resource group.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SaveAzureConnection(Guid Tenant, Guid Subscription, Guid Client, string ResourceGroup, string Secret, string? Name = null, string? Title = null)
 {
     /// <summary>Leaves out the secret, so that it can't end up in a log.</summary>

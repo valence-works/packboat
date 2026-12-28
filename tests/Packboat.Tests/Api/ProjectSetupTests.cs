@@ -140,7 +140,36 @@ public sealed class ProjectSetupTests : ApiTests
         foreach (var name in new[] { "blog", "new" })
             await RefusedAsync(await limited.PostAsJsonAsync(Projects, new SaveProject(name, "company"), Stop), HttpStatusCode.NotFound, "unknown-project");
         await RefusedAsync(await limited.GetAsync(Projects + "/blog/settings", Stop), HttpStatusCode.NotFound, "unknown-project");
+        // Everybody chooses from the same list of base images.
+        await RefusedAsync(await limited.PostAsJsonAsync(Projects, new SaveProject("api", BaseImage: "ghcr.io/other/base:1"), Stop), HttpStatusCode.Forbidden, "missing-permission");
+        await http.PostAsJsonAsync(Projects, new SaveProject("blog", BaseImage: "ghcr.io/other/base:1"), Stop);
+        Assert.Equal(HttpStatusCode.OK, (await limited.PostAsJsonAsync(Projects, new SaveProject("api", BaseImage: "ghcr.io/other/base:1"), Stop)).StatusCode);
+        await EnvironmentAsync("Demo");
+        using var demo = await KeyAsync("demo", [Permission.ProjectsManage], environments: ["demo"]);
+        await RefusedAsync(await demo.PostAsJsonAsync(Projects, new SaveProject("new", "company"), Stop), HttpStatusCode.NotFound, "unknown-project");
         using var stranger = await KeyAsync("stranger", [Permission.InfrastructureRead], organization: Contoso);
         Assert.Empty((await stranger.GetFromJsonAsync<Packboat.Client.Registry[]>(Registries, Stop))!);
+    }
+
+    [Fact]
+    public async Task Two_projects_never_share_a_repository()
+    {
+        using var http = await ManagerAsync();
+        await http.PostAsJsonAsync(Registries, Company, Stop);
+        await http.PostAsJsonAsync(Projects, new SaveProject("api", "company"), Stop);
+        await http.PostAsJsonAsync(Projects, new SaveProject("blog", "company"), Stop);
+        await RefusedAsync(await http.PostAsJsonAsync(Projects, new SaveProject("api", Repository: "blog"), Stop), HttpStatusCode.Conflict, "repository-taken");
+        await RefusedAsync(await http.PostAsJsonAsync(Projects, new SaveProject("new", "company", Repository: "blog"), Stop), HttpStatusCode.Conflict, "repository-taken");
+        Assert.Equal(HttpStatusCode.OK, (await http.PostAsJsonAsync(Projects, new SaveProject("api", Repository: "api"), Stop)).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_same_request_at_the_same_moment_can_simply_be_sent_again()
+    {
+        using var http = await ManagerAsync();
+        var feed = new SaveFeed("packages", SimulatedFeed.Address, "reader", "secret");
+        foreach (var answer in await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => http.PostAsJsonAsync(Feeds, feed, Stop))))
+            if (!answer.IsSuccessStatusCode) await RefusedAsync(answer, HttpStatusCode.Conflict, "busy");
+        Assert.Equal(HttpStatusCode.OK, (await http.PostAsJsonAsync(Feeds, feed, Stop)).StatusCode);
     }
 }

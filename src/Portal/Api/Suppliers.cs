@@ -41,8 +41,9 @@ internal static class Suppliers
             return await resources.RenewAsync(row, input, ct) is { } refusal ? refusal.AsResult() : await AnswerAsync(StatusCodes.Status200OK);
         }
         // An environment or registry that is on its way already has its name.
-        if (await db.ShortNames.AnyAsync(row => row.OrganizationId == organization && row.Kind == kind && row.Name == name, ct))
-            return Refusal.Conflict("name-taken", $"Somebody asked for {name} in Azure. Choose another name.").AsResult();
+        if (await db.ShortNames.AsNoTracking().SingleOrDefaultAsync(row => row.OrganizationId == organization && row.Kind == kind && row.Name == name, ct) is { } taken)
+            return await db.Resources.AnyAsync(row => row.OrganizationId == organization && row.Id == taken.TargetId, ct)
+                ? Refusal.Conflict(AzureDeployments.Busy, $"Somebody else saved {name} at the same moment. Try again.").AsResult() : Refusal.Conflict("name-taken", $"Somebody asked for {name} in Azure. Choose another name.").AsResult();
         var added = await resources.AddAsync(organization, kind == NamedKind.Feed ? ResourceKind.Feed : ResourceKind.Registry, input, name, ct);
         return added.Refusal?.AsResult() ?? await AnswerAsync(StatusCodes.Status201Created);
 
