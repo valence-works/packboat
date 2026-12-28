@@ -406,7 +406,7 @@ try {
 
   const restored = packboat(...restore)
   assert.match(restored, /couldn't compare Packboat with the resource group test-group/)
-  assert.match(restored, /These keys work again[^]*\n +old +until[^]*\n +pipeline +until[^]*packboat key revoke <name>/)
+  assert.match(restored, /These keys work again[^]*\n +acme-sons: old +until[^]*\n +acme-sons: pipeline +until[^]*packboat key revoke <name> --organization/)
   assert.equal(me(key, address).status, 200)
   await visit(address, async page => {
     await returnVisit(page, owner.email, owner.password, owner.secret)
