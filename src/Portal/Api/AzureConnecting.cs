@@ -128,6 +128,8 @@ internal static class AzureConnecting
             return Refusal.Conflict("from-server", $"The connection {connection} is in the configuration of the server. Remove it there.").AsResult();
         // A registry that failed left nothing that Packboat can go on with, but an environment did.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Nobody can ask for something with it in the meantime.
+        await Rights.LockAsync(db, organization, ct);
         var removed = await db.CloudConnections.Where(row => row.OrganizationId == organization && row.Id == id &&
             !db.Resources.Any(made => made.OrganizationId == organization && made.CloudConnectionId == id) &&
             !db.CloudOperations.Any(made => made.OrganizationId == organization && made.ConnectionId == id && made.Status != CloudOperationStatus.Discarded &&

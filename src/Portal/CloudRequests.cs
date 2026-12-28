@@ -16,7 +16,7 @@ internal sealed class CloudRequests(PortalDb db, CloudConnections connections, T
     private static readonly Refusal Unknown = new(StatusCodes.Status404NotFound, "unknown-change", "There is no such request, or its connection to Azure is gone.");
     private static Refusal Changed(string message) => Refusal.Conflict("changed", message);
 
-    public async Task<(Guid? Operation, Refusal? Refusal)> CreateRegistryAsync(Guid org, Guid connectionId, string? title, string? registry, CloudRequester requester, CancellationToken ct)
+    public Task<(Guid? Operation, Refusal? Refusal)> CreateRegistryAsync(Guid org, Guid connectionId, string? title, string? registry, CloudRequester requester, CancellationToken ct) => InTurnAsync(org, async () =>
     {
         if (await connections.FindAsync(db, org, connectionId, ct) is not { } connection) return (null, Unknown);
         title = title?.Trim();
@@ -34,9 +34,9 @@ internal sealed class CloudRequests(PortalDb db, CloudConnections connections, T
             db.ShortNames.Add(new() { OrganizationId = org, Kind = NamedKind.Registry, TargetId = id, Name = name });
         }
         return await QueueAsync(connection, CloudOperationKind.Registry, target.Id, new RegistryProvisionInput(title, registry), requester, ct, id);
-    }
+    }, ct);
 
-    public async Task<(Guid? Operation, Refusal? Refusal)> CreateEnvironmentAsync(Guid org, Guid connectionId, string? title, bool postgres, CloudRequester requester, CancellationToken ct)
+    public Task<(Guid? Operation, Refusal? Refusal)> CreateEnvironmentAsync(Guid org, Guid connectionId, string? title, bool postgres, CloudRequester requester, CancellationToken ct) => InTurnAsync(org, async () =>
     {
         if (await connections.FindAsync(db, org, connectionId, ct) is not { } connection) return (null, Unknown);
         title = title?.Trim();
@@ -47,10 +47,10 @@ internal sealed class CloudRequests(PortalDb db, CloudConnections connections, T
         var earlier = await Attempts(org, id).OrderBy(row => row.RequestedUtc).Select(row => row.Input).FirstOrDefaultAsync(ct);
         var input = earlier is not null ? PortalJson.Decode<EnvironmentProvisionInput>(earlier) : new(existing?.Name ?? title, id);
         return await QueueEnvironmentAsync(connection, input with { Postgres = postgres }, requester, ct);
-    }
+    }, ct);
 
     /// <summary>Plans a PostgreSQL server for an environment that is ready.</summary>
-    public async Task<(Guid? Operation, Refusal? Refusal)> AddPostgresAsync(Guid org, Guid id, CloudRequester requester, CancellationToken ct)
+    public Task<(Guid? Operation, Refusal? Refusal)> AddPostgresAsync(Guid org, Guid id, CloudRequester requester, CancellationToken ct) => InTurnAsync(org, async () =>
     {
         var ready = await FindAsync(org, id, CloudOperationKind.Environment, ct);
         if (ready is null || await connections.FindAsync(db, org, ready.ConnectionId, ct) is not { } connection) return (null, Unknown);
@@ -61,26 +61,39 @@ internal sealed class CloudRequests(PortalDb db, CloudConnections connections, T
         if (ready.Result is null || PortalJson.Decode<AzureEnvironment>(ready.Result).StorageAccount is null)
             return (null, Refusal.Conflict("too-old", "This environment was created before Packboat had databases in Azure. Create a new environment."));
         return await QueueEnvironmentAsync(connection, input with { Postgres = true }, requester, ct);
-    }
+    }, ct);
 
     /// <param name="postgres">Whether it gets a PostgreSQL server now. Without it, that stays as it was.</param>
-    public async Task<(Guid? Operation, Refusal? Refusal)> RetryEnvironmentAsync(Guid org, Guid id, CloudRequester requester, CancellationToken ct, bool? postgres = null)
+    public Task<(Guid? Operation, Refusal? Refusal)> RetryEnvironmentAsync(Guid org, Guid id, CloudRequester requester, CancellationToken ct, bool? postgres = null) => InTurnAsync(org, async () =>
     {
         var failed = await FindAsync(org, id, CloudOperationKind.Environment, ct);
         if (failed is null || await connections.FindAsync(db, org, failed.ConnectionId, ct) is not { } connection) return (null, Unknown);
         if (failed.Status != CloudOperationStatus.Failed || await IsReplacedAsync(failed, ct)) return (null, Changed("Only the last failed attempt can be repeated."));
         var input = PortalJson.Decode<EnvironmentProvisionInput>(failed.Input);
         return await QueueEnvironmentAsync(connection, input with { Postgres = postgres ?? input.Postgres }, requester, ct);
-    }
+    }, ct);
+
+    /// <summary>Gives an environment that somebody asked for in the portal its short name.</summary>
+    public Task<(Guid? Operation, Refusal? Refusal)> NameAsync(CloudOperation asked, Guid environment, string name, CancellationToken ct) => InTurnAsync(asked.OrganizationId, async () =>
+    {
+        var busy = Refusal.Conflict(AzureDeployments.Busy, $"Somebody else changed {name} at the same moment. Try again.");
+        // Without this, a request that somebody just dropped would keep the name.
+        if (!await Attempts(asked.OrganizationId, environment).AnyAsync(row => row.Status != CloudOperationStatus.Discarded, ct)) return (null, busy);
+        db.ShortNames.Add(new() { OrganizationId = asked.OrganizationId, Kind = NamedKind.Environment, TargetId = environment, Name = name });
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException) { return (null, busy); }
+        return (asked.Id, null);
+    }, ct);
 
     /// <summary>Goes on with what was planned, or drops it.</summary>
     public async Task<Refusal?> ReviewAsync(Guid org, Guid id, CloudOperationKind kind, bool apply, CancellationToken ct)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await Rights.LockAsync(db, org, ct);
         if (await FindAsync(org, id, kind, ct) is not { } job) return Unknown;
         if (apply && (await connections.FindAsync(db, org, job.ConnectionId, ct))?.ScopeHash != job.ScopeHash)
             return Changed("The cloud connection changed. Discard this preview and request a new one.");
         var status = apply ? CloudOperationStatus.ApplyQueued : CloudOperationStatus.Discarded;
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var updated = await db.CloudOperations.Where(row => row.OrganizationId == org && row.Id == id && row.Status == CloudOperationStatus.ReadyToApply).ExecuteUpdateAsync(set => set
             .SetProperty(row => row.Status, status)
             .SetProperty(row => row.ActiveTarget, row => apply ? row.ActiveTarget : null)
@@ -95,14 +108,13 @@ internal sealed class CloudRequests(PortalDb db, CloudConnections connections, T
     /// <summary>Stops a failed creation and frees the environment, unless it was ready before. Packboat leaves what Azure already created where it is.</summary>
     public async Task<Refusal?> AbandonAsync(Guid org, Guid id, CloudOperationKind kind, CancellationToken ct)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await Rights.LockAsync(db, org, ct);
         if (await FindAsync(org, id, kind, ct) is not { } failed) return Unknown;
         if (failed.Status != CloudOperationStatus.Failed || await IsReplacedAsync(failed, ct)) return Changed("Only the last failed attempt can be stopped.");
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        // Again in the same statement, because somebody can ask for it once more in the meantime.
-        var stopped = await db.CloudOperations.Where(row => row.OrganizationId == org && row.Target == failed.Target && row.Status == CloudOperationStatus.Failed &&
-                !db.CloudOperations.Any(later => later.OrganizationId == org && later.Target == failed.Target && later.RequestedUtc > failed.RequestedUtc && later.Status != CloudOperationStatus.Discarded))
+        // Earlier failed attempts end with it.
+        await db.CloudOperations.Where(row => row.OrganizationId == org && row.Target == failed.Target && row.Status == CloudOperationStatus.Failed)
             .ExecuteUpdateAsync(set => set.SetProperty(row => row.Status, CloudOperationStatus.Discarded), ct);
-        if (stopped == 0) return Changed("Only the last failed attempt can be stopped.");
         if (kind == CloudOperationKind.Environment)
         {
             var environment = AzureEnvironment.TargetId(PortalJson.Decode<EnvironmentProvisionInput>(failed.Input).EnvironmentId);
@@ -151,6 +163,16 @@ internal sealed class CloudRequests(PortalDb db, CloudConnections connections, T
         if (requester.Name is { } name && !await db.ShortNames.AnyAsync(row => row.OrganizationId == org && row.Kind == NamedKind.Environment && row.TargetId == id, ct))
             db.ShortNames.Add(new() { OrganizationId = org, Kind = NamedKind.Environment, TargetId = id, Name = name });
         return await QueueAsync(connection, CloudOperationKind.Environment, Target(org, id), input, requester, ct);
+    }
+
+    // Otherwise somebody could remove the connection, or drop an earlier attempt and its name, between looking and asking.
+    private async Task<(Guid? Operation, Refusal? Refusal)> InTurnAsync(Guid org, Func<Task<(Guid? Operation, Refusal? Refusal)>> ask, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await Rights.LockAsync(db, org, ct);
+        var asked = await ask();
+        if (asked.Refusal is null) await transaction.CommitAsync(ct);
+        return asked;
     }
 
     private Task<(Guid? Operation, Refusal? Refusal)> QueueAsync<T>(CloudConnection connection, CloudOperationKind kind, string target, T input, CloudRequester requester, CancellationToken ct, Guid? id = null) =>

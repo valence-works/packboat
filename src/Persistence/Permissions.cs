@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+
 namespace Nuplane.Portal.Persistence;
 
 /// <summary>Everything that Packboat can allow someone to do. The code that does the work asks for one of these, never for a role.</summary>
@@ -52,6 +54,10 @@ public static class Rights
         .. member.CanPublish ? Publisher : [],
         .. maintainsProject ? Maintainer : []
     ];
+
+    /// <summary>Lets one change through at a time in an organization, until the transaction of the caller ends.</summary>
+    public static Task LockAsync(PortalDb db, Guid organization, CancellationToken ct) => db.Organizations.Where(row => row.Id == organization)
+        .ExecuteUpdateAsync(set => set.SetProperty(row => row.Name, row => row.Name), ct);
 
     /// <summary>The members with this permission in their whole organization, for a check inside the query that makes a change.</summary>
     public static IQueryable<Membership> Allowed(this IQueryable<Membership> members, string permission)

@@ -63,7 +63,7 @@ internal static class WorkspaceEndpoints
 
     private static async Task<IResult> RegisterAsync(Guid org, RegisterResource request, ResourceRegistration resources, CancellationToken ct)
     {
-        if (!Enum.TryParse<ResourceKind>(request.Kind, out var kind) || kind.ToString() != request.Kind) return Bad("Enter a resource name and address.");
+        if (!Enum.TryParse<ResourceKind>(request.Kind, out var kind) || Enum.GetName(kind) != request.Kind) return Bad("Enter a resource name and address.");
         var (saved, refusal) = await resources.AddAsync(org, kind, new(request.Name, request.Address, request.Username, request.Password), null, ct);
         return saved is null ? refusal!.AsError() : Results.Created($"/api/orgs/{org}/workspace", PublicResource(saved));
     }
