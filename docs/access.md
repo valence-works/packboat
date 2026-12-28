@@ -38,11 +38,11 @@ curl https://packboat.example.com/api/v1/roles --header "Authorization: Bearer $
 | `GET /members` | Shows who is in, with their roles, groups and permissions |
 | `PUT /members/{id}` | Gives a member these `roles` instead of the ones they have |
 | `DELETE /members/{id}` | Takes away all access at once |
-| `GET /invitations` | Shows the invitations that somebody can still accept |
-| `POST /invitations` | Invites somebody: `email` and `roles` |
+| `GET /invitations` | Shows the invitations that are still open. With `evenIfMember`, the link only works after a change of provider |
+| `POST /invitations` | Invites somebody: `email` and `roles`. For a member, see [another provider](sign-in.md#settings) |
 | `DELETE /invitations/{id}` | Makes the link stop working |
 
-The answer to an invitation has the `link`, once. Packboat also mails it when [email is set up](sign-in.md#invitations-by-email), and `sentAt` says whether that worked. The link works once, within seven days, for somebody who signs in with that email address. When you invite the same address again, the earlier link stops working.
+The answer to an invitation has the `link`, once. Packboat also mails it when [email is set up](sign-in.md#invitations-by-email), and `sentAt` says whether that worked. The link works once, within seven days, for somebody who signs in with that email address. When you invite the same address again, the earlier link stops working. So does a link for a member who gets fewer rights or is removed. Somebody who is in because of a group can also accept one, and then has the roles of both.
 
 A member who came in through a group has an email address here only when the provider says that it checked it.
 
@@ -63,6 +63,7 @@ curl https://packboat.example.com/api/v1/groups --header "Authorization: Bearer 
 Everybody in that group then becomes a member by signing in, without an invitation. The name is what your provider sends. [How to make it send groups](sign-in.md#groups).
 
 - **A change at the provider counts from the next sign-in.** To shut somebody out now, remove them here too. While they are in the group, they get in again by signing in.
+- **A group belongs to the provider of now.** When you change to another provider, first take the roles from the groups. Otherwise a group with the same name there gives the same roles.
 - **What a group gives changes at once** for its members in Packboat. Send the group again for that. With an empty list of roles it gives nothing any more, and whoever has no other role is out.
 - **Roles add up**, from groups and from Packboat.
 
@@ -77,6 +78,6 @@ A Packboat can hold more than one organization. They share the server and the pr
 | `POST /organizations/{name}/first-owner` | Invites another first owner with `email`, as long as nobody accepted the first invitation |
 | `GET /installation` | Shows the version of Packboat, whether it has a website, and what is wrong with its backup |
 
-Without an `owner`, the answer to a new organization has the first key for it, which owns the organization for 90 days. A key works in one organization, so go on with that one: invite people, or make a key for a pipeline. Then revoke it.
+Without an `owner`, the answer to a new organization has the first key for it, which owns the organization for 90 days. A key works in one organization, so go on with that one: invite people, or make a key for a pipeline. Then revoke it. When you lose that answer, make another key on the server with `sudo packboat key create --organization acme`.
 
 On [one server](one-server.md), add `--organization acme` to `sudo packboat key`, `user invite` and `azure connect` when there is more than one.

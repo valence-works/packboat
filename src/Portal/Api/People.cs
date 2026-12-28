@@ -22,8 +22,8 @@ internal static class People
             .Refuses(StatusCodes.Status404NotFound, StatusCodes.Status409Conflict);
 
         var invitations = api.MapGroup("/invitations").WithTags("Invitations").RequirePermission(Permission.AccessManage);
-        invitations.MapGet("", async (HttpContext http, AccessControl access, CancellationToken ct) =>
-                Results.Ok((await access.Pending(http.Caller().OrganizationId).AsNoTracking().OrderBy(row => row.CreatedUtc).ToListAsync(ct)).Select(Describe)))
+        invitations.MapGet("", async (HttpContext http, AccessControl access, IConfiguration configuration, CancellationToken ct) =>
+                Results.Ok((await access.Pending(http.Caller().OrganizationId).AsNoTracking().OrderBy(row => row.CreatedUtc).ToListAsync(ct)).Select(row => Describe(row, configuration.Registration()))))
             .WithSummary("Lists the invitations that somebody can still accept").Produces<Invitation[]>();
         invitations.MapPost("", InviteAsync).WithSummary("Invites somebody. An earlier link for the same address stops working").Produces<CreatedInvitation>(StatusCodes.Status201Created)
             .Refuses(StatusCodes.Status400BadRequest, StatusCodes.Status409Conflict);
@@ -72,7 +72,7 @@ internal static class People
     {
         if (http.RequestServices.GetService<InvitationEmail>() is null) return NoWebsite.AsResult();
         (OrganizationInvitation? Invitation, string? Token, Refusal? Refusal) made = default;
-        if (await ChangeAsync(http, db, async giver => (made = await access.InviteAsync(giver.Organization, input.Email, input.Roles, giver.Giver, ct)).Refusal, ct) is { } refusal)
+        if (await ChangeAsync(http, db, async giver => (made = await access.InviteAsync(giver.Organization, input.Email, input.Roles, input.EvenIfMember, giver.Giver, ct)).Refusal, ct) is { } refusal)
             return refusal.AsResult();
 
         return Results.Json(await SendAsync(http, db, made.Invitation!, made.Token!, ct), statusCode: StatusCodes.Status201Created);
@@ -89,7 +89,7 @@ internal static class People
         var website = await http.RequestServices.GetRequiredService<IShellRegistry>().GetOrActivateAsync("api", ct);
         await using var scope = website.ServiceProvider.CreateAsyncScope();
         await email.SendAsync(db, invitation, organization, token, scope.ServiceProvider.GetService<IInvitationAccounts>(), ct);
-        return new(Describe(invitation), email.Link(http.Request, token));
+        return new(Describe(invitation, http.RequestServices.GetRequiredService<IConfiguration>().Registration()), email.Link(http.Request, token));
     }
 
     private static async Task<IResult> RevokeAsync(Guid id, HttpContext http, PortalDb db, AccessControl access, CancellationToken ct) =>
@@ -101,13 +101,15 @@ internal static class People
         var (organization, own) = (http.Caller().OrganizationId, http.Caller().Permissions);
         var (grant, invalid) = await Grant.ReadAsync(db, organization, "role", input.Permissions, input.Projects, input.Environments, own, ct);
         if (grant is null) return invalid!.AsResult();
-        var added = false;
+        var (added, saved) = (false, default(Role));
         var refusal = await ChangeAsync(http, db, async giver =>
         {
             (_, added, var refused) = await access.SaveRoleAsync(organization, input.Name, grant.Permissions, grant.Projects, grant.Environments, giver.Giver, ct);
+            // Afterwards, somebody else can already have removed it.
+            if (refused is null) saved = (await RolesAsync(db, organization, ct)).Single(row => row.Name == input.Name);
             return refused;
         }, ct);
-        return refusal?.AsResult() ?? Results.Json((await RolesAsync(db, organization, ct)).Single(row => row.Name == input.Name), statusCode: added ? StatusCodes.Status201Created : StatusCodes.Status200OK);
+        return refusal?.AsResult() ?? Results.Json(saved, statusCode: added ? StatusCodes.Status201Created : StatusCodes.Status200OK);
     }
 
     private static async Task<IResult> RemoveRoleAsync(string name, HttpContext http, PortalDb db, AccessControl access, CancellationToken ct) =>
@@ -118,24 +120,26 @@ internal static class People
     {
         var caller = http.Caller();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await Rights.LockAsync(db, caller.OrganizationId, ct);
-        // Somebody can have taken their access away while they waited for their turn.
-        string[] permissions;
-        if (caller.Key is { } key)
-        {
-            if (!await db.ApiKeys.AnyAsync(row => row.Id == key.Id && row.RevokedUtc == null, ct)) return ApiSignIn.Revoked(key.Name);
-            permissions = key.Permissions;
-        }
-        else
-        {
-            var id = caller.Member!.Id;
-            if (await db.Memberships.AsNoTracking().Where(row => row.OrganizationId == caller.OrganizationId && row.Id == id).Allowed(Permission.AccessManage).SingleOrDefaultAsync(ct) is not { } member)
-                return ApiSignIn.MissingPermission([Permission.AccessManage]);
-            permissions = member.Permissions;
-        }
+        var (permissions, late) = await WaitAsync(http, db, Permission.AccessManage, ct);
+        if (late is not null) return late;
         var refusal = await change((caller.OrganizationId, new(caller.Account.Issuer, caller.Account.Subject, permissions)));
         if (refusal is null) await tx.CommitAsync(ct);
         return refusal;
+    }
+
+    /// <summary>Waits until nobody else changes access in the organization of the caller. By then, somebody can have taken this permission away.</summary>
+    /// <returns>What the caller may do now.</returns>
+    public static async Task<(string[] Permissions, Refusal? Refusal)> WaitAsync(HttpContext http, PortalDb db, string permission, CancellationToken ct)
+    {
+        var caller = http.Caller();
+        // Somebody who manages the installation doesn't have to be in an organization, and then nobody can be ahead of them.
+        if (caller.OrganizationId == Guid.Empty) return (caller.Permissions, null);
+        await Rights.LockAsync(db, caller.OrganizationId, ct);
+        if (caller.Key is { } key)
+            return await db.ApiKeys.AnyAsync(row => row.Id == key.Id && row.RevokedUtc == null, ct) ? (key.Permissions, null) : ([], ApiSignIn.Revoked(key.Name));
+        var id = caller.Member!.Id;
+        var member = await db.Memberships.AsNoTracking().Where(row => row.OrganizationId == caller.OrganizationId && row.Id == id).Allowed(permission).SingleOrDefaultAsync(ct);
+        return member is null ? ([], ApiSignIn.MissingPermission([permission])) : (member.Permissions, null);
     }
 
     public static async Task<Role[]> RolesAsync(PortalDb db, Guid organization, CancellationToken ct)
@@ -149,6 +153,6 @@ internal static class People
 
     private static Member Describe(Membership row) => new(row.Id, row.DisplayName, row.Email, row.Roles, row.Groups, row.Permissions, row.Revision);
 
-    private static Invitation Describe(OrganizationInvitation row) =>
-        new(row.Id, row.Email, row.Roles, Reading.Utc(row.CreatedUtc), Reading.Utc(row.ExpiresUtc), row.EmailSentUtc is { } sent ? Reading.Utc(sent) : null);
+    private static Invitation Describe(OrganizationInvitation row, string? registration) =>
+        new(row.Id, row.Email, row.Roles, Reading.Utc(row.CreatedUtc), Reading.Utc(row.ExpiresUtc), row.EmailSentUtc is { } sent ? Reading.Utc(sent) : null, row.NotForRegistration is { } notFor && notFor == registration);
 }

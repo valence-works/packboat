@@ -47,15 +47,16 @@ internal static class KeyCommands
         var keys = (await ReadAsync(new Compose(installation), null, ct)).Where(row => row.Key.ExpiresAt > now).ToArray();
         if (keys.Length == 0) return;
         Console.WriteLine("\nThese keys work again, also when you revoked one after this backup:");
-        foreach (var line in Lines(keys, now)) Console.WriteLine($"  {line}");
-        Console.WriteLine($"Check them. To revoke one, run: sudo packboat key revoke <name>{(keys.DistinctBy(row => row.Organization).Count() > 1 ? " --organization <organization>" : "")}");
+        // There can be more organizations than the ones with a key, and then revoking one needs its name.
+        foreach (var line in Lines(keys, now, several: true)) Console.WriteLine($"  {line}");
+        Console.WriteLine("Check them. To revoke one, run: sudo packboat key revoke <name> --organization <organization>");
     }
 
-    internal static IEnumerable<string> Lines(OrganizationKey[] rows, DateTimeOffset now)
+    internal static IEnumerable<string> Lines(OrganizationKey[] rows, DateTimeOffset now, bool several = false)
     {
         var width = rows.Max(row => row.Key.Name.Length);
         // With one organization, everybody knows which one it is.
-        var several = rows.DistinctBy(row => row.Organization).Count() > 1;
+        several |= rows.DistinctBy(row => row.Organization).Count() > 1;
         return from row in rows let key = row.Key select $"{(several ? row.Organization + ": " : "")}{key.Name.PadRight(width)}  {(key.ExpiresAt > now ? "until" : "expired")} {key.ExpiresAt:yyyy-MM-dd}, " +
             $"{(key.LastUsedAt is { } used ? $"last used {used:yyyy-MM-dd}" : "never used")}, made by {key.CreatedBy}: {string.Join(", ", key.Permissions)}{Only("project", key.Projects)}{Only("environment", key.Environments)}";
 

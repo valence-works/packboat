@@ -851,6 +851,9 @@ namespace Persistence.Migrations.SqlServer
                     b.Property<bool>("IsFirstOwner")
                         .HasColumnType("bit");
 
+                    b.Property<string>("NotForRegistration")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("uniqueidentifier");
 

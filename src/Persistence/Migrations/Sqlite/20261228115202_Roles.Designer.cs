@@ -841,6 +841,9 @@ namespace Persistence.Migrations.Sqlite
                     b.Property<bool>("IsFirstOwner")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("NotForRegistration")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("TEXT");
 

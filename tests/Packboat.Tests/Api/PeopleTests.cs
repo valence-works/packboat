@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Nuplane.Portal;
 using Nuplane.Portal.Api;
@@ -71,6 +72,12 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
         Assert.Equal(missing, Problem(await client.Keys.CreateAsync(new("strong", Role: "deployer"), Stop)));
         var invitation = (await new PackboatClient(all).Invitations.CreateAsync(new("ann@example.com", ["developer"]), Stop)).OrThrow().Invitation;
         Assert.Equal(missing, Problem(await client.Invitations.RevokeAsync(invitation.Id, Stop)));
+        // Removing somebody ends the links for their address too, so that takes the same.
+        var ann = await MemberAsync("ann", BuiltInRole.Reader, "Ann@example.com");
+        Assert.Equal(missing, Problem(await client.Members.RemoveAsync(ann.Id, ct: Stop)));
+        Assert.Equal([invitation.Id], (await client.Invitations.ListAsync(Stop)).OrThrow().Select(row => row.Id));
+        (await new PackboatClient(all).Members.RemoveAsync(ann.Id, ct: Stop)).OrThrow();
+        Assert.Empty((await client.Invitations.ListAsync(Stop)).OrThrow());
         (await client.Members.RemoveAsync(reader.Id, ct: Stop)).OrThrow();
         Assert.Equal(2, (await client.Members.ListAsync(Stop)).OrThrow().Length);
     }
@@ -89,8 +96,10 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
         Assert.Equal(InstallationData.ByKey, await SenderAsync());
     }
 
-    [Fact]
-    public async Task A_key_that_is_revoked_while_it_waits_changes_nothing()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_key_that_is_revoked_while_it_waits_changes_nothing(bool newOrganization)
     {
         var bo = await MemberAsync("bo", BuiltInRole.Reader);
         using var http = await KeyAsync("admin", Permission.All);
@@ -100,13 +109,70 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
         var db = scope.ServiceProvider.GetRequiredService<PortalDb>();
         await using var tx = await db.Database.BeginTransactionAsync(Stop);
         await Rights.LockAsync(db, Acme.Id, Stop);
-        var change = new PackboatClient(http).Members.SetRolesAsync(bo.Id, ["owner"], ct: Stop);
+        Task change = newOrganization ? new PackboatClient(http).Installation.CreateOrganizationAsync(new("fabrikam"), Stop) : new PackboatClient(http).Members.SetRolesAsync(bo.Id, ["owner"], ct: Stop);
         await Task.Delay(300, Stop);
         Assert.False(change.IsCompleted);
         await Keys.RevokeAsync(db, Acme.Id, "admin", DateTime.UtcNow, Stop);
         await tx.CommitAsync(Stop);
         Assert.Equal("key-revoked", (await Assert.ThrowsAsync<PackboatException>(() => change)).Error.Code);
         Assert.Equal([BuiltInRole.Reader], await InDatabaseAsync(db => db.Memberships.Where(row => row.Id == bo.Id).Select(row => row.Roles).SingleAsync(Stop)));
+        Assert.False(await InDatabaseAsync(db => db.Organizations.AnyAsync(row => row.Slug == "fabrikam", Stop)));
+    }
+
+    [Fact]
+    public async Task Somebody_in_a_group_can_accept_an_invitation_too()
+    {
+        var says = new Dictionary<string, object> { ["email"] = "bo@example.com", ["email_verified"] = true, ["groups"] = new[] { "/dev" } };
+        await using var portal = new PortalHost { Provider = new(says) };
+        await portal.SaveAsync(Acme);
+        using var http = portal.CreateClient();
+        http.DefaultRequestHeaders.Authorization = new("Bearer", await SecretAsync(portal));
+        var client = new PackboatClient(http);
+        (await client.Groups.SetRolesAsync("/dev", ["reader"], Stop)).OrThrow();
+        // They came in with another address, and the one of the invitation counts from now on.
+        says["email"] = "bo@old.example";
+        await portal.Provider!.SignInAsync(portal);
+        says["email"] = "bo@example.com";
+        var first = (await client.Invitations.CreateAsync(new("bo@example.com", ["publisher"]), Stop)).OrThrow();
+        async Task<HttpStatusCode> AcceptAsync(CreatedInvitation invitation)
+        {
+            using var browser = await portal.Provider!.SignInAsync(portal);
+            browser.DefaultRequestHeaders.Add("X-CSRF", (await browser.GetFromJsonAsync<JsonElement>("/api/session", Stop)).GetProperty("csrfToken").GetString());
+            return (await browser.PostAsJsonAsync("/api/invitations/redeem", new { Token = invitation.Link.Split('=')[1] }, Stop)).StatusCode;
+        }
+        Assert.Equal(HttpStatusCode.OK, await AcceptAsync(first));
+        var bo = Assert.Single((await client.Members.ListAsync(Stop)).OrThrow());
+        Assert.Equal("bo@example.com", bo.Email);
+        Assert.Equal(["publisher"], bo.Roles);
+        Assert.Equal(["/dev"], bo.Groups);
+
+        // A link for a member is only for another provider. It ends when they may do less, and not when they may do more.
+        Assert.Equal("already-member", Problem(await client.Invitations.CreateAsync(new("bo@example.com", ["owner"]), Stop)));
+        var second = (await client.Invitations.CreateAsync(new("bo@example.com", ["owner"], EvenIfMember: true), Stop)).OrThrow();
+        Assert.True(second.Invitation.EvenIfMember);
+        Assert.Equal(HttpStatusCode.Conflict, await AcceptAsync(second));
+        (await client.Members.SetRolesAsync(bo.Id, ["developer"], ct: Stop)).OrThrow();
+        Assert.Equal(HttpStatusCode.Conflict, await AcceptAsync(second));
+        (await client.Members.SetRolesAsync(bo.Id, ["reader"], ct: Stop)).OrThrow();
+        Assert.Equal(HttpStatusCode.Gone, await AcceptAsync(second));
+
+        // Another provider, or another registration, calls the same person something else. Whoever is only in through a group keeps the link until then too.
+        (await client.Members.SetRolesAsync(bo.Id, [], ct: Stop)).OrThrow();
+        var third = (await client.Invitations.CreateAsync(new("bo@example.com", ["reader"], EvenIfMember: true), Stop)).OrThrow();
+        Assert.Equal(HttpStatusCode.Conflict, await AcceptAsync(third));
+        (await client.Groups.SetRolesAsync("/dev", [], Stop)).OrThrow();
+        Assert.Empty((await client.Members.ListAsync(Stop)).OrThrow());
+        Assert.Equal(HttpStatusCode.Conflict, await AcceptAsync(third));
+        portal.Services.GetRequiredService<IConfiguration>()["Identity:ClientId"] = "another-registration";
+        says["sub"] = "bo elsewhere";
+        Assert.False(Assert.Single((await client.Invitations.ListAsync(Stop)).OrThrow()).EvenIfMember);
+        Assert.Equal(HttpStatusCode.OK, await AcceptAsync(third));
+        var stranger = Assert.Single((await client.Members.ListAsync(Stop)).OrThrow());
+        Assert.Equal(["reader"], stranger.Roles);
+
+        // Whoever missed that gets a normal link, once the membership of before is gone.
+        (await client.Members.RemoveAsync(stranger.Id, ct: Stop)).OrThrow();
+        Assert.Equal(HttpStatusCode.OK, await AcceptAsync((await client.Invitations.CreateAsync(new("bo@example.com", ["reader"]), Stop)).OrThrow()));
     }
 
     [Theory]

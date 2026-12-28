@@ -19,7 +19,7 @@ public sealed class Membership
     public required string Subject { get; init; }
     public Guid Id { get; init; } = Guid.NewGuid();
     public string? DisplayName { get; set; }
-    public string? Email { get; init; }
+    public string? Email { get; set; }
     public string[] Roles { get; internal set; } = [];
     /// <summary>The groups at the provider that gave them a role, the last time that they signed in.</summary>
     public string[] Groups { get; internal set; } = [];
@@ -43,6 +43,8 @@ public sealed class OrganizationInvitation
     public required string TokenHash { get; init; }
     public required string[] Roles { get; init; }
     public bool IsFirstOwner { get; init; }
+    /// <summary>The registration at a provider that it doesn't work with, because a member needs it for the next one.</summary>
+    public string? NotForRegistration { get; init; }
     public required string InvitedByIssuer { get; init; }
     public required string InvitedBySubject { get; init; }
     public DateTime CreatedUtc { get; init; }

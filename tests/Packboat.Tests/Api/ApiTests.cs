@@ -57,9 +57,9 @@ public abstract class ApiTests(PortalHost portal) : IClassFixture<PortalHost>, I
         return id;
     }
 
-    protected async Task<Membership> MemberAsync(string name, string role)
+    protected async Task<Membership> MemberAsync(string name, string role, string? email = null)
     {
-        var member = new Membership { OrganizationId = Acme.Id, Issuer = PortalHost.Issuer, Subject = $"{name} {Guid.NewGuid()}", DisplayName = name }.Give([role]);
+        var member = new Membership { OrganizationId = Acme.Id, Issuer = PortalHost.Issuer, Subject = $"{name} {Guid.NewGuid()}", DisplayName = name, Email = email }.Give([role]);
         await Portal.SaveAsync(member);
         return member;
     }

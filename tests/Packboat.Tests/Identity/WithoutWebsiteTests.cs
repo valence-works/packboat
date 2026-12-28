@@ -121,14 +121,15 @@ public sealed class WithoutWebsiteTests
         Guid organization;
         await using (var scope = portal.Services.CreateAsyncScope()) organization = await InstallationData.OrganizationAsync(scope.ServiceProvider.GetRequiredService<PortalDb>(), Stop);
         await portal.SaveAsync(new Membership { OrganizationId = organization, Issuer = PortalHost.Issuer, Subject = "ann" }.Give([BuiltInRole.Owner]));
-        // Nobody can invite a member any more, but this link can be older than the membership.
+        // Nobody can invite a member any more, but an ordinary link can be older than the membership.
         var (invitation, ordinary) = OnboardingEndpoints.Issue(organization, "bo@example.com", [BuiltInRole.Owner], (PortalHost.Issuer, "ann"), DateTime.UtcNow);
         await portal.SaveAsync(invitation);
+        Assert.Equal(HttpStatusCode.Conflict, await RedeemAsync(ordinary));
         bo.DefaultRequestHeaders.Add("X-Organization", "acme");
         var self = (await bo.GetFromJsonAsync<JsonElement>("/api/organizations", Stop)).EnumerateArray().Single().GetProperty("memberId").GetGuid();
         Assert.Equal(HttpStatusCode.OK, (await bo.PutAsJsonAsync($"/api/v1/members/{self}", new { Roles = new[] { BuiltInRole.Builder } }, Stop)).StatusCode);
 
-        Assert.Equal(HttpStatusCode.Conflict, await RedeemAsync(ordinary));
+        Assert.Equal(HttpStatusCode.Gone, await RedeemAsync(ordinary));
         Assert.NotEqual(HttpStatusCode.OK, await RedeemAsync(spare));
         Assert.Equal("Developer", (await bo.GetFromJsonAsync<JsonElement>("/api/organizations", Stop)).EnumerateArray().Single().GetProperty("role").GetString());
     }

@@ -79,15 +79,21 @@ public sealed class RightsTests
             db.ChangeTracker.Clear();
             db.Roles.Add(new() { OrganizationId = Org, Name = "hr", Permissions = [Permission.AccessManage] });
             db.Roles.Add(new() { OrganizationId = Org, Name = "images", Permissions = [Permission.ImagesBuild] });
+            db.Roles.Add(new() { OrganizationId = Org, Name = "azure", Permissions = [Permission.InfrastructureManage] });
+            db.GroupRoles.Add(new() { OrganizationId = Org, Group = "admins", Roles = [BuiltInRole.Owner] });
             await db.SaveChangesAsync(stop);
             var rules = await AccessRules.ReadAsync(db, Org, stop);
-            db.Memberships.AddRange(new[] { "hr", "images" }.Select(role => new Membership { OrganizationId = Org, Issuer = "x", Subject = role }.Give([role], rules)));
+            db.Memberships.AddRange(new[] { "azure", "hr", "images" }.Select(role => new Membership { OrganizationId = Org, Issuer = "x", Subject = role }.Give([role], rules)));
+            // The version before can't take away what a group gave, so that doesn't go back.
+            db.Memberships.Add(new Membership { OrganizationId = Org, Issuer = "x", Subject = "only in a group" }.PutIn(["admins"], rules));
+            db.Memberships.Add(new Membership { OrganizationId = Org, Issuer = "x", Subject = "publisher in a group" }.Give([BuiltInRole.Publisher], rules).PutIn(["admins"], rules));
             db.Invitations.Add(new() { Id = Guid.NewGuid(), OrganizationId = Org, Email = "2@example.com", Roles = ["reader"], TokenHash = "hash 2", InvitedByIssuer = "x", InvitedBySubject = "owner", ExpiresUtc = DateTime.UtcNow });
+            db.Invitations.Add(new() { Id = Guid.NewGuid(), OrganizationId = Org, Email = "3@example.com", Roles = ["owner"], TokenHash = "hash 3", InvitedByIssuer = "x", InvitedBySubject = "owner", ExpiresUtc = DateTime.UtcNow, NotForRegistration = "x y" });
             await db.SaveChangesAsync(stop);
             await db.GetService<IMigrator>().MigrateAsync("ApprovedInAdvance", stop);
-            Assert.Equal(["builder 0 1 0", "developer 0 1 1", "hr 0 0 0", "images 0 0 0", "owner 1 1 1", "publisher 0 0 1", "reader 0 0 0"],
-                await db.Database.SqlQueryRaw<string>("SELECT Subject || ' ' || Role || ' ' || CanBuild || ' ' || CanPublish AS Value FROM Memberships ORDER BY Subject").ToListAsync(stop));
-            Assert.Equal(["0@example.com 0 0", "1@example.com 1 0", "2@example.com 0 1"],
+            Assert.Equal(["azure 0 0 0 1", "builder 0 1 0 2", "developer 0 1 1 2", "hr 0 0 0 0", "images 0 0 0 0", "owner 1 1 1 2", "publisher 0 0 1 2", "publisher in a group 0 0 1 1", "reader 0 0 0 2"],
+                await db.Database.SqlQueryRaw<string>("SELECT Subject || ' ' || Role || ' ' || CanBuild || ' ' || CanPublish || ' ' || OwnerGeneration AS Value FROM Memberships ORDER BY Subject").ToListAsync(stop));
+            Assert.Equal(["0@example.com 0 0", "1@example.com 1 0", "2@example.com 0 1", "3@example.com 1 1"],
                 await db.Database.SqlQueryRaw<string>("SELECT Email || ' ' || Role || ' ' || (RevokedUtc IS NOT NULL) AS Value FROM Invitations ORDER BY Email").ToListAsync(stop));
         }
         finally { folder.Delete(recursive: true); }

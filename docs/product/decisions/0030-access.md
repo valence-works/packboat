@@ -17,6 +17,7 @@
 
 - **Packboat reads groups when somebody signs in, and never asks the provider in between.** That works with every OpenID Connect provider and needs no extra rights there. A change at the provider therefore counts from the next sign-in.
 - **Only groups that give a role are stored.** The others are nobody's business here.
+- **A group isn't tied to the provider that it came from.** Whoever changes the provider controls the server, and therefore Packboat. So the page about [another provider](../../sign-in.md#settings) says to look at the groups, instead of Packboat throwing them away.
 - **Permissions in a token never count**, because another system would then decide what Packboat allows.
 
 ## Organizations
@@ -26,7 +27,7 @@
 
 ## Updating
 
-The version before can't read the new tables. Stop the portal and the worker before the new ones start, as `packboat update` does. Going back to the version before gives a member with roles that it doesn't know fewer rights, and ends the invitations that it can't express. Everybody could always read there, so everybody can again.
+The version before can't read the new tables. Stop the portal and the worker before the new ones start, as `packboat update` does. Going back to the version before gives a member with roles that it doesn't know fewer rights, and ends the invitations that it can't express. It also takes away what came from a group, because that version couldn't end it any more. Everybody could always read there, so everybody can again.
 
 ## The history
 

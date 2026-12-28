@@ -5053,6 +5053,11 @@
               "type": "string"
             },
             "description": "The names of the roles that they get. You can only give roles that allow nothing more than you may do yourself."
+          },
+          "evenIfMember": {
+            "type": "boolean",
+            "description": "Also invites somebody who is a member already. They need such a link when another provider is going to sign people in, and it only works after that change.",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -5665,7 +5670,8 @@
           "roles",
           "createdAt",
           "expiresAt",
-          "sentAt"
+          "sentAt",
+          "evenIfMember"
         ],
         "type": "object",
         "properties": {
@@ -5702,6 +5708,10 @@
             ],
             "description": "When Packboat mailed it. Empty when it didn't.",
             "format": "date-time"
+          },
+          "evenIfMember": {
+            "type": "boolean",
+            "description": "Whether the link only works after Packboat changes to another provider."
           }
         },
         "description": "An invitation that nobody accepted yet."

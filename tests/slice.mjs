@@ -366,7 +366,10 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   if (cloud) {
     const { DatabaseSync } = await import('node:sqlite')
     const db = new DatabaseSync(sqlite)
-    try { assert.equal(db.prepare('UPDATE Memberships SET Roles = ? WHERE OrganizationId = ? COLLATE NOCASE').run('["owner"]', acmeOrganization).changes, 1) }
+    // The portal only works out the permissions of a role when it starts or when it changes them itself.
+    const permissions = JSON.stringify(['applications:read', 'applications:edit', 'applications:deploy', 'settings:edit', 'projects:read', 'projects:manage', 'projects:maintain',
+      'images:build', 'images:publish', 'infrastructure:read', 'infrastructure:manage', 'access:manage'])
+    try { assert.equal(db.prepare('UPDATE Memberships SET Roles = ?, Permissions = ? WHERE OrganizationId = ? COLLATE NOCASE').run('["owner"]', permissions, acmeOrganization).changes, 1) }
     finally { db.close() }
     const state = resolve(directory, 'pulumi-state')
     await mkdir(state)

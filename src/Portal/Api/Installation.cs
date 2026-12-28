@@ -36,6 +36,7 @@ internal static class InstallationApi
         if (await IsTakenAsync()) return Taken();
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if ((await People.WaitAsync(http, db, Permission.InstallationManage, ct)).Refusal is { } late) return late.AsResult();
         var organization = new Persistence.Organization { Id = Guid.NewGuid(), Name = title, Slug = name };
         db.Organizations.Add(organization);
         if (input.SampleProject) db.Projects.Add(Seed.CreateSampleProject(organization.Id));

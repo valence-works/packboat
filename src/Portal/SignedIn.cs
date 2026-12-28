@@ -25,10 +25,10 @@ internal static class SignedIn
 
     /// <summary>
     /// Whoever may no longer sign in with the provider of before must not stay signed in. The same goes for another registration there, because some providers
-    /// then give everyone another ID. A session from before this was remembered only has the issuer.
+    /// then give everyone another ID. A session from before Packboat remembered these ends too, because nobody knows which registration it came from.
     /// </summary>
     internal static bool IsWith(ClaimsPrincipal person, string authority, string client) =>
-        (person.FindFirstValue(With) ?? person.FindFirstValue(PortalFeature.IssuerClaim))?.TrimEnd('/') == authority && (person.FindFirstValue(As) ?? client) == client;
+        person.FindFirstValue(With) == authority && person.FindFirstValue(As) == client;
 
     internal static async Task<bool> IsEndedAsync(PortalDb db, ClaimsPrincipal person, CancellationToken ct)
     {

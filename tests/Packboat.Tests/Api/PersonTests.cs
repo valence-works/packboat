@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Nuplane.Portal.Api;
 using Nuplane.Portal.Persistence;
 using Packboat.Client;
@@ -74,6 +75,32 @@ public sealed class PersonTests(PortalHost portal) : ApiTests(portal)
         Assert.Equal("changed", Problem(await members.SetRolesAsync(bo.Id, [BuiltInRole.Owner], bo.Revision, Stop)));
         Assert.Equal("changed", Problem(await members.RemoveAsync(bo.Id, bo.Revision, Stop)));
         (await members.RemoveAsync(bo.Id, changed.Revision, Stop)).OrThrow();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Somebody_who_loses_their_role_while_they_wait_changes_nothing(bool newOrganization)
+    {
+        var bo = await MemberAsync("bo", BuiltInRole.Reader);
+        var ann = await MemberAsync("ann", BuiltInRole.Administrator);
+        using var browser = await PersonAsync(ann.Subject);
+        var client = new PackboatClient(browser);
+        await using var scope = Portal.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PortalDb>();
+        await using var tx = await db.Database.BeginTransactionAsync(Stop);
+        await Rights.LockAsync(db, Acme.Id, Stop);
+        var change = newOrganization ? CodeAsync(client.Installation.CreateOrganizationAsync(new("fabrikam-two"), Stop)) : CodeAsync(client.Members.SetRolesAsync(bo.Id, ["owner"], ct: Stop));
+        await Task.Delay(300, Stop);
+        Assert.False(change.IsCompleted);
+        (await db.Memberships.SingleAsync(row => row.Id == ann.Id, Stop)).Give([BuiltInRole.Reader]);
+        await db.SaveChangesAsync(Stop);
+        await tx.CommitAsync(Stop);
+        Assert.Equal("missing-permission", await change);
+        Assert.Equal([BuiltInRole.Reader], await InDatabaseAsync(db => db.Memberships.Where(row => row.Id == bo.Id).Select(row => row.Roles).SingleAsync(Stop)));
+        Assert.False(await InDatabaseAsync(db => db.Organizations.AnyAsync(row => row.Slug == "fabrikam-two", Stop)));
+
+        static async Task<string> CodeAsync<T>(Task<Result<T>> answer) => Problem(await answer);
     }
 
     [Fact]

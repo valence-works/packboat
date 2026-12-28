@@ -54,7 +54,7 @@ internal sealed class SimulatedProvider(Dictionary<string, object> inToken, Dict
     private string Token() => new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
     {
         Issuer = PortalHost.Issuer, Audience = "nuplane-portal", Expires = DateTime.UtcNow.AddMinutes(5),
-        Claims = new Dictionary<string, object>(inToken) { ["sub"] = "bo", ["nonce"] = _nonce! },
+        Claims = new Dictionary<string, object>(inToken) { ["sub"] = inToken.GetValueOrDefault("sub", "bo"), ["nonce"] = _nonce! },
         SigningCredentials = new(_key, SecurityAlgorithms.RsaSha256)
     });
 

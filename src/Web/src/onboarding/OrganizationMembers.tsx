@@ -4,7 +4,7 @@ import { EmptyState, EntityIcon, StatusBadge } from '../design/Primitives'
 
 export type Role = { name: string; builtIn: boolean; permissions: string[]; projects: string[] | null; environments: string[] | null }
 type Member = { id: string; name: string | null; email: string | null; roles: string[]; groups: string[]; permissions: string[]; revision: number }
-type Invitation = { id: string; email: string; roles: string[]; expiresAt: string; sentAt: string | null }
+type Invitation = { id: string; email: string; roles: string[]; expiresAt: string; sentAt: string | null; evenIfMember: boolean }
 export type CreatedInvitation = { invitation: Invitation; link: string }
 type Confirmation = { kind: 'member' | 'invitation'; id: string }
 
@@ -101,9 +101,9 @@ export function OrganizationMembers({ organization, token, roles, sendsInvitatio
     }, 'Invitation revoked.')
   }
 
-  function resendInvitation({ email, roles }: Invitation) {
+  function resendInvitation({ email, roles, evenIfMember }: Invitation) {
     void run(async () => {
-      const { invitation } = await callApi<CreatedInvitation>('/invitations', { ...caller, method: 'POST', body: { email, roles } })
+      const { invitation } = await callApi<CreatedInvitation>('/invitations', { ...caller, method: 'POST', body: { email, roles, evenIfMember } })
       refresh()
       if (!invitation.sentAt) throw new Error('Email delivery could not be confirmed. You can resend the new invitation.')
     }, 'Invitation emailed with a new link.')
@@ -166,6 +166,7 @@ export function OrganizationMembers({ organization, token, roles, sendsInvitatio
             <div className="min-w-0">
               <strong className="wrap-anywhere">{invite.email}</strong>
               <p className="text-sm text-muted">{invite.roles.join(', ')} · Expires <time dateTime={invite.expiresAt}>{new Date(invite.expiresAt).toLocaleDateString()}</time></p>
+              {invite.evenIfMember && <p className="text-sm text-muted">Works after Packboat changes to another sign-in provider</p>}
               {invite.sentAt && <p className="text-sm text-muted">Email sent</p>}
             </div>
             <div className="flex flex-wrap gap-2">

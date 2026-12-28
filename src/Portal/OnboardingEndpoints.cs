@@ -62,7 +62,7 @@ internal static partial class OnboardingEndpoints
         return Results.Ok(new { Organization = org!.Name, Role = OrganizationAccess.Describe(invitation.Roles), ExpiresUtc = DateTime.SpecifyKind(invitation.ExpiresUtc, DateTimeKind.Utc) });
     }
 
-    private static async Task<IResult> RedeemAsync(InviteToken request, ClaimsPrincipal user, PortalDb db,
+    private static async Task<IResult> RedeemAsync(InviteToken request, ClaimsPrincipal user, PortalDb db, IConfiguration configuration,
         TimeProvider clock, CancellationToken ct)
     {
         // A role that changes at this moment must also count for this new member.
@@ -76,13 +76,16 @@ internal static partial class OnboardingEndpoints
         var subject = user.FindFirstValue("sub")!;
         var org = invitation!.OrganizationId;
         var member = await MembershipsFor(db, user).AsTracking().SingleOrDefaultAsync(x => x.OrganizationId == org, ct);
-        // Only the server makes an owner of someone who is a member already. In the portal, owners change a role themselves.
-        if (member is not null && (invitation.InvitedByIssuer != InstallationData.ByServer || Rights.IsOwner(member.Roles))) return AlreadyMember();
+        // Signing in can make somebody a member because of a group, and then the invitation adds its roles.
+        // With a role of their own, only the server still makes somebody an owner. In the portal, owners change a role themselves.
+        if (member is { Roles.Length: > 0 } && (invitation.InvitedByIssuer != InstallationData.ByServer || Rights.IsOwner(member.Roles))) return AlreadyMember();
+        if (invitation.NotForRegistration == configuration.Registration())
+            return Results.Conflict(new { error = "This link is for when Packboat changes to another sign-in provider. Keep it, and open it again after that." });
 
         invitation.RedeemedUtc = now;
         invitation.RedeemedByIssuer = issuer;
         invitation.RedeemedBySubject = subject;
-        if (member is not null) member.Revision++;
+        if (member is not null) (member.Email, member.Revision) = (invitation.Email, member.Revision + 1);
         else db.Memberships.Add(member = new()
         {
             OrganizationId = org, Issuer = issuer, Subject = subject, Email = invitation.Email, DisplayName = OrganizationAccess.DisplayName(user)
@@ -132,12 +135,12 @@ internal static partial class OnboardingEndpoints
     /// <summary>The account that somebody signed in with at the provider.</summary>
     internal static (string Issuer, string Subject) Account(ClaimsPrincipal user) => (user.FindFirstValue(PortalFeature.IssuerClaim)!, user.FindFirstValue("sub")!);
 
-    internal static (OrganizationInvitation Invite, string Token) Issue(Guid org, string email, string[] roles, (string Issuer, string Subject) by, DateTime now, bool isFirstOwner = false)
+    internal static (OrganizationInvitation Invite, string Token) Issue(Guid org, string email, string[] roles, (string Issuer, string Subject) by, DateTime now, bool isFirstOwner = false, string? notFor = null)
     {
         var token = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
         return (new OrganizationInvitation
         {
-            Id = Guid.NewGuid(), OrganizationId = org, Email = email, Roles = roles, TokenHash = Hash(token), IsFirstOwner = isFirstOwner,
+            Id = Guid.NewGuid(), OrganizationId = org, Email = email, Roles = roles, TokenHash = Hash(token), IsFirstOwner = isFirstOwner, NotForRegistration = notFor,
             InvitedByIssuer = by.Issuer, InvitedBySubject = by.Subject,
             CreatedUtc = now, ExpiresUtc = now + Lifetime
         }, token);

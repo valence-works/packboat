@@ -22,6 +22,9 @@ internal static class SignIn
     /// <summary>What the provider calls this Packboat.</summary>
     private static string Client(this IConfiguration configuration) => configuration["Identity:ClientId"] is { Length: > 0 } client ? client : "nuplane-portal";
 
+    /// <summary>What Packboat signs people in with now. After another provider or registration, everybody is a stranger.</summary>
+    public static string Registration(this IConfiguration configuration) => $"{configuration.Authority()} {configuration.Client()}";
+
     public static void AddSignIn(this WebApplicationBuilder builder)
     {
         var (settings, local) = (builder.Configuration.GetSection("Identity"), builder.Environment.IsDevelopment());

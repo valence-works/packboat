@@ -25,13 +25,15 @@ public sealed record SaveMember(string[] Roles, int? BasedOn = null);
 /// <param name="CreatedAt">When it was made.</param>
 /// <param name="ExpiresAt">From this moment on, the link doesn't work.</param>
 /// <param name="SentAt">When Packboat mailed it. Empty when it didn't.</param>
-public sealed record Invitation(Guid Id, string Email, string[] Roles, DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, DateTimeOffset? SentAt);
+/// <param name="EvenIfMember">Whether the link only works after Packboat changes to another provider.</param>
+public sealed record Invitation(Guid Id, string Email, string[] Roles, DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, DateTimeOffset? SentAt, bool EvenIfMember);
 
 /// <summary>Somebody to invite.</summary>
 /// <param name="Email">Their address at the provider that signs people in.</param>
 /// <param name="Roles">The names of the roles that they get. You can only give roles that allow nothing more than you may do yourself.</param>
+/// <param name="EvenIfMember">Also invites somebody who is a member already. They need such a link when another provider is going to sign people in, and it only works after that change.</param>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record CreateInvitation(string Email, string[] Roles);
+public sealed record CreateInvitation(string Email, string[] Roles, bool EvenIfMember = false);
 
 /// <summary>An invitation that was just made.</summary>
 /// <param name="Invitation">The invitation. Its SentAt says whether Packboat mailed it.</param>
