@@ -126,16 +126,14 @@ internal static class AzureConnecting
         var (organization, id) = (http.Key().OrganizationId, http.Named(NamedKind.Connection).Id);
         if (await connections.FindAsync(db, organization, id, ct) is { FromServer: true })
             return Refusal.Conflict("from-server", $"The connection {connection} is in the configuration of the server. Remove it there.").AsResult();
-        // A registry that failed left nothing that Packboat can go on with, but an environment did.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Nobody can ask for something with it in the meantime.
         await Rights.LockAsync(db, organization, ct);
         var removed = await db.CloudConnections.Where(row => row.OrganizationId == organization && row.Id == id &&
             !db.Resources.Any(made => made.OrganizationId == organization && made.CloudConnectionId == id) &&
-            !db.CloudOperations.Any(made => made.OrganizationId == organization && made.ConnectionId == id && made.Status != CloudOperationStatus.Discarded &&
-                !(made.Kind == CloudOperationKind.Registry && made.Status == CloudOperationStatus.Failed))).ExecuteDeleteAsync(ct);
+            !db.CloudOperations.Any(made => made.OrganizationId == organization && made.ConnectionId == id && made.Status != CloudOperationStatus.Discarded)).ExecuteDeleteAsync(ct);
         if (removed == 0 && await db.CloudConnections.AnyAsync(row => row.OrganizationId == organization && row.Id == id, ct))
-            return Refusal.Conflict("in-use", $"Packboat made environments or registries with {connection}, and needs it to change them.").AsResult();
+            return Refusal.Conflict("in-use", $"Packboat made environments or registries with {connection}, and needs it to change them. After a failure, give up on them first.").AsResult();
         await db.ShortNames.Where(row => row.OrganizationId == organization && row.Kind == NamedKind.Connection && row.TargetId == id).ExecuteDeleteAsync(ct);
         await transaction.CommitAsync(ct);
         return Results.NoContent();
