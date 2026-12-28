@@ -5838,6 +5838,13 @@
               "string"
             ],
             "description": "The digest that was stable when you looked, or an empty text when there was none. Packboat then refuses when it is another one by now."
+          },
+          "repository": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Where you saw the image. Packboat then refuses when the project publishes to another place by now."
           }
         },
         "additionalProperties": false,
@@ -6174,8 +6181,11 @@
             "description": "The name of the setting."
           },
           "value": {
-            "type": "string",
-            "description": "The value."
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The value. Empty when the environment fills it in and you don't have settings:edit."
           },
           "fromEnvironment": {
             "type": "boolean",
@@ -6586,7 +6596,7 @@
               "null",
               "integer"
             ],
-            "description": "The revision that you looked at. Packboat then refuses when somebody else changed this in the meantime. 0 means that nothing was set up yet.",
+            "description": "The revision that you looked at. Packboat then refuses when somebody else changed this in the meantime. 0 means that nothing is set up.",
             "format": "int32"
           }
         },

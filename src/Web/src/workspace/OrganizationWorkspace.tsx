@@ -73,8 +73,9 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
   }
 
   function addResource(resource: Resource) {
-    setWorkspace(state => state && ({ ...state, resources: [
-      ...state.resources.filter(row => row.kind !== resource.kind || nameOf(row) !== nameOf(resource)), resource] }))
+    // The API doesn't give the ID, and what was there already has one.
+    const same = (row: Resource) => row.kind === resource.kind && nameOf(row) === nameOf(resource)
+    setWorkspace(state => state && ({ ...state, resources: [...state.resources.filter(row => !same(row)), { ...state.resources.find(same), ...resource }] }))
   }
 
   return <div className="grid min-w-0 gap-5">

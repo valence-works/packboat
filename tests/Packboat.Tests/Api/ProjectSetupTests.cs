@@ -66,6 +66,8 @@ public sealed class ProjectSetupTests : ApiTests
         Assert.Equal("[2.0,3.0)", (await packboat.Projects.GetSettingsAsync("webshop-api", Stop).OrThrow()).AutomaticBuilds!.Versions);
         await packboat.Projects.StopBuildingAutomaticallyAsync("webshop-api", seen + 1, Stop).OrThrow();
         Assert.Null((await packboat.Projects.GetSettingsAsync("webshop-api", Stop).OrThrow()).AutomaticBuilds);
+        Assert.Equal("changed", Problem(await packboat.Projects.BuildAutomaticallyAsync("webshop-api", first with { BasedOn = seen }, Stop)));
+        await packboat.Projects.BuildAutomaticallyAsync("webshop-api", first, Stop).OrThrow();
     }
 
     [Fact]

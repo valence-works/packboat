@@ -214,9 +214,9 @@ public sealed record PlannedService(string Name, string Image, int Copies, bool 
 /// <summary>A setting that a service would get.</summary>
 /// <param name="Service">The service that gets it.</param>
 /// <param name="Name">The name of the setting.</param>
-/// <param name="Value">The value.</param>
+/// <param name="Value">The value. Empty when the environment fills it in and you don't have settings:edit.</param>
 /// <param name="FromEnvironment">Whether the environment fills it in. If not, it is the default of the version.</param>
-public sealed record PlannedSetting(string Service, string Name, string Value, bool FromEnvironment);
+public sealed record PlannedSetting(string Service, string Name, string? Value, bool FromEnvironment);
 
 /// <summary>A secret that a version needs.</summary>
 /// <param name="Service">The service that gets it.</param>

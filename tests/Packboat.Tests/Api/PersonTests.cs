@@ -37,23 +37,23 @@ public sealed class PersonTests(PortalHost portal) : ApiTests(portal)
         var token = browser.DefaultRequestHeaders.GetValues("X-CSRF").Single();
 
         browser.DefaultRequestHeaders.Remove("X-CSRF");
-        Assert.Equal("key-required", await RefusedAsync());
+        Assert.Equal("key-required", await CodeAsync());
         browser.DefaultRequestHeaders.Add("X-CSRF", "wrong");
-        Assert.Equal("session-changed", await RefusedAsync(HttpMethod.Post));
+        Assert.Equal("session-changed", await CodeAsync(HttpMethod.Post));
         browser.DefaultRequestHeaders.Remove("X-CSRF");
         browser.DefaultRequestHeaders.Add("X-CSRF", token);
         browser.DefaultRequestHeaders.Remove(Caller.OrganizationHeader);
         Assert.Equal(HttpStatusCode.Forbidden, (await browser.GetAsync("/api/v1/members", Stop)).StatusCode);
         browser.DefaultRequestHeaders.Add(Caller.OrganizationHeader, Contoso.Slug);
-        Assert.Equal("unknown-organization", await RefusedAsync());
+        Assert.Equal("unknown-organization", await CodeAsync());
 
         // Somebody who isn't signed in can't get in with these headers either.
         using var nobody = Portal.CreateClient(new() { AllowAutoRedirect = false });
         nobody.DefaultRequestHeaders.Add("X-CSRF", token);
         nobody.DefaultRequestHeaders.Add(Caller.OrganizationHeader, Acme.Slug);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await nobody.GetAsync("/api/v1/members", Stop)).StatusCode);
+        await RefusedAsync(await nobody.GetAsync("/api/v1/members", Stop), HttpStatusCode.Unauthorized, "signed-out");
 
-        async Task<string?> RefusedAsync(HttpMethod? method = null)
+        async Task<string?> CodeAsync(HttpMethod? method = null)
         {
             var answer = await browser.SendAsync(new(method ?? HttpMethod.Get, "/api/v1/invitations") { Content = method is null ? null : JsonContent.Create(new CreateInvitation("eve@example.com", ["reader"])) }, Stop);
             Assert.Equal(HttpStatusCode.Unauthorized, answer.StatusCode);

@@ -4,6 +4,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Nuplane.Portal.Persistence;
+using Packboat.Client;
 
 namespace Nuplane.Portal;
 
@@ -102,17 +103,18 @@ internal static class ReleaseEndpoints
     }
 
     /// <summary>Asks the worker to give an image the tag stable.</summary>
-    /// <param name="expected">The digest that should be stable now, or an empty text for none. Null doesn't look at that.</param>
     internal static async Task<(StablePromotion? Promotion, Refusal? Refusal)> PromoteAsync(PortalDb db, ContainerRegistryReleases registries, ImageProject project,
-        string digest, string? expected, (Guid Id, string Name) actor, DateTime now, CancellationToken ct)
+        MakeStable input, (Guid Id, string Name) actor, DateTime now, CancellationToken ct)
     {
         if (await registries.ResolveAsync(project, ct) is not { } destination) return (null, Refusal.Conflict("no-registry", "Choose in the project settings where its images go."));
+        if (input.Repository is not null && input.Repository != destination.Image) return (null, Refusal.Conflict("changed", $"The project publishes to {destination.Image} now. Look at its images there."));
+        var digest = input.Digest;
         var candidate = (await CandidatesAsync(db, project, destination, ct)).Find(row => row.Digest == digest);
         if (candidate is null || await ReadBuildAsync(db, project, candidate, ct) is null)
             return (null, Refusal.Conflict("unknown-image", $"This project didn't publish {digest} to {destination.Image}."));
         var stable = await ReadStableAsync(registries, project, destination, ct);
         if (stable.Unavailable) return (null, new(StatusCodes.Status503ServiceUnavailable, "registry-unavailable", "The registry is unavailable. Try again after checking the registry connection."));
-        if (expected is not null && expected != (stable.Digest ?? "")) return (null, Refusal.Conflict("changed", "Stable changed. Look at the current image and try again."));
+        if (input.BasedOn is not null && input.BasedOn != (stable.Digest ?? "")) return (null, Refusal.Conflict("changed", "Stable changed. Look at the current image and try again."));
         if (stable.Digest == digest) return (null, Refusal.Conflict("already-stable", "This image is already stable."));
 
         var promotion = new StablePromotion

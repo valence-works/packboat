@@ -65,7 +65,10 @@ public sealed class DeployingTests(PortalHost portal) : ApiTests(portal)
         (await settings.PutAsJsonAsync(Demo + "/settings", new SaveEnvironmentSettings("packboat: 1\napp: shop\nenvironment: demo\nservices:\n  web:\n    settings:\n      Color: green\n"), Stop)).EnsureSuccessStatusCode();
         await RefusedAsync(await http.PostAsJsonAsync(Demo + "/deploy", new DeployApplication(Secrets: Key("one"), BasedOn: seen.Plan), Stop), HttpStatusCode.Conflict, "changed");
         var next = await CheckAsync(http, new());
-        Assert.Equal([new("web", "Color", "green", true)], next.Settings);
+        // The value itself takes the permission that it takes everywhere.
+        Assert.Equal([new("web", "Color", null, true)], next.Settings);
+        using var both = await KeyAsync("both", [Permission.ApplicationsDeploy, Permission.SettingsEdit]);
+        Assert.Equal([new("web", "Color", "green", true)], (await CheckAsync(both, new())).Settings);
         // A plan for one place, version or public address is no plan for another one.
         await RefusedAsync(await http.PostAsJsonAsync(Demo + "/deploy", new DeployApplication(Private: true, Secrets: Key("one"), BasedOn: next.Plan), Stop), HttpStatusCode.Conflict, "changed");
         var change = await DeployAsync(http, new(Secrets: Key("one"), BasedOn: next.Plan));

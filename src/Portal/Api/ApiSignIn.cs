@@ -38,7 +38,8 @@ internal sealed class ApiSignIn(IOptionsMonitor<AuthenticationSchemeOptions> opt
     private async Task<AuthenticateResult> SignInPersonAsync()
     {
         // The pages of the portal always send this header.
-        if (Context.User.Identity is not { IsAuthenticated: true } || !Request.Headers.ContainsKey("X-CSRF")) return AuthenticateResult.NoResult();
+        if (!Request.Headers.ContainsKey("X-CSRF")) return AuthenticateResult.NoResult();
+        if (Context.User.Identity is not { IsAuthenticated: true }) return Refuse("signed-out", "Your session ended. Sign in again.");
         var (caller, refused) = await Caller.ReadPersonAsync(Context, db);
         return caller is null ? Refuse(refused!.Code, refused.Message) : Success(caller);
     }

@@ -88,7 +88,13 @@ export function ProjectReleases({ project, token, owner, selectedId, onSelect, p
     setBusy(true)
     setPromotionError('')
     try {
-      await callProject(project, token, '/stable', { method: 'POST', body: { digest: view.proposed.candidate.digest, basedOn: view.stableDigest ?? '' } })
+      const { candidate } = view.proposed
+      const change = await callProject<{ id: string; requestedBy: string }>(project, token, '/stable', { method: 'POST',
+        body: { digest: candidate.digest, basedOn: view.stableDigest ?? '', repository: view.destination } })
+      // The registry can take a while to answer, and until then this shows that the change is on its way.
+      const queued: Promotion = { id: change.id, publicationId: candidate.id, previousDigest: view.stableDigest, digest: candidate.digest,
+        actorName: change.requestedBy, completedUtc: null, status: 'Pending', error: null }
+      setState(current => current ? { ...current, promotions: [queued, ...(current.promotions ?? [])] } : current)
       confirmDialog.current?.close()
       setRefresh(count => count + 1)
     } catch (reason) {

@@ -43,7 +43,8 @@ internal static class AutomaticBuildEndpoints
 
         var changed = Refusal.Conflict("changed", "Somebody else changed the automatic builds of this project. Look at them again.");
         var watch = await db.PackageWatches.FindAsync([project.OrganizationId, project.Id], ct);
-        if (request.BasedOn is { } revision && (watch?.Revision ?? 0) != revision) return (null, changed);
+        // Who sees that nothing is set up, sends 0. The revision of what somebody stopped counts as well.
+        if (request.BasedOn is { } revision && revision != (watch?.Revision ?? 0) && (revision != 0 || watch!.Enabled)) return (null, changed);
         if (watch is null) db.PackageWatches.Add(watch = new() { OrganizationId = project.OrganizationId, ProjectId = project.Id, PackageId = id, VersionRange = range });
         else if (watch.Enabled && watch.PackageId == id && watch.VersionRange == range && watch.IncludePrerelease == request.Prereleases) return (watch, null);
         (watch.PackageId, watch.VersionRange, watch.Enabled, watch.IncludePrerelease) = (id, range, true, request.Prereleases);

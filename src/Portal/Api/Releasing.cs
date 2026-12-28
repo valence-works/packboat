@@ -33,7 +33,7 @@ internal static class Releasing
     private static async Task<IResult> PromoteAsync(string project, MakeStable input, HttpContext http, PortalDb db, ContainerRegistryReleases registries, TimeProvider clock, CancellationToken ct)
     {
         var caller = http.Caller();
-        var (promotion, refusal) = await ReleaseEndpoints.PromoteAsync(db, registries, await ProjectAsync(http, db, ct), input.Digest, input.BasedOn,
+        var (promotion, refusal) = await ReleaseEndpoints.PromoteAsync(db, registries, await ProjectAsync(http, db, ct), input,
             (caller.Member?.Id ?? caller.Key!.Id, caller.Name), clock.GetUtcNow().UtcDateTime, ct);
         return promotion is null ? refusal!.AsResult() : Results.Accepted($"{PublicApi.Path}/projects/{project}/stable/{promotion.Id}", Describe(promotion));
     }

@@ -4,7 +4,7 @@ import { EmptyState, Panel, StatusBadge } from '../design/Primitives'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
 import { changeAzure, text } from './AzureChange'
-import { useAzure } from './azurePlaces'
+import { useAzure, type Directory } from './azurePlaces'
 import { azureTarget, copiesText, operateRoute, sizeText, type VersionRef } from './definitions'
 import './applications.css'
 import './webServer.css'
@@ -13,10 +13,11 @@ type Version = VersionRef & { name: string; shortName: string }
 // What a check through the public API says, for what somebody chose.
 type Review = {
   plan: string; version: number; currentVersion?: number; publicService?: string; publicServices: string[]; address?: string
-  secrets: { service: string; name: string; saved: boolean }[]; settings: { service: string; name: string; value: string; fromEnvironment: boolean }[]
+  secrets: { service: string; name: string; saved: boolean }[]; settings: { service: string; name: string; value?: string; fromEnvironment: boolean }[]
   services: { name: string; image: string; new: boolean; changes: string[]; copies: number; cpu: number; memory: number; folder?: string; database?: string }[]
-  stops: string[]; changedOutside: string[]; asked: { version: number; publicService?: string; private: boolean; replace: boolean }
+  stops: string[]; changedOutside: string[]; place: AzurePlace; asked: { version: number; publicService?: string; private: boolean; replace: boolean }
 }
+type AzurePlace = Directory['environments'][number]
 type Choice = { version: string; environment: string; site?: string; replace?: boolean }
 
 const versionKey = (version: VersionRef) => version.id + '-' + version.version
@@ -53,10 +54,8 @@ export default function AzureDeployment({ organization, token, route, navigate }
   }, [review])
 
   const chosen = (from: Choice) => ({ version: versions?.find(row => versionKey(row) === from.version), place: environments.find(row => row.id === from.environment) ?? environments[0] })
-  const { version, place: target } = chosen(choice)
-  async function send<T>(from: Choice, what: 'check' | 'deploy', body: object, done: (result: T) => void) {
-    const { version, place } = chosen(from)
-    if (!version) return
+  const { version } = chosen(choice)
+  async function send<T>(version: Version, place: AzurePlace, what: 'check' | 'deploy', body: object, done: (result: T) => void) {
     setPending(true)
     setError('')
     try { done(await changeAzure<T>({ token, organization: organization.slug }, version.shortName, place.shortName, what, body)) }
@@ -69,7 +68,7 @@ export default function AzureDeployment({ organization, token, route, navigate }
     next = { ...next, environment: place.id }
     setChoice(next)
     const asked = { version: version.version, publicService: next.site || undefined, private: next.site === '', replace: !!next.replace }
-    void send<Review>(next, 'check', asked, answer => setReview({ ...answer, asked }))
+    void send<Review>(version, place, 'check', asked, answer => setReview({ ...answer, place, asked }))
   }
   // Somebody who already chose the place continues with the review.
   const started = useRef(false)
@@ -88,8 +87,9 @@ export default function AzureDeployment({ organization, token, route, navigate }
       const value = String(form.get(secretKey(secret)) ?? '')
       if (value) (secrets[secret.service] ??= {})[secret.name] = value
     }
-    // Only what somebody just saw.
-    void send(choice, 'deploy', { ...review!.asked, secrets, basedOn: review!.plan }, () => navigate(location(operateRoute(version!.id, target.id))))
+    // Only what somebody just saw, in the place where they saw it. The list of environments can change in the meantime.
+    const { place, asked, plan } = review!
+    void send(version!, place, 'deploy', { ...asked, secrets, basedOn: plan }, () => navigate(location(operateRoute(version!.id, place.id))))
   }
 
   return <section className="pb-applications ws-page">
@@ -103,7 +103,7 @@ export default function AzureDeployment({ organization, token, route, navigate }
         A workspace owner creates one first. Applications run inside an environment.</EmptyState>
       : review ? <form className="pa-form" onSubmit={deploy}>
         <Panel className="pa-detail">
-          <h2 tabIndex={-1} ref={focus}>{version!.name} · v{review.version} in {target.name}</h2>
+          <h2 tabIndex={-1} ref={focus}>{version!.name} · v{review.version} in {review.place.name}</h2>
           <p>{review.currentVersion ? `This replaces v${review.currentVersion}. All services start next to the old ones, and visitors switch over only when every new one is healthy.`
             : 'All services must be healthy before the address opens.'} Azure charges for {sum(review, 'cpu')} {sum(review, 'cpu') === 1 ? 'core' : 'cores'} and {sum(review, 'memory')} GB of memory, all the time.</p>
           {!!review.publicServices.length && <label>Public address<select className="field" value={review.publicService ?? ''} disabled={pending}
@@ -122,11 +122,11 @@ export default function AzureDeployment({ organization, token, route, navigate }
           {review.stops.map(name => <li key={name} className="pa-row"><strong>{name}</strong><StatusBadge tone="warning">Stops</StatusBadge></li>)}</ul>
           {review.currentVersion && review.services.some(service => service.folder) && <p>Packboat makes a snapshot of the files first. A rollback doesn’t bring old files back. You can restore a snapshot in Azure.</p>}
           {review.currentVersion && review.services.some(service => service.database) && <p>A new version may change the tables of its database. A rollback doesn’t undo that. Azure keeps backups of the PostgreSQL server for 7 days.</p>}
-          {review.settings.some(value => value.fromEnvironment) && <details><summary>Values for {target.name}</summary>
-            {review.settings.filter(value => value.fromEnvironment).map(value => <p key={secretKey(value)}>{value.service} · <code>{value.name}={value.value}</code></p>)}</details>}
+          {review.settings.some(value => value.fromEnvironment) && <details><summary>Values for {review.place.name}</summary>
+            {review.settings.filter(value => value.fromEnvironment).map(value => <p key={secretKey(value)}>{value.service} · <code>{value.name}{value.value === undefined ? '' : '=' + value.value}</code></p>)}</details>}
         </Panel>
         {!!review.secrets.length && <Panel className="pa-detail" title="Secrets">
-          <p>Packboat writes a value to the Key Vault of {target.name} and doesn’t keep it.</p>
+          <p>Packboat writes a value to the Key Vault of {review.place.name} and doesn’t keep it.</p>
           <div className="ws-fields">{review.secrets.map(secret => <label key={secretKey(secret)}>{secret.service} · {secret.name}
             <input className="field" type="password" name={secretKey(secret)} required={!secret.saved} maxLength={8192} autoComplete="new-password"
               placeholder={secret.saved ? 'Keep the saved value' : ''}/></label>)}</div>

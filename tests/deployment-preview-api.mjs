@@ -77,7 +77,7 @@ export async function checkDeploymentPreviewApi({ owner, developer, outsider, po
   const workspace = await json(await get(owner, orgApi + '/workspace'))
   const template = workspace.projects.find(row => row.baseImageId && row.registryId)
   const resource = id => workspace.resources.find(row => row.id === id)
-  const source = await save(portalUrl, owner, organization, '/projects', { title: 'Preview check sources', baseImage: resource(template.baseImageId).address,
+  const source = await save(portalUrl, owner, organizationId, '/projects', { title: 'Preview check sources', baseImage: resource(template.baseImageId).address,
     registry: resource(template.registryId).shortName, repository: 'nuplane/preview-check', settings: JSON.parse(workspace.starterSettings) })
   const serviceId = randomUUID()
   const monitorId = randomUUID()
@@ -103,12 +103,12 @@ export async function checkDeploymentPreviewApi({ owner, developer, outsider, po
   assert.deepEqual(existing.binding, proposed.binding)
   assert.deepEqual(await readSystem(), withMonitor)
 
-  const renamed = await save(portalUrl, owner, organization, '/projects', { name: source.shortName, title: 'Renamed preview sources' })
+  const renamed = await save(portalUrl, owner, organizationId, '/projects', { name: source.shortName, title: 'Renamed preview sources' })
   const refreshed = await preview(reuse)
   assert.equal(refreshed.monitor.projectName, renamed.name)
   assert.equal(refreshed.monitor.revision, existing.monitor.revision)
   assert.notEqual(refreshed.fingerprint, existing.fingerprint)
-  await save(portalUrl, owner, organization, '/projects', { name: source.shortName, title: source.name })
+  await save(portalUrl, owner, organizationId, '/projects', { name: source.shortName, title: source.name })
   const restored = await preview(reuse)
   assert.deepEqual(restored.monitor, existing.monitor)
   assert.notEqual(restored.fingerprint, existing.fingerprint)

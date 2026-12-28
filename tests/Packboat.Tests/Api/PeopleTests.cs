@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Nuplane.Portal;
 using Nuplane.Portal.Api;
 using Nuplane.Portal.Persistence;
 using Packboat.Client;
@@ -72,6 +73,20 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
         Assert.Equal(missing, Problem(await client.Invitations.RevokeAsync(invitation.Id, Stop)));
         (await client.Members.RemoveAsync(reader.Id, ct: Stop)).OrThrow();
         Assert.Equal(2, (await client.Members.ListAsync(Stop)).OrThrow().Length);
+    }
+
+    [Fact]
+    public async Task A_link_from_the_server_stays_one_when_somebody_sends_it_again()
+    {
+        var issued = OnboardingEndpoints.Issue(Acme.Id, "bo@example.com", [BuiltInRole.Owner], (InstallationData.ByServer, "the server"), DateTime.UtcNow);
+        await Portal.SaveAsync(issued.Invite);
+        var client = new PackboatClient(await KeyAsync("admin", Owner));
+        Task<string> SenderAsync() => InDatabaseAsync(db => db.Invitations.Where(row => row.OrganizationId == Acme.Id && row.RevokedUtc == null).Select(row => row.InvitedByIssuer).SingleAsync(Stop));
+        await client.Invitations.CreateAsync(new("bo@example.com", ["owner"]), Stop).OrThrow();
+        Assert.Equal(InstallationData.ByServer, await SenderAsync());
+        // With other roles it is another invitation.
+        await client.Invitations.CreateAsync(new("bo@example.com", ["reader"]), Stop).OrThrow();
+        Assert.Equal(InstallationData.ByKey, await SenderAsync());
     }
 
     [Fact]

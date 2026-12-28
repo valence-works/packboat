@@ -187,6 +187,7 @@ curl https://packboat.example.com/api/v1/applications/webshop/environments/demo/
 
 - **Without `version`, you deploy the newest.**
 - **A secret goes to the Key Vault of the environment and never comes out.** Send it the first time, or when it changes. `/check` shows which ones still need a value.
+- **`/check` names the values that the environment fills in**, and shows them to a key with `settings:edit`.
 - **To deploy exactly what a check showed, send its `plan` as `basedOn`**, with the same fields. Packboat refuses with `changed` when anything is different by now.
 - **The public address stays where it is.** The first time, Packboat gives it to the only HTTP service that no other service calls. If there are more, the application gets none until you send `publicService`.
 - **Send `from` with a rollback, and sending it twice is safe.** It is the `id` of the change that you want to undo, such as the deployment that your pipeline just did. Without it, a second rollback goes forward again. A removal takes `from` too, with the change that brought what runs now.
@@ -203,7 +204,7 @@ dotnet add package ValenceWorks.Packboat.Client
 
 It works with .NET 10 and later, also in a trimmed app and in a [C# file without a project](../samples/github-pipeline/deploy.cs). [What it looks like](../src/Client/README.md).
 
-- **Every call gives a result**, with either the value or an `Error` with a `code` as below. The client has a few of its own: `build-failed`, `deployment-failed`, `rollback-failed`, `removal-failed`, `creation-failed`, `discarded`, `changed-outside` and, for a package that isn't on your disk, `no-file`. `Then` goes on after a success, `Match` handles both, and `OrThrow` is for a script that has to stop. In an app on .NET 11, a `switch` over `Success` and `Failure` works too, and the compiler warns when you forget one.
+- **Every call gives a result**, with either the value or an `Error` with a `code` as below. The client has a few of its own: `build-failed`, `deployment-failed`, `rollback-failed`, `removal-failed`, `creation-failed`, `change-failed`, `discarded`, `changed-outside` and, for a package that isn't on your disk, `no-file`. `Then` goes on after a success, `Match` handles both, and `OrThrow` is for a script that has to stop. In an app on .NET 11, a `switch` over `Success` and `Failure` works too, and the compiler warns when you forget one.
 - **An exception means that something is broken:** Packboat can't be reached, it doesn't accept the key, or it has an error inside.
 - **`BuildAsync`, `DeployAsync`, `RollBackAsync` and `RemoveAsync` wait until the work is done.** So do `CreateAsync` for an environment and `CreateInAzureAsync` for a registry, or until their plan waits for a yes. They wait up to five minutes for a Packboat that restarts in between. The ones that begin with `Start` don't wait.
 - **It has the version number of Packboat.** Until 1.0, a new one can change what you call, so use the version that you installed. From 1.0, [nothing disappears](product/decisions/0031-stable-api.md) from the client or from `/api/v1`, so an older client works with a newer Packboat.

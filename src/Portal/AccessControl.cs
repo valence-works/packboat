@@ -62,7 +62,9 @@ internal sealed class AccessControl(PortalDb db, TimeProvider clock)
         foreach (var earlier in replaced)
             if (await CheckAsync(organization, earlier.Roles, giver, ct) is { } more) return (null, null, more);
         await RevokeAsync(To(organization, email), ct);
-        var (invitation, token) = OnboardingEndpoints.Issue(organization, email, [.. roles!.Distinct()], (giver.Issuer, giver.Subject), clock.GetUtcNow().UtcDateTime,
+        // Only a link from the server can make an owner of a member, so the same one sent again stays one from the server.
+        var by = replaced.Find(row => row.InvitedByIssuer == InstallationData.ByServer && row.Roles.ToHashSet().SetEquals(roles!)) is { } server ? (server.InvitedByIssuer, server.InvitedBySubject) : (giver.Issuer, giver.Subject);
+        var (invitation, token) = OnboardingEndpoints.Issue(organization, email, [.. roles!.Distinct()], by, clock.GetUtcNow().UtcDateTime,
             isFirstOwner: Rights.IsOwner(roles!) && replaced.Exists(row => row.IsFirstOwner));
         db.Invitations.Add(invitation);
         await db.SaveChangesAsync(ct);

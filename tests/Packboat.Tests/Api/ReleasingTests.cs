@@ -60,6 +60,7 @@ public sealed class ReleasingTests : ApiTests
         await RefusedAsync(await StableAsync(Portal.Releases.Push(repository, "somebody else's")), HttpStatusCode.Conflict, "unknown-image");
         await RefusedAsync(await StableAsync(first), HttpStatusCode.Conflict, "already-stable");
         await RefusedAsync(await StableAsync(second, ""), HttpStatusCode.Conflict, "changed");
+        await RefusedAsync(await http.PostAsJsonAsync(Address + "/stable", new MakeStable(second, first, "acmeimages.azurecr.io/before"), Stop), HttpStatusCode.Conflict, "changed");
         Portal.Releases.Broken = true;
         await RefusedAsync(await StableAsync(second), HttpStatusCode.ServiceUnavailable, "registry-unavailable");
         Assert.True((await http.GetFromJsonAsync<ProjectReleases>(Address + "/releases", Stop))!.RegistryUnavailable);
@@ -89,6 +90,14 @@ public sealed class ReleasingTests : ApiTests
         Assert.Equal([new(ann.Id, "ann", true), new(bo.Id, "bo", false)], (await admin.Projects.ListMaintainersAsync(Project, Stop)).OrThrow());
         var started = await person.Projects.StartMakeStableAsync(Project, new(image), Stop).OrThrow();
         Assert.Equal(("bo", ChangeStatus.Running), (started.RequestedBy, started.Status));
+        // Another project stays somebody else's.
+        await Portal.SaveAsync(new ImageProject { OrganizationId = Acme.Id, Id = Guid.NewGuid(), Name = "Other", BaseImage = "host", ShellSettings = "{}" });
+        var watch = new SaveAutomaticBuilds("Webshop.Api", "[1.0,2.0)");
+        Assert.Equal("no-feed", Problem(await person.Projects.BuildAutomaticallyAsync(Project, watch, Stop)));
+        await person.Projects.StopBuildingAutomaticallyAsync(Project, ct: Stop).OrThrow();
+        Assert.Equal("missing-permission", Problem(await person.Projects.BuildAutomaticallyAsync("other", watch, Stop)));
+        Assert.Equal("missing-permission", Problem(await person.Projects.StopBuildingAutomaticallyAsync("other", ct: Stop)));
+        Assert.Equal("missing-permission", Problem(await person.Projects.StartMakeStableAsync("other", new(image), Stop)));
         // Maintaining a project is not choosing its maintainers.
         Assert.Equal("missing-permission", Problem(await person.Projects.AddMaintainerAsync(Project, bo.Id, Stop)));
 

@@ -40,7 +40,7 @@ public sealed record ProjectSettings(string Name, string Title, string? Registry
 /// <param name="Package">The package ID, such as Webshop.Api. It is the first package of the project.</param>
 /// <param name="Versions">Which versions count, as a NuGet version range such as [1.0,2.0).</param>
 /// <param name="Prereleases">Whether prereleases count too.</param>
-/// <param name="BasedOn">The revision that you looked at. Packboat then refuses when somebody else changed this in the meantime. 0 means that nothing was set up yet.</param>
+/// <param name="BasedOn">The revision that you looked at. Packboat then refuses when somebody else changed this in the meantime. 0 means that nothing is set up.</param>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SaveAutomaticBuilds(string Package, string Versions, bool Prereleases = false, int? BasedOn = null);
 
@@ -69,8 +69,9 @@ public sealed record ReleasedImage(string Digest, string Package, string Version
 /// <summary>An image that gets the tag stable.</summary>
 /// <param name="Digest">The digest of an image that this project published.</param>
 /// <param name="BasedOn">The digest that was stable when you looked, or an empty text when there was none. Packboat then refuses when it is another one by now.</param>
+/// <param name="Repository">Where you saw the image. Packboat then refuses when the project publishes to another place by now.</param>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record MakeStable(string Digest, string? BasedOn = null);
+public sealed record MakeStable(string Digest, string? BasedOn = null, string? Repository = null);
 
 /// <summary>One time that somebody moved the tag stable.</summary>
 /// <param name="Id">Follow the change with this.</param>
