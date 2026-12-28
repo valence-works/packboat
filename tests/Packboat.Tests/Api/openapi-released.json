@@ -1,0 +1,6082 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "Packboat",
+    "description": "Everything that Packboat can do, for programs. Errors are problem details (RFC 9457) with a fixed code.",
+    "version": "v1"
+  },
+  "paths": {
+    "/api/v1/me": {
+      "get": {
+        "tags": [
+          "Keys"
+        ],
+        "summary": "Shows which key you use and what it may do",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/installation": {
+      "get": {
+        "tags": [
+          "Installation"
+        ],
+        "summary": "Shows the version of Packboat, and whether its backup works",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Installation"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/environments": {
+      "get": {
+        "tags": [
+          "Environments"
+        ],
+        "summary": "Lists the environments",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DeploymentEnvironment"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Environments"
+        ],
+        "summary": "Creates an environment in Azure, or adds a PostgreSQL server to one. Follow the change in the answer",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateEnvironment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfrastructureChange"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfrastructureChange"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects": {
+      "get": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Lists the projects and the newest image of each",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Project"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Makes a project, or changes what you send. What you leave out stays as it is",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveProject"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSettings"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/azure-registries": {
+      "post": {
+        "tags": [
+          "Registries"
+        ],
+        "summary": "Creates a registry in Azure. Follow the change in the answer",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRegistry"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfrastructureChange"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfrastructureChange"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/keys": {
+      "get": {
+        "tags": [
+          "Keys"
+        ],
+        "summary": "Lists the keys of the organization that aren't revoked",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Key"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Keys"
+        ],
+        "summary": "Makes a key",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateKey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedKey"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/keys/{name}": {
+      "delete": {
+        "tags": [
+          "Keys"
+        ],
+        "summary": "Revokes a key at once",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/members": {
+      "get": {
+        "tags": [
+          "Members"
+        ],
+        "summary": "Lists the members and their roles",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Member"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/members/{id}": {
+      "put": {
+        "tags": [
+          "Members"
+        ],
+        "summary": "Gives a member these roles instead of the ones they have",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveMember"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Member"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Members"
+        ],
+        "summary": "Takes away all access of a member at once",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/invitations": {
+      "get": {
+        "tags": [
+          "Invitations"
+        ],
+        "summary": "Lists the invitations that somebody can still accept",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Invitation"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Invitations"
+        ],
+        "summary": "Invites somebody. An earlier link for the same address stops working",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateInvitation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedInvitation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/invitations/{id}": {
+      "delete": {
+        "tags": [
+          "Invitations"
+        ],
+        "summary": "Makes the link of an invitation stop working",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups": {
+      "get": {
+        "tags": [
+          "Groups"
+        ],
+        "summary": "Lists the groups at the provider that give roles",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Group"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Groups"
+        ],
+        "summary": "Gives everybody in a group at the provider these roles",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveGroup"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Group"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/roles": {
+      "get": {
+        "tags": [
+          "Roles"
+        ],
+        "summary": "Lists the roles of Packboat itself, and then those of the organization",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Role"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Roles"
+        ],
+        "summary": "Makes a role, or changes what an existing one allows",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveRole"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Role"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Role"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/roles/{name}": {
+      "delete": {
+        "tags": [
+          "Roles"
+        ],
+        "summary": "Removes a role that nobody has",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations": {
+      "get": {
+        "tags": [
+          "Installation"
+        ],
+        "summary": "Lists all organizations",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Organization"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Installation"
+        ],
+        "summary": "Makes an organization, and the first key for it",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOrganization"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedOrganization"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/applications": {
+      "get": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Lists the applications and where they are deployed",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Application"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Makes an application, or adds a version to it when something changed",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveApplication"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedApplication"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedApplication"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/applications/{application}": {
+      "get": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Shows an application and where it is deployed",
+        "parameters": [
+          {
+            "name": "application",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Application"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/applications/{application}/versions": {
+      "get": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Lists the saved versions of an application, newest first",
+        "parameters": [
+          {
+            "name": "application",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ApplicationVersion"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/applications/{application}/versions/{version}": {
+      "get": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Shows a saved version as an application file",
+        "parameters": [
+          {
+            "name": "application",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/azure-connections": {
+      "get": {
+        "tags": [
+          "Azure connections"
+        ],
+        "summary": "Lists where in Azure this Packboat can work",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AzureConnection"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Azure connections"
+        ],
+        "summary": "Tries a login and connects Packboat to its resource group, or gives an existing connection a new secret",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveAzureConnection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AzureConnection"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AzureConnection"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/azure-connections/{connection}": {
+      "delete": {
+        "tags": [
+          "Azure connections"
+        ],
+        "summary": "Forgets a connection that nothing uses. Azure keeps the login",
+        "parameters": [
+          {
+            "name": "connection",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/infrastructure-changes": {
+      "get": {
+        "tags": [
+          "Infrastructure changes"
+        ],
+        "summary": "Lists the last 100 environments and registries that somebody asked for, newest first",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/InfrastructureChange"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/infrastructure-changes/{change}": {
+      "get": {
+        "tags": [
+          "Infrastructure changes"
+        ],
+        "summary": "Shows how far a change is, and what Azure is going to create",
+        "parameters": [
+          {
+            "name": "change",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfrastructureChange"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/infrastructure-changes/{change}/approve": {
+      "post": {
+        "tags": [
+          "Infrastructure changes"
+        ],
+        "summary": "Says yes to a plan. Azure then creates it",
+        "parameters": [
+          {
+            "name": "change",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfrastructureChange"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/infrastructure-changes/{change}/discard": {
+      "post": {
+        "tags": [
+          "Infrastructure changes"
+        ],
+        "summary": "Says no to a plan, or gives up after a failure. Azure keeps what it already created",
+        "parameters": [
+          {
+            "name": "change",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfrastructureChange"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/registries": {
+      "get": {
+        "tags": [
+          "Registries"
+        ],
+        "summary": "Lists the registries for images",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Registry"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Registries"
+        ],
+        "summary": "Tries a registry that already exists and saves it, or gives it a new password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveRegistry"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Registry"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Registry"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/feeds": {
+      "get": {
+        "tags": [
+          "Package feeds"
+        ],
+        "summary": "Lists the NuGet feeds that projects get packages from",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Feed"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Package feeds"
+        ],
+        "summary": "Tries a NuGet feed and saves it, or gives it a new password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveFeed"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Feed"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Feed"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project}/settings": {
+      "get": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Shows how a project makes its images",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSettings"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project}/automatic-builds": {
+      "put": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Builds an image when the feed has a new version of a package",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveAutomaticBuilds"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomaticBuilds"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Stops the automatic builds",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/applications/{application}/images": {
+      "post": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Gives services of an application another image, and keeps everything else",
+        "parameters": [
+          {
+            "name": "application",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UseImages"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedApplication"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/applications/{application}/environments/{environment}/settings": {
+      "get": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Shows what an environment fills in for an application",
+        "parameters": [
+          {
+            "name": "application",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentSettings"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Replaces what an environment fills in for an application",
+        "parameters": [
+          {
+            "name": "application",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveEnvironmentSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/applications/{application}/environments/{environment}": {
+      "get": {
+        "tags": [
+          "Deployments"
+        ],
+        "summary": "Shows what runs of an application in an environment",
+        "parameters": [
+          {
+            "name": "application",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Deployment"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/applications/{application}/environments/{environment}/changes": {
+      "get": {
+        "tags": [
+          "Deployments"
+        ],
+        "summary": "Lists the last 100 deployments, rollbacks and removals, newest first",
+        "parameters": [
+          {
+            "name": "application",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DeploymentChange"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/applications/{application}/environments/{environment}/changes/{change}": {
+      "get": {
+        "tags": [
+          "Deployments"
+        ],
+        "summary": "Shows how far a change is",
+        "parameters": [
+          {
+            "name": "application",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "change",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentChange"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/applications/{application}/environments/{environment}/check": {
+      "post": {
+        "tags": [
+          "Deployments"
+        ],
+        "summary": "Shows what a deployment would do, and changes nothing",
+        "parameters": [
+          {
+            "name": "application",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DeployApplication"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlannedDeployment"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/applications/{application}/environments/{environment}/deploy": {
+      "post": {
+        "tags": [
+          "Deployments"
+        ],
+        "summary": "Brings a version to an environment",
+        "parameters": [
+          {
+            "name": "application",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DeployApplication"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentChange"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/applications/{application}/environments/{environment}/rollback": {
+      "post": {
+        "tags": [
+          "Deployments"
+        ],
+        "summary": "Goes back to the deployment before",
+        "parameters": [
+          {
+            "name": "application",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RollBackApplication"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentChange"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/applications/{application}/environments/{environment}/remove": {
+      "post": {
+        "tags": [
+          "Deployments"
+        ],
+        "summary": "Takes an application away from an environment",
+        "parameters": [
+          {
+            "name": "application",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "environment",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RemoveApplication"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentChange"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project}/packages": {
+      "post": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Adds a package to a project, up to 32 MB. A build can then use it",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "$ref": "#/components/schemas/Stream"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectPackage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project}/builds": {
+      "post": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Builds an image with other versions of packages, and publishes it",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/StartBuild"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Build"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Lists the last 100 builds that programs started, newest first",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Build"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project}/builds/{build}": {
+      "get": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Shows how far a build is",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "build",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Build"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project}/builds/{build}/log": {
+      "get": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Shows the log of a build",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "build",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Application": {
+        "required": [
+          "name",
+          "title",
+          "version",
+          "savedAt",
+          "deployments"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The short name, such as webshop. It never changes."
+          },
+          "title": {
+            "type": "string",
+            "description": "The name as people read it, such as My webshop."
+          },
+          "version": {
+            "type": "integer",
+            "description": "The newest saved version.",
+            "format": "int32"
+          },
+          "savedAt": {
+            "type": "string",
+            "description": "When that version was saved.",
+            "format": "date-time"
+          },
+          "deployments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Deployment"
+            },
+            "description": "Where it runs, or where a change of it failed."
+          }
+        },
+        "description": "An application and where it is deployed."
+      },
+      "ApplicationContent": {
+        "required": [
+          "version",
+          "title",
+          "savedAt",
+          "file"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "description": "The number, counted from 1.",
+            "format": "int32"
+          },
+          "title": {
+            "type": "string",
+            "description": "What the application was called in this version."
+          },
+          "savedAt": {
+            "type": "string",
+            "description": "When it was saved.",
+            "format": "date-time"
+          },
+          "file": {
+            "type": "string",
+            "description": "The application file, in YAML."
+          }
+        },
+        "description": "What a saved version contains."
+      },
+      "ApplicationVersion": {
+        "required": [
+          "version",
+          "title",
+          "savedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "description": "The number, counted from 1.",
+            "format": "int32"
+          },
+          "title": {
+            "type": "string",
+            "description": "What the application was called in this version."
+          },
+          "savedAt": {
+            "type": "string",
+            "description": "When it was saved.",
+            "format": "date-time"
+          }
+        },
+        "description": "A saved version of an application."
+      },
+      "AutomaticBuilds": {
+        "required": [
+          "package",
+          "versions",
+          "prereleases"
+        ],
+        "type": "object",
+        "properties": {
+          "package": {
+            "type": "string",
+            "description": "The package ID."
+          },
+          "versions": {
+            "type": "string",
+            "description": "Which versions count, as a NuGet version range."
+          },
+          "prereleases": {
+            "type": "boolean",
+            "description": "Whether prereleases count too."
+          }
+        },
+        "description": "What starts a build of a project by itself."
+      },
+      "AzureConnection": {
+        "required": [
+          "name",
+          "title",
+          "tenant",
+          "subscription",
+          "client",
+          "resourceGroup",
+          "region",
+          "fromServer"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The short name, such as production. It never changes."
+          },
+          "title": {
+            "type": "string",
+            "description": "The name as people read it."
+          },
+          "tenant": {
+            "type": "string",
+            "description": "The ID of the tenant that has the login.",
+            "format": "uuid"
+          },
+          "subscription": {
+            "type": "string",
+            "description": "The ID of the subscription.",
+            "format": "uuid"
+          },
+          "client": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The ID of the login. A server that works as itself can leave it out.",
+            "format": "uuid"
+          },
+          "resourceGroup": {
+            "type": "string",
+            "description": "Everything that Packboat makes goes here."
+          },
+          "region": {
+            "type": "string",
+            "description": "Where the resource group is, such as westeurope."
+          },
+          "fromServer": {
+            "type": "boolean",
+            "description": "Whether it is in the configuration of the server. Then it can only change there."
+          }
+        },
+        "description": "A login for Azure, and the resource group in which Packboat works with it."
+      },
+      "Build": {
+        "required": [
+          "id",
+          "status",
+          "step",
+          "requestedBy",
+          "requestedAt",
+          "completedAt",
+          "packages",
+          "otherChanges",
+          "image",
+          "error"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Follow the build with this.",
+            "format": "uuid"
+          },
+          "status": {
+            "description": "Whether it is done.",
+            "$ref": "#/components/schemas/BuildStatus"
+          },
+          "step": {
+            "description": "What it does now, or did last.",
+            "$ref": "#/components/schemas/BuildStep"
+          },
+          "requestedBy": {
+            "type": "string",
+            "description": "Who asked for it."
+          },
+          "requestedAt": {
+            "type": "string",
+            "description": "When it was asked for.",
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When it ended, also when it failed.",
+            "format": "date-time"
+          },
+          "packages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectPackage"
+            },
+            "description": "The packages of the project in this image."
+          },
+          "otherChanges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PackageChange"
+            },
+            "description": "Packages that changed along, because the ones of the project need them. Empty until they are resolved."
+          },
+          "image": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The published image, with its digest. An application can use it from now on."
+          },
+          "error": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Why it failed. The log says more."
+          }
+        },
+        "description": "A build of a project, from its packages to a published image."
+      },
+      "BuildStatus": {
+        "type": "string",
+        "description": "One of unknown, running, succeeded, failed. A newer version can add words."
+      },
+      "BuildStep": {
+        "type": "string",
+        "description": "One of unknown, resolve, build, publish. A newer version can add words."
+      },
+      "ChangeKind": {
+        "type": "string",
+        "description": "One of unknown, deploy, rollback, remove. A newer version can add words."
+      },
+      "ChangeStatus": {
+        "type": "string",
+        "description": "One of unknown, running, succeeded, failed. A newer version can add words."
+      },
+      "CloudResource": {
+        "required": [
+          "kind",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "What it is, such as Virtual network."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name in Azure."
+          }
+        },
+        "description": "A resource in Azure."
+      },
+      "CreatedInvitation": {
+        "required": [
+          "invitation",
+          "link"
+        ],
+        "type": "object",
+        "properties": {
+          "invitation": {
+            "description": "The invitation. Its SentAt says whether Packboat mailed it.",
+            "$ref": "#/components/schemas/Invitation"
+          },
+          "link": {
+            "type": "string",
+            "description": "What the invited person opens. Packboat shows it only this once."
+          }
+        },
+        "description": "An invitation that was just made."
+      },
+      "CreatedKey": {
+        "required": [
+          "key",
+          "secret"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "description": "The key.",
+            "$ref": "#/components/schemas/Key"
+          },
+          "secret": {
+            "type": "string",
+            "description": "What to send with every request. Packboat shows it only this once."
+          }
+        },
+        "description": "A key that was just made."
+      },
+      "CreatedOrganization": {
+        "required": [
+          "organization",
+          "key"
+        ],
+        "type": "object",
+        "properties": {
+          "organization": {
+            "description": "The organization.",
+            "$ref": "#/components/schemas/Organization"
+          },
+          "key": {
+            "description": "A key that may do everything in it, for 90 days. Use it to invite people and to make other keys.",
+            "$ref": "#/components/schemas/CreatedKey"
+          }
+        },
+        "description": "An organization that was just made."
+      },
+      "CreateEnvironment": {
+        "required": [
+          "name",
+          "connection"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The short name, such as production. It never changes."
+          },
+          "connection": {
+            "type": "string",
+            "description": "The short name of the Azure connection. It says in which resource group the environment comes."
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The name as people read it. It only counts for a new environment. Without it, that is the short name."
+          },
+          "postgres": {
+            "type": "boolean",
+            "description": "Whether it has a PostgreSQL server for the databases of applications. Leaving this out never takes a server away.",
+            "default": false
+          },
+          "approve": {
+            "type": "boolean",
+            "description": "Whether Packboat may create it at once. Without this, it first shows what Azure is going to create, and waits for a yes.",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "description": "An environment to create in Azure, or one that has to get a PostgreSQL server too."
+      },
+      "CreateInvitation": {
+        "required": [
+          "email",
+          "roles"
+        ],
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "Their address at the provider that signs people in."
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names of the roles that they get. You can only give roles that allow nothing more than you may do yourself."
+          }
+        },
+        "additionalProperties": false,
+        "description": "Somebody to invite."
+      },
+      "CreateKey": {
+        "required": [
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Lowercase letters, digits and hyphens, at most 60 characters."
+          },
+          "permissions": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "What the key may do. You can only give permissions that you have yourself. Leave it out when you choose a role."
+          },
+          "expiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "One year from now when empty. A key with access:manage or installation:manage lasts 90 days at most.",
+            "format": "date-time"
+          },
+          "projects": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The short names of the only projects that the key may reach. Null for all of them."
+          },
+          "environments": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The short names of the only environments that the key may reach, such as demo. Null for all of them."
+          },
+          "role": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Gives the key what this role allows now, such as pipeline. A later change of the role doesn't change the key."
+          }
+        },
+        "additionalProperties": false,
+        "description": "A key to make."
+      },
+      "CreateOrganization": {
+        "required": [
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The short name, such as acme: 3 to 60 lowercase letters, digits and hyphens."
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The name as people read it, such as Acme Ltd. The same as the short name when empty."
+          }
+        },
+        "additionalProperties": false,
+        "description": "An organization to make."
+      },
+      "CreateRegistry": {
+        "required": [
+          "name",
+          "connection"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The short name, such as images. It never changes."
+          },
+          "connection": {
+            "type": "string",
+            "description": "The short name of the Azure connection. It says in which resource group the registry comes."
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The name as people read it. Without it, that is the short name."
+          },
+          "azureName": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The name in Azure, with 5 to 50 lowercase letters and digits. Nobody else in the world may have it. Without it, Packboat makes one that is free."
+          },
+          "approve": {
+            "type": "boolean",
+            "description": "Whether Packboat may create it at once. Without this, it first shows what Azure is going to create, and waits for a yes.",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "description": "A registry for images to create in Azure."
+      },
+      "DeployApplication": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The saved version. Without one, it is the newest.",
+            "format": "int32"
+          },
+          "publicService": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The service that gets the public address. Without one, the address stays where it is. For a first deployment, Packboat then takes the only HTTP service that no other service calls."
+          },
+          "private": {
+            "type": "boolean",
+            "description": "Gives no service a public address.",
+            "default": false
+          },
+          "secrets": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "description": "Values by service and then by name. They go to the Key Vault of the environment, and nothing shows them again. A secret that already has a value there can be left out."
+          },
+          "replace": {
+            "type": "boolean",
+            "description": "Overwrites what somebody changed in Azure, outside Packboat.",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "description": "A version to bring to an environment. Checking it takes the same."
+      },
+      "DeployedService": {
+        "required": [
+          "name",
+          "image",
+          "copies",
+          "health",
+          "problem"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The name in the application file."
+          },
+          "image": {
+            "type": "string",
+            "description": "The exact image, with its digest."
+          },
+          "copies": {
+            "type": "integer",
+            "description": "How many copies should run.",
+            "format": "int32"
+          },
+          "health": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "How it runs, if a recent check says so.",
+                "$ref": "#/components/schemas/Health"
+              }
+            ]
+          },
+          "problem": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "What is wrong with it, if something is."
+          }
+        },
+        "description": "A service of a deployed application."
+      },
+      "Deployment": {
+        "required": [
+          "environment",
+          "version",
+          "broughtBy",
+          "previousVersion",
+          "address",
+          "health",
+          "lastChange",
+          "services"
+        ],
+        "type": "object",
+        "properties": {
+          "environment": {
+            "type": "string",
+            "description": "The short name of the environment."
+          },
+          "version": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The version that should run now. Empty when nothing runs, such as after a first deployment that failed.",
+            "format": "int32"
+          },
+          "broughtBy": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The change that brought what should run now. A rollback can name it, so that it never undoes something else.",
+            "format": "uuid"
+          },
+          "previousVersion": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The version that a rollback goes back to, if there is one. It is the same version when that was deployed twice, such as with another secret.",
+            "format": "int32"
+          },
+          "address": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The public address, if it has one."
+          },
+          "health": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "How it runs. Empty when nothing should run, or while a change is going on.",
+                "$ref": "#/components/schemas/Health"
+              }
+            ]
+          },
+          "lastChange": {
+            "description": "The last deployment, rollback or removal.",
+            "$ref": "#/components/schemas/DeploymentChange"
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeployedService"
+            },
+            "description": "The services that should run now."
+          }
+        },
+        "description": "One application in one environment."
+      },
+      "DeploymentChange": {
+        "required": [
+          "id",
+          "kind",
+          "version",
+          "status",
+          "requestedBy",
+          "requestedAt",
+          "completedAt",
+          "error",
+          "changedOutside",
+          "services"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Follow the change with this.",
+            "format": "uuid"
+          },
+          "kind": {
+            "description": "What was asked for.",
+            "$ref": "#/components/schemas/ChangeKind"
+          },
+          "version": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The version it brings. Empty for a removal.",
+            "format": "int32"
+          },
+          "status": {
+            "description": "How far it is.",
+            "$ref": "#/components/schemas/ChangeStatus"
+          },
+          "requestedBy": {
+            "type": "string",
+            "description": "Who asked for it."
+          },
+          "requestedAt": {
+            "type": "string",
+            "description": "When it was asked for.",
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When it ended, also when it failed.",
+            "format": "date-time"
+          },
+          "error": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Why it failed."
+          },
+          "changedOutside": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Services that somebody changed in Azure, outside Packboat. The change then stopped before it did anything. Ask again with Replace to overwrite them."
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServiceProgress"
+            },
+            "description": "How far each service is. Empty until the change starts."
+          }
+        },
+        "description": "A change of what runs in an environment."
+      },
+      "DeploymentEnvironment": {
+        "required": [
+          "name",
+          "title",
+          "domain",
+          "connected"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The short name, such as production. It never changes."
+          },
+          "title": {
+            "type": "string",
+            "description": "The name as people read it."
+          },
+          "domain": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Public addresses of applications end with this."
+          },
+          "connected": {
+            "type": "boolean",
+            "description": "Whether Packboat can change it now. It can't when its connection to Azure was changed or removed."
+          }
+        },
+        "description": "A place where applications run, such as Demo or Production."
+      },
+      "EnvironmentSettings": {
+        "required": [
+          "version",
+          "file"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "description": "Counted from 1. It is 0 when nothing was filled in yet.",
+            "format": "int32"
+          },
+          "file": {
+            "type": "string",
+            "description": "The file of the environment, in YAML. It never has secrets."
+          }
+        },
+        "description": "What an environment fills in for an application: values, copies and sizes."
+      },
+      "Feed": {
+        "required": [
+          "name",
+          "title",
+          "address",
+          "hasLogin"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The short name, such as company. It never changes."
+          },
+          "title": {
+            "type": "string",
+            "description": "The name as people read it."
+          },
+          "address": {
+            "type": "string",
+            "description": "The address of its index."
+          },
+          "hasLogin": {
+            "type": "boolean",
+            "description": "Whether Packboat signs in there."
+          }
+        },
+        "description": "A NuGet feed that projects get packages from."
+      },
+      "Group": {
+        "required": [
+          "name",
+          "roles"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The group as the provider writes it. Entra sends an ID."
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names of the roles that the group gives."
+          }
+        },
+        "description": "A group at the provider that signs people in. Whoever is in it gets these roles."
+      },
+      "Health": {
+        "type": "string",
+        "description": "One of unknown, ready, degraded, down, checking. A newer version can add words."
+      },
+      "InfrastructureChange": {
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "title",
+          "connection",
+          "status",
+          "creates",
+          "requestedBy",
+          "requestedAt",
+          "completedAt",
+          "error"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Follow it, approve it or discard it with this.",
+            "format": "uuid"
+          },
+          "kind": {
+            "description": "What it is.",
+            "$ref": "#/components/schemas/InfrastructureKind"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The short name. Empty when somebody asked for it in the portal and it doesn't exist yet."
+          },
+          "title": {
+            "type": "string",
+            "description": "The name as people read it."
+          },
+          "connection": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The Azure connection. Empty when that is gone, or when this key can't see it."
+          },
+          "status": {
+            "description": "How far it is.",
+            "$ref": "#/components/schemas/InfrastructureStatus"
+          },
+          "creates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CloudResource"
+            },
+            "description": "What Azure is going to create. Empty before Packboat knows that, and when it is done."
+          },
+          "requestedBy": {
+            "type": "string",
+            "description": "Who asked for it."
+          },
+          "requestedAt": {
+            "type": "string",
+            "description": "When it was asked for.",
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When it ended, also when it failed.",
+            "format": "date-time"
+          },
+          "error": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Why it failed. Ask for the same thing again to go on where it stopped."
+          }
+        },
+        "description": "Something that Packboat creates in Azure."
+      },
+      "InfrastructureKind": {
+        "type": "string",
+        "description": "One of unknown, environment, registry. A newer version can add words."
+      },
+      "InfrastructureStatus": {
+        "type": "string",
+        "description": "One of unknown, planning, waiting, creating, succeeded, failed, discarded. A newer version can add words."
+      },
+      "Installation": {
+        "required": [
+          "version",
+          "website",
+          "backupWarning"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The release, such as 0.2.0. Null for a Packboat that doesn't know it."
+          },
+          "website": {
+            "type": "boolean",
+            "description": "Whether people can sign in. Otherwise it only works with keys."
+          },
+          "backupWarning": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "What is wrong with the backup of Packboat itself. Null when it works, or when Packboat doesn't make it."
+          }
+        },
+        "description": "The whole Packboat, with all its organizations."
+      },
+      "Invitation": {
+        "required": [
+          "id",
+          "email",
+          "roles",
+          "createdAt",
+          "expiresAt",
+          "sentAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "What to call this invitation by.",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string",
+            "description": "Who can accept it."
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names of the roles that they get."
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "When it was made.",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "description": "From this moment on, the link doesn't work.",
+            "format": "date-time"
+          },
+          "sentAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When Packboat mailed it. Empty when it didn't.",
+            "format": "date-time"
+          }
+        },
+        "description": "An invitation that nobody accepted yet."
+      },
+      "JsonElement": {},
+      "Key": {
+        "required": [
+          "name",
+          "start",
+          "permissions",
+          "projects",
+          "environments",
+          "createdBy",
+          "createdAt",
+          "expiresAt",
+          "lastUsedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The name, unique among the keys that aren't revoked."
+          },
+          "start": {
+            "type": "string",
+            "description": "The first characters of the secret, to recognize it by."
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What the key may do, such as applications:read."
+          },
+          "projects": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The only projects that the key reaches. Null when it reaches all of them."
+          },
+          "environments": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The only environments that the key reaches. Null when it reaches all of them."
+          },
+          "createdBy": {
+            "type": "string",
+            "description": "Who made the key: another key, or the server itself."
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "When it was made.",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "description": "From this moment on, the key is refused.",
+            "format": "date-time"
+          },
+          "lastUsedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When it was last used, to the minute. Empty when it never was.",
+            "format": "date-time"
+          }
+        },
+        "description": "A key for the API, without its secret."
+      },
+      "Me": {
+        "required": [
+          "organization",
+          "key"
+        ],
+        "type": "object",
+        "properties": {
+          "organization": {
+            "description": "The organization that the key belongs to. The key can't reach another one.",
+            "$ref": "#/components/schemas/Organization"
+          },
+          "key": {
+            "description": "The key that was sent.",
+            "$ref": "#/components/schemas/Key"
+          }
+        },
+        "description": "The sender of a request, as Packboat sees it."
+      },
+      "Member": {
+        "required": [
+          "id",
+          "name",
+          "email",
+          "roles",
+          "groups",
+          "permissions"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "What to call this member by. A name can change, and two people can share one.",
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The name from the provider that signs people in. Empty until they signed in with one."
+          },
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The address that was invited."
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names of the roles that somebody gave them in Packboat."
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The groups at the provider that gave them more roles, the last time that they signed in."
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What all of this allows together."
+          }
+        },
+        "description": "Somebody who works in the organization, through the website."
+      },
+      "NeededSecret": {
+        "required": [
+          "service",
+          "name",
+          "saved"
+        ],
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string",
+            "description": "The service that gets it."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name of the setting."
+          },
+          "saved": {
+            "type": "boolean",
+            "description": "Whether the environment already has a value. If not, send one with the deployment."
+          }
+        },
+        "description": "A secret that a version needs."
+      },
+      "Organization": {
+        "required": [
+          "name",
+          "title"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The short name, such as acme."
+          },
+          "title": {
+            "type": "string",
+            "description": "The name as people read it, such as Acme Ltd."
+          }
+        },
+        "description": "An organization."
+      },
+      "PackageChange": {
+        "required": [
+          "id",
+          "from",
+          "to"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The package ID, in lowercase."
+          },
+          "from": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The version before. Empty when it wasn't there."
+          },
+          "to": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The version now. Empty when it is gone."
+          }
+        },
+        "description": "A package that is different from the image before."
+      },
+      "PlannedDeployment": {
+        "required": [
+          "version",
+          "currentVersion",
+          "publicService",
+          "publicServices",
+          "address",
+          "services",
+          "stops",
+          "secrets",
+          "changedOutside"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "description": "The version that it brings.",
+            "format": "int32"
+          },
+          "currentVersion": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The version that runs now, if one does.",
+            "format": "int32"
+          },
+          "publicService": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The service with the public address, if there is one."
+          },
+          "publicServices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The services that could have the public address."
+          },
+          "address": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The public address, if there is one."
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlannedService"
+            },
+            "description": "The services that run afterwards."
+          },
+          "stops": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The services that run now and won't afterwards."
+          },
+          "secrets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NeededSecret"
+            },
+            "description": "The secrets that this version needs."
+          },
+          "changedOutside": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Services that somebody changed in Azure, as far as the last change noticed. Deploying needs Replace to overwrite them."
+          }
+        },
+        "description": "What a deployment would do."
+      },
+      "PlannedService": {
+        "required": [
+          "name",
+          "image",
+          "copies",
+          "new",
+          "changes"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The name in the application file."
+          },
+          "image": {
+            "type": "string",
+            "description": "The exact image, with its digest."
+          },
+          "copies": {
+            "type": "integer",
+            "description": "How many copies would run.",
+            "format": "int32"
+          },
+          "new": {
+            "type": "boolean",
+            "description": "Whether it doesn't run yet."
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What would be different, in words, such as image or settings. Empty for a new service."
+          }
+        },
+        "description": "A service that a deployment would bring."
+      },
+      "Problem": {
+        "required": [
+          "title",
+          "status",
+          "detail",
+          "code"
+        ],
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "The kind of answer, such as Conflict."
+          },
+          "status": {
+            "type": "integer",
+            "description": "The HTTP status code.",
+            "format": "int32"
+          },
+          "detail": {
+            "type": "string",
+            "description": "What is wrong, for people. The wording can change."
+          },
+          "code": {
+            "type": "string",
+            "description": "What is wrong, for programs, such as name-taken. It never changes."
+          }
+        },
+        "description": "Why a request was refused, in the format of RFC 9457."
+      },
+      "Project": {
+        "required": [
+          "name",
+          "title",
+          "image",
+          "publishedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The short name, such as webshop-api. It never changes."
+          },
+          "title": {
+            "type": "string",
+            "description": "The name as people read it."
+          },
+          "image": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The newest published image, with its digest. Empty when nothing was published yet."
+          },
+          "publishedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When that was.",
+            "format": "date-time"
+          }
+        },
+        "description": "Turns NuGet packages into an image."
+      },
+      "ProjectPackage": {
+        "required": [
+          "id",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The package ID, in lowercase."
+          },
+          "version": {
+            "type": "string",
+            "description": "The exact version."
+          }
+        },
+        "description": "A NuGet package of a project."
+      },
+      "ProjectSettings": {
+        "required": [
+          "name",
+          "title",
+          "registry",
+          "repository",
+          "feed",
+          "baseImage",
+          "settings",
+          "automaticBuilds"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The short name."
+          },
+          "title": {
+            "type": "string",
+            "description": "The name as people read it."
+          },
+          "registry": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The short name of the registry where the images go."
+          },
+          "repository": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The path in the registry."
+          },
+          "feed": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The short name of the feed that has its packages."
+          },
+          "baseImage": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The image that every build starts from."
+          },
+          "settings": {
+            "description": "The settings of the CShells host.",
+            "$ref": "#/components/schemas/JsonElement"
+          },
+          "automaticBuilds": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "What starts a build by itself. Empty when nothing does.",
+                "$ref": "#/components/schemas/AutomaticBuilds"
+              }
+            ]
+          }
+        },
+        "description": "How a project makes its images."
+      },
+      "Registry": {
+        "required": [
+          "name",
+          "title",
+          "address",
+          "connection"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The short name, such as images. It never changes."
+          },
+          "title": {
+            "type": "string",
+            "description": "The name as people read it."
+          },
+          "address": {
+            "type": "string",
+            "description": "Where it is, such as acmeimages.azurecr.io."
+          },
+          "connection": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The Azure connection that Packboat made it with. Empty for a registry that already existed, or when this key can't see the connection."
+          }
+        },
+        "description": "A registry that holds images."
+      },
+      "RemoveApplication": {
+        "type": "object",
+        "properties": {
+          "replace": {
+            "type": "boolean",
+            "description": "Goes on when somebody changed the application in Azure, outside Packboat.",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "description": "Takes an application away from an environment. Its saved versions stay, and so do its database and its kept folders."
+      },
+      "Role": {
+        "required": [
+          "name",
+          "builtIn",
+          "permissions",
+          "projects",
+          "environments"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The name, such as developer."
+          },
+          "builtIn": {
+            "type": "boolean",
+            "description": "Whether it belongs to Packboat itself. Every organization has these, and they can't change."
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What it allows, such as applications:read."
+          },
+          "projects": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The only projects that it reaches. Null when it reaches all of them."
+          },
+          "environments": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The only environments that it reaches. Null when it reaches all of them."
+          }
+        },
+        "description": "A name for a set of permissions."
+      },
+      "RollBackApplication": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The change that you want to undo, such as the Id that a deployment gave. Packboat then refuses when something else runs, so sending it twice is safe. Without it, a second rollback goes forward again.",
+            "format": "uuid"
+          },
+          "replace": {
+            "type": "boolean",
+            "description": "Overwrites what somebody changed in Azure, outside Packboat.",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "description": "Goes back to the deployment before, with the version, values and secrets that it had."
+      },
+      "SaveApplication": {
+        "required": [
+          "file"
+        ],
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "The application file, in YAML or in JSON."
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The short name. Without one, Packboat looks for the application with the same title. If there is none, a new one gets its short name from the title, such as my-shop for My Shop."
+          },
+          "basedOn": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The version that you edited. Packboat then refuses when somebody saved a newer one. 0 means that the application must not exist yet.",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false,
+        "description": "An application to save. That makes it, or adds a version. When nothing changed, nothing is saved."
+      },
+      "SaveAutomaticBuilds": {
+        "required": [
+          "package",
+          "versions"
+        ],
+        "type": "object",
+        "properties": {
+          "package": {
+            "type": "string",
+            "description": "The package ID, such as Webshop.Api. It is the first package of the project."
+          },
+          "versions": {
+            "type": "string",
+            "description": "Which versions count, as a NuGet version range such as [1.0,2.0)."
+          },
+          "prereleases": {
+            "type": "boolean",
+            "description": "Whether prereleases count too.",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "description": "Builds an image when the feed of the project has a new version of a package. Publishing stays a separate step."
+      },
+      "SaveAzureConnection": {
+        "required": [
+          "tenant",
+          "subscription",
+          "client",
+          "resourceGroup",
+          "secret"
+        ],
+        "type": "object",
+        "properties": {
+          "tenant": {
+            "type": "string",
+            "description": "The ID of the tenant that has the login.",
+            "format": "uuid"
+          },
+          "subscription": {
+            "type": "string",
+            "description": "The ID of the subscription.",
+            "format": "uuid"
+          },
+          "client": {
+            "type": "string",
+            "description": "The ID of the login.",
+            "format": "uuid"
+          },
+          "resourceGroup": {
+            "type": "string",
+            "description": "An existing resource group. The login needs the roles Contributor and Role Based Access Control Administrator there."
+          },
+          "secret": {
+            "type": "string",
+            "description": "The secret of the login. Packboat encrypts it, and nobody can read it again."
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The short name for a new connection. Without it, Packboat makes one from the title or the resource group."
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The name as people read it. Without it, that is the resource group."
+          }
+        },
+        "additionalProperties": false,
+        "description": "Connects Packboat to a resource group in Azure, or gives an existing connection a new secret."
+      },
+      "SavedApplication": {
+        "required": [
+          "name",
+          "title",
+          "version",
+          "changed"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The short name."
+          },
+          "title": {
+            "type": "string",
+            "description": "The name as people read it."
+          },
+          "version": {
+            "type": "integer",
+            "description": "The newest version, which is what you sent.",
+            "format": "int32"
+          },
+          "changed": {
+            "type": "boolean",
+            "description": "False when the newest version already was the same."
+          }
+        },
+        "description": "What saving did."
+      },
+      "SavedSettings": {
+        "required": [
+          "version",
+          "changed"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "description": "The newest version, which is what you sent.",
+            "format": "int32"
+          },
+          "changed": {
+            "type": "boolean",
+            "description": "False when the newest version already was the same."
+          }
+        },
+        "description": "What saving settings did."
+      },
+      "SaveEnvironmentSettings": {
+        "required": [
+          "file"
+        ],
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "The complete file of the environment, in YAML or in JSON. What it leaves out uses the default."
+          },
+          "basedOn": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The version that you edited. Packboat then refuses when somebody saved a newer one.",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false,
+        "description": "What an environment should fill in from now on. It takes effect with the next deployment."
+      },
+      "SaveFeed": {
+        "required": [
+          "name",
+          "address"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The short name, such as company. It never changes."
+          },
+          "address": {
+            "type": "string",
+            "description": "The address of its index, such as https://api.nuget.org/v3/index.json."
+          },
+          "username": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The name to sign in with. A public feed needs none. Without a username and password, a feed that exists keeps what it has. Two empty texts take that away."
+          },
+          "password": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The password or token. Packboat encrypts it, and nobody can read it again."
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The name as people read it. It only counts for a new one. Without it, that is the short name."
+          }
+        },
+        "additionalProperties": false,
+        "description": "A NuGet feed that projects get packages from."
+      },
+      "SaveGroup": {
+        "required": [
+          "name",
+          "roles"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The group as the provider writes it. Entra sends an ID."
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "All its roles. An empty list means that the group gives nothing any more."
+          }
+        },
+        "additionalProperties": false,
+        "description": "A group to give roles."
+      },
+      "SaveMember": {
+        "required": [
+          "roles"
+        ],
+        "type": "object",
+        "properties": {
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "All their roles. A role that isn't in the list is taken away. Only a member with a group can do without."
+          }
+        },
+        "additionalProperties": false,
+        "description": "What a member may do from now on."
+      },
+      "SaveProject": {
+        "required": [
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The short name, such as webshop-api. It never changes."
+          },
+          "registry": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The short name of the registry where the images go. A new project needs one."
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The name as people read it. Without it, a new project gets its short name."
+          },
+          "repository": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The path in the registry, such as acme/webshop-api. A new project gets one from its short name."
+          },
+          "feed": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The short name of the feed that has its packages. An empty text takes the feed away."
+          },
+          "baseImage": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The image that every build starts from, with a tag or a digest. A new project gets the CShells host."
+          },
+          "settings": {
+            "description": "The settings of the CShells host, as a JSON object."
+          }
+        },
+        "additionalProperties": false,
+        "description": "A project to save. That makes it, or changes what you send. What you leave out stays as it is."
+      },
+      "SaveRegistry": {
+        "required": [
+          "name",
+          "address",
+          "username",
+          "password"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The short name, such as company. It never changes."
+          },
+          "address": {
+            "type": "string",
+            "description": "Where it is, such as acmeimages.azurecr.io. It has to be a registry in Azure."
+          },
+          "username": {
+            "type": "string",
+            "description": "The name of a token that may push and pull in the repositories of your projects."
+          },
+          "password": {
+            "type": "string",
+            "description": "The password of that token. Packboat encrypts it, and nobody can read it again."
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The name as people read it. It only counts for a new one. Without it, that is the short name."
+          }
+        },
+        "additionalProperties": false,
+        "description": "A registry that already exists, such as one that your company uses."
+      },
+      "SaveRole": {
+        "required": [
+          "name",
+          "permissions"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Lowercase letters, digits and hyphens, at most 60 characters."
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Everything that it allows. You can only choose permissions that you have yourself."
+          },
+          "projects": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The short names of the only projects that it reaches. Null for all of them. A role with a limit works for keys, and not for people yet."
+          },
+          "environments": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The short names of the only environments that it reaches, such as demo. Null for all of them."
+          }
+        },
+        "additionalProperties": false,
+        "description": "A role to make, or to change when it exists."
+      },
+      "ServiceProgress": {
+        "required": [
+          "name",
+          "state",
+          "detail"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The name in the application file."
+          },
+          "state": {
+            "description": "What happens with it.",
+            "$ref": "#/components/schemas/ServiceState"
+          },
+          "detail": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "What Azure says about it, if it says something."
+          }
+        },
+        "description": "How far a change is with one service."
+      },
+      "ServiceState": {
+        "type": "string",
+        "description": "One of unknown, waiting, starting, healthy, serving, stopped, failed. A newer version can add words."
+      },
+      "StartBuild": {
+        "type": "object",
+        "properties": {
+          "packages": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Versions by package ID, such as 2.4.0 for Webshop.Api. Packages that you don't name stay as they are in the newest published image. A new ID is added. Without any, the same packages are built again, on the newest base image."
+          }
+        },
+        "additionalProperties": false,
+        "description": "An image to build and publish."
+      },
+      "Stream": {
+        "type": "string",
+        "format": "binary"
+      },
+      "UseImages": {
+        "required": [
+          "images"
+        ],
+        "type": "object",
+        "properties": {
+          "images": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Images by service, such as the one that a build published. Services that you don't name keep theirs."
+          }
+        },
+        "additionalProperties": false,
+        "description": "Other images for services of an application."
+      }
+    },
+    "securitySchemes": {
+      "Key": {
+        "type": "http",
+        "description": "A key from sudo packboat key create, or from this API.",
+        "scheme": "bearer"
+      }
+    }
+  },
+  "security": [
+    {
+      "Key": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Keys"
+    },
+    {
+      "name": "Installation"
+    },
+    {
+      "name": "Environments"
+    },
+    {
+      "name": "Projects"
+    },
+    {
+      "name": "Registries"
+    },
+    {
+      "name": "Members"
+    },
+    {
+      "name": "Invitations"
+    },
+    {
+      "name": "Groups"
+    },
+    {
+      "name": "Roles"
+    },
+    {
+      "name": "Applications"
+    },
+    {
+      "name": "Azure connections"
+    },
+    {
+      "name": "Infrastructure changes"
+    },
+    {
+      "name": "Package feeds"
+    },
+    {
+      "name": "Deployments"
+    }
+  ]
+}
