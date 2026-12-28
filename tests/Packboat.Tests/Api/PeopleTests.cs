@@ -166,7 +166,12 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
         portal.Services.GetRequiredService<IConfiguration>()["Identity:ClientId"] = "another-registration";
         says["sub"] = "bo elsewhere";
         Assert.Equal(HttpStatusCode.OK, await AcceptAsync(third));
-        Assert.Equal(["reader"], Assert.Single((await client.Members.ListAsync(Stop)).OrThrow()).Roles);
+        var stranger = Assert.Single((await client.Members.ListAsync(Stop)).OrThrow());
+        Assert.Equal(["reader"], stranger.Roles);
+
+        // Whoever missed that gets a normal link, once the membership of before is gone.
+        (await client.Members.RemoveAsync(stranger.Id, Stop)).OrThrow();
+        Assert.Equal(HttpStatusCode.OK, await AcceptAsync((await client.Invitations.CreateAsync(new("bo@example.com", ["reader"]), Stop)).OrThrow()));
     }
 
     [Theory]

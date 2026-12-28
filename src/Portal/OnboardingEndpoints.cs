@@ -108,7 +108,7 @@ internal static partial class OnboardingEndpoints
     {
         if (OrganizationAccess.Roles(request.Role ?? OrganizationAccess.DeveloperName) is not { } roles)
             return Results.BadRequest(new { error = "Enter a valid email address and organization role." });
-        var (invitation, token, refusal) = await access.InviteAsync(org, request.Email, roles, replace: false, evenIfMember: null, OrganizationAccess.Giver(http), ct);
+        var (invitation, token, refusal) = await access.InviteAsync(org, request.Email, roles, replace: false, evenIfMember: false, OrganizationAccess.Giver(http), ct);
         if (invitation is null) return refusal!.AsError();
         var organization = await db.Organizations.Where(row => row.Id == org).Select(row => row.Name).SingleAsync(ct);
         return new InvitationResponse(db, invitation, organization, token!);

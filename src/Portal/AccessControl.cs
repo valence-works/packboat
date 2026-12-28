@@ -54,20 +54,19 @@ internal sealed class AccessControl(PortalDb db, TimeProvider clock, IConfigurat
 
     /// <summary>Makes an invitation, without sending it.</summary>
     /// <param name="replace">Whether earlier links for this address stop working, and members are refused.</param>
-    /// <param name="evenIfMember">Whether members are invited after all, with a link that only works after a change of provider. The portal leaves it out, and means whoever has a role of their own.</param>
-    public async Task<(OrganizationInvitation? Invitation, string? Token, Refusal? Refusal)> InviteAsync(Guid organization, string? address, string[]? roles, bool replace, bool? evenIfMember, AccessGiver giver, CancellationToken ct)
+    /// <param name="evenIfMember">Whether members are invited after all, with a link that only works after a change of provider.</param>
+    public async Task<(OrganizationInvitation? Invitation, string? Token, Refusal? Refusal)> InviteAsync(Guid organization, string? address, string[]? roles, bool replace, bool evenIfMember, AccessGiver giver, CancellationToken ct)
     {
         if (OnboardingEndpoints.ParseEmail(address) is not { } email) return (null, null, Refusal.Invalid("invalid-email", "Enter a valid email address."));
         if (await CheckAsync(organization, roles, giver, ct) is { } refusal) return (null, null, refusal);
-        var normalized = email.ToUpperInvariant();
-        var known = await db.Memberships.Where(row => row.OrganizationId == organization && row.Email != null && row.Email.ToUpper() == normalized).Select(row => row.Roles).ToListAsync(ct);
         if (replace)
         {
-            if (known.Count > 0 && evenIfMember is not true)
-                return (null, null, Refusal.Conflict("already-member", "Somebody with this email address is a member already. Change their roles instead. To invite them for another provider, send evenIfMember."));
+            var normalized = email.ToUpperInvariant();
+            if (!evenIfMember && await db.Memberships.AnyAsync(row => row.OrganizationId == organization && row.Email != null && row.Email.ToUpper() == normalized, ct))
+                return (null, null, Refusal.Conflict("already-member", "Somebody with this email address is a member already. Change their roles instead. When they lost access because Packboat changed to another sign-in provider, remove them first. To prepare such a change, send evenIfMember."));
             if (await RevokeAsync(organization, email, giver, ct) is { } more) return (null, null, more);
         }
-        var (invitation, token) = OnboardingEndpoints.Issue(organization, email, [.. roles!.Distinct()], (giver.Issuer, giver.Subject), clock.GetUtcNow().UtcDateTime, notFor: evenIfMember ?? known.Exists(own => own.Length > 0) ? configuration.Registration() : null);
+        var (invitation, token) = OnboardingEndpoints.Issue(organization, email, [.. roles!.Distinct()], (giver.Issuer, giver.Subject), clock.GetUtcNow().UtcDateTime, notFor: evenIfMember ? configuration.Registration() : null);
         db.Invitations.Add(invitation);
         await db.SaveChangesAsync(ct);
         return (invitation, token, null);

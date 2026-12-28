@@ -165,6 +165,9 @@ namespace Persistence.Migrations.Sqlite
             migrationBuilder.Sql("UPDATE Invitations SET Role = CASE WHEN Roles = '[\"owner\"]' THEN 1 ELSE 0 END, " +
                 "RevokedUtc = CASE WHEN Roles IN ('[\"owner\"]', '[\"developer\"]') THEN RevokedUtc ELSE COALESCE(RevokedUtc, CreatedUtc) END WHERE RedeemedUtc IS NULL");
 
+            // The version before would let somebody in with these at the provider of now.
+            migrationBuilder.Sql("UPDATE Invitations SET RevokedUtc = COALESCE(RevokedUtc, CreatedUtc) WHERE NotForRegistration IS NOT NULL AND RedeemedUtc IS NULL");
+
             migrationBuilder.DropColumn(
                 name: "NotForRegistration",
                 table: "Invitations");
