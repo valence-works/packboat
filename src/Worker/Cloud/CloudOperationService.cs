@@ -121,6 +121,8 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
     private static async Task FinishAsync(PortalDb db, CloudOperation job, Guid lease, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // The portal also locks the organization first. In another order, SQL Server could end one of the two.
+        await Rights.LockAsync(db, job.OrganizationId, ct);
         var now = DateTime.UtcNow;
         if (await db.CloudOperations.Where(row => row.Id == job.Id && row.LeaseId == lease && row.LeaseUntilUtc > now)
             .ExecuteUpdateAsync(set => set.SetProperty(row => row.LeaseId, (Guid?)null).SetProperty(row => row.LeaseUntilUtc, (DateTime?)null), ct) == 0)
@@ -242,6 +244,8 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
     private static async Task ReserveEnvironmentAsync(PortalDb db, Guid organization, EnvironmentProvisionInput input, CancellationToken ct)
     {
         var target = AzureEnvironment.TargetId(input.EnvironmentId);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await Rights.LockAsync(db, organization, ct);
         var row = await db.ServiceEnvironments.SingleOrDefaultAsync(row => row.OrganizationId == organization && row.Id == input.EnvironmentId, ct);
         if (row?.ExecutionTargetId == target) return;
         if (row?.ExecutionTargetId is not null)
@@ -262,5 +266,6 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
         {
             throw new CloudOperationException("Another environment took this name, or this environment changed after the preview. Request a new preview.");
         }
+        await transaction.CommitAsync(ct);
     }
 }

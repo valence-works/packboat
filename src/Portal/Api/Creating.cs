@@ -58,12 +58,7 @@ internal static class Creating
 
         if (last.ConnectionId != connection.Id) return OtherConnection(name);
         // Older versions gave no short name to what somebody asked for in the portal.
-        if (!named.Exists(row => row.TargetId == id))
-        {
-            db.ShortNames.Add(new() { OrganizationId = organization, Kind = NamedKind.Environment, TargetId = id.Value, Name = name });
-            try { await db.SaveChangesAsync(ct); }
-            catch (DbUpdateException) { return Refusal.Conflict(AzureDeployments.Busy, $"Somebody else asked for {name} at the same moment. Try again.").AsResult(); }
-        }
+        if (!named.Exists(row => row.TargetId == id) && (await requests.NameAsync(last, id.Value, name, ct)).Refusal is { } late) return late.AsResult();
         if (attempts.Find(row => row.Status == CloudOperationStatus.Succeeded) is { } ready && (!input.Postgres || HasPostgres(ready))) return Results.Ok(await DescribeAsync(http, ready, ct));
         return last.Status switch
         {
@@ -94,7 +89,7 @@ internal static class Creating
         if (last is not null && last.Status != CloudOperationStatus.Failed)
         {
             if (last.ConnectionId != connection.Id) return OtherConnection(name);
-            if (input.AzureName is not null && input.AzureName != requested!.RegistryName) return Refusal.Conflict("name-taken", $"The registry {name} is called {requested.RegistryName} in Azure.").AsResult();
+            if (input.AzureName is not null && input.AzureName.Trim() != requested!.RegistryName) return Refusal.Conflict("name-taken", $"The registry {name} is called {requested.RegistryName} in Azure.").AsResult();
             return last.Status == CloudOperationStatus.Succeeded ? Results.Ok(await DescribeAsync(http, last, ct)) : await JoinAsync(last, input.Approve, requests, http, db, ct);
         }
         return await FollowAsync(await requests.CreateRegistryAsync(organization, connection.Id, input.Title ?? requested?.Name ?? name, input.AzureName ?? requested?.RegistryName ?? AzureName(organization, name),
