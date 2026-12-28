@@ -40,6 +40,9 @@ internal static class ProjectSetup
         if (known is null && input.Registry is null) return Refusal.Invalid("no-registry", "A new project needs a registry for its images. Send its short name.").AsResult();
         // Refusing the project also takes back a base image that is new.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // One project at a time. Otherwise two of them could both find a repository free.
+        await db.Organizations.Where(row => row.Id == organization).ExecuteUpdateAsync(set => set.SetProperty(row => row.Name, row => row.Name), ct);
+        if (known is null && await db.ShortNames.AnyAsync(row => row.OrganizationId == organization && row.Kind == NamedKind.Project && row.Name == input.Name, ct)) return Changed(input.Name);
         var baseImage = project.BaseImageId;
         if ((input.BaseImage ?? (known is null ? Seed.BaseImage : null)) is { } image && (baseImage is null || image.Trim() != project.BaseImage))
         {
@@ -47,10 +50,12 @@ internal static class ProjectSetup
             if (refusal is not null) return refusal.AsResult();
         }
         var registry = input.Registry is null ? project.RegistryId : registries.Find(row => row.Name == input.Registry)!.Id;
-        var repository = input.Repository ?? project.Repository ?? (registry is null ? null : await RepositoryAsync(db, configuration, organization, registry, input.Name, ct));
+        var repository = input.Repository?.Trim() ?? project.Repository ?? (registry is null ? null : await RepositoryAsync(db, configuration, organization, registry, input.Name, ct));
         // Two projects in one repository would replace each other's tags.
         if ((registry, repository) != (project.RegistryId, project.Repository) && registry is not null &&
-            await db.Projects.AnyAsync(row => row.OrganizationId == organization && row.Id != project.Id && row.RegistryId == registry && row.Repository == repository, ct))
+            await db.Projects.AnyAsync(row => row.OrganizationId == organization && row.Id != project.Id && row.Repository == repository &&
+                // The same registry can be in the list twice.
+                db.Resources.Any(its => its.OrganizationId == organization && its.Id == row.RegistryId && db.Resources.Any(mine => mine.OrganizationId == organization && mine.Id == registry && mine.Address == its.Address)), ct))
             return Refusal.Conflict("repository-taken", $"Another project already puts its images in {repository}. Send another repository.").AsResult();
         var wanted = new WorkspaceEndpoints.ProjectInput(input.Title ?? project.Name, baseImage, input.Feed switch { null => project.FeedId, "" => null, var feed => feeds.Find(row => row.Name == feed)!.Id },
             registry, repository, Settings(input.Settings, project.ShellSettings), null);
@@ -72,10 +77,12 @@ internal static class ProjectSetup
         {
             db.ChangeTracker.Clear();
             if (error is not DbUpdateConcurrencyException && !await db.ShortNames.AnyAsync(row => row.OrganizationId == organization && row.Kind == NamedKind.Project && row.Name == input.Name, ct)) throw;
-            return Refusal.Conflict(AzureDeployments.Busy, $"Somebody else changed {input.Name} at the same moment. Try again.").AsResult();
+            return Changed(input.Name);
         }
         return Results.Json(await DescribeAsync(http, db, project.Id, ct), statusCode: known is null ? StatusCodes.Status201Created : StatusCodes.Status200OK);
     }
+
+    private static IResult Changed(string name) => Refusal.Conflict(AzureDeployments.Busy, $"Somebody else changed {name} at the same moment. Try again.").AsResult();
 
     // Other spaces are no other settings.
     private static string Settings(JsonElement? wanted, string current)
