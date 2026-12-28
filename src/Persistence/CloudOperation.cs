@@ -15,6 +15,8 @@ public sealed class CloudOperation
     public string? ActiveTarget { get; set; }
     public required string Input { get; init; }
     public required string Actor { get; init; }
+    /// <summary>Whether somebody already said yes to the plan. A plan only ever adds things, and the worker refuses any other.</summary>
+    public bool Approved { get; init; }
     public DateTime RequestedUtc { get; init; }
     public DateTime? CompletedUtc { get; set; }
     public Guid? LeaseId { get; set; }

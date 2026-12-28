@@ -154,7 +154,7 @@ internal static class AzurePlace
     public static async Task<(ICloudProvider Provider, CloudConnection Connection, AzureEnvironment Place)> OfAsync(PortalDb db, CloudOperation last,
         CloudConnections connections, IReadOnlyDictionary<string, ICloudProvider> implementations, CancellationToken ct)
     {
-        var connection = connections.Find(last.OrganizationId, last.ConnectionId);
+        var connection = await connections.FindAsync(db, last.OrganizationId, last.ConnectionId, ct);
         if (connection?.ScopeHash != last.ScopeHash || !implementations.TryGetValue(connection.Provider, out var provider) ||
             await FindAsync(db, connection, PortalJson.Decode<AzureApplicationInput>(last.Input).EnvironmentId, ct) is not { } place)
             throw new CloudOperationException("The approved cloud connection changed or is unavailable.");

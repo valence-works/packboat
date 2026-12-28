@@ -165,6 +165,7 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
     public DbSet<Membership> Memberships => Set<Membership>();
     public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
     public DbSet<ShortName> ShortNames => Set<ShortName>();
+    public DbSet<SavedCloudConnection> CloudConnections => Set<SavedCloudConnection>();
     public DbSet<ProjectBuild> ProjectBuilds => Set<ProjectBuild>();
     public DbSet<EndedSession> EndedSessions => Set<EndedSession>();
     public DbSet<OrganizationInvitation> Invitations => Set<OrganizationInvitation>();
@@ -204,6 +205,7 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
         ConnectedSystemModel.Configure(model, Database.IsSqlServer());
         ApiKey.Configure(model);
         ShortName.Configure(model);
+        SavedCloudConnection.Configure(model);
         ProjectBuild.Configure(model);
         model.Entity<Organization>(entity =>
         {

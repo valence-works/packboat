@@ -70,6 +70,7 @@ Packboat tries the login before it saves it. Then create a container registry un
 - **Where it is.** In `/opt/packboat/azure.env`, which only root can read. The website and the worker get it. The program that builds images doesn't.
 - **Every year** the secret expires. Applications keep running, but Packboat can't change them until you run `sudo packboat azure connect` again. `packboat status` checks the login.
 - **More resource groups.** Run the command again with another login. You choose between them when you create something.
+- **Without the server.** A program can [connect Azure through the API](public-api.md#connect-azure) instead.
 
 Then build an image under **Build**, publish it to the registry, and put it in an application under **Applications**. An application can use the images in the registries under **Settings**, and public images from Docker Hub.
 

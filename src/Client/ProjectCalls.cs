@@ -13,6 +13,20 @@ public sealed class ProjectCalls
     /// <summary>Lists the projects and the newest image of each.</summary>
     public Task<Result<Project[]>> ListAsync(CancellationToken ct = default) => connection.GetAsync<Project[]>("projects", ct);
 
+    /// <summary>Makes a project, or changes what you send. When nothing changed, nothing happens.</summary>
+    public Task<Result<ProjectSettings>> SaveAsync(SaveProject project, CancellationToken ct = default) => connection.SendAsync<ProjectSettings>(HttpMethod.Post, "projects", project, ct);
+
+    /// <summary>Shows how a project makes its images.</summary>
+    public Task<Result<ProjectSettings>> GetSettingsAsync(string project, CancellationToken ct = default) => connection.GetAsync<ProjectSettings>(Address(project) + "/settings", ct);
+
+    /// <summary>Lets the project build by itself when its feed has a new version of a package.</summary>
+    public Task<Result<AutomaticBuilds>> BuildAutomaticallyAsync(string project, SaveAutomaticBuilds builds, CancellationToken ct = default) =>
+        connection.SendAsync<AutomaticBuilds>(HttpMethod.Put, Address(project) + "/automatic-builds", builds, ct);
+
+    /// <summary>Stops the automatic builds of a project.</summary>
+    public Task<Result<Nothing>> StopBuildingAutomaticallyAsync(string project, CancellationToken ct = default) =>
+        connection.SendAsync<Nothing>(HttpMethod.Delete, Address(project) + "/automatic-builds", null, ct);
+
     /// <summary>Adds a package to a project, so a build can use it. Sending the same file again changes nothing.</summary>
     /// <param name="project">The short name of the project.</param>
     /// <param name="file">Where the .nupkg file is, such as artifacts/Webshop.Api.2.4.0.nupkg.</param>

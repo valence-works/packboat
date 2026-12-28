@@ -53,10 +53,16 @@ internal static class PublicApi
         api.AddEndpointFilter(Names.ResolveAsync);
         api.MapKeys();
         api.MapReading();
+        api.MapAzureConnecting();
+        api.MapCreating();
+        api.MapSuppliers();
+        api.MapProjectSetup();
         api.MapDefining();
         api.MapDeploying();
         api.MapBuilding();
     }
+
+    public static Refusal InvalidName => Refusal.Invalid("invalid-name", $"Send a name with lowercase letters, digits and hyphens, at most {ShortName.MaxLength} characters.");
 
     /// <summary>The key that sent this request.</summary>
     public static ApiKey Key(this HttpContext http) => (ApiKey)http.Items[typeof(ApiKey)]!;

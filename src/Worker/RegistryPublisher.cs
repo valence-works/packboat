@@ -76,7 +76,7 @@ internal sealed partial class RegistryPublisher(HttpClient http, ArtifactStore a
         WorkspaceCredentials.Credential account;
         if (resource?.Credential is not null)
             account = credentials.Read(resource);
-        else if (resource?.CloudConnectionId is { } id && cloud.Find(input.OrganizationId, id) is { } connection &&
+        else if (resource?.CloudConnectionId is { } id && await cloud.FindAsync(db, input.OrganizationId, id, ct) is { } connection &&
             ManagedRegistry.IsRepository(configuration, destination.Repository))
             account = new(EntraUser, await ManagedRegistry.ExchangeAsync(http, destination.Host, connection.AzureScope().TenantId,
                 azure.RegistryCredential(connection, write: true), ct));

@@ -47,7 +47,7 @@ public abstract class ApiTests(PortalHost portal) : IClassFixture<PortalHost>, I
             ("OrganizationId", owner.ToString()), ("Name", "Test"), ("Provider", "azure"), ("Azure:SubscriptionId", Guid.NewGuid().ToString()), ("Azure:TenantId", Guid.NewGuid().ToString()),
             ("Azure:PublisherPrincipalId", Guid.NewGuid().ToString()), ("Azure:Location", "westeurope"), ("Azure:ResourceGroup", "test")
         }) configuration[$"Cloud:Connections:{id}:{key}"] = value;
-        var connection = Portal.Services.GetRequiredService<CloudConnections>().Find(owner, id)!;
+        var connection = Portal.Services.GetRequiredService<CloudConnections>().FromServer(owner).Single(row => row.Id == id);
         await Portal.SaveAsync(new CloudOperation
         {
             Id = Guid.NewGuid(), OrganizationId = owner, ConnectionId = id, ScopeHash = connection.ScopeHash, Kind = CloudOperationKind.Environment, Status = CloudOperationStatus.Succeeded,

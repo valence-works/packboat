@@ -1,13 +1,21 @@
 namespace Packboat.Client;
 
-/// <summary>Shows the places where applications run.</summary>
-public sealed class EnvironmentCalls
+/// <summary>Gives Packboat logins for Azure.</summary>
+public sealed class AzureConnectionCalls
 {
     private readonly Connection connection;
-    internal EnvironmentCalls(Connection connection) => this.connection = connection;
+    internal AzureConnectionCalls(Connection connection) => this.connection = connection;
 
-    /// <summary>Lists the environments.</summary>
-    public Task<Result<DeploymentEnvironment[]>> ListAsync(CancellationToken ct = default) => connection.GetAsync<DeploymentEnvironment[]>("environments", ct);
+    /// <summary>Lists where in Azure this Packboat can work.</summary>
+    public Task<Result<AzureConnection[]>> ListAsync(CancellationToken ct = default) => connection.GetAsync<AzureConnection[]>("azure-connections", ct);
+
+    /// <summary>Tries a login and connects Packboat to its resource group. When that connection already exists, it gets this secret.</summary>
+    public Task<Result<AzureConnection>> SaveAsync(SaveAzureConnection login, CancellationToken ct = default) =>
+        connection.SendAsync<AzureConnection>(HttpMethod.Post, "azure-connections", login, ct);
+
+    /// <summary>Forgets a connection that nothing uses. Azure keeps the login.</summary>
+    public Task<Result<Nothing>> RemoveAsync(string name, CancellationToken ct = default) =>
+        connection.SendAsync<Nothing>(HttpMethod.Delete, "azure-connections/" + Connection.Part(name), null, ct);
 }
 
 /// <summary>Makes and revokes keys for programs.</summary>

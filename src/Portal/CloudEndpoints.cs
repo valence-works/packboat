@@ -12,8 +12,8 @@ internal static partial class CloudEndpoints
         var cloud = workspace.MapGroup("/registry-provisioning");
         cloud.MapGet("", ReadRegistriesAsync);
         cloud.MapPost("", RequestRegistryAsync);
-        cloud.MapPost("/{id:guid}/apply", ApplyRegistryAsync);
-        cloud.MapPost("/{id:guid}/discard", DiscardRegistryAsync);
+        cloud.MapPost("/{id:guid}/apply", (Guid org, Guid id, CloudRequests requests, CancellationToken ct) => ReviewAsync(org, id, CloudOperationKind.Registry, true, requests, ct));
+        cloud.MapPost("/{id:guid}/discard", (Guid org, Guid id, CloudRequests requests, CancellationToken ct) => ReviewAsync(org, id, CloudOperationKind.Registry, false, requests, ct));
     }
 
     public static void MapDeployments(this RouteGroupBuilder project)
@@ -28,7 +28,7 @@ internal static partial class CloudEndpoints
 
     private static async Task<IResult> ReadRegistriesAsync(Guid org, Guid? resource, PortalDb db, CloudConnections connections, CancellationToken ct)
     {
-        var allowed = connections.ForOrganization(org).ToDictionary(connection => connection.Id);
+        var allowed = (await connections.ForOrganizationAsync(db, org, ct)).ToDictionary(connection => connection.Id);
         var query = Operations(db, org, CloudOperationKind.Registry);
         if (resource is not null) query = query.Where(job => job.Id == resource);
         var operations = await query.Take(50).ToListAsync(ct);
@@ -58,49 +58,17 @@ internal static partial class CloudEndpoints
         });
     }
 
-    private static async Task<IResult> RequestRegistryAsync(Guid org, RegistryRequest request, HttpContext http, CloudConnections connections,
-        PortalDb db, TimeProvider clock, CancellationToken ct)
-    {
-        var connection = connections.Find(org, request.ConnectionId);
-        if (connection is null) return Results.NotFound();
-        var name = request.Name?.Trim();
-        var registry = request.RegistryName?.Trim();
-        if (name is not { Length: > 0 and <= 100 } || registry is null || connection.Scope.RegistryTarget(registry) is not { } target)
-            return Results.BadRequest(new { error = $"Enter a display name. {connection.Scope.RegistryNameHint}" });
-        if (await db.Resources.AnyAsync(row => row.OrganizationId == org && row.Kind == ResourceKind.Registry &&
-            (row.NameKey == name.ToUpperInvariant() || row.Address == target.Host), ct))
-            return Conflict("This registry name or address is already registered.");
-        return await QueueAsync(db, connection, CloudOperationKind.Registry, CloudOperationStatus.PreviewQueued, target.Id,
-            new RegistryProvisionInput(name, registry), http, clock, ct);
-    }
+    private static async Task<IResult> RequestRegistryAsync(Guid org, RegistryRequest request, HttpContext http, CloudRequests requests, CancellationToken ct) =>
+        Queued(await requests.CreateRegistryAsync(org, request.ConnectionId, request.Name, request.RegistryName, new(Actor(http)), ct));
 
-    private static Task<IResult> ApplyRegistryAsync(Guid org, Guid id, CloudConnections connections, PortalDb db, CancellationToken ct) =>
-        ReviewAsync(org, id, CloudOperationKind.Registry, true, connections, db, ct);
-
-    private static Task<IResult> DiscardRegistryAsync(Guid org, Guid id, CloudConnections connections, PortalDb db, CancellationToken ct) =>
-        ReviewAsync(org, id, CloudOperationKind.Registry, false, connections, db, ct);
-
-    private static async Task<IResult> ReviewAsync(Guid org, Guid id, CloudOperationKind kind, bool apply, CloudConnections connections, PortalDb db, CancellationToken ct)
-    {
-        var queries = db.CloudOperations.Where(row => row.OrganizationId == org && row.Id == id && row.Kind == kind);
-        var job = await queries.AsNoTracking().SingleOrDefaultAsync(ct);
-        if (job is null) return Results.NotFound();
-        if (apply && connections.Find(org, job.ConnectionId)?.ScopeHash != job.ScopeHash)
-            return Conflict("The cloud connection changed. Discard this preview and request a new one.");
-        var status = apply ? CloudOperationStatus.ApplyQueued : CloudOperationStatus.Discarded;
-        var updated = await queries.Where(row => row.Status == CloudOperationStatus.ReadyToApply).ExecuteUpdateAsync(set => set
-            .SetProperty(row => row.Status, status)
-            .SetProperty(row => row.ActiveTarget, row => apply ? row.ActiveTarget : null)
-            .SetProperty(row => row.Plan, row => apply ? row.Plan : null)
-            .SetProperty(row => row.CompletedUtc, row => apply ? null : DateTime.UtcNow), ct);
-        return updated == 0 ? Conflict("This preview is no longer awaiting review.") : Results.Accepted(value: new { Id = id });
-    }
+    private static async Task<IResult> ReviewAsync(Guid org, Guid id, CloudOperationKind kind, bool apply, CloudRequests requests, CancellationToken ct) =>
+        await requests.ReviewAsync(org, id, kind, apply, ct) is { } refusal ? refusal.AsError() : Results.Accepted(value: new { Id = id });
 
     private static async Task<CloudConnection?> DeploymentConnectionAsync(ImageProject project, CloudConnections connections, PortalDb db, CancellationToken ct)
     {
         var connectionId = await db.Resources.AsNoTracking().Where(row => row.OrganizationId == project.OrganizationId &&
             row.Id == project.RegistryId && row.Kind == ResourceKind.Registry).Select(row => row.CloudConnectionId).SingleOrDefaultAsync(ct);
-        return connectionId is { } id ? connections.Find(project.OrganizationId, id) : null;
+        return connectionId is { } id ? await connections.FindAsync(db, project.OrganizationId, id, ct) : null;
     }
 
     private static async Task<IResult> QueueAsync<T>(PortalDb db, CloudConnection connection, CloudOperationKind kind,
@@ -112,18 +80,19 @@ internal static partial class CloudEndpoints
     private static string Actor(HttpContext http) => OrganizationAccess.DisplayName(http.User) ?? "Organization owner";
 
     /// <param name="id">Lets a sender ask for the same thing twice and get the same operation.</param>
+    /// <param name="approved">Whether the worker creates what it planned without asking.</param>
     internal static async Task<(Guid? Operation, Refusal? Refusal)> QueueOperationAsync<T>(PortalDb db, CloudConnection connection, CloudOperationKind kind,
-        CloudOperationStatus status, string target, T input, string actor, TimeProvider clock, CancellationToken ct, Guid? id = null)
+        CloudOperationStatus status, string target, T input, string actor, TimeProvider clock, CancellationToken ct, Guid? id = null, bool approved = false)
     {
         var operation = new CloudOperation
         {
             Id = id ?? Guid.NewGuid(), OrganizationId = connection.OrganizationId, ConnectionId = connection.Id, ScopeHash = connection.ScopeHash,
             Kind = kind, Status = status, Target = target, ActiveTarget = target.ToLowerInvariant(), Input = PortalJson.Encode(input),
-            Actor = actor, RequestedUtc = clock.GetUtcNow().UtcDateTime
+            Actor = actor, Approved = approved, RequestedUtc = clock.GetUtcNow().UtcDateTime
         };
         db.CloudOperations.Add(operation);
         try { await db.SaveChangesAsync(ct); }
-        catch (DbUpdateException error) when (error.InnerException is
+        catch (DbUpdateException error) when (error is DbUpdateConcurrencyException || error.InnerException is
             SqlException { Number: 2601 or 2627 } or SqliteException { SqliteExtendedErrorCode: 2067 or 1555 })
         {
             if (id.HasValue && await MatchesStoredAsync(db, operation, ct)) return (operation.Id, null);

@@ -7,7 +7,7 @@ namespace Nuplane.Portal.Api;
 internal sealed record Named(Guid Id, string Name, string Title);
 
 /// <summary>
-/// Finds things by their short name. An address says which one it is about with {application}, {project} or {environment}, and only gets to run
+/// Finds things by their short name. An address says which one it is about with {application}, {project}, {environment} or {connection}, and only gets to run
 /// when that exists and the key reaches it. So an address can't forget to check that.
 /// </summary>
 internal static class Names
@@ -34,14 +34,30 @@ internal static class Names
     public static async Task<List<Named>> NamesAsync(this HttpContext http, NamedKind kind)
     {
         var key = http.Key();
-        var all = await ReadAsync(http.RequestServices.GetRequiredService<PortalDb>(), key.OrganizationId, kind, http.RequestAborted);
-        return all.FindAll(row => key.Reaches(kind, row.Id));
+        var db = http.RequestServices.GetRequiredService<PortalDb>();
+        if (kind is NamedKind.Registry or NamedKind.Feed && key.Projects is { } projects)
+        {
+            var needed = await db.Projects.Where(row => row.OrganizationId == key.OrganizationId && projects.Contains(row.Id)).Select(row => kind == NamedKind.Feed ? row.FeedId : row.RegistryId).ToListAsync(http.RequestAborted);
+            return (await ReadAsync(db, key.OrganizationId, kind, http.RequestAborted)).FindAll(row => needed.Contains(row.Id));
+        }
+        if (kind != NamedKind.Connection) return (await ReadAsync(db, key.OrganizationId, kind, http.RequestAborted)).FindAll(row => key.Reaches(kind, row.Id));
+
+        // Some connections are only in the configuration of the server.
+        var connections = await http.RequestServices.GetRequiredService<CloudConnections>().ForOrganizationAsync(db, key.OrganizationId, http.RequestAborted);
+        var all = await ReadAsync(db, key.OrganizationId, kind, [.. connections.Select(row => (row.Id, row.Name))], http.RequestAborted);
+        if (key.Environments is not { } environments) return all;
+        string[] targets = [.. environments.Select(environment => CloudRequests.Target(key.OrganizationId, environment))];
+        var used = await db.CloudOperations.Where(row => row.OrganizationId == key.OrganizationId && row.Kind == CloudOperationKind.Environment && targets.Contains(row.Target) &&
+            row.Status == CloudOperationStatus.Succeeded).Select(row => row.ConnectionId).ToListAsync(http.RequestAborted);
+        return all.FindAll(row => used.Contains(row.Id));
     }
 
     /// <summary>Everything of this kind in the organization, by title. What has no short name yet gets one here, so nothing that creates them has to think of it.</summary>
-    public static async Task<List<Named>> ReadAsync(PortalDb db, Guid organization, NamedKind kind, CancellationToken ct)
+    public static async Task<List<Named>> ReadAsync(PortalDb db, Guid organization, NamedKind kind, CancellationToken ct) =>
+        await ReadAsync(db, organization, kind, await TitlesAsync(db, organization, kind, ct), ct);
+
+    private static async Task<List<Named>> ReadAsync(PortalDb db, Guid organization, NamedKind kind, List<(Guid Id, string Title)> titles, CancellationToken ct)
     {
-        var titles = await TitlesAsync(db, organization, kind, ct);
         for (var attempt = 1; ; attempt++)
         {
             var names = await db.ShortNames.AsNoTracking().Where(row => row.OrganizationId == organization && row.Kind == kind).ToDictionaryAsync(row => row.TargetId, row => row.Name, ct);
@@ -76,11 +92,16 @@ internal static class Names
             case NamedKind.Project:
                 return [.. (await db.Projects.AsNoTracking().Where(row => row.OrganizationId == organization).OrderBy(row => row.Name).ThenBy(row => row.Id)
                     .Select(row => new { row.Id, row.Name }).ToListAsync(ct)).Select(row => (row.Id, row.Name))];
-            default:
+            case NamedKind.Environment:
                 // The business map also has environments, and nothing can be deployed to those.
                 return [.. (await db.ServiceEnvironments.AsNoTracking().Where(row => row.OrganizationId == organization && row.ExecutionTargetId != null).OrderBy(row => row.NameKey)
                     .Select(row => new { row.Id, row.Name, row.ExecutionTargetId }).ToListAsync(ct))
                     .Where(row => row.ExecutionTargetId == AzureEnvironment.TargetId(row.Id)).Select(row => (row.Id, row.Name))];
+            case NamedKind.Registry or NamedKind.Feed:
+                var wanted = kind == NamedKind.Feed ? ResourceKind.Feed : ResourceKind.Registry;
+                return [.. (await db.Resources.AsNoTracking().Where(row => row.OrganizationId == organization && row.Kind == wanted).OrderBy(row => row.NameKey)
+                    .Select(row => new { row.Id, row.Name }).ToListAsync(ct)).Select(row => (row.Id, row.Name))];
+            default: throw new ArgumentOutOfRangeException(nameof(kind));
         }
     }
 }

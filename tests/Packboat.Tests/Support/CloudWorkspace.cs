@@ -22,7 +22,7 @@ internal sealed class CloudWorkspace : IAsyncDisposable
     {
         [$"Cloud:Connections:{connection}:OrganizationId"] = Organization.ToString(), [$"Cloud:Connections:{connection}:Name"] = "Azure",
         [$"Cloud:Connections:{connection}:Provider"] = "azure"
-    }).Build(), [new Definition()]);
+    }).Build(), [new Definition()], new(new ConfigurationBuilder().Build()));
 
     private CloudWorkspace(IInterceptor[] interceptors) =>
         services = new ServiceCollection().AddDbContext<SqlitePortalDb>(options => options.UseSqlite($"Data Source={file}").AddInterceptors(interceptors))
@@ -61,7 +61,7 @@ internal sealed class CloudWorkspace : IAsyncDisposable
 
     private CloudOperation Operation(CloudOperationKind kind, CloudOperationStatus status, string target, object input, DateTime requested) => new()
     {
-        Id = Guid.NewGuid(), OrganizationId = Organization, ConnectionId = connection, ScopeHash = Connections.Find(Organization, connection)!.ScopeHash, Kind = kind, Status = status,
+        Id = Guid.NewGuid(), OrganizationId = Organization, ConnectionId = connection, ScopeHash = Connections.FromServer(Organization).Single().ScopeHash, Kind = kind, Status = status,
         Target = target, Input = PortalJson.Encode(input), Actor = "owner", RequestedUtc = requested
     };
 
@@ -87,7 +87,7 @@ internal sealed class CloudWorkspace : IAsyncDisposable
     private sealed class Definition : CloudConnectionDefinition
     {
         public override string Provider => "azure";
-        public override CloudScope? ReadScope(IConfigurationSection settings) => new AzureCloudScope(Guid.Empty, Guid.Empty, Guid.Empty, Guid.Empty, "packboat-test", "westeurope", null, false, null, null);
+        public override CloudScope? ReadScope(IConfiguration settings) => new AzureCloudScope(Guid.Empty, Guid.Empty, Guid.Empty, Guid.Empty, "packboat-test", "westeurope", null, false, null, null);
     }
 }
 
@@ -132,9 +132,29 @@ internal sealed class FakeCloudProvider : ICloudProvider
         return Confirmed;
     }
 
-    public Task<(string Plan, CloudPreview Summary)> PreviewRegistryAsync(CloudConnection connection, RegistryProvisionInput input, CancellationToken ct) => throw new NotSupportedException();
-    public Task<RegistryProvisionResult> ProvisionRegistryAsync(CloudConnection connection, RegistryProvisionInput input, Guid operation, string plan, CancellationToken ct) => throw new NotSupportedException();
-    public Task<(string Plan, CloudPreview Summary)> PreviewEnvironmentAsync(CloudConnection connection, EnvironmentProvisionInput input, CancellationToken ct) => throw new NotSupportedException();
-    public Task<AzureEnvironment> ProvisionEnvironmentAsync(CloudConnection connection, EnvironmentProvisionInput input, Guid operation, string plan, CancellationToken ct) => throw new NotSupportedException();
+    /// <summary>The connections that created something, and why that fails.</summary>
+    public List<CloudConnection> Creators { get; } = [];
+    public string? Refuses { get; set; }
+
+    public Task<(string Plan, CloudPreview Summary)> PreviewRegistryAsync(CloudConnection connection, RegistryProvisionInput input, CancellationToken ct) =>
+        Task.FromResult(("plan", new CloudPreview(new Dictionary<string, int> { ["Create"] = 1 })));
+
+    public Task<RegistryProvisionResult> ProvisionRegistryAsync(CloudConnection connection, RegistryProvisionInput input, Guid operation, string plan, CancellationToken ct) =>
+        Task.FromResult(Create(connection, new RegistryProvisionResult(input.RegistryName + ".azurecr.io", "/registries/" + input.RegistryName)));
+
+    public Task<(string Plan, CloudPreview Summary)> PreviewEnvironmentAsync(CloudConnection connection, EnvironmentProvisionInput input, CancellationToken ct) =>
+        Task.FromResult(("plan", new CloudPreview(new Dictionary<string, int> { ["Create"] = 1 }, [new("Container Apps environment", "pb-" + input.Name)])));
+
+    public Task<AzureEnvironment> ProvisionEnvironmentAsync(CloudConnection connection, EnvironmentProvisionInput input, Guid operation, string plan, CancellationToken ct) =>
+        Task.FromResult(Create(connection, new AzureEnvironment("/environments/" + input.Name, "calm-sea.example", "/network", "/logs", "https://vault.example", "/identity", Guid.NewGuid(), "files",
+            input.Postgres ? new("databases.example", "/setup", Guid.NewGuid(), "setup") : null)));
+
+    private T Create<T>(CloudConnection connection, T made)
+    {
+        if (Refuses is { } reason) throw new CloudOperationException(reason);
+        Creators.Add(connection);
+        return made;
+    }
+
     public Task<DeploymentResult> DeployAsync(CloudConnection connection, DeploymentInput input, Guid operation, CancellationToken ct) => throw new NotSupportedException();
 }

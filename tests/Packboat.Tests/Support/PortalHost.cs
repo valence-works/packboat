@@ -11,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Nuplane.Portal;
+using Nuplane.Portal.Api;
 using Nuplane.Portal.Persistence;
 
 namespace Packboat.Tests.Support;
@@ -24,6 +25,7 @@ public sealed class PortalHost : WebApplicationFactory<PortalFeature>
     /// <summary>Where the portal looks up images.</summary>
     internal SimulatedDockerHub Images { get; } = new();
     internal SimulatedKeyVault Vault { get; } = new();
+    internal SimulatedAzureLogin Azure { get; } = new();
     /// <summary>Where the portal gets packages.</summary>
     internal SimulatedFeed Packages { get; } = new();
 
@@ -54,6 +56,7 @@ public sealed class PortalHost : WebApplicationFactory<PortalFeature>
             services.AddSingleton<IAzureApplicationAccess>(Vault);
             services.AddHttpClient(OciRegistry.PublicClient).ConfigurePrimaryHttpMessageHandler(() => Images);
             services.AddHttpClient(WorkspaceNetwork.Client).ConfigurePrimaryHttpMessageHandler(() => Packages);
+            services.AddHttpClient(AzureConnecting.Client).ConfigurePrimaryHttpMessageHandler(() => Azure);
             if (Provider is { } provider)
                 services.Configure<OpenIdConnectOptions>(OpenIdConnectDefaults.AuthenticationScheme, options => options.BackchannelHttpHandler = provider);
             else if (Website)

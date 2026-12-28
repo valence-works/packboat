@@ -3,6 +3,7 @@
     <Project Path="src/AppHost/AppHost.csproj" />
     <Project Path="src/Cli/Cli.csproj" />
     <Project Path="src/Client/Client.csproj" />
+    <Project Path="src/CloudAccess/CloudAccess.csproj" />
     <Project Path="src/HelloFeature/HelloFeature.csproj" />
     <Project Path="src/Persistence/Persistence.csproj" />
     <Project Path="src/Portal/Portal.csproj" />

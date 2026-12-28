@@ -90,7 +90,8 @@ public static class InstallationData
             [.. done.Where(row => row.Kind == CloudOperationKind.Application).Select(row => PortalJson.Decode<AzureApplicationInput>(row.Input))
                 .Select(input => $"{input.EnvironmentId}/{input.DefinitionId}").Distinct()],
             [.. done.Where(row => row.Kind == CloudOperationKind.Registry).Select(row => PortalJson.Decode<RegistryProvisionInput>(row.Input).RegistryName).Distinct()],
-            await db.ApplicationMails.Select(row => row.Name).ToArrayAsync(ct));
+            await db.ApplicationMails.Select(row => row.Name).ToArrayAsync(ct),
+            await db.CloudConnections.Where(row => row.Provider == "azure").Select(row => row.Place).Distinct().ToArrayAsync(ct));
     }
 
     /// <summary>Copies the database to another file while the portal keeps working.</summary>
@@ -141,4 +142,4 @@ public static class InstallationData
 
 /// <param name="Databases">The environments with a PostgreSQL server.</param>
 /// <param name="Applications">The ID of the environment and the ID of the application, with a slash between them.</param>
-public sealed record KnownInCloud(Guid[] Environments, Guid[] Databases, string[] Applications, string[] Registries, string[] Mails);
+public sealed record KnownInCloud(Guid[] Environments, Guid[] Databases, string[] Applications, string[] Registries, string[] Mails, string[] Connections);

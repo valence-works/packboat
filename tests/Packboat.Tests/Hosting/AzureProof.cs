@@ -24,11 +24,11 @@ public abstract class AzureProof : IDisposable
         if (string.IsNullOrEmpty(file)) Assert.Skip("Set PACKBOAT_AZURE_PROOF to run this test.");
         configuration = new ConfigurationBuilder().AddJsonFile(file!).Build();
         var id = Guid.Parse(configuration.GetSection("Cloud:Connections").GetChildren().Single().Key);
-        Connection = new CloudConnections(configuration, [new AzureCloudConnectionDefinition(configuration)])
-            .Find(Guid.Parse(configuration[$"Cloud:Connections:{id}:OrganizationId"]!), id)!;
+        Connection = new CloudConnections(configuration, [new AzureCloudConnectionDefinition(configuration)], new(configuration))
+            .FromServer(Guid.Parse(configuration[$"Cloud:Connections:{id}:OrganizationId"]!)).Single();
         Input = new(configuration["Environment:Name"]!, Guid.Parse(configuration["Environment:Id"]!), configuration.GetValue<bool>("Environment:Postgres"));
         Email = configuration["Environment:Email"] ?? "nobody@example.com";
-        Authentication = new(configuration, new HostEnvironment(Environments.Development));
+        Authentication = new(new HostEnvironment(Environments.Development));
         Provider = new(http, Authentication, new(configuration), NullLogger<AzureCloudProvider>.Instance);
     }
 

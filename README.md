@@ -40,6 +40,7 @@ To deploy an image you already have, open **Applications → Deploy an image**. 
 | [Runner](src/Runner) | Builds images and runs containers on local Docker or Kubernetes |
 | [Persistence](src/Persistence) | EF Core model and migrations, plus contracts shared by the other projects |
 | [Cli](src/Cli) | The `packboat` command that installs and maintains Packboat on one server |
+| [CloudAccess](src/CloudAccess) | Tries a login for Azure, for the command and the API |
 | [Client](src/Client) | The .NET client for the API, which also holds the types that the portal uses for it |
 | [HelloFeature](src/HelloFeature) | Sample package for the walkthrough above |
 

@@ -23,7 +23,7 @@ public sealed class InstallationNamespaceTests
     private static CloudConnection Azure(string? name)
     {
         var configuration = Installation(name);
-        return new CloudConnections(configuration, [new AzureCloudConnectionDefinition(configuration)]).Find(Org, Connection)!;
+        return new CloudConnections(configuration, [new AzureCloudConnectionDefinition(configuration)], new(configuration)).FromServer(Org).Single();
     }
 
     [Fact]

@@ -24,6 +24,8 @@ builder.Services.AddHttpClient<ConfiguredFeed>().ConfigurePrimaryHttpMessageHand
 builder.Services.AddScoped<OciRegistry>();
 builder.Services.AddScoped<AzureDeployments>();
 builder.Services.AddScoped<ProjectBuilds>();
+builder.Services.AddScoped<CloudRequests>();
+builder.Services.AddScoped<ResourceRegistration>();
 builder.Services.AddScoped<IApplicationTarget, LocalDockerTarget>();
 builder.Services.AddScoped<IApplicationTarget, KubernetesTarget>();
 builder.Services.AddHttpClient<IHostedBerthObserver, AzureHostedBerthObserver>(client => client.Timeout = TimeSpan.FromSeconds(10))
@@ -67,6 +69,8 @@ if (website)
         .RequireAssertion(context => operatorSubjects.Contains(context.User.FindFirstValue("sub"), StringComparer.Ordinal))));
 }
 
+builder.Services.AddHttpClient(AzureConnecting.Client, client => client.Timeout = TimeSpan.FromSeconds(30))
+    .RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
 builder.Services.AddPublicApi();
 
 var app = builder.Build();

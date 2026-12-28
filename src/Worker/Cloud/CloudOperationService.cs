@@ -76,7 +76,7 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
                 HttpRequestException { StatusCode: { } status } => $"The cloud provider returned HTTP {(int)status}. Check the connection and permissions.",
                 _ => "The cloud operation failed. Share the operation ID with your administrator to check the worker logs."
             };
-            if (environment.IsDevelopment() && connections.Find(job.OrganizationId, job.ConnectionId)?.Scope is AzureCloudScope { CliUser: true })
+            if (environment.IsDevelopment() && (await connections.FindAsync(db, job.OrganizationId, job.ConnectionId, ct))?.Scope is AzureCloudScope { CliUser: true })
                 logger.LogWarning(error, "Cloud job {JobId} failed.", job.Id);
             else logger.LogWarning("Cloud job {JobId} failed ({ErrorType}). {Reason}", job.Id, (error.InnerException ?? error).GetType().Name, message);
             if (message.Length > 300) message = message[..299] + "…";
@@ -121,6 +121,8 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
     private static async Task FinishAsync(PortalDb db, CloudOperation job, Guid lease, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // The portal also locks the organization first. In another order, SQL Server could end one of the two.
+        await Rights.LockAsync(db, job.OrganizationId, ct);
         var now = DateTime.UtcNow;
         if (await db.CloudOperations.Where(row => row.Id == job.Id && row.LeaseId == lease && row.LeaseUntilUtc > now)
             .ExecuteUpdateAsync(set => set.SetProperty(row => row.LeaseId, (Guid?)null).SetProperty(row => row.LeaseUntilUtc, (DateTime?)null), ct) == 0)
@@ -136,7 +138,7 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
 
     private async Task ExecuteJobAsync(PortalDb db, IServiceProvider services, CloudOperation job, CancellationToken ct)
     {
-        var connection = connections.Find(job.OrganizationId, job.ConnectionId);
+        var connection = await connections.FindAsync(db, job.OrganizationId, job.ConnectionId, ct);
         if (connection?.ScopeHash != job.ScopeHash || !implementations.TryGetValue(connection.Provider, out var provider))
             throw new CloudOperationException("The approved cloud connection changed or is unavailable. Request a new operation.");
         switch (job.Status)
@@ -146,7 +148,7 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
                 var preview = await provider.PreviewEnvironmentAsync(connection, PortalJson.Decode<EnvironmentProvisionInput>(job.Input), ct);
                 job.Plan = preview.Plan;
                 job.Result = PortalJson.Encode(preview.Summary);
-                job.Status = CloudOperationStatus.ReadyToApply;
+                job.Status = job.Approved ? CloudOperationStatus.ApplyQueued : CloudOperationStatus.ReadyToApply;
                 break;
             }
             case CloudOperationStatus.ApplyQueued when job.Kind == CloudOperationKind.Environment:
@@ -175,7 +177,7 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
                 var preview = await provider.PreviewRegistryAsync(connection, input, ct);
                 job.Plan = preview.Plan;
                 job.Result = PortalJson.Encode(preview.Summary);
-                job.Status = CloudOperationStatus.ReadyToApply;
+                job.Status = job.Approved ? CloudOperationStatus.ApplyQueued : CloudOperationStatus.ReadyToApply;
                 break;
             }
             case CloudOperationStatus.ApplyQueued:
@@ -242,6 +244,8 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
     private static async Task ReserveEnvironmentAsync(PortalDb db, Guid organization, EnvironmentProvisionInput input, CancellationToken ct)
     {
         var target = AzureEnvironment.TargetId(input.EnvironmentId);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await Rights.LockAsync(db, organization, ct);
         var row = await db.ServiceEnvironments.SingleOrDefaultAsync(row => row.OrganizationId == organization && row.Id == input.EnvironmentId, ct);
         if (row?.ExecutionTargetId == target) return;
         if (row?.ExecutionTargetId is not null)
@@ -262,5 +266,6 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
         {
             throw new CloudOperationException("Another environment took this name, or this environment changed after the preview. Request a new preview.");
         }
+        await transaction.CommitAsync(ct);
     }
 }
