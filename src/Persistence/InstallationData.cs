@@ -91,8 +91,7 @@ public static class InstallationData
                 .Select(input => $"{input.EnvironmentId}/{input.DefinitionId}").Distinct()],
             [.. done.Where(row => row.Kind == CloudOperationKind.Registry).Select(row => PortalJson.Decode<RegistryProvisionInput>(row.Input).RegistryName).Distinct()],
             await db.ApplicationMails.Select(row => row.Name).ToArrayAsync(ct),
-            [.. (await db.CloudConnections.Where(row => row.Provider == "azure").Select(row => row.Settings).ToListAsync(ct)).Select(PortalJson.Decode<Dictionary<string, string>>)
-                .Select(settings => $"{settings["Azure:SubscriptionId"]}/{settings["Azure:ResourceGroup"]}")]);
+            await db.CloudConnections.Where(row => row.Provider == "azure").Select(row => row.Place).Distinct().ToArrayAsync(ct));
     }
 
     /// <summary>Copies the database to another file while the portal keeps working.</summary>

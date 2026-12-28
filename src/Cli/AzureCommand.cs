@@ -68,7 +68,7 @@ internal static class AzureCommand
         for (var said = false; ; said = true)
         {
             try { return await action(); }
-            catch (AzureException error) when (error.Early && DateTime.UtcNow < deadline)
+            catch (AzureException error) when (error.Problem == AzureProblem.Early && DateTime.UtcNow < deadline)
             {
                 if (!said) Console.WriteLine($"{error.Message} A new login needs a few minutes, so Packboat tries again for a while.");
                 await Task.Delay(TimeSpan.FromSeconds(10), ct);
@@ -89,7 +89,7 @@ internal static class AzureCommand
                 await account.CheckAsync(ct);
                 return (connection.Login.Group, (string?)null);
             }
-            catch (AzureException error) { return (connection.Login.Group, error.Message + (error.Expired ? " To renew the login, run: sudo packboat azure connect" : "")); }
+            catch (AzureException error) { return (connection.Login.Group, error.Message + (error.Problem == AzureProblem.Expired ? " To renew the login, run: sudo packboat azure connect" : "")); }
         }));
     }
 

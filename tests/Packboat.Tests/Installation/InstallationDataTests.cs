@@ -48,6 +48,7 @@ public sealed class InstallationDataTests : IAsyncLifetime
             Done(CloudOperationKind.Application, new AzureApplicationInput(application, known, "Shop", AzureApplicationAction.Remove, null, null)),
             Done(CloudOperationKind.Application, new AzureApplicationInput(lost, known, "Blog", AzureApplicationAction.Remove, null, null), CloudOperationStatus.Discarded),
             new ApplicationMail { OrganizationId = organization, Target = "shop", Name = "shop-down", Actor = "Ann" },
+            new SavedCloudConnection { Id = Guid.NewGuid(), OrganizationId = organization, Name = "Shop", Provider = "azure", Place = "subscription/shop", Settings = "{}", Credential = "", SavedBy = "Ann" },
             // It can have made the registry before it failed, and Packboat can try it again.
             Done(CloudOperationKind.Registry, new RegistryProvisionInput("Halfway", "acmehalfway"), CloudOperationStatus.Failed));
         await db.SaveChangesAsync(Stop);
@@ -58,6 +59,7 @@ public sealed class InstallationDataTests : IAsyncLifetime
         Assert.Equal([$"{known}/{application}"], found.Applications);
         Assert.Equal(["acmehalfway", "acmeimages"], found.Registries.Order());
         Assert.Equal(["shop-down"], found.Mails);
+        Assert.Equal(["subscription/shop"], found.Connections);
 
         CloudOperation Done(CloudOperationKind kind, object input, CloudOperationStatus status = CloudOperationStatus.Succeeded) => new()
         {

@@ -45,7 +45,7 @@ curl https://packboat.example.com/api/v1/me --header "Authorization: Bearer pack
 
 ## Connect Azure
 
-Packboat needs a login for Azure that works in one resource group. The [short script](one-server.md#connect-azure) that `sudo packboat azure connect` shows makes one. Send it to `/azure-connections`, which takes `infrastructure:manage`.
+Packboat needs a login for Azure that works in one resource group. The [short script](one-server.md#connect-azure) that `sudo packboat azure connect` shows makes one. You can also make it yourself: it needs the roles Contributor and Role Based Access Control Administrator on the resource group. Send it to `/azure-connections`, which takes `infrastructure:manage`.
 
 ```sh
 curl https://packboat.example.com/api/v1/azure-connections --header "Authorization: Bearer $KEY" --json '{
@@ -159,7 +159,7 @@ A pipeline that deploys to Demo has no business in Production:
 sudo packboat key create --name pipeline --permission applications:deploy --permission applications:read --environment demo --project webshop-api
 ```
 
-- **Everything else doesn't exist for this key.** Lists leave it out, and asking for it by name gives `404`.
+- **Everything else doesn't exist for this key.** Lists leave it out, and asking for it by name gives `404`. The key also sees only the Azure connections of its environments.
 - **A key without a limit also reaches what is made later.** A limited one doesn't.
 - **An application has no limit of its own.** This key can deploy every application of the organization, but only to Demo.
 - **`access:manage`, `installation:manage` and `infrastructure:manage` don't go together with a limit**, because they are about the whole organization.

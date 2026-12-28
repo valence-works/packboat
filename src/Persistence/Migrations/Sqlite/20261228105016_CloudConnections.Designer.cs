@@ -11,7 +11,7 @@ using Nuplane.Portal.Persistence;
 namespace Persistence.Migrations.Sqlite
 {
     [DbContext(typeof(SqlitePortalDb))]
-    [Migration("20261228102242_CloudConnections")]
+    [Migration("20261228105016_CloudConnections")]
     partial class CloudConnections
     {
         /// <inheritdoc />
@@ -1046,6 +1046,11 @@ namespace Persistence.Migrations.Sqlite
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Place")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Provider")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -1070,7 +1075,8 @@ namespace Persistence.Migrations.Sqlite
 
                     b.HasKey("Id");
 
-                    b.HasIndex("OrganizationId");
+                    b.HasIndex("OrganizationId", "Place")
+                        .IsUnique();
 
                     b.ToTable("CloudConnections", (string)null);
                 });

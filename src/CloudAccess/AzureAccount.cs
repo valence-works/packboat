@@ -26,12 +26,22 @@ public sealed partial record AzureLogin(Guid Tenant, Guid Subscription, Guid Cli
 }
 
 /// <summary>What Azure said, or why it couldn't be asked, for the person who gave the login.</summary>
-/// <param name="early">Whether waiting can help. Azure needs a few minutes before a new login works everywhere.</param>
-/// <param name="expired">Whether the login needs a new secret.</param>
-public sealed class AzureException(string message, bool early = false, bool expired = false) : Exception(message)
+public sealed class AzureException(string message, AzureProblem problem = AzureProblem.Refused) : Exception(message)
 {
-    public bool Early => early;
-    public bool Expired => expired;
+    public AzureProblem Problem => problem;
+}
+
+public enum AzureProblem
+{
+    Refused,
+    /// <summary>Azure needs a few minutes before a new login works everywhere.</summary>
+    Early,
+    /// <summary>The secret is wrong, or Azure doesn't know it everywhere yet.</summary>
+    Secret,
+    /// <summary>The login needs a new secret.</summary>
+    Expired,
+    /// <summary>Azure couldn't be asked. That says nothing about the login.</summary>
+    Unavailable
 }
 
 public sealed record AzureResource(string Name, string Type, Dictionary<string, string>? Tags)
@@ -63,8 +73,10 @@ public sealed class AzureAccount(HttpClient http, AzureLogin login, string secre
             // Such as "AADSTS7000222: The provided client secret keys for app '...' are expired. Visit ... Trace ID: ...".
             var reason = Text(body, "error_description")?.Split('\n', '\r')[0].Split(" Trace ID")[0] ?? $"HTTP {(int)status}";
             if (reason.StartsWith("AADSTS7000215", StringComparison.Ordinal)) reason += " If you made this secret just now, try again in a minute.";
-            throw new AzureException($"Azure doesn't accept the login. {reason}", early: reason.StartsWith("AADSTS700016", StringComparison.Ordinal),
-                expired: reason.StartsWith("AADSTS7000222", StringComparison.Ordinal));
+            throw new AzureException($"Azure doesn't accept the login. {reason}", reason.Split(':')[0] switch
+            {
+                "AADSTS700016" => AzureProblem.Early, "AADSTS7000215" => AzureProblem.Secret, "AADSTS7000222" => AzureProblem.Expired, _ => AzureProblem.Refused
+            });
         }
         token = Text(body, "access_token") ?? throw new AzureException("Azure returned no access token.");
         using var claims = JsonDocument.Parse(Base64Url.DecodeFromChars(token.Split('.')[1]));
@@ -79,7 +91,7 @@ public sealed class AzureAccount(HttpClient http, AzureLogin login, string secre
         var rows = await PagesAsync($"{Group}/providers/Microsoft.Authorization/permissions?api-version=2022-04-01", ct);
         foreach (var (action, role) in Needed)
             if (!rows.Any(row => Has(row, "actions", action) && !Has(row, "notActions", action)))
-                throw new AzureException($"The login has no role {role} on the resource group {login.Group}.", early: true);
+                throw new AzureException($"The login has no role {role} on the resource group {login.Group}.", AzureProblem.Early);
         return group.GetProperty("location").GetString()!;
 
         static bool Has(JsonElement row, string list, string action) => row.TryGetProperty(list, out var actions) &&
@@ -112,7 +124,7 @@ public sealed class AzureAccount(HttpClient http, AzureLogin login, string secre
         return status switch
         {
             HttpStatusCode.OK => body,
-            HttpStatusCode.Forbidden => throw new AzureException($"The login has no access to the resource group {login.Group}.", early: true),
+            HttpStatusCode.Forbidden => throw new AzureException($"The login has no access to the resource group {login.Group}.", AzureProblem.Early),
             HttpStatusCode.NotFound => throw new AzureException($"There is no resource group {login.Group} in this subscription."),
             _ => throw new AzureException($"Azure didn't answer as expected (HTTP {(int)status}).")
         };
@@ -123,12 +135,14 @@ public sealed class AzureAccount(HttpClient http, AzureLogin login, string secre
         try
         {
             using var response = await http.SendAsync(request, ct);
+            if (response.StatusCode == HttpStatusCode.TooManyRequests || (int)response.StatusCode >= 500)
+                throw new AzureException($"{request.RequestUri!.Host} has a problem (HTTP {(int)response.StatusCode}). Try again in a few minutes.", AzureProblem.Unavailable);
             try { return (response.StatusCode, await response.Content.ReadFromJsonAsync<JsonElement>(ct)); }
             catch (JsonException) { return (response.StatusCode, default); }
         }
         catch (Exception error) when (error is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
         {
-            throw new AzureException($"This server can't reach {request.RequestUri!.Host}.");
+            throw new AzureException($"This server can't reach {request.RequestUri!.Host}.", AzureProblem.Unavailable);
         }
     }
 

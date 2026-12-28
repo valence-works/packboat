@@ -42,12 +42,12 @@ internal static class AzureConnecting
             input.Secret?.Trim() is not { Length: > 0 and <= 500 } secret || secret.Any(char.IsControl))
             return Refusal.Invalid("invalid-login", "Send the IDs of the tenant, the subscription and the client, the name of a resource group, and the secret of the client.").AsResult();
         if (!credentials.Enabled)
-            return new Refusal(StatusCodes.Status503ServiceUnavailable, "no-encryption-key", "This Packboat has no key to encrypt secrets with. Set Workspace:CredentialKey on the server.").AsResult();
+            return Refusal.Conflict("no-encryption-key", "This Packboat has no key to encrypt secrets with. Set Workspace:CredentialKey on the server.").AsResult();
 
         // Environments and applications belong to one connection, and Packboat recognizes it by all its values except the secret.
-        var names = await http.NamesAsync(NamedKind.Connection);
         var existing = (await connections.ForOrganizationAsync(db, organization, ct)).Find(row => row.Scope is AzureCloudScope scope &&
             scope.SubscriptionId == input.Subscription && string.Equals(scope.ResourceGroup, group, StringComparison.OrdinalIgnoreCase));
+        var names = await http.NamesAsync(NamedKind.Connection);
         var name = names.Find(row => row.Id == existing?.Id)?.Name ?? input.Name ?? ShortName.From(title ?? group, NamedKind.Connection, new HashSet<string>());
         if (existing is { FromServer: true })
             return Refusal.Conflict("from-server", $"The configuration of the server already has a connection to {group}, called {name}. Change it there, such as with sudo packboat azure connect.").AsResult();
@@ -67,8 +67,13 @@ internal static class AzureConnecting
         }
         catch (AzureException error)
         {
-            return (error.Early ? Refusal.Conflict("azure-not-ready", $"{error.Message} When you made this login just now, try again in a few minutes.")
-                : Refusal.Conflict("azure-refused", error.Message)).AsResult();
+            return (error.Problem switch
+            {
+                AzureProblem.Early => Refusal.Conflict("azure-not-ready", $"{error.Message} When you made this login just now, try again in a few minutes."),
+                AzureProblem.Secret => Refusal.Conflict("azure-not-ready", error.Message),
+                AzureProblem.Unavailable => new(StatusCodes.Status503ServiceUnavailable, "azure-unavailable", error.Message),
+                _ => Refusal.Conflict("azure-refused", error.Message)
+            }).AsResult();
         }
 
         var id = existing?.Id ?? Guid.NewGuid();
@@ -82,10 +87,13 @@ internal static class AzureConnecting
         }
         else
         {
+            // The server forgot the connection that had this name.
+            Guid[] connected = [.. names.Select(row => row.Id)];
+            db.ShortNames.RemoveRange(await db.ShortNames.Where(row => row.OrganizationId == organization && row.Kind == NamedKind.Connection && row.Name == name && !connected.Contains(row.TargetId)).ToListAsync(ct));
             db.ShortNames.Add(new() { OrganizationId = organization, Kind = NamedKind.Connection, TargetId = id, Name = name });
             db.CloudConnections.Add(new()
             {
-                Id = id, OrganizationId = organization, Name = title ?? group, Provider = "azure", Credential = credential, SavedBy = http.Actor(), SavedUtc = now,
+                Id = id, OrganizationId = organization, Name = title ?? group, Provider = "azure", Place = $"{input.Subscription}/{group}".ToLowerInvariant(), Credential = credential, SavedBy = http.Actor(), SavedUtc = now,
                 Settings = PortalJson.Encode(new Dictionary<string, string>
                 {
                     ["Azure:TenantId"] = input.Tenant.ToString(), ["Azure:SubscriptionId"] = input.Subscription.ToString(), ["Azure:ClientId"] = input.Client.ToString(),
@@ -97,9 +105,12 @@ internal static class AzureConnecting
         catch (DbUpdateConcurrencyException) { return Changed(name); }
         catch (DbUpdateException) when (existing is null)
         {
+            // Another request was first, with this resource group or with this name.
             db.ChangeTracker.Clear();
-            if (!await db.ShortNames.AnyAsync(row => row.OrganizationId == organization && row.Kind == NamedKind.Connection && row.Name == name, ct)) throw;
-            return Taken(name);
+            var saved = await db.CloudConnections.AsNoTracking().Where(row => row.OrganizationId == organization).ToListAsync(ct);
+            if (saved.Exists(row => string.Equals(row.Place, $"{input.Subscription}/{group}", StringComparison.OrdinalIgnoreCase))) return Changed(name);
+            if (await db.ShortNames.AnyAsync(row => row.OrganizationId == organization && row.Kind == NamedKind.Connection && row.Name == name, ct)) return Taken(name);
+            throw;
         }
         return Results.Json(Describe((await connections.FindAsync(db, organization, id, ct))!, name), statusCode: existing is null ? StatusCodes.Status201Created : StatusCodes.Status200OK);
     }

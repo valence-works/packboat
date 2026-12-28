@@ -17,7 +17,7 @@ public sealed class AzureConnectingTests : ApiTests
     public AzureConnectingTests(PortalHost portal) : base(portal)
     {
         portal.Services.GetRequiredService<IConfiguration>()["Workspace:CredentialKey"] = Convert.ToBase64String(new byte[32]);
-        (portal.Azure.Secret, portal.Azure.Roles) = ("secret", [SimulatedAzureLogin.Contributor, SimulatedAzureLogin.AccessAdministrator]);
+        (portal.Azure.Fails, portal.Azure.Secret, portal.Azure.Roles) = (null, "secret", [SimulatedAzureLogin.Contributor, SimulatedAzureLogin.AccessAdministrator]);
     }
 
     private Task<HttpClient> ManagerAsync() => KeyAsync("manager", [Permission.InfrastructureRead, Permission.InfrastructureManage]);
@@ -53,6 +53,8 @@ public sealed class AzureConnectingTests : ApiTests
         using var http = await ManagerAsync();
         Portal.Azure.Roles = [SimulatedAzureLogin.Contributor];
         await RefusedAsync(await SaveAsync(http, Login), HttpStatusCode.Conflict, "azure-not-ready");
+        Portal.Azure.Fails = HttpStatusCode.TooManyRequests;
+        await RefusedAsync(await SaveAsync(http, Login), HttpStatusCode.ServiceUnavailable, "azure-unavailable");
         await RefusedAsync(await SaveAsync(http, Login with { ResourceGroup = "../other" }), HttpStatusCode.BadRequest, "invalid-login");
         await RefusedAsync(await SaveAsync(http, Login with { Client = Guid.Empty }), HttpStatusCode.BadRequest, "invalid-login");
         await RefusedAsync(await SaveAsync(http, Login with { Name = "My Azure" }), HttpStatusCode.BadRequest, "invalid-name");
@@ -68,6 +70,44 @@ public sealed class AzureConnectingTests : ApiTests
         await RefusedAsync(await SaveAsync(http, Login with { Name = "blog" }), HttpStatusCode.Conflict, "already-connected");
         await RefusedAsync(await SaveAsync(http, Login with { ResourceGroup = "blog-apps" }), HttpStatusCode.Conflict, "name-taken");
         Assert.Equal(HttpStatusCode.Created, (await SaveAsync(http, Login with { ResourceGroup = "blog-apps", Name = "blog" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Requests_at_the_same_moment_make_one_connection()
+    {
+        using var http = await ManagerAsync();
+        var answers = await Task.WhenAll(Enumerable.Range(1, 6).Select(number => SaveAsync(http, Login with { Name = $"shop-{number}" })));
+        Assert.Single(answers, answer => answer.StatusCode == HttpStatusCode.Created);
+        Assert.All(answers.Where(answer => answer.StatusCode != HttpStatusCode.Created), answer => Assert.Equal(HttpStatusCode.Conflict, answer.StatusCode));
+        Assert.Single((await http.GetFromJsonAsync<AzureConnection[]>(Address, Stop))!);
+    }
+
+    [Fact]
+    public async Task A_name_is_free_again_when_the_server_forgot_its_connection()
+    {
+        await Portal.SaveAsync(new ShortName { OrganizationId = Acme.Id, Kind = NamedKind.Connection, TargetId = Guid.NewGuid(), Name = "shop" });
+        using var http = await ManagerAsync();
+        Assert.Equal(HttpStatusCode.Created, (await SaveAsync(http, Login)).StatusCode);
+        Assert.Equal("shop", Assert.Single((await http.GetFromJsonAsync<AzureConnection[]>(Address, Stop))!).Name);
+    }
+
+    [Fact]
+    public async Task Without_an_encryption_key_nothing_is_saved()
+    {
+        Portal.Services.GetRequiredService<IConfiguration>()["Workspace:CredentialKey"] = null;
+        using var http = await ManagerAsync();
+        await RefusedAsync(await SaveAsync(http, Login), HttpStatusCode.Conflict, "no-encryption-key");
+    }
+
+    [Fact]
+    public async Task A_key_for_one_environment_sees_only_the_connection_of_that_one()
+    {
+        await EnvironmentAsync("Demo");
+        using var http = await ManagerAsync();
+        await SaveAsync(http, Login);
+        Assert.Equal(2, (await http.GetFromJsonAsync<AzureConnection[]>(Address, Stop))!.Length);
+        using var limited = await KeyAsync("limited", [Permission.InfrastructureRead], environments: ["demo"]);
+        Assert.Equal("test", Assert.Single((await limited.GetFromJsonAsync<AzureConnection[]>(Address, Stop))!).Name);
     }
 
     [Fact]

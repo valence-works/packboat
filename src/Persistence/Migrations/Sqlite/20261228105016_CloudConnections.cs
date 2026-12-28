@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
-namespace Persistence.Migrations.SqlServer
+namespace Persistence.Migrations.Sqlite
 {
     /// <inheritdoc />
     public partial class CloudConnections : Migration
@@ -15,15 +15,16 @@ namespace Persistence.Migrations.SqlServer
                 name: "CloudConnections",
                 columns: table => new
                 {
-                    Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    OrganizationId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    Name = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: false),
-                    Provider = table.Column<string>(type: "nvarchar(20)", maxLength: 20, nullable: false),
-                    Settings = table.Column<string>(type: "nvarchar(4000)", maxLength: 4000, nullable: false),
-                    Credential = table.Column<string>(type: "nvarchar(4000)", maxLength: 4000, nullable: false),
-                    SavedBy = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
-                    SavedUtc = table.Column<DateTime>(type: "datetime2", nullable: false),
-                    Revision = table.Column<int>(type: "int", nullable: false)
+                    Id = table.Column<Guid>(type: "TEXT", nullable: false),
+                    OrganizationId = table.Column<Guid>(type: "TEXT", nullable: false),
+                    Name = table.Column<string>(type: "TEXT", maxLength: 100, nullable: false),
+                    Provider = table.Column<string>(type: "TEXT", maxLength: 20, nullable: false),
+                    Place = table.Column<string>(type: "TEXT", maxLength: 200, nullable: false),
+                    Settings = table.Column<string>(type: "TEXT", maxLength: 4000, nullable: false),
+                    Credential = table.Column<string>(type: "TEXT", maxLength: 4000, nullable: false),
+                    SavedBy = table.Column<string>(type: "TEXT", maxLength: 200, nullable: false),
+                    SavedUtc = table.Column<DateTime>(type: "TEXT", nullable: false),
+                    Revision = table.Column<int>(type: "INTEGER", nullable: false)
                 },
                 constraints: table =>
                 {
@@ -37,9 +38,10 @@ namespace Persistence.Migrations.SqlServer
                 });
 
             migrationBuilder.CreateIndex(
-                name: "IX_CloudConnections_OrganizationId",
+                name: "IX_CloudConnections_OrganizationId_Place",
                 table: "CloudConnections",
-                column: "OrganizationId");
+                columns: new[] { "OrganizationId", "Place" },
+                unique: true);
         }
 
         /// <inheritdoc />

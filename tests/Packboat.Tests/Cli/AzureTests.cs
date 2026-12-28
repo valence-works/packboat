@@ -100,7 +100,7 @@ public sealed class AzureTests : IDisposable
         await account.SignInAsync(Stop);
         var error = await Assert.ThrowsAsync<AzureException>(() => account.CheckAsync(Stop));
         Assert.Equal("The login has no role Role Based Access Control Administrator on the resource group packboat.", error.Message);
-        Assert.True(error.Early);
+        Assert.Equal(AzureProblem.Early, error.Problem);
     }
 
     [Fact]
@@ -110,8 +110,7 @@ public sealed class AzureTests : IDisposable
             """{"error":"invalid_client","error_description":"AADSTS7000222: The provided client secret keys are expired. Trace ID: 1 Correlation ID: 2"}"""))), Login, "very-secret");
         var error = await Assert.ThrowsAsync<AzureException>(() => account.SignInAsync(Stop));
         Assert.Equal("Azure doesn't accept the login. AADSTS7000222: The provided client secret keys are expired.", error.Message);
-        Assert.True(error.Expired);
-        Assert.False(error.Early);
+        Assert.Equal(AzureProblem.Expired, error.Problem);
     }
 
     [Fact]

@@ -12,6 +12,8 @@ public sealed class SavedCloudConnection
     public Guid OrganizationId { get; init; }
     public required string Name { get; set; }
     public required string Provider { get; init; }
+    /// <summary>The subscription and the resource group, in lowercase. An organization connects each of them once.</summary>
+    public required string Place { get; init; }
     /// <summary>What isn't secret, with the same names as in the configuration of the server.</summary>
     public required string Settings { get; init; }
     public required string Credential { get; set; }
@@ -24,9 +26,10 @@ public sealed class SavedCloudConnection
     {
         entity.ToTable("CloudConnections");
         entity.HasKey(x => x.Id);
-        entity.HasIndex(x => x.OrganizationId);
+        entity.HasIndex(x => new { x.OrganizationId, x.Place }).IsUnique();
         entity.Property(x => x.Name).HasMaxLength(100);
         entity.Property(x => x.Provider).HasMaxLength(20);
+        entity.Property(x => x.Place).HasMaxLength(200);
         entity.Property(x => x.Settings).HasMaxLength(4000);
         entity.Property(x => x.Credential).HasMaxLength(4000);
         entity.Property(x => x.SavedBy).HasMaxLength(200);
