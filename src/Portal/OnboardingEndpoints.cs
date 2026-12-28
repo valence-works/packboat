@@ -156,12 +156,15 @@ internal static partial class OnboardingEndpoints
         var issuer = user.FindFirstValue(PortalFeature.IssuerClaim)!;
         var subject = user.FindFirstValue("sub")!;
         var org = invitation!.OrganizationId;
-        if (await MembershipsFor(db, user).AnyAsync(x => x.OrganizationId == org, ct)) return AlreadyMember();
+        var member = await MembershipsFor(db, user).AsTracking().SingleOrDefaultAsync(x => x.OrganizationId == org, ct);
+        // Only the server makes an owner of someone who is a member already. In the portal, owners change a role themselves.
+        if (member is not null && (invitation.InvitedByIssuer != InstallationData.ByServer || member.Role == MembershipRole.Owner)) return AlreadyMember();
 
         invitation.RedeemedUtc = now;
         invitation.RedeemedByIssuer = issuer;
         invitation.RedeemedBySubject = subject;
-        db.Memberships.Add(new Membership
+        if (member is not null) (member.Role, member.CanBuild, member.CanPublish, member.Revision) = (invitation.Role, true, true, member.Revision + 1);
+        else db.Memberships.Add(new Membership
         {
             OrganizationId = org, Issuer = issuer, Subject = subject, Role = invitation.Role,
             Email = invitation.Email, DisplayName = OrganizationAccess.DisplayName(user)
@@ -182,7 +185,7 @@ internal static partial class OnboardingEndpoints
     internal static async Task<string> InviteOwnerAsync(PortalDb db, Guid org, string? address, DateTime now, CancellationToken ct)
     {
         var email = ParseEmail(address) ?? throw new InvalidOperationException("Enter a valid email address.");
-        var (invitation, token) = Issue(org, email, MembershipRole.Owner, ("packboat", "the server"), now);
+        var (invitation, token) = Issue(org, email, MembershipRole.Owner, (InstallationData.ByServer, "the server"), now);
         db.Invitations.Add(invitation);
         await db.SaveChangesAsync(ct);
         return token;

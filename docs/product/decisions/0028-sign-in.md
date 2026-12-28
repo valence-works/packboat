@@ -22,7 +22,7 @@
 
 ## Consequences
 
-An installation that lets Packboat make accounts in Keycloak has to turn the feature on. `portal-host.bicep` does that when it gets the secret for it. A portal with that secret and without the feature doesn't start, because people would get an invitation without an account.
+An installation that lets Packboat make accounts in Keycloak has to turn the feature on. `portal-host.bicep` does that when it gets the secret for it. A portal that sends invitations, with that secret and without the feature, doesn't start, because people would get an invitation without an account.
 
 Who changes to another provider signs everybody out. Members of before are strangers there, so an owner invites everyone first, themselves included.
 

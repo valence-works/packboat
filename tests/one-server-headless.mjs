@@ -61,6 +61,14 @@ try {
   assert.equal(ask(address, '/api/v1/me', key).status, 200)
   assert.match(packboat('status'), /signing in +nobody/)
 
+  // An update, with the images of this release under the name of an older one.
+  const version = /^PACKBOAT_VERSION=(.+)$/m.exec(root('cat', base + '/.env'))[1]
+  for (const name of ['portal', 'worker', 'runner']) run('docker', ['tag', `ghcr.io/valence-works/packboat-${name}:${version}`, `ghcr.io/valence-works/packboat-${name}:0.0.0`])
+  root('sed', '-i', 's/^PACKBOAT_VERSION=.*/PACKBOAT_VERSION=0.0.0/', base + '/.env')
+  root('docker', 'compose', '--project-directory', base, 'up', '--detach', '--wait')
+  assert.match(packboat('update'), /works\.$/m)
+  assert.deepEqual(services(), ['caddy', 'portal', 'runner', 'worker'])
+
   packboat('backup')
   process.env.PACKBOAT_RECOVERY_KEY = /Recovery key: +(\S+)/.exec(packboat('backup', '--sheet'))[1]
   lose()
@@ -82,6 +90,9 @@ try {
   const question = new URL(ask(address, '/auth/login').location)
   assert.deepEqual([question.origin, question.searchParams.get('client_id'), question.searchParams.get('redirect_uri')], ['https://accounts.google.com', 'packboat-test', address + '/signin-oidc'])
   assert.match(refused('user', 'reset', 'ann@example.com'), /change their account there/)
+  process.env.PACKBOAT_CLIENT_SECRET = 'renewed'
+  assert.match(packboat('provider', '--client-id', 'packboat-renewed'), /now signs people in with https:\/\/accounts\.google\.com/)
+  assert.equal(new URL(ask(address, '/auth/login').location).searchParams.get('client_id'), 'packboat-renewed')
   assert.match(packboat('user', 'invite', 'bo@example.com').trim(), /^https:\/\/packboat\.localhost\/#invite=[\w-]{43}$/)
   assert.match(packboat('address', 'ship.localhost'), /https:\/\/ship\.localhost\/signin-oidc/)
   assert.match(packboat('status'), /signing in +with https:\/\/accounts\.google\.com/)

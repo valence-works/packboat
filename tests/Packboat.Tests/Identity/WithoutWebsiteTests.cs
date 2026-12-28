@@ -36,12 +36,18 @@ public sealed class WithoutWebsiteTests
         Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync("/api/v1/keys", new { name = "second", permissions = new[] { Permission.ApplicationsRead } }, Stop)).StatusCode);
     }
 
-    [Fact]
-    public async Task The_server_lets_an_owner_in_when_nobody_can_sign_in_any_more()
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task The_server_lets_an_owner_in_when_no_owner_can_sign_in_any_more(bool member)
     {
         using var provider = new SimulatedProvider(new() { ["email"] = "bo@example.com", ["email_verified"] = true });
         await using var portal = new PortalHost { Provider = provider };
         await CommandAsync(portal, "create-organization", """{"organization":"Acme"}""");
+        if (member)
+        {
+            await using var scope = portal.Services.CreateAsyncScope();
+            var id = await InstallationData.OrganizationAsync(scope.ServiceProvider.GetRequiredService<PortalDb>(), Stop);
+            await portal.SaveAsync(new Membership { OrganizationId = id, Issuer = PortalHost.Issuer, Subject = "bo", Role = MembershipRole.Developer, CanPublish = false });
+        }
         var secret = (await CommandAsync(portal, "invite-owner", "\"bo@example.com\"")).Trim();
 
         var browser = await provider.SignInAsync(portal);

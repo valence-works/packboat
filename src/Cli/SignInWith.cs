@@ -5,7 +5,10 @@ namespace Packboat.Cli;
 /// <summary>Who signs people in. With <see cref="Nobody"/>, Packboat has no website and only keys give access.</summary>
 internal enum SignInWith { Keycloak, Provider, Nobody }
 
-internal sealed record ProviderAnswers(string? Address, string? ClientId, string? VerifiedEmailClaim, bool ReadUserInfo);
+internal sealed record ProviderAnswers(string? Address, string? ClientId, string? VerifiedEmailClaim, bool? ReadUserInfo)
+{
+    public bool Any => Address is not null || ClientId is not null || VerifiedEmailClaim is not null || ReadUserInfo is not null;
+}
 
 /// <summary>An OpenID Connect provider of your own, such as Microsoft Entra.</summary>
 internal sealed record Provider(string Address, string ClientId, string Secret, string VerifiedEmailClaim, bool ReadUserInfo)
@@ -14,22 +17,21 @@ internal sealed record Provider(string Address, string ClientId, string Secret, 
     internal static string DefaultClaim(string address) => new Uri(address).Host == "login.microsoftonline.com" ? "xms_edov" : "email_verified";
 
     /// <summary>Asks for everything, and checks that a provider answers at this address. A typing mistake would otherwise only show when nobody can sign in.</summary>
-    public static async Task<Provider> AskAsync(ProviderAnswers given, PublicAddress address, CancellationToken ct)
+    public static async Task<Provider> AskAsync(ProviderAnswers given, CancellationToken ct)
     {
-        Console.Error.WriteLine($"Register Packboat as a web application at your provider, and allow these two addresses:\n{Addresses(address)}");
         var url = Questions.Ask(given.Address, "--provider", "Address of the provider:", ParseAddress);
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
         await RequireAsync(http, url, ct);
-        var client = Questions.Ask(given.ClientId, "--client-id", "Client ID:", Questions.Text);
-        var secret = Questions.Secret("PACKBOAT_CLIENT_SECRET", "Client secret:");
-        return new(url, client, secret, given.VerifiedEmailClaim ?? DefaultClaim(url), given.ReadUserInfo);
+        var client = Questions.Ask(given.ClientId, "--client-id", "Client ID:", value => Settings.Check("the client ID", Questions.Text(value)));
+        var secret = Questions.Secret("PACKBOAT_CLIENT_SECRET", "Client secret:", value => Settings.Check("the client secret", value));
+        return new(url, client, secret, Settings.Check("--verified-email-claim", given.VerifiedEmailClaim ?? DefaultClaim(url)), given.ReadUserInfo ?? false);
     }
 
     /// <summary>Where the provider sends people back to.</summary>
     public static string Addresses(PublicAddress address) => $"  {address.Url}/signin-oidc\n  {address.Url}/signout-callback-oidc";
 
     internal static string ParseAddress(string value) => Uri.TryCreate(value.Trim(), UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps && url.Query.Length + url.Fragment.Length == 0
-        ? value.Trim() : throw new CommandException("The address of the provider has to start with https://");
+        ? Settings.Check("the address", value.Trim()) : throw new CommandException("The address of the provider has to start with https://");
 
     internal static async Task RequireAsync(HttpClient http, string address, CancellationToken ct)
     {
@@ -61,7 +63,8 @@ internal static class SignInSettings
 
     public static void Choose(this Settings settings, SignInWith choice, Provider? provider)
     {
-        // An attempt that didn't finish can have chosen something else.
+        // An attempt that didn't finish can have chosen something else. The secret of a provider must not go to Keycloak.
+        if (settings.Has("PACKBOAT_PROVIDER")) settings.Remove("PACKBOAT_CLIENT_SECRET");
         foreach (var name in OfProvider.Append("PACKBOAT_WEBSITE")) settings.Remove(name);
         settings[Choice] = choice.ToString().ToLowerInvariant();
         settings["PACKBOAT_WEBSITE"] = choice is Cli.SignInWith.Nobody ? "false" : "true";
@@ -74,6 +77,10 @@ internal static class SignInSettings
         settings["PACKBOAT_VERIFIED_EMAIL_CLAIM"] = provider.VerifiedEmailClaim;
         settings["PACKBOAT_READ_USER_INFO"] = provider.ReadUserInfo ? "true" : "false";
     }
+
+    /// <summary>The settings of the provider now, for what somebody doesn't change.</summary>
+    public static ProviderAnswers Fill(this Settings settings, ProviderAnswers given) => new(given.Address ?? settings["PACKBOAT_PROVIDER"], given.ClientId ?? settings["PACKBOAT_CLIENT_ID"],
+        given.VerifiedEmailClaim ?? (given.Address is null ? settings["PACKBOAT_VERIFIED_EMAIL_CLAIM"] : null), given.ReadUserInfo ?? settings["PACKBOAT_READ_USER_INFO"] == "true");
 
     public static string Describe(this Settings settings) => settings.SignInWith() switch
     {

@@ -69,7 +69,7 @@ internal static class RestoreCommand
         {
             SignInWith.Keycloak => " Everyone signs in with the same password and authenticator app.",
             SignInWith.Provider when address.Name != old.Name => $" Nobody can sign in until your provider allows these two addresses:\n{Provider.Addresses(address)}",
-            SignInWith.Provider => " Everyone signs in like before.",
+            SignInWith.Provider => " Everyone signs in like before. If you renewed the client secret after this backup, run: sudo packboat provider",
             _ => ""
         });
         Console.WriteLine("Images that were built but not published are not in a backup. Build those again.");

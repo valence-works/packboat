@@ -49,6 +49,7 @@ internal static class UserCommands
     {
         var secret = (await new Compose(installation).ChangeDatabaseAsync("invite-owner", email, ct)).Trim();
         await Console.Error.WriteLineAsync($"\nWith this link, {email} becomes an owner of your organization. It works once, within seven days. Sign in with that email address:");
+        if (installation.Settings.SignInWith() is SignInWith.Keycloak) await Console.Error.WriteLineAsync($"Without an account they can't sign in. To make one, run: sudo packboat user add {email}");
         Console.WriteLine($"{PublicAddress.From(installation.Settings).Url}/#invite={secret}");
     }
 

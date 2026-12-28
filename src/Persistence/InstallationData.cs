@@ -10,6 +10,9 @@ public sealed record NewOrganization(string Organization, string? Subject = null
 /// <summary>What the packboat command changes in the database of an installation on one server. Every step can be repeated.</summary>
 public static class InstallationData
 {
+    /// <summary>The issuer of an invitation that the server itself made. No provider can have this name, because an issuer is a web address.</summary>
+    public const string ByServer = "packboat";
+
     /// <summary>Refuses when people already work with this Packboat. Until then, an installation can be repeated.</summary>
     public static async Task RequireUnusedAsync(PortalDb db, CancellationToken ct)
     {
@@ -59,7 +62,7 @@ public static class InstallationData
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.Memberships.Where(row => row.Issuer != issuer).ExecuteUpdateAsync(set => set.SetProperty(row => row.Issuer, issuer), ct);
-        await db.Invitations.Where(row => row.InvitedByIssuer != issuer).ExecuteUpdateAsync(set => set.SetProperty(row => row.InvitedByIssuer, issuer), ct);
+        await db.Invitations.Where(row => row.InvitedByIssuer != issuer && row.InvitedByIssuer != ByServer).ExecuteUpdateAsync(set => set.SetProperty(row => row.InvitedByIssuer, issuer), ct);
         await db.Invitations.Where(row => row.RedeemedByIssuer != null && row.RedeemedByIssuer != issuer)
             .ExecuteUpdateAsync(set => set.SetProperty(row => row.RedeemedByIssuer, issuer), ct);
         await transaction.CommitAsync(ct);
@@ -68,8 +71,12 @@ public static class InstallationData
     /// <summary>Whether a worker changes something in the cloud right now. A worker that was stopped keeps its claim for two minutes.</summary>
     public static Task<bool> IsDeployingAsync(PortalDb db, DateTime now, CancellationToken ct) => db.CloudOperations.AnyAsync(row => row.LeaseUntilUtc > now, ct);
 
-    public static async Task<Guid> OrganizationAsync(PortalDb db, CancellationToken ct) => await db.Organizations.Select(row => (Guid?)row.Id).SingleOrDefaultAsync(ct)
-        ?? throw new InvalidOperationException("This Packboat has no organization yet.");
+    public static async Task<Guid> OrganizationAsync(PortalDb db, CancellationToken ct) => await db.Organizations.Select(row => row.Id).Take(2).ToArrayAsync(ct) switch
+    {
+        [var only] => only,
+        [] => throw new InvalidOperationException("This Packboat has no organization yet."),
+        _ => throw new InvalidOperationException("This only works for a Packboat with one organization.")
+    };
 
     /// <summary>What this Packboat made in the cloud, as far as its database knows.</summary>
     public static async Task<KnownInCloud> ListCloudAsync(PortalDb db, CancellationToken ct)

@@ -2,7 +2,7 @@ using System.Net;
 
 namespace Packboat.Cli;
 
-internal sealed record InstallAnswers(string? Address, HttpsFrom? Https, string? Organization, SignInWith? SignIn, ProviderAnswers Provider, string? Name, string? Email, BackupAnswers Backup);
+internal sealed record InstallAnswers(string? Address, HttpsFrom? Https, string? Organization, string? SignIn, ProviderAnswers Provider, string? Name, string? Email, BackupAnswers Backup);
 
 internal static class InstallCommand
 {
@@ -19,8 +19,9 @@ internal static class InstallCommand
         var address = Questions.Ask(given.Address, "--address", "Name for Packboat, such as packboat.example.com:", value => PublicAddress.Parse(value, https));
         await address.RequireNameAsync(ct);
         var organization = Questions.Ask(given.Organization, "--organization", "Name of your organization:", Questions.Text);
-        var signIn = given.SignIn ?? AskSignIn();
-        var provider = signIn is SignInWith.Provider ? await Provider.AskAsync(given.Provider, address, ct) : null;
+        var signIn = AskSignIn(given.SignIn, given.Provider);
+        if (signIn is SignInWith.Provider) await Console.Error.WriteLineAsync($"Register Packboat as a web application at your provider, and allow these two addresses:\n{Provider.Addresses(address)}");
+        var provider = signIn is SignInWith.Provider ? await Provider.AskAsync(given.Provider, ct) : null;
         var name = signIn is SignInWith.Keycloak ? Questions.Ask(given.Name, "--name", "Your name:", Questions.Text) : null;
         var email = signIn is SignInWith.Nobody ? null : Questions.Ask(given.Email, "--email", "Your email address:", KeycloakAccounts.Email);
 
@@ -54,7 +55,7 @@ internal static class InstallCommand
         if (signIn is SignInWith.Provider)
         {
             try { await UserCommands.InviteAsync(installation, email!, ct); }
-            catch (CommandException error) { Console.WriteLine($"\nWarning: Packboat works, but nobody can sign in yet. {error.Message}\nTo try that again, run: sudo ./packboat user invite {email}"); }
+            catch (Exception error) when (error is CommandException or OperationCanceledException) { Console.WriteLine($"\nWarning: Packboat works, but nobody can sign in yet. {error.Message}\nTo try that again, run: sudo ./packboat user invite {email}"); }
         }
         if (signIn is SignInWith.Nobody) Console.WriteLine($"\nPackboat has no website. Programs use its API at {address.Url}/api/v1. To make the first key, run: sudo packboat key create --name first-key");
         await BackupCommand.PrepareAsync(installation, ct);
@@ -102,11 +103,21 @@ internal static class InstallCommand
         _ => throw new CommandException("Enter yes or no. With no, something like Tailscale Serve has to supply HTTPS.")
     });
 
-    /// <summary>A script from before there was a choice doesn't have this option.</summary>
-    private static SignInWith AskSignIn() => Console.IsInputRedirected ? SignInWith.Keycloak
-        : Questions.Ask(null, "--sign-in", "Who signs people in? Press Enter for an included Keycloak. Or enter provider for your own one, such as Microsoft Entra, or nobody for a Packboat without a website:",
-            value => value.Trim() is "" ? SignInWith.Keycloak : Enum.TryParse<SignInWith>(value.Trim(), ignoreCase: true, out var choice) && Enum.IsDefined(choice) ? choice
-                : throw new CommandException("Enter keycloak, provider or nobody."));
+    /// <summary>It can't be changed later, so a contradiction is refused.</summary>
+    internal static SignInWith AskSignIn(string? given, ProviderAnswers provider)
+    {
+        // A script from before there was a choice doesn't have this option.
+        if (given is null && (provider.Any || Console.IsInputRedirected)) return provider.Any ? SignInWith.Provider : SignInWith.Keycloak;
+        var choice = Questions.Ask(given, "--sign-in", "Who signs people in? Press Enter for an included Keycloak. Or enter provider for your own one, such as Microsoft Entra, or nobody for a Packboat without a website:",
+            value => value.Trim().ToLowerInvariant() switch
+            {
+                "" or "keycloak" => SignInWith.Keycloak,
+                "provider" => SignInWith.Provider,
+                "nobody" => SignInWith.Nobody,
+                _ => throw new CommandException("Enter keycloak, provider or nobody.")
+            });
+        return choice is SignInWith.Provider || !provider.Any ? choice : throw new CommandException("The options for a provider of your own only go with --sign-in provider.");
+    }
 
     public static async Task RequireMachineAsync(IPEndPoint[] ports, Installation installation, CancellationToken ct, int disk = 20)
     {

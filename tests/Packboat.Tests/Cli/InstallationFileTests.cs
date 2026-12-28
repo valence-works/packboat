@@ -47,6 +47,32 @@ public sealed partial class InstallationFileTests : IDisposable
             (portal.GetProperty("Identity__ClientId").GetString(), portal.GetProperty("Identity__ClientSecret").GetString(), portal.GetProperty("Identity__VerifiedEmailClaim").GetString()));
     }
 
+    [Theory]
+    [InlineData(null, null, SignInWith.Keycloak)]
+    [InlineData("nobody", null, SignInWith.Nobody)]
+    [InlineData(null, "https://id.example", SignInWith.Provider)]
+    [InlineData("provider", "https://id.example", SignInWith.Provider)]
+    [InlineData("keycloak", "https://id.example", null)]
+    [InlineData("nobody", "https://id.example", null)]
+    [InlineData("7", null, null)]
+    public void A_way_of_signing_in_is_chosen_without_a_contradiction(string? given, string? provider, object? expected)
+    {
+        SignInWith Choose() => InstallCommand.AskSignIn(given, new(provider, null, null, null));
+        if (expected is null) Assert.Throws<CommandException>(() => Choose());
+        else Assert.Equal(expected, Choose());
+    }
+
+    [Fact]
+    public void Renewing_the_secret_keeps_the_other_settings_of_the_provider()
+    {
+        var settings = new CliSettings();
+        settings.Choose(SignInWith.Provider, new("https://id.example", "client", "old", "xms_edov", true));
+        Assert.Equal(new("https://id.example", "client", "xms_edov", true), settings.Fill(new(null, null, null, null)));
+        Assert.Equal(new("https://id.example", "other", "xms_edov", false), settings.Fill(new(null, "other", null, false)));
+        settings.Choose(SignInWith.Keycloak, null);
+        Assert.False(settings.Has("PACKBOAT_CLIENT_SECRET"), "Keycloak must not get the secret of the provider.");
+    }
+
     [Fact]
     public async Task An_installation_from_before_there_was_a_choice_keeps_its_Keycloak()
     {

@@ -9,18 +9,22 @@ var email = new Argument<string>("email") { Description = "The email address of 
 var address = new Option<string?>("--address") { Description = "The name under which people open Packboat, such as packboat.example.com" };
 var organization = new Option<string?>("--organization") { Description = "The name of your organization" };
 var ownerEmail = new Option<string?>("--email") { Description = "Your email address, for signing in" };
-var signIn = new Option<SignInWith?>("--sign-in") { Description = "keycloak: Packboat brings its own Keycloak. provider: your own OpenID Connect provider, such as Microsoft Entra. nobody: no website, only the API." };
+var signIn = new Option<string?>("--sign-in") { Description = "keycloak: Packboat brings its own Keycloak. provider: your own OpenID Connect provider, such as Microsoft Entra. nobody: no website, only the API." };
 var provider = new Option<string?>("--provider") { Description = "The address of your own provider" };
 var clientId = new Option<string?>("--client-id") { Description = "The ID of Packboat at your own provider. Its secret comes from the environment variable PACKBOAT_CLIENT_SECRET." };
 var verifiedClaim = new Option<string?>("--verified-email-claim") { Description = "The claim with which your own provider says that an email address was checked. Normally email_verified, or xms_edov for Entra." };
-var userInfo = new Option<bool>("--read-user-info") { Description = "For a provider of your own that leaves the email address out of the ID token" };
+var userInfo = new Option<bool?>("--read-user-info") { Description = "For a provider of your own that leaves the email address out of the ID token" };
 var install = new Command("install", "Install Packboat on this server. It asks for what you don't give as an option.") { address, https, organization, signIn, provider, clientId, verifiedClaim, userInfo, name, ownerEmail };
 var backupTo = new Option<string?>("--backup-to") { Description = $"Where backups go: {BackupPlace.Forms}, or none" };
 var backupUser = new Option<string?>("--backup-user") { Description = "The access key ID, for an s3 address" };
+signIn.AcceptOnlyFromAmong("keycloak", "provider", "nobody");
 install.Add(backupTo);
 install.Add(backupUser);
 install.SetAction((input, ct) => InstallCommand.RunAsync(new(input.GetValue(address), input.GetValue(https), input.GetValue(organization),
     input.GetValue(signIn), new(input.GetValue(provider), input.GetValue(clientId), input.GetValue(verifiedClaim), input.GetValue(userInfo)), input.GetValue(name), input.GetValue(ownerEmail), new(input.GetValue(backupTo), input.GetValue(backupUser))), ct));
+
+var changeProvider = new Command("provider", "Give Packboat a new client secret for your own sign-in provider, or change its other settings") { provider, clientId, verifiedClaim, userInfo };
+changeProvider.SetAction((input, ct) => ProviderCommand.RunAsync(new(input.GetValue(provider), input.GetValue(clientId), input.GetValue(verifiedClaim), input.GetValue(userInfo)), ct));
 
 var status = new Command("status", "Show whether Packboat works");
 status.SetAction(async (_, ct) => await StatusCommand.RunAsync(ct) ? 0 : 1);
@@ -88,7 +92,7 @@ licenses.SetAction(_ =>
 });
 
 var root = new RootCommand("Installs and maintains Packboat on one server. Applications are managed in Packboat itself.")
-    { install, new Command("azure", "Manage the access to Azure") { connect }, status, new Command("user", "Manage who can sign in") { add, reset, invite },
+    { install, new Command("azure", "Manage the access to Azure") { connect }, status, new Command("user", "Manage who can sign in") { add, reset, invite }, changeProvider,
         new Command("key", "Manage the keys with which programs use the API") { createKey, listKeys, revokeKey }, move, backup, restore, update, licenses };
 // A terminal that closes stops the command like Ctrl+C does. Stopping takes a moment, because what was off has to be on again.
 using var closed = new CancellationTokenSource();
