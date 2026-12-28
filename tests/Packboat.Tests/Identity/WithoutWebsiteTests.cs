@@ -172,6 +172,14 @@ public sealed class WithoutWebsiteTests
         finally { folder.Delete(recursive: true); }
     }
 
+    [Fact]
+    public async Task A_mistake_in_a_command_doesnt_start_another_portal()
+    {
+        var (code, _, log) = await Packboat.Cli.Shell.RunAsync("dotnet", [typeof(InstallationCommands).Assembly.Location, "--installation", "create-key", "--organization", "acme"], Path.GetTempPath(), null, null, Stop);
+        Assert.Equal(1, code);
+        Assert.Contains("--installation <command> [<organization>]", log);
+    }
+
     internal static async Task<string> CommandAsync(PortalHost portal, string command, string input, string? organization = null)
     {
         await using var scope = portal.Services.CreateAsyncScope();

@@ -8,9 +8,15 @@ using Nuplane.Portal.Api;
 using Nuplane.Portal.Identity;
 using Nuplane.Portal.Persistence;
 
-if (args is ["--installation", var command, .. { Length: <= 1 } which])
+if (args is ["--installation", .. var words])
 {
-    Environment.ExitCode = await InstallationCommands.RunAsync(command, which.FirstOrDefault(), Console.In);
+    if (words is [var command, .. { Length: <= 1 } which]) Environment.ExitCode = await InstallationCommands.RunAsync(command, which.FirstOrDefault(), Console.In);
+    else
+    {
+        // A mistake must not start a second portal on the same database.
+        await Console.Error.WriteLineAsync("Write it as: --installation <command> [<organization>]");
+        Environment.ExitCode = 1;
+    }
     return;
 }
 
