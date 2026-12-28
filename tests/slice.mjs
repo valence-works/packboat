@@ -1709,8 +1709,9 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.equal(pipelineProject.status(), 200, await pipelineProject.text())
   const firstImage = `${repositoryHost}/${pipelineRepository}:first`
   docker('tag', managedImage, firstImage)
+  localImages.push(firstImage)
   docker('push', firstImage)
-  localImages.push(firstImage, await proveGitHubPipeline({ root, portalUrl, environment: common,
+  localImages.push(await proveGitHubPipeline({ root, portalUrl, environment: common,
     organization: owner.project.organizationId, project: configured.name, firstImage, packageVersion: '0.1.4', run, docker }))
   console.log(`${provider}: the example pipeline uploaded a package, built and published an image, and saved a version with it, through the public API.`)
   await managed.page.goto(portalUrl + '?project=' + configured.id + '&operation=' + managedPublish)

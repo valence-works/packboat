@@ -114,6 +114,21 @@ public sealed class BuildingTests(PortalHost portal) : ApiTests(portal)
         await InDatabaseAsync(db => db.ProjectBuilds.Where(row => row.Id == stuck.Id).ExecuteUpdateAsync(set => set.SetProperty(row => row.RequestedUtc, DateTime.UtcNow.AddHours(-3)), Stop));
         Assert.Contains("more than 2 hours", (await DoneAsync(http, stuck.Id)).Error);
         Assert.Equal(OperationStatus.Failed, (await OperationAsync(stuck.Id)).Status);
+
+        // The portal was away, and the step finished in the meantime.
+        var away = await StartAsync(http, new() { ["Webshop.Api"] = "1.0.0" });
+        await InDatabaseAsync(async db =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(Stop);
+            await db.ProjectBuilds.Where(row => row.Id == away.Id).ExecuteUpdateAsync(set => set.SetProperty(row => row.RequestedUtc, DateTime.UtcNow.AddHours(-3)), Stop);
+            var plan = PortalJson.Encode(new OperationResult(Plan: JsonSerializer.SerializeToElement(new { packages = Array.Empty<object>() })));
+            await db.Operations.Where(row => row.Id == away.Id).ExecuteUpdateAsync(set => set.SetProperty(row => row.Status, OperationStatus.Succeeded)
+                .SetProperty(row => row.CompletedUtc, DateTime.UtcNow).SetProperty(row => row.ResultJson, plan), Stop);
+            await transaction.CommitAsync(Stop);
+            return true;
+        });
+        Assert.Contains("more than 2 hours", (await DoneAsync(http, away.Id)).Error);
+        Assert.False(await InDatabaseAsync(db => db.Operations.AnyAsync(row => row.ParentId == away.Id, Stop)));
         await StartAsync(http, new() { ["Webshop.Api"] = "1.0.0" });
     }
 
@@ -207,9 +222,10 @@ public sealed class BuildingTests(PortalHost portal) : ApiTests(portal)
     public async Task A_pipeline_can_upload_the_package_itself()
     {
         using var http = await PipelineAsync(withFeed: false);
-        Assert.Equal(new("webshop.api", "3.0.0"), await (await UploadAsync(http, SimulatedFeed.Pack("Webshop.Api", "3.0.0"))).Content.ReadFromJsonAsync<ProjectPackage>(Stop));
+        var package = SimulatedFeed.Pack("Webshop.Api", "3.0.0");
+        Assert.Equal(new("webshop.api", "3.0.0"), await (await UploadAsync(http, package)).Content.ReadFromJsonAsync<ProjectPackage>(Stop));
         // Sending the same file again changes nothing, but another file with this version would.
-        Assert.Equal(HttpStatusCode.OK, (await UploadAsync(http, SimulatedFeed.Pack("Webshop.Api", "3.0.0"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await UploadAsync(http, package)).StatusCode);
         await RefusedAsync(await UploadAsync(http, SimulatedFeed.Pack("Webshop.Api", "3.0.0", "other")), HttpStatusCode.Conflict, "package-differs");
         await RefusedAsync(await UploadAsync(http, "no package"u8.ToArray()), HttpStatusCode.BadRequest, "invalid-package");
         Assert.Equal([new("webshop.api", "3.0.0")], (await StartAsync(http, new() { ["Webshop.Api"] = "3.0.0" })).Packages);

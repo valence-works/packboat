@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { execFile, spawnSync } from 'node:child_process'
 import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -41,7 +41,8 @@ export async function proveGitHubPipeline({ root, portalUrl, environment, organi
       </packageSourceMapping>
     </configuration>`)
     run(['dotnet', 'pack', 'src/HelloFeature', '-o', folder, `-p:PackageVersion=${packageVersion}`, '--nologo'])
-    const { status, stdout, stderr } = spawnSync('dotnet', ['run', '--file', 'deploy.cs', '--', `Acme.Hello.${packageVersion}.nupkg`], { cwd: folder, encoding: 'utf8', timeout: 600_000,
+    // The package feed of the project runs in this process, so nothing here may wait in a way that keeps it from answering.
+    const { status, stdout, stderr } = await start('dotnet', ['run', '--file', 'deploy.cs', '--', `Acme.Hello.${packageVersion}.nupkg`], { cwd: folder, timeout: 600_000,
       env: { ...process.env, NUGET_PACKAGES: join(folder, 'cache'), PACKBOAT_ADDRESS: portalUrl, PACKBOAT_KEY: key, PACKBOAT_PROJECT: name, PACKBOAT_APPLICATION: 'greeter', PACKBOAT_SERVICE: 'api', PACKBOAT_ENVIRONMENT: 'demo' } })
     assert.match(stderr, /^unknown-environment: /m, stdout + stderr)
     assert.equal(status, 1)
@@ -54,4 +55,11 @@ export async function proveGitHubPipeline({ root, portalUrl, environment, organi
     assert.deepEqual([build.status, build.step, build.image, build.packages.find(row => row.id.toLowerCase() === 'acme.hello').version], ['succeeded', 'publish', image, packageVersion])
     return image
   } finally { await rm(folder, { recursive: true, force: true }) }
+}
+
+function start(program, args, options) {
+  return new Promise(resolve => {
+    const child = execFile(program, args, { maxBuffer: 8 * 1024 * 1024, ...options }, (error, stdout, stderr) =>
+      resolve({ status: child.exitCode, stdout, stderr: stderr || (error && child.exitCode === null ? error.message : '') }))
+  })
 }

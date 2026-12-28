@@ -16,7 +16,7 @@ Every push to `main` packs a feature, builds an image with it, and deploys the a
 3. **Save the key in GitHub** as the secret `PACKBOAT_KEY` of your repository.
 4. **Copy the two files** to `.github/workflows/deploy.yml` and `.github/packboat/deploy.cs`. Change the names at the top of the first one, and the version of the client in the second one.
 
-The log shows the image, the packages that changed along with yours, and the address where it runs. When a build or a deployment fails, it shows why, and the version that ran before keeps running.
+The log shows the image, the packages that changed along with yours, and the address where it runs. When a build or a deployment fails, it shows why. After a failed deployment, Packboat brings back the version that ran before. If Azure refuses that too, the log says so: solve what it names and deploy again.
 
 **GitHub has to reach your Packboat.** If it is on a private network, use a [runner of your own](https://docs.github.com/actions/how-tos/manage-runners/self-hosted-runners) in that network.
 
