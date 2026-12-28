@@ -172,12 +172,6 @@ internal sealed class ProjectBuilds(PortalDb db, ArtifactStore artifacts, Config
             await EndAsync(build, step.CompletedUtc ?? DateTime.UtcNow, result?.Image, result is null ? step.Error ?? "The build failed. Its log says why." : null, ct);
             return;
         }
-        // The portal can have been away for hours. Whoever waited for this has given up.
-        if (late is not null)
-        {
-            await EndAsync(build, DateTime.UtcNow, null, late, ct);
-            return;
-        }
         if (step.Kind == OperationKind.Plan) build.OtherChanges = PortalJson.Encode(await CompareAsync(build, PortalJson.Decode<OperationInput>(step.InputJson), result, ct));
         build.Step = step.Kind == OperationKind.Plan ? OperationKind.Build : OperationKind.Publish;
         // Nobody can publish between this look and the next step. Queueing that step also commits this.
@@ -190,7 +184,8 @@ internal sealed class ProjectBuilds(PortalDb db, ArtifactStore artifacts, Config
             await transaction.CommitAsync(ct);
             return;
         }
-        if (await OvertakenAsync(build, step, ct) is { } reason)
+        // The portal can have been away for hours. Whoever waited for this has given up.
+        if ((late ?? await OvertakenAsync(build, step, ct)) is { } reason)
         {
             await EndAsync(build, DateTime.UtcNow, null, reason, ct);
             await transaction.CommitAsync(ct);
@@ -251,7 +246,7 @@ internal sealed class ProjectBuildService(IServiceScopeFactory scopes, ILogger<P
                 await scope.ServiceProvider.GetRequiredService<ProjectBuilds>().ContinueAsync(build, ct);
             }
             // Another portal was first, or somebody started this step at the same moment. The next look finds that.
-            catch (DbUpdateException error) when (error is DbUpdateConcurrencyException || error.InnerException is Microsoft.Data.SqlClient.SqlException { Number: 2601 or 2627 } or
+            catch (DbUpdateException error) when (error is DbUpdateConcurrencyException || error.InnerException is Microsoft.Data.SqlClient.SqlException { Number: 1205 or 2601 or 2627 } or
                 Microsoft.Data.Sqlite.SqliteException { SqliteExtendedErrorCode: 1555 or 2067 }) { }
             catch (Exception error) when (!ct.IsCancellationRequested)
             {

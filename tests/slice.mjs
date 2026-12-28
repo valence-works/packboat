@@ -1711,8 +1711,8 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   docker('tag', managedImage, firstImage)
   localImages.push(firstImage)
   docker('push', firstImage)
-  localImages.push(await proveGitHubPipeline({ root, portalUrl, environment: common,
-    organization: owner.project.organizationId, project: configured.name, firstImage, packageVersion: '0.1.4', run, docker }))
+  await proveGitHubPipeline({ root, portalUrl, environment: common,
+    organization: owner.project.organizationId, project: configured.name, firstImage, packageVersion: '0.1.4', run, docker, localImages })
   console.log(`${provider}: the example pipeline uploaded a package, built and published an image, and saved a version with it, through the public API.`)
   await managed.page.goto(portalUrl + '?project=' + configured.id + '&operation=' + managedPublish)
   await openPage(admin, 'Settings', 'People and access')

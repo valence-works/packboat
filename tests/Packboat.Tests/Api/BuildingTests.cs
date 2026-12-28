@@ -114,22 +114,36 @@ public sealed class BuildingTests(PortalHost portal) : ApiTests(portal)
         await InDatabaseAsync(db => db.ProjectBuilds.Where(row => row.Id == stuck.Id).ExecuteUpdateAsync(set => set.SetProperty(row => row.RequestedUtc, DateTime.UtcNow.AddHours(-3)), Stop));
         Assert.Contains("more than 2 hours", (await DoneAsync(http, stuck.Id)).Error);
         Assert.Equal(OperationStatus.Failed, (await OperationAsync(stuck.Id)).Status);
-
-        // The portal was away, and the step finished in the meantime.
-        var away = await StartAsync(http, new() { ["Webshop.Api"] = "1.0.0" });
-        await InDatabaseAsync(async db =>
-        {
-            await using var transaction = await db.Database.BeginTransactionAsync(Stop);
-            await db.ProjectBuilds.Where(row => row.Id == away.Id).ExecuteUpdateAsync(set => set.SetProperty(row => row.RequestedUtc, DateTime.UtcNow.AddHours(-3)), Stop);
-            var plan = PortalJson.Encode(new OperationResult(Plan: JsonSerializer.SerializeToElement(new { packages = Array.Empty<object>() })));
-            await db.Operations.Where(row => row.Id == away.Id).ExecuteUpdateAsync(set => set.SetProperty(row => row.Status, OperationStatus.Succeeded)
-                .SetProperty(row => row.CompletedUtc, DateTime.UtcNow).SetProperty(row => row.ResultJson, plan), Stop);
-            await transaction.CommitAsync(Stop);
-            return true;
-        });
-        Assert.Contains("more than 2 hours", (await DoneAsync(http, away.Id)).Error);
-        Assert.False(await InDatabaseAsync(db => db.Operations.AnyAsync(row => row.ParentId == away.Id, Stop)));
         await StartAsync(http, new() { ["Webshop.Api"] = "1.0.0" });
+    }
+
+    [Fact]
+    public async Task A_portal_that_was_away_for_hours_starts_no_other_step_but_keeps_what_is_published()
+    {
+        using var http = await PipelineAsync();
+        Portal.Packages.Push("webshop.api", "1.0.0");
+        var resolved = new OperationResult(Plan: JsonSerializer.SerializeToElement(new { packages = new[] { new { id = "webshop.api", version = "1.0.0" } } }));
+        foreach (var last in new[] { OperationKind.Plan, OperationKind.Build, OperationKind.Publish })
+        {
+            var build = await StartAsync(http, new() { ["Webshop.Api"] = "1.0.0" });
+            await EndAsync(build.Id, OperationKind.Plan, resolved, late: last == OperationKind.Plan);
+            if (last != OperationKind.Plan)
+            {
+                await StepAsync(http, build.Id, BuildStep.Build);
+                await EndAsync(build.Id, OperationKind.Build, new(Image: "sha256:local"), late: last == OperationKind.Build);
+            }
+            if (last == OperationKind.Publish)
+            {
+                await StepAsync(http, build.Id, BuildStep.Publish);
+                await EndAsync(build.Id, OperationKind.Publish, new(Image: Image("1"), Digest: "sha256:" + new string('1', 64)), late: true);
+            }
+            var done = await DoneAsync(http, build.Id);
+            if (last == OperationKind.Publish) Assert.Equal((BuildStatus.Succeeded, Image("1")), (done.Status, done.Image));
+            else Assert.Contains("more than 2 hours", done.Error);
+            var step = await InDatabaseAsync(db => db.ProjectBuilds.Where(row => row.Id == build.Id).Select(row => row.OperationId).SingleAsync(Stop));
+            Assert.Equal(last, (await OperationAsync(step)).Kind);
+            Assert.False(await InDatabaseAsync(db => db.Operations.AnyAsync(row => row.ParentId == step, Stop)));
+        }
     }
 
     [Theory, InlineData(true), InlineData(false)]
@@ -329,12 +343,20 @@ public sealed class BuildingTests(PortalHost portal) : ApiTests(portal)
     private Task PublishAsync(Guid build, string digit) => EndAsync(build, OperationKind.Publish, new(Image: Image(digit), Digest: "sha256:" + new string(digit[0], 64)));
 
     // The first step has the ID of the build.
-    private async Task EndAsync(Guid build, OperationKind? kind, OperationResult? result, string? error = null)
+    private async Task EndAsync(Guid build, OperationKind? kind, OperationResult? result, string? error = null, bool late = false)
     {
         var step = kind is null ? build : await InDatabaseAsync(db => db.ProjectBuilds.Where(row => row.Id == build && row.Step == kind).Select(row => row.OperationId).SingleAsync(Stop));
-        await InDatabaseAsync(db => db.Operations.Where(row => row.Id == step).ExecuteUpdateAsync(set => set
-            .SetProperty(row => row.Status, error is null ? OperationStatus.Succeeded : OperationStatus.Failed).SetProperty(row => row.CompletedUtc, DateTime.UtcNow)
-            .SetProperty(row => row.ResultJson, result == null ? null : PortalJson.Encode(result)).SetProperty(row => row.Error, error), Stop));
+        await InDatabaseAsync(async db =>
+        {
+            // The portal looks every second, and may not see only one of these.
+            await using var transaction = await db.Database.BeginTransactionAsync(Stop);
+            if (late) await db.ProjectBuilds.Where(row => row.Id == build).ExecuteUpdateAsync(set => set.SetProperty(row => row.RequestedUtc, DateTime.UtcNow.AddHours(-3)), Stop);
+            await db.Operations.Where(row => row.Id == step).ExecuteUpdateAsync(set => set
+                .SetProperty(row => row.Status, error is null ? OperationStatus.Succeeded : OperationStatus.Failed).SetProperty(row => row.CompletedUtc, DateTime.UtcNow)
+                .SetProperty(row => row.ResultJson, result == null ? null : PortalJson.Encode(result)).SetProperty(row => row.Error, error), Stop);
+            await transaction.CommitAsync(Stop);
+            return step;
+        });
     }
 
     private async Task LogAsync(Guid operation, string text)
