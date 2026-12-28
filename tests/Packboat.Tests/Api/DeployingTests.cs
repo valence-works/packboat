@@ -58,6 +58,8 @@ public sealed class DeployingTests(PortalHost portal) : ApiTests(portal)
         await SaveAsync(http, Shop);
         var seen = await CheckAsync(http, new());
         Assert.Equal([new("web", "Color", "blue", false)], seen.Settings);
+        using var deployer = await KeyAsync("deployer", [Permission.ApplicationsDeploy]);
+        Assert.Equal([new("web", "Color", null, false)], (await CheckAsync(deployer, new())).Settings);
         Assert.All(seen.Services, service => Assert.Equal((0.5m, 1m, null, null), (service.Cpu, service.Memory, service.Folder, service.Database)));
         Assert.Equal(seen.Plan, (await CheckAsync(http, new(Version: 1))).Plan);
 

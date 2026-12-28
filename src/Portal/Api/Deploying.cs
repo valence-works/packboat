@@ -47,14 +47,14 @@ internal static class Deploying
         if (plan is null) return refusal!.AsResult();
         if (AzureDeployments.Problem(plan.Reviewed.Secrets, Secrets(input)) is { } wrong) return wrong.AsResult();
         var release = plan.Reviewed.Input.Release!;
-        // The same values at /settings take this permission too.
-        var seesValues = http.Caller().Permissions.Contains(Permission.SettingsEdit);
+        // Everywhere else, the values in the file of a version and those of an environment take these permissions.
+        bool Sees(bool fromEnvironment) => http.Caller().Permissions.Contains(fromEnvironment ? Permission.SettingsEdit : Permission.ApplicationsEdit);
         return Results.Ok(new PlannedDeployment(release.Version.Version, plan.State.Current?.Version.Version, plan.Site, plan.Sites, plan.Address,
             [.. release.Services.Select(service => (Service: service, Changes: plan.Differences(service)))
                 .Select(row => new PlannedService(row.Service.Name, row.Service.Image, row.Service.Copies, row.Changes is null, row.Changes ?? [], row.Service.Cpu, row.Service.Memory,
                     row.Service.Folder?.Path, row.Service.Database?.Name))],
             [.. plan.Stops], [.. plan.Reviewed.Secrets.Select(secret => new NeededSecret(secret.Service, secret.Name, secret.Saved))], plan.ChangedOutside,
-            [.. plan.Values.Select(value => new PlannedSetting(value.Service, value.Name, value.FromEnvironment && !seesValues ? null : value.Value, value.FromEnvironment))], plan.Fingerprint));
+            [.. plan.Values.Select(value => new PlannedSetting(value.Service, value.Name, Sees(value.FromEnvironment) ? value.Value : null, value.FromEnvironment))], plan.Fingerprint));
     }
 
     private static async Task<IResult> DeployAsync(string application, string environment, DeployApplication? input, HttpContext http, PortalDb db, AzureDeployments deployments, CancellationToken ct)

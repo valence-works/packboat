@@ -13,7 +13,7 @@ type Version = VersionRef & { name: string; shortName: string }
 // What a check through the public API says, for what somebody chose.
 type Review = {
   plan: string; version: number; currentVersion?: number; publicService?: string; publicServices: string[]; address?: string
-  secrets: { service: string; name: string; saved: boolean }[]; settings: { service: string; name: string; value?: string; fromEnvironment: boolean }[]
+  secrets: { service: string; name: string; saved: boolean }[]; settings: { service: string; name: string; value: string | null; fromEnvironment: boolean }[]
   services: { name: string; image: string; new: boolean; changes: string[]; copies: number; cpu: number; memory: number; folder?: string; database?: string }[]
   stops: string[]; changedOutside: string[]; place: AzurePlace; asked: { version: number; publicService?: string; private: boolean; replace: boolean }
 }
@@ -65,6 +65,7 @@ export default function AzureDeployment({ organization, token, route, navigate }
   function check(next: Choice) {
     const { version, place } = chosen(next)
     if (!version) return
+    if (review && place.id !== review.place.id) { setReview(undefined); return setError('That environment is no longer available. Choose another one.') }
     next = { ...next, environment: place.id }
     setChoice(next)
     const asked = { version: version.version, publicService: next.site || undefined, private: next.site === '', replace: !!next.replace }
@@ -123,7 +124,7 @@ export default function AzureDeployment({ organization, token, route, navigate }
           {review.currentVersion && review.services.some(service => service.folder) && <p>Packboat makes a snapshot of the files first. A rollback doesn’t bring old files back. You can restore a snapshot in Azure.</p>}
           {review.currentVersion && review.services.some(service => service.database) && <p>A new version may change the tables of its database. A rollback doesn’t undo that. Azure keeps backups of the PostgreSQL server for 7 days.</p>}
           {review.settings.some(value => value.fromEnvironment) && <details><summary>Values for {review.place.name}</summary>
-            {review.settings.filter(value => value.fromEnvironment).map(value => <p key={secretKey(value)}>{value.service} · <code>{value.name}{value.value === undefined ? '' : '=' + value.value}</code></p>)}</details>}
+            {review.settings.filter(value => value.fromEnvironment).map(value => <p key={secretKey(value)}>{value.service} · <code>{value.name}{value.value === null ? '' : '=' + value.value}</code></p>)}</details>}
         </Panel>
         {!!review.secrets.length && <Panel className="pa-detail" title="Secrets">
           <p>Packboat writes a value to the Key Vault of {review.place.name} and doesn’t keep it.</p>

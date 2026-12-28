@@ -6185,7 +6185,7 @@
               "null",
               "string"
             ],
-            "description": "The value. Empty when the environment fills it in and you don't have settings:edit."
+            "description": "The value. Empty when you don't have applications:edit, or settings:edit for one that the environment fills in."
           },
           "fromEnvironment": {
             "type": "boolean",

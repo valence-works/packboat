@@ -165,7 +165,7 @@ curl https://packboat.example.com/api/v1/projects/webshop-api/builds \
 - **It goes on when Packboat restarts.** Only a step that the build program was working on at that moment fails, and then you start again. After two hours, a build that is still not done ends.
 - **The image is published only after the test start** that every build gets.
 
-**One image of a project can have the tag `stable`.** Give it to another one with `POST /stable` and its `digest`, which takes `projects:maintain`. The answer is `202`, and `Location` shows when the registry has it. With `basedOn`, the digest that was stable when you looked, Packboat refuses when somebody else moved the tag in the meantime. Going back is the same request with an older image.
+**One image of a project can have the tag `stable`.** Give it to another one with `POST /stable` and its `digest`, which takes `projects:maintain`. The answer is `202`, and `Location` shows when the registry has it. With `basedOn`, the digest that was stable when you looked, Packboat refuses when somebody else moved the tag in the meantime. With `repository`, it refuses when the project publishes to another place by now. Going back is the same request with an older image.
 
 ## Deploy an application
 
@@ -187,7 +187,7 @@ curl https://packboat.example.com/api/v1/applications/webshop/environments/demo/
 
 - **Without `version`, you deploy the newest.**
 - **A secret goes to the Key Vault of the environment and never comes out.** Send it the first time, or when it changes. `/check` shows which ones still need a value.
-- **`/check` names the values that the environment fills in**, and shows them to a key with `settings:edit`.
+- **`/check` names every setting.** It shows the value to a key with `applications:edit`, or with `settings:edit` when the environment fills it in.
 - **To deploy exactly what a check showed, send its `plan` as `basedOn`**, with the same fields. Packboat refuses with `changed` when anything is different by now.
 - **The public address stays where it is.** The first time, Packboat gives it to the only HTTP service that no other service calls. If there are more, the application gets none until you send `publicService`.
 - **Send `from` with a rollback, and sending it twice is safe.** It is the `id` of the change that you want to undo, such as the deployment that your pipeline just did. Without it, a second rollback goes forward again. A removal takes `from` too, with the change that brought what runs now.
