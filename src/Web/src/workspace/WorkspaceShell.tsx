@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 're
 import { Brand, EntityIcon } from '../design/Primitives'
 import { Icon } from '../design/Icon'
 import { AppearanceControl } from '../AppearanceControl'
-import type { Organization, Project, Session } from '../api'
+import { canManage, type Organization, type Project, type Session } from '../api'
 import { areaOf, areas, isConnectedView, isProjectView, isWebServer, projectViews, sections, workspaceHref, type Area, type WorkspaceLocation, type WorkspaceView } from './navigation'
 
 export function AccountControls({ session }: { session?: Session | null }) {
@@ -50,7 +50,7 @@ export function WorkspaceShell({ session, organization, organizations, project, 
     document.title = pageTitle
     return () => { document.title = 'Packboat' }
   }, [pageTitle])
-  const canManageAccess = session.canProvisionOrganizations || organization?.role === 'Owner'
+  const canManageAccess = canManage(session, organization)
   const [open, setOpen] = useState(false)
   const menu = useRef<HTMLButtonElement>(null)
   const [rail, setRail] = useState(() => {

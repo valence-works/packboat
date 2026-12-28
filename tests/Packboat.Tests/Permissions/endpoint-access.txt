@@ -1,14 +1,6 @@
 POST   /api/invitations/preview [] every member
 POST   /api/invitations/redeem [] every member
-POST   /api/operator/organizations [] administrator
-POST   /api/operator/organizations/{slug}/owner-invitations [] administrator
 GET    /api/organizations [] every member
-GET    /api/orgs/{org:guid}/access [access:manage] administrator, owner
-DELETE /api/orgs/{org:guid}/access/invitations/{invitation:guid} [access:manage] administrator, owner
-POST   /api/orgs/{org:guid}/access/invitations/{invitation:guid}/resend [access:manage] administrator, owner
-DELETE /api/orgs/{org:guid}/access/members/{member:guid} [access:manage] administrator, owner
-PUT    /api/orgs/{org:guid}/access/members/{member:guid} [access:manage] administrator, owner
-POST   /api/orgs/{org:guid}/invitations [access:manage] administrator, owner
 GET    /api/orgs/{org:guid}/projects/{project:guid}/automatic-builds [projects:read] every member
 PUT    /api/orgs/{org:guid}/projects/{project:guid}/automatic-builds [projects:maintain] administrator, owner, maintainer
 GET    /api/orgs/{org:guid}/projects/{project:guid}/berth [projects:read] every member

@@ -49,6 +49,7 @@ namespace Packboat.Client;
 [JsonSerializable(typeof(SaveApplication))]
 [JsonSerializable(typeof(SavedApplication))]
 [JsonSerializable(typeof(UseImages))]
+[JsonSerializable(typeof(InviteFirstOwner))]
 [JsonSerializable(typeof(EnvironmentSettings))]
 [JsonSerializable(typeof(SaveEnvironmentSettings))]
 [JsonSerializable(typeof(SavedSettings))]

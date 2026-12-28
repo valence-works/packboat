@@ -49,23 +49,21 @@ internal sealed class AccessControl(PortalDb db, TimeProvider clock)
         return await SaveAsync(ct) ? null : MemberChanged;
     }
 
-    /// <summary>Makes an invitation, without sending it.</summary>
-    /// <param name="replace">Whether earlier links for this address stop working, and members are refused.</param>
-    public async Task<(OrganizationInvitation? Invitation, string? Token, Refusal? Refusal)> InviteAsync(Guid organization, string? address, string[]? roles, bool replace, AccessGiver giver, CancellationToken ct)
+    /// <summary>Makes an invitation, without sending it. Earlier links for this address stop working.</summary>
+    public async Task<(OrganizationInvitation? Invitation, string? Token, Refusal? Refusal)> InviteAsync(Guid organization, string? address, string[]? roles, AccessGiver giver, CancellationToken ct)
     {
         if (OnboardingEndpoints.ParseEmail(address) is not { } email) return (null, null, Refusal.Invalid("invalid-email", "Enter a valid email address."));
         if (await CheckAsync(organization, roles, giver, ct) is { } refusal) return (null, null, refusal);
-        if (replace)
-        {
-            var normalized = email.ToUpperInvariant();
-            if (await db.Memberships.AnyAsync(row => row.OrganizationId == organization && row.Email != null && row.Email.ToUpper() == normalized, ct))
-                return (null, null, Refusal.Conflict("already-member", "Somebody with this email address is a member already. Change their roles instead."));
-            // Only somebody who could have sent the earlier one may replace it.
-            foreach (var earlier in await To(organization, email).AsNoTracking().ToListAsync(ct))
-                if (await CheckAsync(organization, earlier.Roles, giver, ct) is { } more) return (null, null, more);
-            await RevokeAsync(To(organization, email), ct);
-        }
-        var (invitation, token) = OnboardingEndpoints.Issue(organization, email, [.. roles!.Distinct()], (giver.Issuer, giver.Subject), clock.GetUtcNow().UtcDateTime);
+        var normalized = email.ToUpperInvariant();
+        if (await db.Memberships.AnyAsync(row => row.OrganizationId == organization && row.Email != null && row.Email.ToUpper() == normalized, ct))
+            return (null, null, Refusal.Conflict("already-member", "Somebody with this email address is a member already. Change their roles instead."));
+        // Only somebody who could have sent the earlier one may replace it.
+        var replaced = await To(organization, email).AsNoTracking().ToListAsync(ct);
+        foreach (var earlier in replaced)
+            if (await CheckAsync(organization, earlier.Roles, giver, ct) is { } more) return (null, null, more);
+        await RevokeAsync(To(organization, email), ct);
+        var (invitation, token) = OnboardingEndpoints.Issue(organization, email, [.. roles!.Distinct()], (giver.Issuer, giver.Subject), clock.GetUtcNow().UtcDateTime,
+            isFirstOwner: Rights.IsOwner(roles!) && replaced.Exists(row => row.IsFirstOwner));
         db.Invitations.Add(invitation);
         await db.SaveChangesAsync(ct);
         return (invitation, token, null);

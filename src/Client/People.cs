@@ -9,12 +9,14 @@ namespace Packboat.Client;
 /// <param name="Roles">The names of the roles that somebody gave them in Packboat.</param>
 /// <param name="Groups">The groups at the provider that gave them more roles, the last time that they signed in.</param>
 /// <param name="Permissions">What all of this allows together.</param>
-public sealed record Member(Guid Id, string? Name, string? Email, string[] Roles, string[] Groups, string[] Permissions);
+/// <param name="Revision">Goes up when their access changes. Send it back as BasedOn.</param>
+public sealed record Member(Guid Id, string? Name, string? Email, string[] Roles, string[] Groups, string[] Permissions, int Revision);
 
 /// <summary>What a member may do from now on.</summary>
 /// <param name="Roles">All their roles. A role that isn't in the list is taken away. Only a member with a group can do without.</param>
+/// <param name="BasedOn">The revision that you looked at. Packboat then refuses when somebody else changed this member in the meantime.</param>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record SaveMember(string[] Roles);
+public sealed record SaveMember(string[] Roles, int? BasedOn = null);
 
 /// <summary>An invitation that nobody accepted yet.</summary>
 /// <param name="Id">What to call this invitation by.</param>

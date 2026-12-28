@@ -22,7 +22,6 @@ public sealed class PortalFeature : IWebShellFeature
         api.MapEndpointGroup().MapEndpointsFrom(typeof(PortalFeature).Assembly);
         api.MapGet("/projects", ProjectsAsync);
         api.MapOnboarding();
-        api.MapOrganizationAccess();
         api.MapWorkspace();
         api.MapConnectedSystem();
         api.MapOciRuntime();
@@ -102,7 +101,7 @@ public sealed class PortalFeature : IWebShellFeature
             }).ToListAsync(ct));
 }
 
-public sealed record PortalSession(string Name, string CsrfToken, bool CanProvisionOrganizations, string? Subject, bool WebServers, string? BackupWarning);
+public sealed record PortalSession(string Name, string CsrfToken, bool CanProvisionOrganizations, string? Subject, bool WebServers, bool SendsInvitations, string? BackupWarning);
 
 [Get("session")]
 public sealed class SessionEndpoint(IAntiforgery antiforgery, PortalDb db) : ApiEndpointWithoutRequest<PortalSession>
@@ -118,7 +117,7 @@ public sealed class SessionEndpoint(IAntiforgery antiforgery, PortalDb db) : Api
         var host = HttpContext.Features.Get<PortalHostServices>()!.Provider;
         var canProvision = await host.GetRequiredService<IAuthorizationService>().AuthorizeAsync(user, Permission.InstallationManage);
         return new PortalSession(name ?? "Developer", token, canProvision.Succeeded, user.FindFirstValue("sub"),
-            host.GetRequiredService<WebServers>().Enabled,
+            host.GetRequiredService<WebServers>().Enabled, host.GetRequiredService<InvitationEmail>().Enabled,
             await OnboardingEndpoints.MembershipsFor(db, user).Allowed(Permission.InfrastructureManage).AnyAsync(ct)
                 ? await host.GetRequiredService<BackupWarning>().ReadAsync(ct) : null);
     }

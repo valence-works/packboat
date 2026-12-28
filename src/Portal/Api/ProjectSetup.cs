@@ -26,11 +26,11 @@ internal static class ProjectSetup
     private static async Task<IResult> SaveAsync(SaveProject input, HttpContext http, PortalDb db, IConfiguration configuration, CancellationToken ct)
     {
         if (input.Name is null || !ShortName.IsValid(input.Name)) return PublicApi.InvalidName.AsResult();
-        var key = http.Key();
-        var organization = key.OrganizationId;
+        var caller = http.Caller();
+        var organization = caller.OrganizationId;
         var known = (await http.NamesAsync(NamedKind.Project)).Find(row => row.Name == input.Name);
-        if (known is null && (key.Projects is not null || key.Environments is not null))
-            return new Refusal(StatusCodes.Status404NotFound, "unknown-project", $"There is no project {input.Name} that this key can reach, and a key with a limit can't make projects.").AsResult();
+        if (known is null && (caller.Projects is not null || caller.Environments is not null))
+            return new Refusal(StatusCodes.Status404NotFound, "unknown-project", $"There is no project {input.Name} that you can reach, and a key with a limit can't make projects.").AsResult();
         var (feeds, registries) = (await http.NamesAsync(NamedKind.Feed), await http.NamesAsync(NamedKind.Registry));
         if (input.Registry is not null && !registries.Exists(row => row.Name == input.Registry)) return Unknown("registry", input.Registry);
         if (input.Feed is { Length: > 0 } && !feeds.Exists(row => row.Name == input.Feed)) return Unknown("feed", input.Feed);
@@ -46,7 +46,7 @@ internal static class ProjectSetup
         var baseImage = project.BaseImageId;
         if ((input.BaseImage ?? (known is null ? Seed.BaseImage : null)) is { } image && (baseImage is null || image.Trim() != project.BaseImage))
         {
-            (baseImage, var refusal) = await BaseImageAsync(db, key, image.Trim(), ct);
+            (baseImage, var refusal) = await BaseImageAsync(db, caller, image.Trim(), ct);
             if (refusal is not null) return refusal.AsResult();
         }
         var registry = input.Registry is null ? project.RegistryId : registries.Find(row => row.Name == input.Registry)!.Id;
@@ -95,15 +95,15 @@ internal static class ProjectSetup
         await db.Resources.AnyAsync(row => row.OrganizationId == organization && row.Id == registry && row.CloudConnectionId != null, ct) ? ManagedRegistry.RepositoryPrefix(configuration) + name : name;
 
     /// <summary>The portal keeps a list of base images to choose from. A program only sends the image.</summary>
-    private static async Task<(Guid? Id, Refusal? Refusal)> BaseImageAsync(PortalDb db, ApiKey key, string image, CancellationToken ct)
+    private static async Task<(Guid? Id, Refusal? Refusal)> BaseImageAsync(PortalDb db, Caller caller, string image, CancellationToken ct)
     {
-        var organization = key.OrganizationId;
+        var organization = caller.OrganizationId;
         var rows = await db.Resources.AsNoTracking().Where(row => row.OrganizationId == organization && row.Kind == ResourceKind.BaseImage).OrderBy(row => row.NameKey).ToListAsync(ct);
         // Not in the database, because SQL Server sees no difference between the tags RC1 and rc1.
         if (rows.Find(row => row.Address == image) is { } known) return (known.Id, null);
         if (!WorkspaceAddresses.IsBaseImage(image)) return (null, Refusal.Invalid("invalid-base-image", "Send a public image from ghcr.io, mcr.microsoft.com or docker.io, with a tag or a digest."));
         // Every project can choose from this list, so adding to it takes more than one project does.
-        if (image != Seed.BaseImage && !key.Permissions.Contains(Permission.InfrastructureManage)) return (null, KeySignIn.MissingPermission([Permission.InfrastructureManage]) with
+        if (image != Seed.BaseImage && !caller.Permissions.Contains(Permission.InfrastructureManage)) return (null, ApiSignIn.MissingPermission([Permission.InfrastructureManage]) with
         {
             Message = $"{image} isn't in the list of base images yet, and adding it takes {Permission.InfrastructureManage}. Somebody can also add it in the portal."
         });
@@ -129,7 +129,7 @@ internal static class ProjectSetup
 
     private static async Task<IResult> StopAsync(string project, HttpContext http, PortalDb db, CancellationToken ct)
     {
-        var (organization, id) = (http.Key().OrganizationId, http.Named(NamedKind.Project).Id);
+        var (organization, id) = (http.Caller().OrganizationId, http.Named(NamedKind.Project).Id);
         await db.PackageWatches.Where(row => row.OrganizationId == organization && row.ProjectId == id && row.Enabled)
             .ExecuteUpdateAsync(set => set.SetProperty(row => row.Enabled, false).SetProperty(row => row.Revision, row => row.Revision + 1), ct);
         return Results.NoContent();
@@ -137,7 +137,7 @@ internal static class ProjectSetup
 
     private static Task<ImageProject> ProjectAsync(HttpContext http, PortalDb db, Guid id, CancellationToken ct)
     {
-        var organization = http.Key().OrganizationId;
+        var organization = http.Caller().OrganizationId;
         return db.Projects.AsNoTracking().SingleAsync(row => row.OrganizationId == organization && row.Id == id, ct);
     }
 
@@ -153,5 +153,5 @@ internal static class ProjectSetup
     }
 
     private static AutomaticBuilds Describe(ProjectPackageWatch watch) => new(watch.PackageId, watch.VersionRange, watch.IncludePrerelease);
-    private static IResult Unknown(string kind, string name) => new Refusal(StatusCodes.Status404NotFound, "unknown-" + kind, $"There is no {kind} {name} that this key can reach.").AsResult();
+    private static IResult Unknown(string kind, string name) => new Refusal(StatusCodes.Status404NotFound, "unknown-" + kind, $"There is no {kind} {name} that you can reach.").AsResult();
 }

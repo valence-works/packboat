@@ -49,6 +49,7 @@ public sealed class KeyTests(PortalHost portal) : ApiTests(portal)
         using var nobody = Portal.CreateClient();
         await Portal.SaveAsync(new Membership { OrganizationId = Acme.Id, Issuer = PortalHost.Issuer, Subject = "owner" }.Give([BuiltInRole.Owner]));
         using var owner = await Portal.SignInAsync("owner");
+        owner.DefaultRequestHeaders.Remove("X-CSRF");
         var seen = 0;
         foreach (var endpoint in Portal.Services.GetServices<EndpointDataSource>().SelectMany(source => source.Endpoints).OfType<RouteEndpoint>())
         {
@@ -61,7 +62,7 @@ public sealed class KeyTests(PortalHost portal) : ApiTests(portal)
             seen++;
 
             await RefusedAsync(await SendAsync(nobody, method, address), HttpStatusCode.Unauthorized, "key-required");
-            // The session of the browser opens the portal's pages only, so another website can't use it here.
+            // Another website can make a browser send its session, but not the header that the pages of the portal add.
             await RefusedAsync(await SendAsync(owner, method, address), HttpStatusCode.Unauthorized, "key-required");
             if (needed.Length == 0) continue;
             using var others = await KeyAsync($"others-{seen}", [.. Permission.All.Except(needed)]);
@@ -109,7 +110,7 @@ public sealed class KeyTests(PortalHost portal) : ApiTests(portal)
         var answer = await admin.PostAsJsonAsync("/api/v1/keys", new CreateKey("admin-2", [Permission.AccessManage]), Stop);
         Assert.Equal(HttpStatusCode.Created, answer.StatusCode);
         var created = (await answer.Content.ReadFromJsonAsync<CreatedKey>(Stop))!;
-        Assert.Equal(("admin-2", "admin"), (created.Key.Name, created.Key.CreatedBy));
+        Assert.Equal(("admin-2", "admin (key)"), (created.Key.Name, created.Key.CreatedBy));
         using var successor = Client(created.Secret);
         Assert.Equal(["admin", "admin-2"], (await successor.GetFromJsonAsync<Key[]>("/api/v1/keys", Stop))!.Select(key => key.Name));
 

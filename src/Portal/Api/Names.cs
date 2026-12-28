@@ -21,7 +21,7 @@ internal static class Names
         {
             if (http.Request.RouteValues[parameter] is not string name) continue;
             if ((await http.NamesAsync(kind)).Find(row => row.Name == name) is not { } found)
-                return new Refusal(StatusCodes.Status404NotFound, "unknown-" + parameter, $"There is no {parameter} {name} that this key can reach.").AsResult();
+                return new Refusal(StatusCodes.Status404NotFound, "unknown-" + parameter, $"There is no {parameter} {name} that you can reach.").AsResult();
             http.Items[kind] = found;
         }
         return await next(context);
@@ -33,21 +33,21 @@ internal static class Names
     /// <summary>Everything of this kind that the key of this request reaches.</summary>
     public static async Task<List<Named>> NamesAsync(this HttpContext http, NamedKind kind)
     {
-        var key = http.Key();
+        var caller = http.Caller();
         var db = http.RequestServices.GetRequiredService<PortalDb>();
-        if (kind is NamedKind.Registry or NamedKind.Feed && key.Projects is { } projects)
+        if (kind is NamedKind.Registry or NamedKind.Feed && caller.Projects is { } projects)
         {
-            var needed = await db.Projects.Where(row => row.OrganizationId == key.OrganizationId && projects.Contains(row.Id)).Select(row => kind == NamedKind.Feed ? row.FeedId : row.RegistryId).ToListAsync(http.RequestAborted);
-            return (await ReadAsync(db, key.OrganizationId, kind, http.RequestAborted)).FindAll(row => needed.Contains(row.Id));
+            var needed = await db.Projects.Where(row => row.OrganizationId == caller.OrganizationId && projects.Contains(row.Id)).Select(row => kind == NamedKind.Feed ? row.FeedId : row.RegistryId).ToListAsync(http.RequestAborted);
+            return (await ReadAsync(db, caller.OrganizationId, kind, http.RequestAborted)).FindAll(row => needed.Contains(row.Id));
         }
-        if (kind != NamedKind.Connection) return (await ReadAsync(db, key.OrganizationId, kind, http.RequestAborted)).FindAll(row => key.Reaches(kind, row.Id));
+        if (kind != NamedKind.Connection) return (await ReadAsync(db, caller.OrganizationId, kind, http.RequestAborted)).FindAll(row => caller.Reaches(kind, row.Id));
 
         // Some connections are only in the configuration of the server.
-        var connections = await http.RequestServices.GetRequiredService<CloudConnections>().ForOrganizationAsync(db, key.OrganizationId, http.RequestAborted);
-        var all = await ReadAsync(db, key.OrganizationId, kind, [.. connections.Select(row => (row.Id, row.Name))], http.RequestAborted);
-        if (key.Environments is not { } environments) return all;
-        string[] targets = [.. environments.Select(environment => CloudRequests.Target(key.OrganizationId, environment))];
-        var used = await db.CloudOperations.Where(row => row.OrganizationId == key.OrganizationId && row.Kind == CloudOperationKind.Environment && targets.Contains(row.Target) &&
+        var connections = await http.RequestServices.GetRequiredService<CloudConnections>().ForOrganizationAsync(db, caller.OrganizationId, http.RequestAborted);
+        var all = await ReadAsync(db, caller.OrganizationId, kind, [.. connections.Select(row => (row.Id, row.Name))], http.RequestAborted);
+        if (caller.Environments is not { } environments) return all;
+        string[] targets = [.. environments.Select(environment => CloudRequests.Target(caller.OrganizationId, environment))];
+        var used = await db.CloudOperations.Where(row => row.OrganizationId == caller.OrganizationId && row.Kind == CloudOperationKind.Environment && targets.Contains(row.Target) &&
             row.Status == CloudOperationStatus.Succeeded).Select(row => row.ConnectionId).ToListAsync(http.RequestAborted);
         return all.FindAll(row => used.Contains(row.Id));
     }

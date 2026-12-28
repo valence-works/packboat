@@ -32,7 +32,7 @@ internal static class Reading
 
     private static async Task<Application[]> ApplicationsAsync(HttpContext http, PortalDb db, List<Named> applications, Guid? only, AzureDeployments deployments, CancellationToken ct)
     {
-        var organization = http.Key().OrganizationId;
+        var organization = http.Caller().OrganizationId;
         var environments = (await http.NamesAsync(NamedKind.Environment)).ToDictionary(row => row.Id, row => row.Name);
         // A pipeline asks for its own application again and again, which must not get slower with everybody else's.
         string[]? targets = only is { } id ? [.. environments.Keys.Select(environment => AzureApplication.Target(organization, environment, id))] : null;
@@ -47,7 +47,7 @@ internal static class Reading
     private static async Task<IResult> VersionsAsync(string application, HttpContext http, PortalDb db, CancellationToken ct)
     {
         var id = http.Named(NamedKind.Application).Id;
-        var rows = await Versions(db, http.Key().OrganizationId).Where(row => row.DefinitionId == id).OrderByDescending(row => row.Version)
+        var rows = await Versions(db, http.Caller().OrganizationId).Where(row => row.DefinitionId == id).OrderByDescending(row => row.Version)
             .Select(row => new { row.Version, row.Name, row.CreatedUtc }).ToListAsync(ct);
         return Results.Ok(rows.Select(row => new ApplicationVersion(row.Version, row.Name, Utc(row.CreatedUtc))));
     }
@@ -55,7 +55,7 @@ internal static class Reading
     private static async Task<IResult> VersionAsync(string application, int version, HttpContext http, PortalDb db, CancellationToken ct)
     {
         var (id, name, _) = http.Named(NamedKind.Application);
-        return await Versions(db, http.Key().OrganizationId).SingleOrDefaultAsync(row => row.DefinitionId == id && row.Version == version, ct) is { } row
+        return await Versions(db, http.Caller().OrganizationId).SingleOrDefaultAsync(row => row.DefinitionId == id && row.Version == version, ct) is { } row
             ? Results.Ok(new ApplicationContent(row.Version, row.Name, Utc(row.CreatedUtc), ApplicationFile.Write(PortalJson.Decode<ApplicationDefinition>(row.Document))))
             : UnknownVersion(name, version).AsResult();
     }
@@ -64,7 +64,7 @@ internal static class Reading
 
     private static async Task<IResult> EnvironmentsAsync(HttpContext http, AzureDeployments deployments, CancellationToken ct)
     {
-        var places = (await deployments.PlacesAsync(http.Key().OrganizationId, ct)).ToDictionary(place => place.Id);
+        var places = (await deployments.PlacesAsync(http.Caller().OrganizationId, ct)).ToDictionary(place => place.Id);
         return Results.Ok((await http.NamesAsync(NamedKind.Environment)).Select(row =>
             new DeploymentEnvironment(row.Name, row.Title, places.GetValueOrDefault(row.Id)?.Azure.Domain, places.ContainsKey(row.Id))));
     }
@@ -72,7 +72,7 @@ internal static class Reading
     private static async Task<IResult> ProjectsAsync(HttpContext http, PortalDb db, CancellationToken ct)
     {
         var projects = await http.NamesAsync(NamedKind.Project);
-        var images = (await OciRuntimeEndpoints.PublishedImagesAsync(db, http.Key().OrganizationId, ct)).ToDictionary(row => row.Id);
+        var images = (await OciRuntimeEndpoints.PublishedImagesAsync(db, http.Caller().OrganizationId, ct)).ToDictionary(row => row.Id);
         return Results.Ok(projects.Select(row =>
             new Project(row.Name, row.Title, images[row.Id].Image, images[row.Id].PublishedUtc is { } at ? Utc(at) : null)));
     }

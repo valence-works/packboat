@@ -31,6 +31,7 @@ import { checkRivetlineBuild } from './rivetline-build.mjs'
 import { proveWorkshopBuild } from './workshop-build.mjs'
 import { proveGitHubPipeline } from './github-pipeline.mjs'
 import { launchBrowser, screenText } from './browser.mjs'
+import { callApi, invite, makeReader, readMembers, secretOf, setRole } from './people.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const provider = process.argv[2] ?? 'Sqlite'
@@ -459,14 +460,23 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     return { ...actor, project, api }
   }
 
+  async function makeReaderOnPage(member) {
+    await member.getByRole('button', { name: 'Edit access' }).click()
+    await member.getByLabel('developer', { exact: true }).uncheck()
+    await member.getByLabel('reader', { exact: true }).check()
+    await member.getByRole('button', { name: 'Save access', exact: true }).click()
+    await member.getByText('Sees applications, projects and infrastructure', { exact: true }).waitFor()
+  }
+
   function command(actor, path, data) {
     return actor.context.request.post(portalUrl + path, { data, headers: { 'X-CSRF': actor.csrfToken } })
   }
 
-  const provisionPath = '/api/operator/organizations'
+  const provisionPath = '/api/v1/organizations'
   const redeemPath = '/api/invitations/redeem'
   const previewPath = '/api/invitations/preview'
   const orgBody = { name: 'Pilot Engineering', slug: 'pilot-eng', ownerEmail: 'PILOT-OWNER@example.invalid' }
+  const provisioning = { name: orgBody.slug, title: orgBody.name, owner: orgBody.ownerEmail }
   assert.equal((await fetch(portalUrl + '/api/projects')).status, 401)
   assert.equal((await fetch(portalUrl + provisionPath, { method: 'POST' })).status, 401)
   const acme = await workspace(await login('acme-dev'), 'Acme Engineering')
@@ -483,8 +493,8 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   }
   assert.equal((await acme.context.request.get(portalUrl + `/api/orgs/${acme.project.organizationId}/workspace/registry-provisioning`)).status(), 403)
   assert.equal((await acme.context.request.get(acme.api + '/deployments')).status(), 403)
-  assert.equal((await command(acme, provisionPath, orgBody)).status(), 403)
-  assert.equal((await command(acme, `/api/orgs/${acme.project.organizationId}/invitations`, { email: orgBody.ownerEmail })).status(), 403)
+  assert.equal((await command(acme, provisionPath, provisioning)).status(), 403)
+  assert.equal((await callApi(portalUrl, acme, '/invitations', { organization: acme.project.organizationId, method: 'post', data: { email: orgBody.ownerEmail, roles: ['developer'] } })).status(), 403)
   const operator = await login('portal-operator')
   assert.deepEqual(await (await operator.context.request.get(portalUrl + '/api/projects')).json(), [])
   await operator.page.getByLabel('Organization name').fill(orgBody.name)
@@ -496,11 +506,11 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const provisionResponse = await provisioned
   assert.equal(provisionResponse.status(), 201, await provisionResponse.text())
   assert.equal(provisionResponse.headers()['cache-control'], 'no-store')
-  const firstInvite = await provisionResponse.json()
-  assert.equal(firstInvite.role, 'Owner')
-  assert.equal((await command(operator, provisionPath, orgBody)).status(), 409)
-  assert.equal((await command(acme, redeemPath, { token: firstInvite.token })).status(), 403)
-  const replacePath = `${provisionPath}/${orgBody.slug}/owner-invitations`
+  const firstInvite = (await provisionResponse.json()).invitation
+  assert.deepEqual(firstInvite.invitation.roles, ['owner'])
+  assert.equal((await command(operator, provisionPath, provisioning)).status(), 409)
+  assert.equal((await command(acme, redeemPath, { token: secretOf(firstInvite.link) })).status(), 403)
+  const replacePath = `${provisionPath}/${orgBody.slug}/first-owner`
   assert.equal((await command(acme, replacePath, { email: orgBody.ownerEmail })).status(), 403)
   await operator.page.getByText('Replace a first-owner invitation', { exact: true }).click()
   await operator.page.getByLabel('Existing organization slug').fill(orgBody.slug)
@@ -510,10 +520,9 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const replacementResponse = await replaced
   assert.equal(replacementResponse.status(), 201, await replacementResponse.text())
   const ownerInvite = await replacementResponse.json()
-  assert.equal(ownerInvite.organizationId, firstInvite.organizationId)
   const ownerLink = await operator.page.getByRole('heading', { name: 'Replace first-owner invitation' })
     .locator('xpath=..').getByLabel('Invitation link').inputValue()
-  assert.equal((await command(acme, redeemPath, { token: firstInvite.token })).status(), 410)
+  assert.equal((await command(acme, redeemPath, { token: secretOf(firstInvite.link) })).status(), 410)
 
   // Switch accounts after opening a link while signed in as the wrong person.
   const ownerPage = await acme.context.newPage()
@@ -530,7 +539,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     const {proveProjectOnboarding} = await import('./project-onboarding.mjs')
     try {
       await proveProjectOnboarding({
-        owner: {context:acme.context,page:ownerPage,csrfToken:ownerSession.csrfToken}, org:ownerInvite.organizationId,
+        owner: {context:acme.context,page:ownerPage,csrfToken:ownerSession.csrfToken}, org:(await (await acme.context.request.get(portalUrl + '/api/organizations')).json()).find(row => row.slug === orgBody.slug).id,
         outsider:contoso, login, signIn, portalUrl, repositoryHost, feedOrigin, workspaceToken, archive, directory, until, docker, localImages,
       })
     } catch (error) {
@@ -552,13 +561,10 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     await proveAzureEnvironment({ owner, outsider: contoso, org: owner.project.organizationId, portalUrl, directory, fixture, until })
     const { proveAzureApplications } = await import('./azure-applications.mjs')
     const org = owner.project.organizationId
-    const invitation = await command(owner, `/api/orgs/${org}/invitations`, { email: 'pilot-dev@example.invalid' })
+    const invitation = await invite(portalUrl, owner, org, 'pilot-dev@example.invalid')
     const reader = await login('pilot-dev')
-    assert.equal((await command(reader, redeemPath, { token: (await invitation.json()).token })).status(), 200)
-    const access = `${portalUrl}/api/orgs/${org}/access`
-    const member = (await (await owner.context.request.get(access)).json()).members.find(row => row.email === 'pilot-dev@example.invalid')
-    assert.equal((await owner.context.request.put(`${access}/members/${member.id}`, { headers: { 'X-CSRF': owner.csrfToken },
-      data: { role: 'Developer', revision: member.revision, canBuild: false, canPublish: false } })).status(), 200)
+    assert.equal((await command(reader, redeemPath, { token: invitation.token })).status(), 200)
+    await makeReader(portalUrl, owner, org, 'pilot-dev@example.invalid')
     await proveAzureApplications({ owner, outsider: contoso, reader, org, portalUrl, directory, fixture, until, docker, localImages })
     break qualification
   }
@@ -620,10 +626,9 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     serviceNetworks.push(org)
     await proveResources({ owner, kubernetes, other:contoso, org, portalUrl, directory, docker, containers, localImages, volumes,
       newBuilder: async () => {
-        const invitation = await command(owner, `/api/orgs/${org}/invitations`, {email:'pilot-dev@example.invalid'})
-        assert.equal(invitation.status(),201)
+        const invitation = await invite(portalUrl, owner, org, 'pilot-dev@example.invalid')
         const builder = await login('pilot-dev')
-        assert.equal((await command(builder,redeemPath,{token:(await invitation.json()).token})).status(),200)
+        assert.equal((await command(builder,redeemPath,{token:invitation.token})).status(),200)
         return builder
       },
       newOwner: () => login('pilot-owner@example.invalid'),
@@ -663,10 +668,9 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     let existingBuilder
     const newBuilder = async () => {
       if (existingBuilder) return existingBuilder
-      const invitation = await command(owner, `/api/orgs/${org}/invitations`, {email:'pilot-dev@example.invalid'})
-      assert.equal(invitation.status(),201)
+      const invitation = await invite(portalUrl, owner, org, 'pilot-dev@example.invalid')
       const builder = await login('pilot-dev')
-      assert.equal((await command(builder,redeemPath,{token:(await invitation.json()).token})).status(),200)
+      assert.equal((await command(builder,redeemPath,{token:invitation.token})).status(),200)
       existingBuilder = builder
       return builder
     }
@@ -703,17 +707,10 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   if (connectionChange || process.argv.includes('--essentials-placement-promotion')) {
     assert.equal(provider, 'Sqlite')
     const org = owner.project.organizationId
-    const access = `/api/orgs/${org}/access`
-    const invitation = await command(owner, `/api/orgs/${org}/invitations`, {email:'pilot-dev@example.invalid'})
-    assert.equal(invitation.status(), 201)
+    const invitation = await invite(portalUrl, owner, org, 'pilot-dev@example.invalid')
     const reader = await login('pilot-dev')
-    const {token} = await invitation.json()
-    assert.equal((await command(reader, redeemPath, {token})).status(), 200)
-    const {members} = await (await owner.context.request.get(portalUrl + access)).json()
-    const membership = members.find(member => member.email === 'pilot-dev@example.invalid')
-    assert.equal((await owner.context.request.put(portalUrl + access + '/members/' + membership.id, {
-      headers:{'X-CSRF':owner.csrfToken}, data:{role:'Developer',revision:membership.revision,canBuild:false,canPublish:false},
-    })).status(), 200)
+    assert.equal((await command(reader, redeemPath, {token:invitation.token})).status(), 200)
+    await makeReader(portalUrl, owner, org, 'pilot-dev@example.invalid')
     if (connectionChange) {
       const { proveConnectionChange } = requirementsImport ? await import('./requirements-import.mjs') : await import('./connection-change.mjs')
       await proveConnectionChange({ owner, reader, other:contoso, portalUrl, root, directory, authority:workbenchAuthority, token:common.Runner__Token })
@@ -726,17 +723,10 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   if (process.argv.includes('--workspace-navigation')) {
     const {seedOperationsInventory} = await import('./operations-inspector.mjs')
     const fixture = await seedOperationsInventory({owner,portalUrl})
-    const invite = await command(owner, `/api/orgs/${fixture.organizationId}/invitations`, {email:'acme-dev@example.invalid'})
-    assert.equal(invite.status(), 201)
+    const invitation = await invite(portalUrl, owner, fixture.organizationId, 'acme-dev@example.invalid')
     const member = await login('acme-dev')
-    assert.equal((await command(member, redeemPath, {token:(await invite.json()).token})).status(), 200)
-    const access = portalUrl + `/api/orgs/${fixture.organizationId}/access`
-    const {members} = await (await owner.context.request.get(access)).json()
-    const reader = members.find(row => row.email === 'acme-dev@example.invalid')
-    const restricted = await owner.context.request.put(access + '/members/' + reader.id, {
-      headers:{'X-CSRF':owner.csrfToken}, data:{role:'Developer',revision:reader.revision,canBuild:false,canPublish:false},
-    })
-    assert.equal(restricted.status(), 200)
+    assert.equal((await command(member, redeemPath, {token:invitation.token})).status(), 200)
+    await makeReader(portalUrl, owner, fixture.organizationId, 'acme-dev@example.invalid')
     await provePortalWorld(owner.context, owner.project, portalUrl, directory,
       { freshOwner:() => login('pilot-owner@example.invalid'), member, docker })
     await member.context.close()
@@ -752,23 +742,18 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const focusedOperations = operationsInspector || environmentOverview || layeredMap
   const externalDraft = focusedOperations ? undefined : await proveExternalImage({ owner, other: contoso, portalUrl, repositoryHost, registry, docker, until, localImages, containers, directory })
   if (!focusedOperations && !process.argv.includes('--monitoring-kuma')) await proveOrchardMarketplace({ owner, other:contoso, portalUrl, provider, docker, until, containers, volumes, directory })
-  assert.equal(owner.project.organizationId, ownerInvite.organizationId)
-  assert.equal((await command(operator, replacePath, { email: orgBody.ownerEmail })).status(), 404)
-  assert.equal((await command(owner, redeemPath, { token: ownerInvite.token })).status(), 410)
-  assert.equal((await command(owner, `/api/orgs/${contoso.project.organizationId}/invitations`, { email: orgBody.ownerEmail })).status(), 404)
+  assert.equal((await command(operator, replacePath, { email: orgBody.ownerEmail })).status(), 409)
+  assert.equal((await command(owner, redeemPath, { token: secretOf(ownerInvite.link) })).status(), 410)
+  assert.equal((await owner.context.request.get(portalUrl + '/api/v1/members', { headers: { 'X-CSRF': owner.csrfToken, 'X-Organization': 'contoso' } })).status(), 401)
 
-  const invitePath = `/api/orgs/${owner.project.organizationId}/invitations`
-  const unverifiedResponse = await command(owner, invitePath, { email: 'pilot-unverified@example.invalid' })
-  assert.equal(unverifiedResponse.status(), 201)
-  const unverifiedInvite = await unverifiedResponse.json()
+  const org = owner.project.organizationId
+  const unverifiedInvite = await invite(portalUrl, owner, org, 'pilot-unverified@example.invalid')
   const unverified = await login('pilot-unverified')
   assert.equal((await command(unverified, previewPath, { token: unverifiedInvite.token })).status(), 403)
   assert.equal((await command(unverified, redeemPath, { token: unverifiedInvite.token })).status(), 403)
   assert.deepEqual(await (await unverified.context.request.get(portalUrl + '/api/projects')).json(), [])
 
-  const expiredResponse = await command(owner, invitePath, { email: 'pilot-dev@example.invalid' })
-  assert.equal(expiredResponse.status(), 201)
-  const expiredInvite = await expiredResponse.json()
+  const expiredInvite = await invite(portalUrl, owner, org, 'pilot-dev@example.invalid')
   await expireInvitation(expiredInvite.id)
   await openPage(owner.page, 'Settings', 'People and access')
   const pending = owner.page.getByRole('region', { name: 'Pending invitations' })
@@ -784,26 +769,22 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.equal((await command(invitee, previewPath, { token: expiredInvite.token })).status(), 410)
   assert.equal((await command(invitee, redeemPath, { token: expiredInvite.token })).status(), 410)
   assert.deepEqual(await (await invitee.context.request.get(portalUrl + '/api/projects')).json(), [])
-  const developerToken = new URLSearchParams(new URL(developerLink).hash.slice(1)).get('invite')
+  const developerToken = secretOf(developerLink)
   assert.equal((await invitee.context.request.post(portalUrl + redeemPath, { data: { token: developerToken } })).status(), 400)
   await invitee.page.getByRole('button', { name: 'Accept invitation' }).click()
   const developer = await workspace(invitee, orgBody.name)
   await developer.page.getByLabel('Appearance').selectOption('dark')
 
   assert.equal((await command(developer, redeemPath, { token: developerToken })).status(), 410)
-  assert.equal((await command(developer, invitePath, { email: orgBody.ownerEmail })).status(), 403)
+  assert.equal((await callApi(portalUrl, developer, '/members', { organization: org })).status(), 403)
   const memberships = await (await developer.context.request.get(portalUrl + '/api/organizations')).json()
-  assert.deepEqual(memberships, [{ id: developer.project.organizationId, name: orgBody.name, slug: 'pilot-eng', role: 'Developer', canBuild: true, canPublish: true }])
+  assert.deepEqual(memberships.map(({ memberId, permissions, ...row }) => row), [{ id: org, name: orgBody.name, slug: 'pilot-eng', role: 'Developer', canBuild: true, canPublish: true }])
   console.log(`${provider}: operator, owner and developer onboarding passed, with expired, reused, wrong-account, and unverified links covered.`)
   if (environmentOverview || layeredMap) {
     if (environmentOverview) {
-      const access = portalUrl + `/api/orgs/${developer.project.organizationId}/access`
-      const { members } = await (await owner.context.request.get(access)).json()
-      const reader = members.find(row => row.email === 'pilot-dev@example.invalid')
-      assert.equal((await owner.context.request.put(access + '/members/' + reader.id, {
-        headers: { 'X-CSRF': owner.csrfToken },
-        data: { role: 'Developer', revision: reader.revision, canBuild: false, canPublish: false },
-      })).status(), 200)
+      await owner.page.reload()
+      const member = owner.page.getByRole('region', { name: 'Members', exact: true }).getByRole('listitem', { name: 'pilot-dev', exact: true })
+      await makeReaderOnPage(member)
       const [organization] = await (await developer.context.request.get(portalUrl + '/api/organizations')).json()
       assert.equal(organization.canBuild, false)
       assert.equal(organization.canPublish, false)
@@ -1489,19 +1470,12 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     imageDigest: managedImage.split('@')[1], route: '/demo/hello', publication: managedPublish }, null, 2))
   console.log(`${provider}: owner setup, private feed selection, project isolation, stale plan rejection, and publication to the reviewed destination passed.`)
 
-  const accessPath = portalUrl + `/api/orgs/${owner.project.organizationId}/access`
-  const readAccess = async () => {
-    const response = await owner.context.request.get(accessPath)
-    assert.equal(response.status(), 200)
-    assert.equal(response.headers()['cache-control'], 'no-store')
-    return response.json()
-  }
   await openPage(admin, 'Settings', 'People and access')
   const memberList = admin.getByRole('region', { name: 'Members', exact: true })
   const member = memberList.getByRole('listitem', { name: 'pilot-dev', exact: true })
-  const membershipSnapshot = await readAccess()
-  const ownerMember = membershipSnapshot.members.find(row => row.id === membershipSnapshot.self)
-  const developerMember = membershipSnapshot.members.find(row => row.displayName === 'pilot-dev')
+  const members = await readMembers(portalUrl, owner, org)
+  const ownerMember = members.find(row => row.roles.includes('owner'))
+  const developerMember = members.find(row => row.name === 'pilot-dev')
   assert.ok(developerMember)
   // Release the reviewed image in its original repository, then build a second version there.
   const releasesApi = managed.api + '/releases'
@@ -1718,23 +1692,18 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await openPage(admin, 'Settings', 'People and access')
   await memberList.waitFor()
   console.log(`${provider}: verified project-scoped promotion, comparison, stale confirmation rejection, digest rollback, and actor history.`)
-  assert.ok(membershipSnapshot.invitations.every(row => !('token' in row) && !('tokenHash' in row)))
-  assert.equal((await developer.context.request.get(accessPath)).status(), 403)
-  assert.equal((await contoso.context.request.get(accessPath)).status(), 404)
-  const edit = (actor, target, role, access = true) => actor.context.request.put(`${accessPath}/members/${target.id}`, {
-    data: { role, revision: target.revision, canBuild: access, canPublish: access }, headers: { 'X-CSRF': actor.csrfToken },
-  })
-  assert.equal((await edit(owner, ownerMember, 'Developer')).status(), 409)
-  assert.equal((await edit(developer, developerMember, 'Owner')).status(), 403)
-  assert.equal((await owner.context.request.delete(`${accessPath}/members/${ownerMember.id}?revision=${ownerMember.revision}`,
-    { headers: { 'X-CSRF': owner.csrfToken } })).status(), 409)
-  await member.getByRole('button', { name: 'Edit access' }).click()
-  await member.getByLabel('Build images', { exact: true }).uncheck()
-  await member.getByLabel('Publish candidates', { exact: true }).uncheck()
-  await member.getByRole('button', { name: 'Save access', exact: true }).click()
-  await member.getByText('Read-only access', { exact: true }).waitFor()
+  const invitations = await callApi(portalUrl, owner, '/invitations', { organization: org })
+  assert.equal(invitations.headers()['cache-control'], 'no-store')
+  assert.ok((await invitations.json()).every(row => !('link' in row) && !('token' in row) && !('tokenHash' in row)))
+  const membersStatus = async actor => (await callApi(portalUrl, actor, '/members', { organization: org })).status()
+  assert.equal(await membersStatus(developer), 403)
+  assert.equal(await membersStatus(contoso), 401)
+  assert.equal((await setRole(portalUrl, owner, org, ownerMember, 'developer')).status(), 409)
+  assert.equal((await setRole(portalUrl, developer, org, developerMember, 'owner')).status(), 403)
+  assert.equal((await callApi(portalUrl, owner, `/members/${ownerMember.id}?basedOn=${ownerMember.revision}`, { organization: org, method: 'delete' })).status(), 409)
+  await makeReaderOnPage(member)
   assert.deepEqual(await readLaunchJson(developer, recordUrl), archived)
-  assert.equal((await edit(owner, developerMember, 'Developer')).status(), 409)
+  assert.equal((await setRole(portalUrl, owner, org, developerMember, 'developer')).status(), 409)
   const headers = { 'X-CSRF': developer.csrfToken }
   for (const path of ['/packages', '/packages/from-feed', `/plans/${planInputForQueue.packageId}`, `/builds/${planId}`, `/publications/${buildId}`]) {
     const response = await developer.context.request.post(developer.api + path, { headers,
@@ -1777,17 +1746,17 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await stop(registryWorker, 'SIGTERM')
   console.log(`${provider}: Harbor registry draft, approved preview, provider failures, stale scope, tenant isolation and assigned projects passed against the controlled provider.`)
   await member.getByRole('button', { name: 'Edit access' }).click()
-  await member.getByLabel('Role', { exact: true }).selectOption('Owner')
+  await member.getByLabel('reader', { exact: true }).uncheck()
+  await member.getByLabel('owner', { exact: true }).check()
   await member.getByRole('button', { name: 'Save access', exact: true }).click()
-  await member.getByText('All permissions', { exact: true }).waitFor()
-  assert.equal((await developer.context.request.get(accessPath)).status(), 200)
-  const additionalOwnerInvite = await (await command(owner, invitePath, { email: 'pilot-dev@example.invalid', role: 'Owner' })).json()
-  assert.equal(additionalOwnerInvite.role, 'Owner')
-  assert.equal((await command(operator, replacePath, { email: orgBody.ownerEmail })).status(), 404)
+  await member.getByText('Everything in this organization', { exact: true }).waitFor()
+  assert.equal(await membersStatus(developer), 200)
+  assert.equal((await callApi(portalUrl, owner, '/invitations', { organization: org, method: 'post', data: { email: 'pilot-dev@example.invalid', roles: ['owner'] } })).status(), 409)
+  assert.equal((await command(operator, replacePath, { email: orgBody.ownerEmail })).status(), 409)
   await member.getByRole('button', { name: 'Remove', exact: true }).click()
   await member.getByRole('button', { name: 'Remove member', exact: true }).click()
   await member.waitFor({ state: 'detached' })
-  assert.equal((await developer.context.request.get(accessPath)).status(), 404)
+  assert.equal(await membersStatus(developer), 401)
   assert.equal((await developer.context.request.get(launchesApi)).status(), 404)
   assert.equal((await developer.context.request.get(recordUrl)).status(), 404)
   assert.equal((await developer.context.request.get(developer.api + '/operations/' + publishId)).status(), 404)
@@ -1798,7 +1767,6 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.equal(await growthPage.getByRole('heading',{name:configured.name,exact:true}).count(),0)
   await growthPage.close()
 
-  assert.equal((await command(developer, redeemPath, { token: additionalOwnerInvite.token })).status(), 410)
   console.log(`${provider}: membership roles, build and publish permissions, invitation revocation, and tenant access removal passed.`)
 
   await proveHarborContext({ owner, outsider: contoso, login, portalUrl, publication: publishId, buildId, planId, otherProjectBuild: managedBuild, image, directory, containers, until })

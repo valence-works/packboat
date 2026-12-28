@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { invite } from './people.mjs'
 
 export async function proveProjectOnboarding({
   owner, org, outsider, login, signIn, portalUrl, repositoryHost, feedOrigin, workspaceToken, archive, directory, until, docker, localImages,
@@ -156,7 +157,7 @@ export async function proveProjectOnboarding({
   assert.equal(built.parentId,plan.id)
   assert.equal((await command(owner,project + '/publications/' + built.id)).status(),409)
   assert.equal((await outsider.context.request.get(project + '/publication-review/' + built.id)).status(),404)
-  const invitation = await json(await command(owner,root + '/invitations',{email:'pilot-dev@example.invalid'}),201)
+  const invitation = await invite(portalUrl,owner,org,'pilot-dev@example.invalid')
   const publisher = await login('pilot-dev')
   await json(await command(publisher,portalUrl + '/api/invitations/redeem',{token:invitation.token}))
   assert.equal((await command(publisher,projects,{name:'Unauthorized draft'})).status(),403)

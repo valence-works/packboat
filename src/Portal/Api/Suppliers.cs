@@ -31,7 +31,7 @@ internal static class Suppliers
         Func<HttpContext, PortalDb, CancellationToken, Task<T[]>> list, Func<T, string> named, CancellationToken ct)
     {
         if (name is null || !ShortName.IsValid(name)) return PublicApi.InvalidName.AsResult();
-        var organization = http.Key().OrganizationId;
+        var organization = http.Caller().OrganizationId;
         if ((await http.NamesAsync(kind)).Find(row => row.Name == name) is { } known)
         {
             var row = await db.Resources.AsNoTracking().SingleAsync(row => row.OrganizationId == organization && row.Id == known.Id, ct);
@@ -68,7 +68,7 @@ internal static class Suppliers
 
     private static Task<Dictionary<Guid, WorkspaceResource>> ResourcesAsync(HttpContext http, PortalDb db, ResourceKind kind, CancellationToken ct)
     {
-        var organization = http.Key().OrganizationId;
+        var organization = http.Caller().OrganizationId;
         return db.Resources.AsNoTracking().Where(row => row.OrganizationId == organization && row.Kind == kind).ToDictionaryAsync(row => row.Id, ct);
     }
 }

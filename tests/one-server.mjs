@@ -201,7 +201,8 @@ try {
   await visit(address, async page => {
     await returnVisit(page, owner.email, owner.password, owner.secret)
     const { csrfToken } = await get(page, '/session')
-    const invited = await call(page, `/orgs/${organization}/invitations`, { method: 'POST', headers: { 'X-CSRF': csrfToken }, json: { email: 'bo@example.com', role: 'Developer' } })
+    const [{ slug }] = await get(page, '/organizations')
+    const invited = await call(page, '/v1/invitations', { method: 'POST', headers: { 'X-CSRF': csrfToken, 'X-Organization': slug }, json: { email: 'bo@example.com', roles: ['developer'] } })
     assert.ok(invited.status < 300, invited.text)
   })
   root('sed', '-i', '/^PACKBOAT_INSTALLED=/d', base + '/.env')

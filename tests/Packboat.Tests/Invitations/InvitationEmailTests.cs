@@ -50,10 +50,12 @@ public sealed class InvitationEmailTests
         await portal.SaveAsync(organization, new Membership { OrganizationId = organization.Id, Issuer = PortalHost.Issuer, Subject = "owner" }.Give([BuiltInRole.Owner]));
         var owner = await portal.SignInAsync("owner");
 
-        var answer = await owner.PostAsJsonAsync($"/api/orgs/{organization.Id}/invitations", new { email = "bo@example.com" }, TestContext.Current.CancellationToken);
+        owner.DefaultRequestHeaders.Add("X-Organization", organization.Slug);
+
+        var answer = await owner.PostAsJsonAsync("/api/v1/invitations", new { email = "bo@example.com", roles = new[] { "developer" } }, TestContext.Current.CancellationToken);
 
         Assert.True(answer.IsSuccessStatusCode, await answer.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
-        Assert.Contains("\"emailDelivery\":\"sent\"", await answer.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        Assert.DoesNotContain("\"sentAt\":null", await answer.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.Equal(["VERIFY_EMAIL", "UPDATE_PASSWORD"], JsonSerializer.Deserialize<string[]>(actions!)!);
     }
 

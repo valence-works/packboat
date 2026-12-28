@@ -6,7 +6,7 @@ using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal.Api;
 
-/// <summary>The API for programs, under /api/v1. The addresses that the portal's pages use are separate, and can change with every release.</summary>
+/// <summary>The API under /api/v1, for programs and for the pages of the portal. The other addresses of those pages can change with every release.</summary>
 internal static class PublicApi
 {
     public const string Path = "/api/v1";
@@ -14,9 +14,9 @@ internal static class PublicApi
 
     public static void AddPublicApi(this IServiceCollection services)
     {
-        services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, KeySignIn>(KeySignIn.Scheme, null);
+        services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, ApiSignIn>(ApiSignIn.Scheme, null);
         // This runs before the body of a request is read. An address that forgot to ask for a permission stays closed.
-        services.AddAuthorizationBuilder().AddPolicy(Policy, policy => policy.AddAuthenticationSchemes(KeySignIn.Scheme).RequireAuthenticatedUser()
+        services.AddAuthorizationBuilder().AddPolicy(Policy, policy => policy.AddAuthenticationSchemes(ApiSignIn.Scheme).RequireAuthenticatedUser()
             .RequireAssertion(context => context.Resource is HttpContext http && Access.RequiredBy(http.GetEndpoint()!) is not null && Missing(http).Length == 0));
         services.AddOpenApi(Version, options =>
         {
@@ -66,17 +66,10 @@ internal static class PublicApi
 
     public static Refusal InvalidName => Refusal.Invalid("invalid-name", $"Send a name with lowercase letters, digits and hyphens, at most {ShortName.MaxLength} characters.");
 
-    /// <summary>The key that sent this request.</summary>
-    public static ApiKey Key(this HttpContext http) => (ApiKey)http.Items[typeof(ApiKey)]!;
+    public static Caller Caller(this HttpContext http) => (Caller)http.Items[typeof(Caller)]!;
 
-    /// <summary>What the history writes after the name of a key. No person gets a name that ends like this.</summary>
-    public const string KeyMark = " (key)";
-
-    /// <summary>How the history shows this key. People and keys choose their own names, and it must not mix them up.</summary>
-    public static string Actor(this HttpContext http) => http.Key().Name + KeyMark;
-
-    /// <summary>The permissions that this address asks for and the key doesn't have.</summary>
-    public static string[] Missing(HttpContext http) => [.. (Access.RequiredBy(http.GetEndpoint()!) ?? []).Except(http.Items[typeof(ApiKey)] is ApiKey key ? key.Permissions : [])];
+    /// <summary>The permissions that this address asks for and the caller doesn't have.</summary>
+    public static string[] Missing(HttpContext http) => [.. (Access.RequiredBy(http.GetEndpoint()!) ?? []).Except(http.Items[typeof(Caller)] is Caller caller ? caller.Permissions : [])];
 
     private static Task DescribeAsync(OpenApiDocument document, OpenApiDocumentTransformerContext context, CancellationToken ct)
     {
@@ -86,9 +79,9 @@ internal static class PublicApi
         document.Components ??= new();
         document.Components.SecuritySchemes = new Dictionary<string, IOpenApiSecurityScheme>
         {
-            [KeySignIn.Scheme] = new OpenApiSecurityScheme { Type = SecuritySchemeType.Http, Scheme = "bearer", Description = "A key from sudo packboat key create, or from this API." }
+            [ApiSignIn.Scheme] = new OpenApiSecurityScheme { Type = SecuritySchemeType.Http, Scheme = "bearer", Description = "A key from sudo packboat key create, or from this API." }
         };
-        document.Security = [new() { [new OpenApiSecuritySchemeReference(KeySignIn.Scheme, document)] = [] }];
+        document.Security = [new() { [new OpenApiSecuritySchemeReference(ApiSignIn.Scheme, document)] = [] }];
         return Task.CompletedTask;
     }
 }

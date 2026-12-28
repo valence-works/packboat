@@ -20,7 +20,7 @@ internal sealed record Grant(string[] Permissions, Guid[]? Projects, Guid[]? Env
         if (chosen.Length == 0) return Invalid("no-permissions", $"Give the {kind} at least one permission.");
         if (chosen.Except(Permission.All).ToArray() is { Length: > 0 } unknown)
             return Invalid("unknown-permission", $"There is no permission {string.Join(" or ", unknown)}. These exist: {string.Join(", ", Permission.All)}.");
-        if (chosen.Except(own).ToArray() is { Length: > 0 } missing) return (null, KeySignIn.MissingPermission(missing));
+        if (chosen.Except(own).ToArray() is { Length: > 0 } missing) return (null, ApiSignIn.MissingPermission(missing));
 
         if ((projects ?? environments) is not null && chosen.Intersect(Unlimited).ToArray() is { Length: > 0 } wide)
             return Invalid("invalid-limit", $"{string.Join(" and ", wide)} {(wide.Length == 1 ? "covers" : "cover")} the whole organization. Choose other permissions, or don't limit the {kind}.");

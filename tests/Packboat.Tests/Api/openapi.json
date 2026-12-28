@@ -42,6 +42,16 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         }
       }
@@ -749,6 +759,14 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "basedOn",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
           }
         ],
         "responses": {
@@ -1304,7 +1322,7 @@
         "tags": [
           "Installation"
         ],
-        "summary": "Makes an organization, and the first key for it",
+        "summary": "Makes an organization, and the first key for it or an invitation for its owner",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1348,6 +1366,96 @@
           },
           "400": {
             "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{name}/first-owner": {
+      "post": {
+        "tags": [
+          "Installation"
+        ],
+        "summary": "Invites another first owner, as long as nobody accepted the first invitation",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteFirstOwner"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedInvitation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4278,7 +4386,8 @@
       "CreatedOrganization": {
         "required": [
           "organization",
-          "key"
+          "key",
+          "invitation"
         ],
         "type": "object",
         "properties": {
@@ -4287,8 +4396,26 @@
             "$ref": "#/components/schemas/Organization"
           },
           "key": {
-            "description": "A key that may do everything in it, for 90 days. Use it to invite people and to make other keys.",
-            "$ref": "#/components/schemas/CreatedKey"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "A key that may do everything in it, for 90 days. Use it to invite people and to make other keys. Null when you named an owner.",
+                "$ref": "#/components/schemas/CreatedKey"
+              }
+            ]
+          },
+          "invitation": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The invitation of the owner that you named.",
+                "$ref": "#/components/schemas/CreatedInvitation"
+              }
+            ]
           }
         },
         "description": "An organization that was just made."
@@ -4426,6 +4553,18 @@
               "string"
             ],
             "description": "The name as people read it, such as Acme Ltd. The same as the short name when empty."
+          },
+          "owner": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The email address of the first owner, at the provider that signs people in. They get an invitation, and then there is no key."
+          },
+          "sampleProject": {
+            "type": "boolean",
+            "description": "Whether it starts with a project to try.",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -4977,6 +5116,20 @@
         },
         "description": "An invitation that nobody accepted yet."
       },
+      "InviteFirstOwner": {
+        "required": [
+          "email"
+        ],
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "Their address at the provider that signs people in."
+          }
+        },
+        "additionalProperties": false,
+        "description": "Another address for the first owner of an organization."
+      },
       "JsonElement": {},
       "Key": {
         "required": [
@@ -5029,7 +5182,7 @@
           },
           "createdBy": {
             "type": "string",
-            "description": "Who made the key: another key, or the server itself."
+            "description": "Who made the key: a member, another key, or the server itself."
           },
           "createdAt": {
             "type": "string",
@@ -5077,7 +5230,8 @@
           "email",
           "roles",
           "groups",
-          "permissions"
+          "permissions",
+          "revision"
         ],
         "type": "object",
         "properties": {
@@ -5120,6 +5274,11 @@
               "type": "string"
             },
             "description": "What all of this allows together."
+          },
+          "revision": {
+            "type": "integer",
+            "description": "Goes up when their access changes. Send it back as BasedOn.",
+            "format": "int32"
           }
         },
         "description": "Somebody who works in the organization, through the website."
@@ -5818,6 +5977,14 @@
               "type": "string"
             },
             "description": "All their roles. A role that isn't in the list is taken away. Only a member with a group can do without."
+          },
+          "basedOn": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The revision that you looked at. Packboat then refuses when somebody else changed this member in the meantime.",
+            "format": "int32"
           }
         },
         "additionalProperties": false,
