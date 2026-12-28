@@ -70,9 +70,9 @@ export async function proveTemplates({page,owner,other,org,portalUrl,root,post,i
 
   await link('← Templates').click()
   await link('Add a template').click()
-  await upload(file.replace('name: Lighthouse','name: "LIGHTHOUSE"'))
+  await upload(file.replace('name: Lighthouse','name: \'LIGHTHOUSE\' # Ours'))
   await button('Save template').click()
-  assert.match(await difference.innerText(),/\+ name: "LIGHTHOUSE"/)
+  assert.match(await difference.innerText(),/\+ name: 'LIGHTHOUSE' # Ours/)
   await button('Replace it').click()
   await title('LIGHTHOUSE').waitFor()
 

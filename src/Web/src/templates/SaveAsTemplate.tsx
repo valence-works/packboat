@@ -59,7 +59,7 @@ export function SaveAsTemplate({ page, version, token }: { page: TemplatePage; v
         body: JSON.stringify({ name: form.get('name'), summary: form.get('summary'), category: form.get('category'), website: form.get('website'),
           ask: byService(open.map(row => ({ ...row, value: String(form.get('ask ' + questionKey(row)) ?? '') }))) })
       })
-      await save(file)
+      await save(file, undefined, 0, String(form.get('name')))
     } catch (reason) { setError(text(reason)) }
     finally { setWriting(false) }
   }
