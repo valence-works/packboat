@@ -53,7 +53,7 @@ internal static class RestoreCommand
         // Caddy comes last. Until then nobody can save something that a repeated restore would throw away.
         await compose.StartAsync(ct, "runner", "portal", "worker");
         Directory.Delete(Fetched(target), recursive: true);
-        await BackupCommand.PrepareAsync(installation, ct);
+        await BackupCommand.PrepareAsync(installation);
 
         // From here on, restoring again is refused.
         installation.Settings.Remove(Installation.Restoring);
@@ -68,8 +68,8 @@ internal static class RestoreCommand
         Console.WriteLine($"\nPackboat is back at {address.Url}." + signIn switch
         {
             SignInWith.Keycloak => " Everyone signs in with the same password and authenticator app.",
-            SignInWith.Provider when address.Name != old.Name => $" Nobody can sign in until your provider allows these two addresses:\n{Provider.Addresses(address)}",
-            SignInWith.Provider => " Everyone signs in like before. If you renewed the client secret after this backup, run: sudo packboat provider",
+            SignInWith.Provider when address.Name != old.Name => $" Nobody can sign in until your provider allows these two addresses:\n{Provider.Addresses(address)}\n{Renewed}",
+            SignInWith.Provider => $" Everyone signs in like before. {Renewed}",
             _ => ""
         });
         Console.WriteLine("Images that were built but not published are not in a backup. Build those again.");
@@ -128,4 +128,6 @@ internal static class RestoreCommand
     private static string Start(Installation installation) => $"sudo docker compose --project-directory {installation.Folder} up --detach";
 
     private static string Fetched(Installation target) => Path.Combine(Backup.FolderIn(target.Folder), "restored");
+
+    private const string Renewed = "If you renewed the client secret after this backup, run: sudo packboat provider";
 }

@@ -93,6 +93,7 @@ try {
   process.env.PACKBOAT_CLIENT_SECRET = 'renewed'
   assert.match(packboat('provider', '--client-id', 'packboat-renewed'), /now signs people in with https:\/\/accounts\.google\.com/)
   assert.equal(new URL(ask(address, '/auth/login').location).searchParams.get('client_id'), 'packboat-renewed')
+  assert.equal(root('docker', 'compose', '--project-directory', base, 'exec', '--no-TTY', 'portal', 'printenv', 'Identity__ClientSecret').trim(), 'renewed')
   assert.match(packboat('user', 'invite', 'bo@example.com').trim(), /^https:\/\/packboat\.localhost\/#invite=[\w-]{43}$/)
   assert.match(packboat('address', 'ship.localhost'), /https:\/\/ship\.localhost\/signin-oidc/)
   assert.match(packboat('status'), /signing in +with https:\/\/accounts\.google\.com/)

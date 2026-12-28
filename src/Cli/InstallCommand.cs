@@ -58,7 +58,7 @@ internal static class InstallCommand
             catch (Exception error) when (error is CommandException or OperationCanceledException) { Console.WriteLine($"\nWarning: Packboat works, but nobody can sign in yet. {error.Message}\nTo try that again, run: sudo ./packboat user invite {email}"); }
         }
         if (signIn is SignInWith.Nobody) Console.WriteLine($"\nPackboat has no website. Programs use its API at {address.Url}/api/v1. To make the first key, run: sudo packboat key create --name first-key");
-        await BackupCommand.PrepareAsync(installation, ct);
+        await BackupCommand.PrepareAsync(installation);
         await Front.ReportAsync(address, ct);
         await BackupCommand.FirstAsync(installation, ct);
     }

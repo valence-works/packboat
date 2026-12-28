@@ -79,8 +79,14 @@ internal static class SignInSettings
     }
 
     /// <summary>The settings of the provider now, for what somebody doesn't change.</summary>
-    public static ProviderAnswers Fill(this Settings settings, ProviderAnswers given) => new(given.Address ?? settings["PACKBOAT_PROVIDER"], given.ClientId ?? settings["PACKBOAT_CLIENT_ID"],
-        given.VerifiedEmailClaim ?? (given.Address is null ? settings["PACKBOAT_VERIFIED_EMAIL_CLAIM"] : null), given.ReadUserInfo ?? settings["PACKBOAT_READ_USER_INFO"] == "true");
+    public static ProviderAnswers Fill(this Settings settings, ProviderAnswers given)
+    {
+        var claim = settings["PACKBOAT_VERIFIED_EMAIL_CLAIM"];
+        // Another provider can have another normal claim, but somebody chose this one.
+        if (claim == Provider.DefaultClaim(settings["PACKBOAT_PROVIDER"])) claim = null;
+        return new(given.Address ?? settings["PACKBOAT_PROVIDER"], given.ClientId ?? settings["PACKBOAT_CLIENT_ID"], given.VerifiedEmailClaim ?? claim,
+            given.ReadUserInfo ?? settings["PACKBOAT_READ_USER_INFO"] == "true");
+    }
 
     public static string Describe(this Settings settings) => settings.SignInWith() switch
     {

@@ -60,11 +60,12 @@ internal static class BackupCommand
     }
 
     /// <summary>What has to be there from the start: the command under its own name, the hourly backup and the recovery sheet.</summary>
-    public static async Task PrepareAsync(Installation installation, CancellationToken ct)
+    public static async Task PrepareAsync(Installation installation)
     {
         var backup = new Backup(installation);
-        try { await SetUpAsync(installation, ct); }
-        catch (Exception error) when (IsProblem(error) || error is OperationCanceledException)
+        // Also after Ctrl+C at the end of an installation, because without this no backup is ever made.
+        try { await SetUpAsync(installation, CancellationToken.None); }
+        catch (Exception error) when (IsProblem(error))
         {
             // Packboat itself is ready by now, and starting over would throw away what someone already did in it.
             Console.WriteLine($"\nWarning: Packboat works, but {(backup.Place is null ? "its command is" : "the hourly backups are")} not set up. {error.Message}\nTo repair that, run: " +

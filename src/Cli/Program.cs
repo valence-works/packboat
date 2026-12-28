@@ -13,7 +13,7 @@ var signIn = new Option<string?>("--sign-in") { Description = "keycloak: Packboa
 var provider = new Option<string?>("--provider") { Description = "The address of your own provider" };
 var clientId = new Option<string?>("--client-id") { Description = "The ID of Packboat at your own provider. Its secret comes from the environment variable PACKBOAT_CLIENT_SECRET." };
 var verifiedClaim = new Option<string?>("--verified-email-claim") { Description = "The claim with which your own provider says that an email address was checked. Normally email_verified, or xms_edov for Entra." };
-var userInfo = new Option<bool?>("--read-user-info") { Description = "For a provider of your own that leaves the email address out of the ID token" };
+var userInfo = new Option<bool?>("--read-user-info") { Description = "For a provider of your own that leaves the email address out of the ID token. With false it stops again." };
 var install = new Command("install", "Install Packboat on this server. It asks for what you don't give as an option.") { address, https, organization, signIn, provider, clientId, verifiedClaim, userInfo, name, ownerEmail };
 var backupTo = new Option<string?>("--backup-to") { Description = $"Where backups go: {BackupPlace.Forms}, or none" };
 var backupUser = new Option<string?>("--backup-user") { Description = "The access key ID, for an s3 address" };

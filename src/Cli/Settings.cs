@@ -11,7 +11,7 @@ internal sealed class Settings : IEnumerable<KeyValuePair<string, string>>
     {
         get => values.TryGetValue(name, out var value) ? value : throw new CommandException($"The setting {name} is missing from .env.");
         // Compose gives these characters a meaning of their own.
-        set => values[name] = Check("the value of " + name, value);
+        set => values[name] = Check($"the value of {name} for .env", value);
     }
 
     /// <summary>Refuses what .env can't hold. A question does this itself, so somebody can answer it again.</summary>

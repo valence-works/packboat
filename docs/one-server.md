@@ -34,7 +34,7 @@ It asks for the name of your Packboat, your organization, [who signs people in](
 - **A one-time password.** Open the address, sign in, choose a password and add the authenticator app. With another choice for signing in, you get a link or the command for a key instead.
 - **The recovery sheet.** Keep it outside the server, such as in a password manager. Without it, nobody can restore a backup.
 
-If the installation stops halfway, run `sudo ./packboat install` again. It continues with the same passwords and keys, and your last answers count. If it says that Packboat is already installed, only the end was cut short. `sudo packboat status` checks the address again, and `sudo ./packboat backup` sets up the hourly backups. If you missed the one-time password, `sudo packboat user reset <email>` gives you a new one. If you missed the recovery sheet, `sudo packboat backup --sheet` shows it again.
+If the installation stops halfway, run `sudo ./packboat install` again. It continues with the same passwords and keys, and your last answers count. If it says that Packboat is already installed, only the end was cut short. `sudo packboat status` checks the address again, and `sudo ./packboat backup` sets up the hourly backups. If you missed the one-time password, `sudo packboat user reset <email>` gives you a new one. If you missed the link for the owner, `sudo packboat user invite <email>` makes another. If you missed the recovery sheet, `sudo packboat backup --sheet` shows it again.
 
 ## Who signs people in
 
@@ -48,7 +48,7 @@ You choose this when you install Packboat, and can't change it later yet. A scri
 
 **For `provider`**, first register Packboat there. The installation shows the two addresses to allow, and asks for the address of the provider, the client ID and the client secret. A script passes `--provider`, `--client-id` and the environment variable `PACKBOAT_CLIENT_SECRET`. For what Entra needs, and for a provider that says differently that an email address was checked, see [signing in](sign-in.md#settings). At the end you get a link instead of a password. Open it and sign in with your email address, and you own the organization. If it didn't work within seven days, `sudo packboat user invite <email>` makes a new one.
 
-When the client secret expires, nobody can sign in. Make a new one at your provider in time, and run `sudo packboat provider`. That command also corrects a mistake, for example with `--client-id`.
+When the client secret expires, nobody can sign in. Make a new one at your provider in time, and run `sudo packboat provider`. That command also corrects a mistake, for example with `--client-id`. With another provider, or another registration at Entra, everyone gets another ID and is a stranger to Packboat. Then let an owner in with `sudo packboat user invite <email>`.
 
 **For `nobody`**, make the first key after the installation:
 

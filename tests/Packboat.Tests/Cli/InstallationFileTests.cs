@@ -69,6 +69,9 @@ public sealed partial class InstallationFileTests : IDisposable
         settings.Choose(SignInWith.Provider, new("https://id.example", "client", "old", "xms_edov", true));
         Assert.Equal(new("https://id.example", "client", "xms_edov", true), settings.Fill(new(null, null, null, null)));
         Assert.Equal(new("https://id.example", "other", "xms_edov", false), settings.Fill(new(null, "other", null, false)));
+        Assert.Equal("xms_edov", settings.Fill(new("https://other.example", null, null, null)).VerifiedEmailClaim);
+        settings.Choose(SignInWith.Provider, new("https://id.example", "client", "old", "email_verified", true));
+        Assert.Null(settings.Fill(new("https://login.microsoftonline.com/t/v2.0", null, null, null)).VerifiedEmailClaim);
         settings.Choose(SignInWith.Keycloak, null);
         Assert.False(settings.Has("PACKBOAT_CLIENT_SECRET"), "Keycloak must not get the secret of the provider.");
     }

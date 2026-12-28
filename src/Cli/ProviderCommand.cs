@@ -7,8 +7,10 @@ internal static class ProviderCommand
     {
         // The questions come before the lock, because getting a new secret can take a while and a backup shouldn't wait for that.
         var current = RequireOwn(Installation.Require()).Settings;
-        var before = current["PACKBOAT_PROVIDER"];
-        var provider = await Provider.AskAsync(current.Fill(given), ct);
+        var all = current.Fill(given);
+        var another = (all.Address, all.ClientId) != (current["PACKBOAT_PROVIDER"], current["PACKBOAT_CLIENT_ID"]);
+        if (another) await Console.Error.WriteLineAsync($"Your provider has to allow these two addresses there too:\n{Provider.Addresses(PublicAddress.From(current))}");
+        var provider = await Provider.AskAsync(all, ct);
 
         var (only, installation) = await Installation.ChangeAsync(finished: true, ct);
         using var _ = only;
@@ -16,7 +18,7 @@ internal static class ProviderCommand
         installation.Save();
         await new Compose(installation).StartAsync(ct);
         Console.WriteLine($"Packboat now signs people in {installation.Settings.Describe()}. To check it, sign in at {PublicAddress.From(installation.Settings).Url}");
-        if (provider.Address != before) Console.WriteLine("Members of before are strangers there. To let an owner in, run: sudo packboat user invite <email>");
+        if (another) Console.WriteLine("If your provider gives people another ID now, the members of before are strangers. Entra does that for every application. To let an owner in, run: sudo packboat user invite <email>");
     }
 
     private static Installation RequireOwn(Installation installation) => installation.Settings.SignInWith() is SignInWith.Provider ? installation

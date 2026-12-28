@@ -58,6 +58,35 @@ public sealed class WithoutWebsiteTests
         Assert.Equal(("Acme", "Owner"), (organization.GetProperty("name").GetString(), organization.GetProperty("role").GetString()));
     }
 
+    [Fact]
+    public async Task Only_a_link_from_the_server_changes_the_role_of_a_member_and_a_demotion_ends_it()
+    {
+        using var provider = new SimulatedProvider(new() { ["email"] = "bo@example.com", ["email_verified"] = true });
+        await using var portal = new PortalHost { Provider = provider };
+        await CommandAsync(portal, "create-organization", """{"organization":"Acme"}""");
+        var used = (await CommandAsync(portal, "invite-owner", "\"bo@example.com\"")).Trim();
+        var spare = (await CommandAsync(portal, "invite-owner", "\"bo@example.com\"")).Trim();
+        var bo = await provider.SignInAsync(portal);
+        bo.DefaultRequestHeaders.Add("X-CSRF", (await bo.GetFromJsonAsync<JsonElement>("/api/session", Stop)).GetProperty("csrfToken").GetString());
+        async Task<HttpStatusCode> RedeemAsync(string secret) => (await bo.PostAsJsonAsync("/api/invitations/redeem", new { Token = secret }, Stop)).StatusCode;
+        Assert.Equal(HttpStatusCode.OK, await RedeemAsync(used));
+
+        Guid organization;
+        await using (var scope = portal.Services.CreateAsyncScope()) organization = await InstallationData.OrganizationAsync(scope.ServiceProvider.GetRequiredService<PortalDb>(), Stop);
+        await portal.SaveAsync(new Membership { OrganizationId = organization, Issuer = PortalHost.Issuer, Subject = "ann", Role = MembershipRole.Owner });
+        var invited = await bo.PostAsJsonAsync($"/api/orgs/{organization}/invitations", new { Email = "bo@example.com", Role = "Owner" }, Stop);
+        var ordinary = (await invited.Content.ReadFromJsonAsync<JsonElement>(Stop)).GetProperty("token").GetString()!;
+        var access = $"/api/orgs/{organization}/access";
+        var self = (await bo.GetFromJsonAsync<JsonElement>(access, Stop)).GetProperty("members").EnumerateArray().Single(row => row.GetProperty("role").GetString() == "Owner" && row.GetProperty("email").GetString() == "bo@example.com");
+        var demoted = await bo.PutAsJsonAsync($"{access}/members/{self.GetProperty("id").GetGuid()}",
+            new { Role = "Developer", CanBuild = true, CanPublish = false, Revision = self.GetProperty("revision").GetInt32() }, Stop);
+        Assert.Equal(HttpStatusCode.OK, demoted.StatusCode);
+
+        Assert.Equal(HttpStatusCode.Conflict, await RedeemAsync(ordinary));
+        Assert.NotEqual(HttpStatusCode.OK, await RedeemAsync(spare));
+        Assert.Equal("Developer", (await bo.GetFromJsonAsync<JsonElement>("/api/organizations", Stop)).EnumerateArray().Single().GetProperty("role").GetString());
+    }
+
     internal static async Task<string> CommandAsync(PortalHost portal, string command, string input)
     {
         await using var scope = portal.Services.CreateAsyncScope();

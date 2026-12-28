@@ -59,7 +59,7 @@ internal static class OrganizationAccess
         });
     }
 
-    private static async Task<IResult> UpdateMemberAsync(Guid org, Guid member, MemberChange request, PortalDb db, CancellationToken ct)
+    private static async Task<IResult> UpdateMemberAsync(Guid org, Guid member, MemberChange request, PortalDb db, TimeProvider clock, CancellationToken ct)
     {
         if (!TryRole(request.Role, out var role) || request is not { Revision: not null, CanBuild: not null, CanPublish: not null })
             return Results.BadRequest(new { error = "Choose an organization role and permissions." });
@@ -68,7 +68,14 @@ internal static class OrganizationAccess
         if (target.Revision != request.Revision) return MemberChanged();
         if (role != MembershipRole.Owner && await IsLastOwnerAsync(db, target, ct)) return LastOwner();
 
-        if (target.Role == MembershipRole.Owner && role != MembershipRole.Owner) target.OwnerGeneration++;
+        if (target.Role == MembershipRole.Owner && role != MembershipRole.Owner)
+        {
+            target.OwnerGeneration++;
+            // A link from the server also makes an owner of a member. One that is still open must not undo this. The server can always make another.
+            var now = clock.GetUtcNow().UtcDateTime;
+            await PendingInvitations(db, org, clock).Where(row => row.InvitedByIssuer == InstallationData.ByServer)
+                .ExecuteUpdateAsync(set => set.SetProperty(row => row.RevokedUtc, now), ct);
+        }
         target.Role = role;
         target.CanBuild = role == MembershipRole.Owner || request.CanBuild.Value;
         target.CanPublish = role == MembershipRole.Owner || request.CanPublish.Value;
