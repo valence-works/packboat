@@ -5,11 +5,13 @@ using Packboat.Client;
 namespace Nuplane.Portal;
 
 /// <summary>A template as an organization sees it.</summary>
-/// <param name="Version">How often the organization saved it, or 0 for one that comes with Packboat.</param>
-internal sealed record OfferedTemplate(string Name, TemplateSource Source, string File, int Version, DateTime? SavedUtc, ReadApplication Content)
+/// <param name="Version">The version of the organization, or 0 for one that comes with Packboat.</param>
+/// <param name="Content">What the file says. Null when this Packboat can't read it, for example because a newer one saved it.</param>
+/// <param name="Problem">Why Packboat can't read it.</param>
+internal sealed record OfferedTemplate(string Name, TemplateSource Source, string File, int Version, DateTime? SavedUtc, ReadApplication? Content, string? Problem = null)
 {
-    public string Title => Content.Definition.Name;
-    public TemplateDetails Details { get; } = Content.Template ?? new(null, null, null, []);
+    public string Title => Content?.Definition.Name ?? Name;
+    public TemplateDetails Details => Content?.Template ?? new(null, null, null, []);
 
     /// <summary>What an application that is made from it remembers.</summary>
     public TemplateOrigin Origin => new(Name, Title, Source == TemplateSource.Organization ? "organization" : "packboat", Details.Ask);
@@ -31,21 +33,31 @@ internal static class ApplicationTemplates
 
     public static async Task<List<OfferedTemplate>> ReadAsync(PortalDb db, Guid organization, CancellationToken ct)
     {
-        var own = (await db.ApplicationTemplates.AsNoTracking().Where(row => row.OrganizationId == organization).ToListAsync(ct)).ConvertAll(Offer);
+        var own = await SavedAsync(db, organization, ct);
         return [.. own.Concat(BuiltIn.Where(row => own.TrueForAll(other => other.Name != row.Name))).OrderBy(row => row.Title, StringComparer.OrdinalIgnoreCase).ThenBy(row => row.Name, StringComparer.Ordinal)];
     }
 
+    /// <summary>Only those of the organization.</summary>
+    public static async Task<List<OfferedTemplate>> SavedAsync(PortalDb db, Guid organization, CancellationToken ct) =>
+        (await db.ApplicationTemplates.AsNoTracking().Where(row => row.OrganizationId == organization && row.File != null).ToListAsync(ct)).ConvertAll(Offer);
+
     public static async Task<OfferedTemplate?> FindAsync(PortalDb db, Guid organization, string name, CancellationToken ct) =>
-        await db.ApplicationTemplates.AsNoTracking().SingleOrDefaultAsync(row => row.OrganizationId == organization && row.Name == name, ct) is { } own
+        await db.ApplicationTemplates.AsNoTracking().SingleOrDefaultAsync(row => row.OrganizationId == organization && row.Name == name && row.File != null, ct) is { } own
             ? Offer(own) : BuiltIn.FirstOrDefault(row => row.Name == name);
 
-    private static OfferedTemplate Offer(ApplicationTemplate row) => new(row.Name, TemplateSource.Organization, row.File, row.Version, row.SavedUtc, ApplicationFile.Read(row.File));
+    // One file that can't be read must not hide the others.
+    private static OfferedTemplate Offer(ApplicationTemplate row)
+    {
+        var saved = new OfferedTemplate(row.Name, TemplateSource.Organization, row.File!, row.Version, row.SavedUtc, null);
+        try { return saved with { Content = ApplicationFile.Read(row.File) }; }
+        catch (ApplicationFileException problem) { return saved with { Problem = problem.Message }; }
+    }
 
     /// <summary>The application that somebody gets: with their answers, and without questions that they left open.</summary>
-    public static (ReadApplication? Application, Refusal? Refusal) Fill(OfferedTemplate template, UseTemplate choices)
+    public static (ReadApplication? Application, Refusal? Refusal) Fill(ReadApplication template, UseTemplate choices)
     {
         static (ReadApplication?, Refusal?) Wrong(string message) => (null, Refusal.Invalid("invalid-answer", message));
-        var definition = template.Content.Definition;
+        var definition = template.Definition;
         foreach (var name in (choices.Answers?.Keys ?? Enumerable.Empty<string>()).Concat(choices.Images?.Keys ?? Enumerable.Empty<string>()))
             if (!definition.Services.Any(service => service.Name == name)) return Wrong($"The template has no service {name}. It has {string.Join(", ", definition.Services.Select(service => service.Name))}.");
         var services = new List<WorkloadSpec>();

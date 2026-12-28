@@ -11,7 +11,7 @@ using Nuplane.Portal.Persistence;
 namespace Persistence.Migrations.Sqlite
 {
     [DbContext(typeof(SqlitePortalDb))]
-    [Migration("20261228225024_ApplicationTemplates")]
+    [Migration("20261228231034_ApplicationTemplates")]
     partial class ApplicationTemplates
     {
         /// <inheritdoc />
@@ -235,7 +235,6 @@ namespace Persistence.Migrations.Sqlite
                         .HasColumnType("TEXT");
 
                     b.Property<string>("File")
-                        .IsRequired()
                         .HasColumnType("TEXT");
 
                     b.Property<DateTime>("SavedUtc")

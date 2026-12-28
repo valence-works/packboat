@@ -200,7 +200,7 @@ public sealed class ApplicationFileTests
         Assert.Null(definition.Validate());
         var template = ApplicationFile.Read(examples[1]);
         Assert.Null(template.Problem());
-        Assert.NotNull(template.Template!.About("web", "AdminPassword"));
+        Assert.NotNull(template.Template!.Ask.About("web", "AdminPassword"));
         Assert.Null(ApplicationFile.ReadSettings(examples[2], definition, "Production", ApplicationSettings.Empty).Validate(definition, ApplicationSettings.Empty));
     }
 

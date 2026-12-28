@@ -3437,6 +3437,36 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         }
       }
@@ -7189,7 +7219,7 @@
           },
           "version": {
             "type": "integer",
-            "description": "How often it was saved.",
+            "description": "Its version now.",
             "format": "int32"
           },
           "changed": {
@@ -7470,7 +7500,7 @@
               "null",
               "string"
             ],
-            "description": "The short name. Without one, Packboat takes it from the name in the file."
+            "description": "The short name. Without one, Packboat looks for the template with the name in the file, and otherwise makes a short name from it."
           },
           "basedOn": {
             "type": [
@@ -7603,7 +7633,8 @@
           "category",
           "website",
           "source",
-          "savedAt"
+          "savedAt",
+          "problem"
         ],
         "type": "object",
         "properties": {
@@ -7647,6 +7678,13 @@
             ],
             "description": "When your organization saved it.",
             "format": "date-time"
+          },
+          "problem": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Why Packboat can't read it, for example because a newer Packboat saved it. Empty when all is well."
           }
         },
         "description": "A template, which is an application file that you can start an application with."
@@ -7659,7 +7697,8 @@
           "version",
           "file",
           "questions",
-          "secrets"
+          "secrets",
+          "problem"
         ],
         "type": "object",
         "properties": {
@@ -7677,12 +7716,12 @@
           },
           "version": {
             "type": "integer",
-            "description": "How often your organization saved it. It is 0 for a template of Packboat.",
+            "description": "Goes up when somebody saves it. It is 0 for a template of Packboat.",
             "format": "int32"
           },
           "file": {
             "type": "string",
-            "description": "The template itself, in YAML. Another Packboat can use the same file."
+            "description": "The template itself, as somebody sent it. Another Packboat can use the same file."
           },
           "questions": {
             "type": "array",
@@ -7697,6 +7736,13 @@
               "$ref": "#/components/schemas/TemplateQuestion"
             },
             "description": "The secrets, which you send when you deploy."
+          },
+          "problem": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Why Packboat can't read the file. Empty when all is well."
           }
         },
         "description": "What a template contains."

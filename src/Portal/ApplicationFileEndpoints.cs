@@ -114,9 +114,9 @@ internal static partial class OciRuntimeEndpoints
         try { found = await OciRegistry.FromFirstAsync(fitting, source => registries.ReviewAnyAsync(org, source, image.Repository, reference, null, ct)); }
         catch (UnsuitableImageException problem) { throw new ApplicationFileException(problem.Message, line); }
         catch (InvalidDataException problem) { throw new ApplicationFileException(problem.Message, line) { Code = Trouble(problem, ct)!.Code, Status = Trouble(problem, ct)!.Status }; }
-        catch (HttpRequestException problem) when (problem.StatusCode != HttpStatusCode.NotFound)
+        catch (Exception problem) when (problem is HttpRequestException { StatusCode: not HttpStatusCode.NotFound } || problem is OperationCanceledException && !ct.IsCancellationRequested)
         {
-            throw new ApplicationFileException(problem.StatusCode switch
+            throw new ApplicationFileException((problem as HttpRequestException)?.StatusCode switch
             {
                 HttpStatusCode.TooManyRequests => $"{image.Registry} doesn’t allow more requests now. Wait before you try again.",
                 HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => $"{image.Registry} doesn’t give Packboat access to {name}.",

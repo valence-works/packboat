@@ -36,8 +36,8 @@ public sealed class TemplateFileTests
         var read = ApplicationFile.Read(Blog);
         Assert.Null(read.Problem());
         Assert.Equal(("A blog", "Websites", "https://blog.example/start"), (read.Template!.Summary, read.Template.Category, read.Template.Website));
-        Assert.Equal("What the blog is called", read.Template.About("web", "Title"));
-        Assert.Null(read.Template.About("web", "Color"));
+        Assert.Equal("What the blog is called", read.Template.Ask.About("web", "Title"));
+        Assert.Null(read.Template.Ask.About("web", "Color"));
         Assert.Equal(Blog, ApplicationFile.Write(read.Definition, read.Template));
         // An application that is made from it is an ordinary one.
         Assert.DoesNotContain("template", ApplicationFile.Write(read.Definition));
@@ -70,20 +70,36 @@ public sealed class TemplateFileTests
         Assert.StartsWith(message, ApplicationFile.Read(Blog.Replace(before, after)).Problem()?.Message);
     }
 
+    [Fact]
+    public void A_secret_with_the_name_of_a_word_of_the_file_does_not_move_the_line()
+    {
+        var file = Blog.Replace("secrets: [Password]", "path: start\n    secrets: [Password, path, image]");
+        Assert.StartsWith("Line 18: The path of web", ApplicationFile.Read(file).Problem()?.Message);
+        Assert.Equal(13, ApplicationFile.Read(file).LineOf("web", "image"));
+    }
+
+    [Fact]
+    public void A_cycle_names_a_service_that_is_part_of_it()
+    {
+        var file = $"packboat: 1\nname: App\nservices:\n" + Service("a", "b") + Service("b", "c") + Service("c", "b");
+        Assert.Equal("Line 7: The connections form a cycle.", ApplicationFile.Read(file).Problem()?.Message);
+        static string Service(string name, string next) => $"  {name}:\n    image: nginx\n    connections: {{Next: {{to: {next}, as: host}}}}\n";
+    }
+
     [Theory, MemberData(nameof(BuiltIn))]
     public void What_comes_with_Packboat_is_complete(string name)
     {
         var template = ApplicationTemplates.BuiltIn.Single(row => row.Name == name);
-        Assert.Null(template.Content.Problem());
+        Assert.Null(template.Content!.Problem());
         Assert.Equal(name, ShortName.From(template.Title, "template"));
         Assert.NotNull(template.Details.Summary);
         Assert.NotNull(template.Details.Category);
         Assert.NotNull(template.Details.Website);
-        foreach (var service in template.Content.Definition.Services)
+        foreach (var service in template.Content!.Definition.Services)
         {
             // Without a digest, somebody could change what everybody gets.
             Assert.NotEqual("", service.Image.Digest);
-            Assert.All(service.Settings.Where(setting => setting.Value is null), setting => Assert.NotNull(template.Details.About(service.Name, setting.Name)));
+            Assert.All(service.Settings.Where(setting => setting.Value is null), setting => Assert.NotNull(template.Details.Ask.About(service.Name, setting.Name)));
         }
     }
 }

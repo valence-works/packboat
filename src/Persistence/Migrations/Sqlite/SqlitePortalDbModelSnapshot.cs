@@ -232,7 +232,6 @@ namespace Persistence.Migrations.Sqlite
                         .HasColumnType("TEXT");
 
                     b.Property<string>("File")
-                        .IsRequired()
                         .HasColumnType("TEXT");
 
                     b.Property<DateTime>("SavedUtc")

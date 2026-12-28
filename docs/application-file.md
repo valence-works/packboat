@@ -72,14 +72,14 @@ services:
 | Name | Meaning |
 | --- | --- |
 | `summary` | What it is, in up to 200 characters. |
-| `category` | What kind of thing it is, such as `Websites`. |
-| `website` | Where to read more. It starts with `https://`. |
+| `category` | What kind of thing it is, such as `Websites`, in up to 40 characters. |
+| `website` | Where to read more. It starts with `https://` and has up to 300 characters. |
 | `ask` | By service, what to tell people about a setting or a secret, in up to 300 characters. |
 
 - **A setting without a default is a question**, also without a text under `ask`. What somebody leaves open, each environment fills in. A setting with a default isn’t asked.
 - **A secret is asked when somebody deploys**, with the same text. The file never holds its value.
 - **The digest counts.** A template gives the image that it was made with, also when the tag has moved since. Without a digest, people get what the tag refers to that day.
-- **Everything under `template` is optional**, so any application file works as a template.
+- **You can leave out all of this**, so any application file works as a template.
 - **An application doesn’t keep this part.** Its own file is an ordinary one.
 
 Save a template [with the API](public-api.md#use-a-template). Packboat comes with a template for Orchard Core, and one of your own with the same short name replaces it for your organization.

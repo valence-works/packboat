@@ -6,7 +6,8 @@
 
 - **A template is an application file with a `template` part.** People and AI tools can write it, Git can hold it, and every check of an application file counts for it too. There is no second format to keep in step.
 - **A setting without a default is the question.** `ask` only adds words. So a template can't ask for something that the application doesn't have.
-- **Packboat keeps the file as somebody sent it**, with its comments, and reads it again on every use. Older files have to stay readable for that, as they do for application files.
+- **Packboat keeps the file as somebody sent it**, with its comments, and reads it again on every use. Older files have to stay readable for that, as they do for application files. One that this Packboat can't read shows why, and doesn't hide the others.
+- **A removed template keeps its version number and nothing else.** A new one with the same name goes on counting, so `basedOn` never mistakes it for the old one.
 - **Its own templates are files in the program.** One of the organization with the same short name replaces it, so a team can adapt one without a new name.
 
 ## What people get

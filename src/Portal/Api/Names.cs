@@ -30,6 +30,21 @@ internal static class Names
     /// <summary>What the address of this request is about.</summary>
     public static Named Named(this HttpContext http, NamedKind kind) => (Named)http.Items[kind]!;
 
+    /// <summary>Which one a file is about when its sender only gives the title in it. A new title gets a new short name.</summary>
+    /// <param name="kind">What it is, in a word, such as application.</param>
+    public static (string? Name, Refusal? Refusal) ByTitle(string title, string kind, IEnumerable<(string Name, string Title)> known)
+    {
+        var all = known.ToList();
+        var same = all.FindAll(row => row.Title.Equals(title, StringComparison.OrdinalIgnoreCase));
+        if (same.Count > 1)
+            return (null, Refusal.Conflict("name-needed", $"More than one {kind} is called {title}. Send the name of the one that you mean: {string.Join(", ", same.Select(row => row.Name))}."));
+        if (same is [var only]) return (only.Name, null);
+        var name = ShortName.From(title, kind);
+        // Two titles can have the same short form. Without a word from the sender, that must not turn one into the other.
+        return all.Find(row => row.Name == name) is { Name: not null } other
+            ? (null, Refusal.Conflict("name-taken", $"The name {name} belongs to {other.Title}. Send the name {name} to rename that {kind}, or another name to make a new one.")) : (name, null);
+    }
+
     /// <summary>A short name for something new that only has a title, as the pages of the portal ask for it.</summary>
     public static async Task<string?> FreeNameAsync(this HttpContext http, NamedKind kind, string? title)
     {

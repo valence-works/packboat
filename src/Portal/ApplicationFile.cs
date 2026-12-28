@@ -23,11 +23,15 @@ internal sealed record ReadApplication(ApplicationDefinition Definition, IReadOn
     private static readonly string AnyDigest = "sha256:" + new string('0', 64);
 
     /// <summary>Everything that is wrong without asking a registry, so before that costs time.</summary>
-    public ApplicationFileException? Problem()
+    public ApplicationFileException? Problem() => Explain((Definition with
     {
-        var pinned = Definition with { Services = [.. Definition.Services.Select(service => service.Image.Digest.Length > 0 ? service : service with { Image = service.Image with { Digest = AnyDigest } })] };
-        return (pinned.FindProblem() ?? KnownImages.FindProblem(pinned)) is { } problem ? new(problem.Message, LineOf(problem.Member, problem.Part)) : null;
-    }
+        Services = [.. Definition.Services.Select(service => service.Image.Digest.Length > 0 ? service : service with { Image = service.Image with { Digest = AnyDigest } })]
+    }).FindProblem());
+
+    /// <summary>A database that a known image can't use. An application from before this check can still have one, so it isn't a mistake in the file.</summary>
+    public ApplicationFileException? UnusableDatabase() => Explain(KnownImages.FindProblem(Definition));
+
+    private ApplicationFileException? Explain(DefinitionProblem? problem) => problem is null ? null : new(problem.Message, LineOf(problem.Member, problem.Part));
 
     public long? LineOf(string? member, string? part = null) => member is null ? null
         : part is not null && Lines.TryGetValue(Key(member, part), out var exact) ? exact : Lines.TryGetValue(member, out var line) ? line : null;
@@ -36,10 +40,7 @@ internal sealed record ReadApplication(ApplicationDefinition Definition, IReadOn
 
 /// <summary>What makes an application file a template: a few words for people, and what to ask them.</summary>
 /// <param name="Ask">What to ask for a setting without a default, or what to tell about a secret, by service and then by name.</param>
-internal sealed record TemplateDetails(string? Summary, string? Category, string? Website, Dictionary<string, Dictionary<string, string>> Ask)
-{
-    public string? About(string service, string setting) => Ask.GetValueOrDefault(service)?.GetValueOrDefault(setting);
-}
+internal sealed record TemplateDetails(string? Summary, string? Category, string? Website, Dictionary<string, Dictionary<string, string>> Ask);
 
 /// <summary>
 /// The YAML of an application, and the smaller one of its values in an environment. Both are another way to write what Packboat
@@ -140,16 +141,17 @@ internal static class ApplicationFile
             var node = row.Value.Map("image", "port", "path", "health", "folder", "user", "restart", "settings", "secrets", "connections", "database");
             var image = node.Required("image");
             lines[row.Key] = row.Line;
-            foreach (var part in node.All().Concat(node.Optional("settings")?.Rows() ?? []).Concat(node.Optional("connections")?.Rows() ?? []))
-                lines.TryAdd(ReadApplication.Key(row.Key, part.Key), part.Line);
+            foreach (var part in node.All()) lines[ReadApplication.Key(row.Key, part.Key)] = part.Line;
+            // A name that appears twice is the mistake where it appears last.
+            foreach (var part in (node.Optional("settings")?.Rows() ?? []).Concat(node.Optional("connections")?.Rows() ?? []))
+                lines[ReadApplication.Key(row.Key, DefinitionProblem.Setting(part.Key))] = part.Line;
             var (identity, tag) = Image(image);
             var port = node.Optional("port") is { } number ? Port(number) : (int?)null;
             var (path, health) = (node.Optional("path"), node.Optional("health"));
             if (port is null && (path ?? health) is { } http) throw new ApplicationFileException($"Add the port of {row.Key}, so Packboat can reach this path.", http.Line);
             var settings = node.Optional("settings")?.Map().All().Select(setting => Setting(setting)).ToArray() ?? [];
             var secrets = node.Optional("secrets")?.List().Select(secret => (Setting: new SettingSpec(Key(secret.Value(), secret.Line), true), secret.Line)).ToArray() ?? [];
-            // A name that is a setting too is the mistake here, so this line wins.
-            foreach (var (secret, line) in secrets) lines[ReadApplication.Key(row.Key, secret.Name)] = line;
+            foreach (var (secret, line) in secrets) lines[ReadApplication.Key(row.Key, DefinitionProblem.Setting(secret.Name))] = line;
             services.Add(new(row.Key, identity, [.. settings, .. secrets.Select(secret => secret.Setting)], port, path?.Value() ?? (health is null ? null : "/"), health?.Value(),
                 node.Optional("folder")?.Value(), node.Optional("user")?.Value(), node.Optional("restart")?.OneOf(Restarts) ?? Always, tag));
             connections.Add((node, row.Key));
@@ -168,9 +170,10 @@ internal static class ApplicationFile
         {
             var service = services.Find(service => service.Name == row.Key) ?? throw new ApplicationFileException($"There is no service named {row.Key}.", row.Line);
             var about = ask[row.Key] = [];
+            var settings = service.Settings.ToLookup(setting => setting.Name);
             foreach (var setting in row.Value.Rows())
             {
-                var known = Array.Find(service.Settings, known => known.Name == setting.Key) ??
+                var known = settings[setting.Key].FirstOrDefault() ??
                     throw new ApplicationFileException($"{row.Key} has no setting or secret named {setting.Key}.", setting.Line);
                 if (known.Value is not null) throw new ApplicationFileException($"{setting.Key} has a default, so Packboat doesn’t ask for it. Remove the default or this line.", setting.Line);
                 about[setting.Key] = Sentence(setting.Value, MaxAbout);

@@ -131,6 +131,27 @@ public sealed class DefiningTests(PortalHost portal) : ApiTests(portal)
     }
 
     [Fact]
+    public async Task An_application_from_before_a_check_can_still_be_sent_unchanged()
+    {
+        using var http = await EditorAsync();
+        const string file = """
+            packboat: 1
+            name: Old site
+            services:
+              web: { image: orchardproject/orchardcore-cms-linux:3.0.1, port: 80, path: /, database: { server: data, name: site, prefix: DATA_ } }
+            needs: { data: postgresql }
+            """;
+        await SaveAsync(http, file);
+        await RefusedAsync(await PostAsync(http, new(file.Replace("postgresql", "mongodb"))), HttpStatusCode.BadRequest, "invalid-application");
+        var row = await InDatabaseAsync(db => db.ApplicationVersions.AsNoTracking().SingleAsync(row => row.OrganizationId == Acme.Id, Stop));
+        await Portal.SaveAsync(new Nuplane.Portal.Persistence.ApplicationVersion
+        {
+            OrganizationId = Acme.Id, DefinitionId = row.DefinitionId, Version = 2, Name = row.Name, CreatedUtc = DateTime.UtcNow, Document = row.Document.Replace("postgresql", "mongodb")
+        });
+        Assert.Equal(new("old-site", "Old site", 2, false), await SaveAsync(http, file.Replace("postgresql", "mongodb")));
+    }
+
+    [Fact]
     public async Task Another_order_is_the_same_application()
     {
         using var http = await EditorAsync();

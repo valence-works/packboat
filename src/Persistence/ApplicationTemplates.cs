@@ -8,16 +8,17 @@ public sealed class ApplicationTemplate
     public Guid OrganizationId { get; init; }
     /// <summary>The short name. It stays the same when the title in the file changes.</summary>
     public required string Name { get; init; }
-    /// <summary>The application file with its description, as somebody sent it.</summary>
-    public required string File { get; set; }
-    /// <summary>Counts how often it was saved, so nobody replaces what somebody else just changed.</summary>
+    /// <summary>The application file with its description, as somebody sent it. Null after somebody removed the template.</summary>
+    public string? File { get; set; }
+    /// <summary>Goes up with every change, also after a removal, so nobody replaces what somebody else just changed.</summary>
     public int Version { get; set; }
     public DateTime SavedUtc { get; set; }
 
-    internal static void Configure(ModelBuilder model) => model.Entity<ApplicationTemplate>(entity =>
+    internal static void Configure(ModelBuilder model, bool sqlServer) => model.Entity<ApplicationTemplate>(entity =>
     {
         entity.HasKey(x => new { x.OrganizationId, x.Name });
         entity.Property(x => x.Name).HasMaxLength(ShortName.MaxLength);
+        if (sqlServer) entity.Property(x => x.Name).UseCollation(PortalDb.Exact);
         entity.Property(x => x.Version).IsConcurrencyToken();
         entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
     });
@@ -26,7 +27,9 @@ public sealed class ApplicationTemplate
 /// <summary>Where an application comes from. It is a copy, so changing or removing the template changes nothing here.</summary>
 /// <param name="Source">Who offered the template: organization or packboat.</param>
 /// <param name="Ask">What the template says about settings and secrets, by service. People who fill them in later see it too.</param>
-public sealed record TemplateOrigin(string Name, string Title, string Source, Dictionary<string, Dictionary<string, string>> Ask)
+public sealed record TemplateOrigin(string Name, string Title, string Source, Dictionary<string, Dictionary<string, string>> Ask);
+
+public static class TemplateAsk
 {
-    public string? About(string service, string setting) => Ask.GetValueOrDefault(service)?.GetValueOrDefault(setting);
+    public static string? About(this Dictionary<string, Dictionary<string, string>> ask, string service, string setting) => ask.GetValueOrDefault(service)?.GetValueOrDefault(setting);
 }

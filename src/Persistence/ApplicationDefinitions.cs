@@ -45,8 +45,12 @@ public sealed record ResourceSpec(string Name, string Kind);
 public sealed record DatabaseIntent(string Prefix, string Scope, string? ConnectionString = null);
 public sealed record LinkSpec(string Consumer, string Provider, string Variable, string Format, int? Port, DatabaseIntent? Binding = null);
 /// <param name="Member">The service or the database it is about, if it is about one.</param>
-/// <param name="Part">What of that service: a word of the application file, or the name of a setting.</param>
-public sealed record DefinitionProblem(string Message, string? Member = null, string? Part = null);
+/// <param name="Part">What of that service: a word of the application file, or a <see cref="Setting"/>.</param>
+public sealed record DefinitionProblem(string Message, string? Member = null, string? Part = null)
+{
+    /// <summary>A setting can have the same name as a word of the file, such as path.</summary>
+    public static string Setting(string name) => "$" + name;
+}
 public sealed record ApplicationDefinition(string Name, WorkloadSpec[] Services, ResourceSpec[] Resources, LinkSpec[] Connections)
 {
     public string? Validate() => FindProblem()?.Message;
@@ -86,7 +90,7 @@ public sealed record ApplicationDefinition(string Name, WorkloadSpec[] Services,
             foreach (var setting in service.Settings)
                 if (setting is null || !ContainerSettings.ValidKey(setting.Name) || !variables.Add(setting.Name) ||
                     setting.Value is not null && (setting.Secret || !SettingSpec.Accepts(setting.Value)))
-                    return Wrong($"Check the settings for {service.Name}. Use each name once, and save only the names of secrets.", setting?.Name ?? "settings");
+                    return Wrong($"Check the settings for {service.Name}. Use each name once, and save only the names of secrets.", setting?.Name is { } key ? DefinitionProblem.Setting(key) : "settings");
         }
         foreach (var resource in Resources)
             if (resource is null || !ContainerSettings.ValidService(resource.Name) || !names.Add(resource.Name) ||
@@ -99,8 +103,8 @@ public sealed record ApplicationDefinition(string Name, WorkloadSpec[] Services,
         {
             if (edge is null || !new ApplicationConnection(edge.Consumer, edge.Provider, edge.Variable, edge.Format, edge.Port).IsValid() ||
                 !keys.TryGetValue(edge.Consumer, out var variables) || !names.Contains(edge.Provider))
-                return new("Connect a service to a different service or required resource.", edge?.Consumer, edge?.Variable);
-            DefinitionProblem Wrong(string message) => new(message, edge.Consumer, edge.Binding is null ? edge.Variable : "database");
+                return new("Connect a service to a different service or required resource.", edge?.Consumer, edge?.Variable is { } name ? DefinitionProblem.Setting(name) : null);
+            DefinitionProblem Wrong(string message) => new(message, edge.Consumer, edge.Binding is null ? DefinitionProblem.Setting(edge.Variable) : "database");
             dependencies[edge.Consumer].Add(edge.Provider);
             if (edge.Binding is { } binding)
             {
@@ -124,10 +128,18 @@ public sealed record ApplicationDefinition(string Name, WorkloadSpec[] Services,
         while (dependencies.Count > 0)
         {
             var next = dependencies.FirstOrDefault(d => !d.Value.Any(dependencies.ContainsKey)).Key;
-            if (next is null) return new("The connections form a cycle.", dependencies.Keys.First());
+            if (next is null) return new("The connections form a cycle.", InCycle(dependencies));
             dependencies.Remove(next);
         }
         return null;
+    }
+
+    // Everything that is left depends on a cycle, and not all of it is part of one. Following the connections always ends in one.
+    private static string InCycle(Dictionary<string, HashSet<string>> dependencies)
+    {
+        var (name, seen) = (dependencies.Keys.First(), new HashSet<string>());
+        while (seen.Add(name)) name = dependencies[name].First(dependencies.ContainsKey);
+        return name;
     }
 
     private const int MaxSettings = 24;

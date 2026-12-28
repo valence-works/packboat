@@ -39,14 +39,9 @@ internal static class Defining
         for (var attempt = 1; ; attempt++)
         {
             var all = await http.NamesAsync(NamedKind.Application);
-            var same = input.Name is null ? all.FindAll(row => row.Title.Equals(title, StringComparison.OrdinalIgnoreCase)) : [];
-            if (same.Count > 1)
-                return Refusal.Conflict("name-needed", $"More than one application is called {title}. Send the name of the one that you mean: {string.Join(", ", same.Select(row => row.Name))}.").AsResult();
-            var name = input.Name ?? (same is [var only] ? only.Name : ShortName.From(title, "application"));
+            var (name, unclear) = input.Name is not null ? (input.Name, null) : Names.ByTitle(title, "application", all.Select(row => (row.Name, row.Title)));
+            if (name is null) return unclear!.AsResult();
             var known = all.Find(row => row.Name == name);
-            // Two titles can have the same short form. Without a word from the sender, that must not turn one application into the other.
-            if (known is not null && input.Name is null && same.Count == 0)
-                return Refusal.Conflict("name-taken", $"The name {name} belongs to {known.Title}. Send the name {name} to rename that application, or another name to make a new one.").AsResult();
             if (known is null && input.BasedOn > 0)
                 return new Refusal(StatusCodes.Status404NotFound, "unknown-application", $"There is no application {name}.").AsResult();
 

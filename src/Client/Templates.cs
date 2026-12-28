@@ -10,7 +10,8 @@ namespace Packboat.Client;
 /// <param name="Website">Where to read more.</param>
 /// <param name="Source">Who offers it. A template of your organization replaces one of Packboat with the same name.</param>
 /// <param name="SavedAt">When your organization saved it.</param>
-public sealed record Template(string Name, string Title, string? Summary, string? Category, string? Website, TemplateSource Source, DateTimeOffset? SavedAt);
+/// <param name="Problem">Why Packboat can't read it, for example because a newer Packboat saved it. Empty when all is well.</param>
+public sealed record Template(string Name, string Title, string? Summary, string? Category, string? Website, TemplateSource Source, DateTimeOffset? SavedAt, string? Problem);
 
 /// <summary>Who offers a template.</summary>
 [JsonConverter(typeof(JsonText<TemplateSource>))]
@@ -28,11 +29,12 @@ public enum TemplateSource
 /// <param name="Name">The short name.</param>
 /// <param name="Title">The name as people read it.</param>
 /// <param name="Source">Who offers it.</param>
-/// <param name="Version">How often your organization saved it. It is 0 for a template of Packboat.</param>
-/// <param name="File">The template itself, in YAML. Another Packboat can use the same file.</param>
+/// <param name="Version">Goes up when somebody saves it. It is 0 for a template of Packboat.</param>
+/// <param name="File">The template itself, as somebody sent it. Another Packboat can use the same file.</param>
 /// <param name="Questions">The settings without a default. What you don't answer, each environment has to fill in.</param>
 /// <param name="Secrets">The secrets, which you send when you deploy.</param>
-public sealed record TemplateContent(string Name, string Title, TemplateSource Source, int Version, string File, TemplateQuestion[] Questions, TemplateQuestion[] Secrets);
+/// <param name="Problem">Why Packboat can't read the file. Empty when all is well.</param>
+public sealed record TemplateContent(string Name, string Title, TemplateSource Source, int Version, string File, TemplateQuestion[] Questions, TemplateQuestion[] Secrets, string? Problem);
 
 /// <summary>Something that a template needs from you.</summary>
 /// <param name="Service">The service that gets it.</param>
@@ -48,7 +50,7 @@ public sealed record TemplateImage(string Service, string Image, string? Problem
 
 /// <summary>A template to save for your organization.</summary>
 /// <param name="File">An application file, in YAML or in JSON. Its part "template" says what it is and what to ask.</param>
-/// <param name="Name">The short name. Without one, Packboat takes it from the name in the file.</param>
+/// <param name="Name">The short name. Without one, Packboat looks for the template with the name in the file, and otherwise makes a short name from it.</param>
 /// <param name="BasedOn">The version that you edited. Packboat then refuses when somebody saved a newer one. 0 means that your organization must not have it yet.</param>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SaveTemplate(string File, string? Name = null, int? BasedOn = null);
@@ -56,7 +58,7 @@ public sealed record SaveTemplate(string File, string? Name = null, int? BasedOn
 /// <summary>What saving a template did.</summary>
 /// <param name="Name">The short name.</param>
 /// <param name="Title">The name as people read it.</param>
-/// <param name="Version">How often it was saved.</param>
+/// <param name="Version">Its version now.</param>
 /// <param name="Changed">False when it already was the same.</param>
 public sealed record SavedTemplate(string Name, string Title, int Version, bool Changed);
 

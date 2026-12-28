@@ -215,7 +215,7 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
         OrganizationRole.Configure(model, Database.IsSqlServer());
         Persistence.GroupRoles.Configure(model, Database.IsSqlServer());
         ShortName.Configure(model);
-        ApplicationTemplate.Configure(model);
+        ApplicationTemplate.Configure(model, Database.IsSqlServer());
         SavedCloudConnection.Configure(model);
         ProjectBuild.Configure(model);
         model.Entity<Organization>(entity =>
