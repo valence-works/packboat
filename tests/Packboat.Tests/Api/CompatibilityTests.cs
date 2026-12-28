@@ -29,6 +29,7 @@ public sealed class CompatibilityTests
     [InlineData("""{"additionalProperties":false,"properties":{"a":{}}}""", """{"additionalProperties":false,"required":["a"],"properties":{"a":{}}}""", "/required/a")]
     [InlineData("""{"post":{"requestBody":{}}}""", """{"post":{"requestBody":{"required":true}}}""", "/post/requestBody")]
     [InlineData("""{"post":{}}""", """{"post":{"requestBody":{"required":true}}}""", "/post/requestBody")]
+    [InlineData("""{"get":{}}""", """{"get":{"parameters":[{"name":"a","required":true},{"name":"b"}]}}""", "/get/parameters/a")]
     [InlineData("""{"description":"One of queued, done. A newer version can add words."}""", """{"description":"One of done, failed. A newer version can add words."}""", "/description/queued")]
     [InlineData("""{"summary":"Old","responses":{"200":{},"404":{}}}""", """{"summary":"New","responses":{"200":{}}}""")]
     [InlineData("""{"responses":{"200":{}}}""", """{"responses":{"202":{}}}""", "/responses/200")]
@@ -56,6 +57,7 @@ public sealed class CompatibilityTests
         request |= old["additionalProperties"] is JsonValue more && more.GetValueKind() == JsonValueKind.False;
         // What a request needs now, while it needed nothing.
         if (request && !old.ContainsKey("required")) gone.AddRange(Words(current["required"]).Select(word => $"{path}/required/{word}"));
+        if (!old.ContainsKey("parameters") && current["parameters"] is JsonArray added) gone.AddRange(ByName(added).Where(row => IsRequired(row.Value)).Select(row => $"{path}/parameters/{row.Key}"));
         if (!IsRequired(old["requestBody"]) && IsRequired(current["requestBody"])) gone.Add($"{path}/requestBody");
         foreach (var (name, value) in old)
         {

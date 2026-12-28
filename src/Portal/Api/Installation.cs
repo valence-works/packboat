@@ -31,6 +31,7 @@ internal static class InstallationApi
         if (await IsTakenAsync()) return Taken();
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (await People.WaitAsync(http, db, ct) is { } revoked) return revoked.AsResult();
         var organization = new Persistence.Organization { Id = Guid.NewGuid(), Name = title, Slug = name };
         db.Organizations.Add(organization);
         try { await db.SaveChangesAsync(ct); }

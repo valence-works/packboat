@@ -67,6 +67,12 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
         Assert.Equal(missing, Problem(await client.Keys.CreateAsync(new("strong", Role: "deployer"), Stop)));
         var invitation = (await new PackboatClient(all).Invitations.CreateAsync(new("ann@example.com", ["developer"]), Stop)).OrThrow().Invitation;
         Assert.Equal(missing, Problem(await client.Invitations.RevokeAsync(invitation.Id, Stop)));
+        // Removing somebody ends the links for their address too, so that takes the same.
+        var ann = await MemberAsync("ann", BuiltInRole.Reader, "Ann@example.com");
+        Assert.Equal(missing, Problem(await client.Members.RemoveAsync(ann.Id, Stop)));
+        Assert.Equal([invitation.Id], (await client.Invitations.ListAsync(Stop)).OrThrow().Select(row => row.Id));
+        (await new PackboatClient(all).Members.RemoveAsync(ann.Id, Stop)).OrThrow();
+        Assert.Empty((await client.Invitations.ListAsync(Stop)).OrThrow());
         (await client.Members.RemoveAsync(reader.Id, Stop)).OrThrow();
         Assert.Equal(2, (await client.Members.ListAsync(Stop)).OrThrow().Length);
     }
@@ -90,8 +96,10 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
         Assert.Equal(HttpStatusCode.OK, await MaintainAsync(ann));
     }
 
-    [Fact]
-    public async Task A_key_that_is_revoked_while_it_waits_changes_nothing()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_key_that_is_revoked_while_it_waits_changes_nothing(bool newOrganization)
     {
         var bo = await MemberAsync("bo", BuiltInRole.Reader);
         using var http = await KeyAsync("admin", Permission.All);
@@ -101,13 +109,50 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
         var db = scope.ServiceProvider.GetRequiredService<PortalDb>();
         await using var tx = await db.Database.BeginTransactionAsync(Stop);
         await Rights.LockAsync(db, Acme.Id, Stop);
-        var change = new PackboatClient(http).Members.SetRolesAsync(bo.Id, ["owner"], Stop);
+        Task change = newOrganization ? new PackboatClient(http).Installation.CreateOrganizationAsync(new("fabrikam"), Stop) : new PackboatClient(http).Members.SetRolesAsync(bo.Id, ["owner"], Stop);
         await Task.Delay(300, Stop);
         Assert.False(change.IsCompleted);
         await Keys.RevokeAsync(db, Acme.Id, "admin", DateTime.UtcNow, Stop);
         await tx.CommitAsync(Stop);
         Assert.Equal("key-revoked", (await Assert.ThrowsAsync<PackboatException>(() => change)).Error.Code);
         Assert.Equal([BuiltInRole.Reader], await InDatabaseAsync(db => db.Memberships.Where(row => row.Id == bo.Id).Select(row => row.Roles).SingleAsync(Stop)));
+        Assert.False(await InDatabaseAsync(db => db.Organizations.AnyAsync(row => row.Slug == "fabrikam", Stop)));
+    }
+
+    [Fact]
+    public async Task Somebody_in_a_group_can_accept_an_invitation_too()
+    {
+        var says = new Dictionary<string, object> { ["email"] = "bo@example.com", ["email_verified"] = true, ["groups"] = new[] { "/dev" } };
+        await using var portal = new PortalHost { Provider = new(says) };
+        await portal.SaveAsync(Acme);
+        using var http = portal.CreateClient();
+        http.DefaultRequestHeaders.Authorization = new("Bearer", await SecretAsync(portal));
+        var client = new PackboatClient(http);
+        (await client.Groups.SetRolesAsync("/dev", ["reader"], Stop)).OrThrow();
+        var first = (await client.Invitations.CreateAsync(new("bo@example.com", ["publisher"]), Stop)).OrThrow();
+        async Task<HttpStatusCode> AcceptAsync(CreatedInvitation invitation)
+        {
+            using var browser = await portal.Provider!.SignInAsync(portal);
+            browser.DefaultRequestHeaders.Add("X-CSRF", (await browser.GetFromJsonAsync<JsonElement>("/api/session", Stop)).GetProperty("csrfToken").GetString());
+            return (await browser.PostAsJsonAsync("/api/invitations/redeem", new { Token = invitation.Link.Split('=')[1] }, Stop)).StatusCode;
+        }
+        Assert.Equal(HttpStatusCode.OK, await AcceptAsync(first));
+        var bo = Assert.Single((await client.Members.ListAsync(Stop)).OrThrow());
+        Assert.Equal(["publisher"], bo.Roles);
+        Assert.Equal(["/dev"], bo.Groups);
+
+        // With a role of their own, a link is only for another provider. It ends together with that role.
+        Assert.Equal("already-member", Problem(await client.Invitations.CreateAsync(new("bo@example.com", ["owner"]), Stop)));
+        var second = (await client.Invitations.CreateAsync(new("bo@example.com", ["owner"], EvenIfMember: true), Stop)).OrThrow();
+        Assert.Equal(HttpStatusCode.Conflict, await AcceptAsync(second));
+        (await client.Members.SetRolesAsync(bo.Id, [], Stop)).OrThrow();
+        Assert.Equal(HttpStatusCode.Gone, await AcceptAsync(second));
+
+        // Another provider, or another registration, calls the same person something else.
+        var third = (await client.Invitations.CreateAsync(new("bo@example.com", ["reader"], EvenIfMember: true), Stop)).OrThrow();
+        (says["sub"], says["groups"]) = ("bo elsewhere", Array.Empty<string>());
+        Assert.Equal(HttpStatusCode.OK, await AcceptAsync(third));
+        Assert.Contains((await client.Members.ListAsync(Stop)).OrThrow(), member => member.Id != bo.Id && member.Roles is ["reader"]);
     }
 
     [Theory]
@@ -325,9 +370,9 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
         Assert.Equal("no-website", Problem(await new PackboatClient(http).Invitations.CreateAsync(new("bo@example.com", ["reader"]), Stop)));
     }
 
-    private async Task<Membership> MemberAsync(string name, string role)
+    private async Task<Membership> MemberAsync(string name, string role, string? email = null)
     {
-        var member = new Membership { OrganizationId = Acme.Id, Issuer = PortalHost.Issuer, Subject = $"{name} {Guid.NewGuid()}", DisplayName = name }.Give([role]);
+        var member = new Membership { OrganizationId = Acme.Id, Issuer = PortalHost.Issuer, Subject = $"{name} {Guid.NewGuid()}", DisplayName = name, Email = email }.Give([role]);
         await Portal.SaveAsync(member);
         return member;
     }

@@ -108,7 +108,7 @@ internal static partial class OnboardingEndpoints
     {
         if (OrganizationAccess.Roles(request.Role ?? OrganizationAccess.DeveloperName) is not { } roles)
             return Results.BadRequest(new { error = "Enter a valid email address and organization role." });
-        var (invitation, token, refusal) = await access.InviteAsync(org, request.Email, roles, replace: false, OrganizationAccess.Giver(http), ct);
+        var (invitation, token, refusal) = await access.InviteAsync(org, request.Email, roles, replace: false, evenIfMember: true, OrganizationAccess.Giver(http), ct);
         if (invitation is null) return refusal!.AsError();
         var organization = await db.Organizations.Where(row => row.Id == org).Select(row => row.Name).SingleAsync(ct);
         return new InvitationResponse(db, invitation, organization, token!);
@@ -158,13 +158,14 @@ internal static partial class OnboardingEndpoints
         var subject = user.FindFirstValue("sub")!;
         var org = invitation!.OrganizationId;
         var member = await MembershipsFor(db, user).AsTracking().SingleOrDefaultAsync(x => x.OrganizationId == org, ct);
-        // Only the server makes an owner of someone who is a member already. In the portal, owners change a role themselves.
-        if (member is not null && (invitation.InvitedByIssuer != InstallationData.ByServer || Rights.IsOwner(member.Roles))) return AlreadyMember();
+        // Signing in can make somebody a member because of a group, and then the invitation adds its roles.
+        // With a role of their own, only the server still makes somebody an owner. In the portal, owners change a role themselves.
+        if (member is { Roles.Length: > 0 } && (invitation.InvitedByIssuer != InstallationData.ByServer || Rights.IsOwner(member.Roles))) return AlreadyMember();
 
         invitation.RedeemedUtc = now;
         invitation.RedeemedByIssuer = issuer;
         invitation.RedeemedBySubject = subject;
-        if (member is not null) member.Revision++;
+        if (member is not null) (member.Email, member.Revision) = (member.Email ?? invitation.Email, member.Revision + 1);
         else db.Memberships.Add(member = new()
         {
             OrganizationId = org, Issuer = issuer, Subject = subject, Email = invitation.Email, DisplayName = OrganizationAccess.DisplayName(user)

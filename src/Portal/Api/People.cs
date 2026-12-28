@@ -73,7 +73,7 @@ internal static class People
         if (http.RequestServices.GetService<InvitationEmail>() is not { } email)
             return Refusal.Conflict("no-website", "This Packboat has no website, so there is nothing that people can sign in to. Give a program a key instead.").AsResult();
         (OrganizationInvitation? Invitation, string? Token, Refusal? Refusal) made = default;
-        if (await ChangeAsync(http, db, async giver => (made = await access.InviteAsync(giver.Organization, input.Email, input.Roles, replace: true, giver.Giver, ct)).Refusal, ct) is { } refusal)
+        if (await ChangeAsync(http, db, async giver => (made = await access.InviteAsync(giver.Organization, input.Email, input.Roles, replace: true, input.EvenIfMember, giver.Giver, ct)).Refusal, ct) is { } refusal)
             return refusal.AsResult();
 
         var invitation = made.Invitation!;
@@ -94,13 +94,15 @@ internal static class People
         var (organization, own) = (http.Key().OrganizationId, http.Key().Permissions);
         var (grant, invalid) = await Grant.ReadAsync(db, organization, "role", input.Permissions, input.Projects, input.Environments, own, ct);
         if (grant is null) return invalid!.AsResult();
-        var added = false;
+        var (added, saved) = (false, default(Role));
         var refusal = await ChangeAsync(http, db, async giver =>
         {
             (_, added, var refused) = await access.SaveRoleAsync(organization, input.Name, grant.Permissions, grant.Projects, grant.Environments, giver.Giver, ct);
+            // Afterwards, somebody else can already have removed it.
+            if (refused is null) saved = (await RolesAsync(db, organization, ct)).Single(row => row.Name == input.Name);
             return refused;
         }, ct);
-        return refusal?.AsResult() ?? Results.Json((await RolesAsync(db, organization, ct)).Single(row => row.Name == input.Name), statusCode: added ? StatusCodes.Status201Created : StatusCodes.Status200OK);
+        return refusal?.AsResult() ?? Results.Json(saved, statusCode: added ? StatusCodes.Status201Created : StatusCodes.Status200OK);
     }
 
     private static async Task<IResult> RemoveRoleAsync(string name, HttpContext http, PortalDb db, AccessControl access, CancellationToken ct) =>
@@ -111,12 +113,18 @@ internal static class People
     {
         var key = http.Key();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await Rights.LockAsync(db, key.OrganizationId, ct);
-        // Somebody can have revoked it while it waited for its turn.
-        if (!await db.ApiKeys.AnyAsync(row => row.Id == key.Id && row.RevokedUtc == null, ct)) return KeySignIn.Revoked(key.Name);
+        if (await WaitAsync(http, db, ct) is { } revoked) return revoked;
         var refusal = await change((key.OrganizationId, new(InstallationData.ByKey, key.Name, key.Permissions)));
         if (refusal is null) await tx.CommitAsync(ct);
         return refusal;
+    }
+
+    /// <summary>Waits until nobody else changes access in the organization of the key. Somebody can have revoked the key by then.</summary>
+    public static async Task<Refusal?> WaitAsync(HttpContext http, PortalDb db, CancellationToken ct)
+    {
+        var key = http.Key();
+        await Rights.LockAsync(db, key.OrganizationId, ct);
+        return await db.ApiKeys.AnyAsync(row => row.Id == key.Id && row.RevokedUtc == null, ct) ? null : KeySignIn.Revoked(key.Name);
     }
 
     public static async Task<Role[]> RolesAsync(PortalDb db, Guid organization, CancellationToken ct)

@@ -8,7 +8,9 @@ major=${version%%.*} check=()
 if [ "$major" != 0 ]; then
   published=$(curl --silent --show-error --location --retry 3 --write-out '\n%{http_code}' "${PACKBOAT_FEED:-https://api.nuget.org/v3-flatcontainer}/valenceworks.packboat.client/index.json")
   case ${published##*$'\n'} in
-    200) before=$( (jq --raw-output '.versions[]' <<<"${published%$'\n'*}"; echo "$version") | { grep -E "^$major\.[0-9]+\.[0-9]+$" || true; } | sort --version-sort --unique | grep --before-context 1 --line-regexp --fixed-strings "$version" | head -1);;
+    # An answer without versions stops this script, because a release without a comparison could break programs.
+    200) versions=$(jq --raw-output '.versions[]' <<<"${published%$'\n'*}")
+         before=$(printf '%s\n' "$versions" "$version" | { grep -E "^$major\.[0-9]+\.[0-9]+$" || true; } | sort --version-sort --unique | grep --before-context 1 --line-regexp --fixed-strings "$version" | head -1);;
     404) before=$version;;
     *) echo "nuget.org gave ${published##*$'\n'}, so nothing can be compared."; exit 1;;
   esac

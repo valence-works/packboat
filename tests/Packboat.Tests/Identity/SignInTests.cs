@@ -74,11 +74,12 @@ public sealed class SignInTests
     }
 
     [Fact]
-    public void A_session_from_before_packboat_remembered_the_provider_goes_on()
+    public void A_session_from_before_packboat_remembered_the_registration_ends()
     {
         var person = new ClaimsPrincipal(new ClaimsIdentity([new(PortalFeature.IssuerClaim, "https://id.example/realms/acme")]));
+        Assert.False(SignedIn.IsWith(person, "https://id.example/realms/acme", "packboat"));
+        SignedIn.Mark((ClaimsIdentity)person.Identity!, "https://id.example/realms/acme", "packboat", DateTimeOffset.UtcNow);
         Assert.True(SignedIn.IsWith(person, "https://id.example/realms/acme", "packboat"));
-        Assert.False(SignedIn.IsWith(person, "https://id.example/realms/other", "packboat"));
     }
 
     [Theory]

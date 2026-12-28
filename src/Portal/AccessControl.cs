@@ -30,6 +30,8 @@ internal sealed class AccessControl(PortalDb db, TimeProvider clock)
         // Somebody who gets a role from a group doesn't need one here.
         if ((roles is not [] || member.Groups.Length == 0) && await CheckAsync(organization, roles, giver, ct) is { } wrong) return (null, wrong);
         if (Rights.IsOwner(member.Roles) && !Rights.IsOwner(roles!) && await IsLastOwnerAsync(member, ct)) return (null, LastOwner);
+        // Without a role of their own, they can accept an invitation again. An earlier one must not bring back what they lose now.
+        if (roles is [] && member.Email is { } email && await RevokeAsync(organization, email, giver, ct) is { } more) return (null, more);
         var rules = await AccessRules.ReadAsync(db, organization, ct);
         var (before, owned) = (member.Roles, Owns(member, rules));
         if (!before.SequenceEqual(member.Give(roles!, rules).Roles)) member.Revision++;
@@ -42,28 +44,26 @@ internal sealed class AccessControl(PortalDb db, TimeProvider clock)
         var (member, refusal) = await FindAsync(organization, id, revision, giver, ct);
         if (member is null) return refusal;
         if (Rights.IsOwner(member.Roles) && await IsLastOwnerAsync(member, ct)) return LastOwner;
-        if (Owns(member, await AccessRules.ReadAsync(db, organization, ct))) await EndServerLinksAsync(organization, ct);
         // Otherwise they come back in with a link that they still have.
-        if (member.Email is { } email) await RevokeAsync(To(organization, email), ct);
+        if (member.Email is { } email && await RevokeAsync(organization, email, giver, ct) is { } more) return more;
+        if (Owns(member, await AccessRules.ReadAsync(db, organization, ct))) await EndServerLinksAsync(organization, ct);
         db.Memberships.Remove(member);
         return await SaveAsync(ct) ? null : MemberChanged;
     }
 
     /// <summary>Makes an invitation, without sending it.</summary>
     /// <param name="replace">Whether earlier links for this address stop working, and members are refused.</param>
-    public async Task<(OrganizationInvitation? Invitation, string? Token, Refusal? Refusal)> InviteAsync(Guid organization, string? address, string[]? roles, bool replace, AccessGiver giver, CancellationToken ct)
+    /// <param name="evenIfMember">Whether members are invited after all.</param>
+    public async Task<(OrganizationInvitation? Invitation, string? Token, Refusal? Refusal)> InviteAsync(Guid organization, string? address, string[]? roles, bool replace, bool evenIfMember, AccessGiver giver, CancellationToken ct)
     {
         if (OnboardingEndpoints.ParseEmail(address) is not { } email) return (null, null, Refusal.Invalid("invalid-email", "Enter a valid email address."));
         if (await CheckAsync(organization, roles, giver, ct) is { } refusal) return (null, null, refusal);
         if (replace)
         {
             var normalized = email.ToUpperInvariant();
-            if (await db.Memberships.AnyAsync(row => row.OrganizationId == organization && row.Email != null && row.Email.ToUpper() == normalized, ct))
-                return (null, null, Refusal.Conflict("already-member", "Somebody with this email address is a member already. Change their roles instead."));
-            // Only somebody who could have sent the earlier one may replace it.
-            foreach (var earlier in await To(organization, email).AsNoTracking().ToListAsync(ct))
-                if (await CheckAsync(organization, earlier.Roles, giver, ct) is { } more) return (null, null, more);
-            await RevokeAsync(To(organization, email), ct);
+            if (!evenIfMember && await db.Memberships.AnyAsync(row => row.OrganizationId == organization && row.Email != null && row.Email.ToUpper() == normalized, ct))
+                return (null, null, Refusal.Conflict("already-member", "Somebody with this email address is a member already. Change their roles instead. To invite them for another provider, send evenIfMember."));
+            if (await RevokeAsync(organization, email, giver, ct) is { } more) return (null, null, more);
         }
         var (invitation, token) = OnboardingEndpoints.Issue(organization, email, [.. roles!.Distinct()], (giver.Issuer, giver.Subject), clock.GetUtcNow().UtcDateTime);
         db.Invitations.Add(invitation);
@@ -221,6 +221,15 @@ internal sealed class AccessControl(PortalDb db, TimeProvider clock)
     {
         var normalized = email.ToUpperInvariant();
         return Pending(organization).Where(row => row.Email.ToUpper() == normalized);
+    }
+
+    /// <summary>Makes the links for this address stop working. Only somebody who could have sent them may do that.</summary>
+    private async Task<Refusal?> RevokeAsync(Guid organization, string email, AccessGiver giver, CancellationToken ct)
+    {
+        foreach (var earlier in await To(organization, email).AsNoTracking().ToListAsync(ct))
+            if (await CheckAsync(organization, earlier.Roles, giver, ct) is { } more) return more;
+        await RevokeAsync(To(organization, email), ct);
+        return null;
     }
 
     private Task RevokeAsync(IQueryable<OrganizationInvitation> invitations, CancellationToken ct)
