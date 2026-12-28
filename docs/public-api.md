@@ -106,7 +106,7 @@ curl https://packboat.example.com/api/v1/projects/webshop-api/builds \
 - **Packboat gets a version that it doesn't have from the feed of the project**, or else from the one that the previous version came from. When a feed stops working, give every package that came from it a newer version, from the new feed or by uploading it. You only upload a package that isn't there.
 - **A version never changes.** Another file with the same version is refused with `package-differs`.
 - **`otherChanges` lists what changed along**, because your packages need it. The build doesn't stop for that. Look at it before you deploy if you want to decide yourself.
-- **One build at a time per project.** Another one is refused with `busy`. Somebody who changes the settings of the project in the meantime ends the build.
+- **One build at a time per project.** Another one is refused with `busy`. A build also stops before it publishes when somebody changes the settings of the project, or publishes another image in the portal, in the meantime.
 - **It goes on when Packboat restarts.** Only a step that the build program was working on at that moment fails, and then you start again. After two hours, a build that is still not done ends.
 - **The image is published only after the test start** that every build gets.
 
@@ -119,7 +119,7 @@ These four are under `/applications/webshop/environments/demo` and take `applica
 | `/check` | Shows what a deployment would do, and changes nothing | The same as `/deploy` |
 | `/deploy` | Brings a version to the environment | `version`, `publicService`, `private`, `secrets`, `replace` |
 | `/rollback` | Goes back to the deployment before, with the version, values and secrets that it had | `from`, `replace` |
-| `/remove` | Takes the application away. Its versions, secrets and files stay. | `replace` |
+| `/remove` | Takes the application away. Its versions, secrets and files stay. The e-mail for when it is down is off after that, and somebody turns it on again in the portal. | `replace` |
 
 ```sh
 curl https://packboat.example.com/api/v1/applications/webshop/environments/demo/deploy \

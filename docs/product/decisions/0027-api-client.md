@@ -10,6 +10,7 @@
 - **The portal carries a build from step to step, from the database.** So it goes on after a restart, and a key that is revoked halfway doesn't leave half a build. The worker hands a step to the runner again when that failed at first or when the runner lost it.
 - **After two hours a build is given up, and its step too.** Nobody watches a pipeline, and one build that waits forever would block all later ones.
 - **One build at a time per project, by an index in the database.** Two pipelines at once would otherwise both start from the same image, and the last one would undo the first.
+- **A build also stops before it publishes when somebody published another image in the portal in the meantime, or changed the settings of the project.** It would undo their work without a word.
 - **The API is outside the CShells shell of the portal.** The shell has its own copy of every service, and work that was queued there never started.
 
 ## The client

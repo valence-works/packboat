@@ -88,12 +88,29 @@ internal sealed class ProjectBuilds(PortalDb db, ArtifactStore artifacts, Config
     private async Task<Baseline?> BaselineAsync(ImageProject project, CancellationToken ct)
     {
         var operations = BuildEndpoints.ProjectOperations(db, project);
-        var published = await operations.Where(row => row.Kind == OperationKind.Publish && row.Status == OperationStatus.Succeeded)
-            .OrderByDescending(row => row.CompletedUtc).ThenByDescending(row => row.Id).Select(row => row.ParentId).FirstOrDefaultAsync(ct);
+        var published = await NewestAsync(operations, ct);
         var build = published is null ? await AutomaticBuildService.BaselineAsync(db, project, ct) : await operations.SingleAsync(row => row.Id == published, ct);
         if (build is null) return null;
         var plan = await operations.SingleAsync(row => row.Id == build.ParentId, ct);
         return new(plan.Id, plan.CreatedUtc, PortalJson.Decode<OperationInput>(plan.InputJson));
+    }
+
+    /// <summary>The build whose image was published last.</summary>
+    private static Task<Guid?> NewestAsync(IQueryable<Operation> operations, CancellationToken ct) =>
+        operations.Where(row => row.Kind == OperationKind.Publish && row.Status == OperationStatus.Succeeded)
+            .OrderByDescending(row => row.CompletedUtc).ThenByDescending(row => row.Id).Select(row => row.ParentId).FirstOrDefaultAsync(ct);
+
+    /// <summary>Why a build has to stop here: it would undo what somebody did in the portal in the meantime.</summary>
+    private async Task<string?> OvertakenAsync(ProjectBuild build, Operation step, CancellationToken ct)
+    {
+        var project = await db.Projects.AsNoTracking().SingleAsync(row => row.OrganizationId == build.OrganizationId && row.Id == build.ProjectId, ct);
+        // The portal asks for a new review in that case.
+        if (project.Revision != PortalJson.Decode<OperationInput>(step.InputJson).ProjectRevision) return "Somebody changed the settings of the project during this build. Start it again.";
+        if (step.Kind == OperationKind.Plan) return null;
+        var operations = BuildEndpoints.ProjectOperations(db, project);
+        var overtaken = await operations.AnyAsync(row => row.Kind == OperationKind.Publish && row.CompletedUtc == null, ct) ||
+            await NewestAsync(operations, ct) is { } newest && (await operations.SingleAsync(row => row.Id == newest, ct)).ParentId != build.BaselineId;
+        return overtaken ? "Somebody published another image of this project during this build. Start it again, so that it starts from that image." : null;
     }
 
     private async Task<(PackageVersion? Package, Refusal? Refusal)> ObtainAsync(ImageProject project, (string Id, string Version) package, string? previousFeed, List<WorkspaceResource> feeds, CancellationToken ct)
@@ -142,7 +159,7 @@ internal sealed class ProjectBuilds(PortalDb db, ArtifactStore artifacts, Config
         {
             if (DateTime.UtcNow - build.RequestedUtc < Patience) return;
             var late = $"This took more than {Patience.TotalHours:0} hours. Check on the server whether everything works, with sudo packboat status, and start again.";
-            // Otherwise this step could still publish its image later, over a newer one.
+            // Otherwise a step that still waits could publish its image later, over a newer one.
             var stopped = await db.Operations.Where(row => row.OrganizationId == step.OrganizationId && row.ProjectId == step.ProjectId && row.Id == step.Id && row.Status == step.Status)
                 .ExecuteUpdateAsync(set => set.SetProperty(row => row.Status, OperationStatus.Failed).SetProperty(row => row.CompletedUtc, DateTime.UtcNow).SetProperty(row => row.Error, late), ct);
             if (stopped == 1) await EndAsync(build, DateTime.UtcNow, null, late, ct);
@@ -154,23 +171,18 @@ internal sealed class ProjectBuilds(PortalDb db, ArtifactStore artifacts, Config
             await EndAsync(build, step.CompletedUtc ?? DateTime.UtcNow, result?.Image, result is null ? step.Error ?? "The build failed. Its log says why." : null, ct);
             return;
         }
-        if (step.Kind == OperationKind.Plan)
-        {
-            var planned = PortalJson.Decode<OperationInput>(step.InputJson);
-            // The portal asks for a new review in that case.
-            if (!await db.Projects.AnyAsync(row => row.OrganizationId == build.OrganizationId && row.Id == build.ProjectId && row.Revision == planned.ProjectRevision, ct))
-            {
-                await EndAsync(build, DateTime.UtcNow, null, "Somebody changed the settings of the project during this build. Start it again.", ct);
-                return;
-            }
-            build.OtherChanges = PortalJson.Encode(await CompareAsync(build, planned, result, ct));
-        }
+        if (step.Kind == OperationKind.Plan) build.OtherChanges = PortalJson.Encode(await CompareAsync(build, PortalJson.Decode<OperationInput>(step.InputJson), result, ct));
         build.Step = step.Kind == OperationKind.Plan ? OperationKind.Build : OperationKind.Publish;
         // Somebody can be faster in the portal.
         if (await BuildEndpoints.FindChildAsync(db, build.OrganizationId, build.ProjectId, step.Id, build.Step, ct) is { } started)
         {
             build.OperationId = started.Id;
             await db.SaveChangesAsync(ct);
+            return;
+        }
+        if (await OvertakenAsync(build, step, ct) is { } reason)
+        {
+            await EndAsync(build, DateTime.UtcNow, null, reason, ct);
             return;
         }
         var next = PortalJson.Decode<OperationInput>(step.InputJson) with { OperationId = Guid.NewGuid(), ParentId = step.Id, Kind = build.Step };

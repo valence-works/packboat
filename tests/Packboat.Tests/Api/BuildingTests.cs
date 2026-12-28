@@ -101,12 +101,43 @@ public sealed class BuildingTests(PortalHost portal) : ApiTests(portal)
         await ResolveAsync(changed.Id, ("webshop.api", "1.0.0"));
         Assert.Contains("changed the settings", (await DoneAsync(http, changed.Id)).Error);
 
+        // The same goes for a later step.
+        var later = await StartAsync(http, new() { ["Webshop.Api"] = "1.0.0" });
+        await ResolveAsync(later.Id, ("webshop.api", "1.0.0"));
+        await StepAsync(http, later.Id, BuildStep.Build);
+        await InDatabaseAsync(db => db.Projects.Where(row => row.Id == project).ExecuteUpdateAsync(set => set.SetProperty(row => row.Revision, row => row.Revision + 1), Stop));
+        await EndAsync(later.Id, OperationKind.Build, new(Image: "sha256:local"));
+        Assert.Contains("changed the settings", (await DoneAsync(http, later.Id)).Error);
+
         // Its step can't publish anything later either.
         var stuck = await StartAsync(http, new() { ["Webshop.Api"] = "1.0.0" });
         await InDatabaseAsync(db => db.ProjectBuilds.Where(row => row.Id == stuck.Id).ExecuteUpdateAsync(set => set.SetProperty(row => row.RequestedUtc, DateTime.UtcNow.AddHours(-3)), Stop));
         Assert.Contains("more than 2 hours", (await DoneAsync(http, stuck.Id)).Error);
         Assert.Equal(OperationStatus.Failed, (await OperationAsync(stuck.Id)).Status);
         await StartAsync(http, new() { ["Webshop.Api"] = "1.0.0" });
+    }
+
+    [Theory, InlineData(true), InlineData(false)]
+    public async Task A_build_does_not_undo_an_image_that_somebody_published_in_the_meantime(bool done)
+    {
+        using var http = await PipelineAsync();
+        Portal.Packages.Push("webshop.api", "1.0.0");
+        var first = await FinishAsync(http, new() { ["Webshop.Api"] = "1.0.0" }, "1", ("webshop.api", "1.0.0"));
+        var second = await StartAsync(http, new() { ["Webshop.Api"] = "1.0.0" });
+        await ResolveAsync(second.Id, ("webshop.api", "1.0.0"));
+        await StepAsync(http, second.Id, BuildStep.Build);
+
+        // Somebody publishes in the portal, from their own review.
+        var (plan, made) = (await OperationAsync(await ReviewAsync(first.Id)), Guid.NewGuid());
+        Operation Portals(Guid id, Guid parent, OperationKind kind, bool completed) => new()
+        {
+            OrganizationId = Acme.Id, ProjectId = project, Id = id, ParentId = parent, PackageId = plan.PackageId, Kind = kind, InputJson = plan.InputJson, ResultJson = completed ? "{}" : null,
+            Status = completed ? OperationStatus.Succeeded : OperationStatus.Running, CompletedUtc = completed ? DateTime.UtcNow : null
+        };
+        await Portal.SaveAsync(Portals(made, plan.Id, OperationKind.Build, true), Portals(Guid.NewGuid(), made, OperationKind.Publish, done));
+
+        await EndAsync(second.Id, OperationKind.Build, new(Image: "sha256:local"));
+        Assert.Contains("published another image", (await DoneAsync(http, second.Id)).Error);
     }
 
     [Fact]
