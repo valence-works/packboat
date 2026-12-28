@@ -1,43 +1,45 @@
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { callApi, save } from './api.mjs'
 
 export async function proveAzureProvisioning({ actor, other, portalUrl, cloud, directory, until, run }) {
   const { page, context, csrfToken, project, api } = actor
   const scope = `/api/orgs/${project.organizationId}/workspace`
   const provisioning = `${scope}/registry-provisioning`
   const headers = { 'X-CSRF': csrfToken }
-  const post = (path, data) => context.request.post(portalUrl + path, { data, headers })
+  const organization = project.organizationId
+  const change = (who, path, data) => callApi(portalUrl, who, path, { organization, method: 'post', data })
   const read = async url => {
     const response = await context.request.get(url)
     assert.equal(response.status(), 200, await response.text())
     return response.json()
   }
   assert.equal((await other.context.request.get(portalUrl + provisioning)).status(), 404)
-  assert.equal((await other.context.request.post(portalUrl + provisioning, { data: { connectionId: cloud.connectionId },
-    headers: { 'X-CSRF': other.csrfToken } })).status(), 404)
-  const request = { name: 'Customer proof ACR', registryName: cloud.registry, connectionId: cloud.connectionId }
+  const { shortName: connection } = (await read(portalUrl + provisioning)).connections.find(row => row.id === cloud.connectionId)
+  const request = { name: null, title: 'Customer proof ACR', azureName: cloud.registry, connection }
+  assert.equal((await change(actor, '/azure-registries', { ...request, connection: 'nowhere' })).status(), 404)
+  assert.equal((await change(other, '/azure-registries', request)).status(), 401)
   const create = await page.goto(`${portalUrl}/?view=registries&organization=${project.organizationId}&project=${project.id}`)
   assert.equal(create.status(), 200)
-  await page.getByLabel('Display name', { exact: true }).fill(request.name)
-  await page.getByLabel('Azure registry name').fill(request.registryName)
-  const queuedPreview = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith(provisioning))
+  await page.getByLabel('Display name', { exact: true }).fill(request.title)
+  await page.getByLabel('Azure registry name').fill(request.azureName)
+  const queuedPreview = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/azure-registries'))
   await page.getByRole('button', { name: 'Preview with Pulumi' }).click()
   const previewResponse = await queuedPreview
   assert.equal(previewResponse.status(), 202, await previewResponse.text())
   const { id } = await previewResponse.json()
-  assert.equal((await post(provisioning, request)).status(), 409)
-  assert.equal((await context.request.post(`${portalUrl}${provisioning}/${id}/apply`)).status(), 400)
+  assert.equal((await change(actor, '/azure-registries', request)).status(), 409)
   const preview = await waitJob(portalUrl + provisioning, id, 'ReadyToApply')
   assert.ok(preview.preview.changes.Create >= 3, JSON.stringify(preview.preview))
   assert.equal(run(['az', 'acr', 'list', '--subscription', cloud.subscription, '-g', cloud.resourceGroup, '--query',
     `[?name=='${cloud.registry}'].name`, '-o', 'tsv']), '')
   await page.screenshot({ path: resolve(directory, 'acr-preview.png') })
-  const queuedApply = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith(`/${id}/apply`))
+  const queuedApply = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith(`/${id}/approve`))
   await page.getByRole('button', { name: 'Approve and create' }).click()
   const applyResponse = await queuedApply
   assert.equal(applyResponse.status(), 202, await applyResponse.text())
-  assert.equal((await post(`${provisioning}/${id}/apply`)).status(), 409)
+  assert.equal((await change(actor, `/infrastructure-changes/${id}/approve`)).status(), 409)
   const created = await waitJob(portalUrl + provisioning, id, 'Succeeded')
   await page.getByText('Ready to use', { exact: false }).waitFor()
   const host = `${cloud.registry}.azurecr.io`
@@ -48,16 +50,10 @@ export async function proveAzureProvisioning({ actor, other, portalUrl, cloud, d
     '--query', '{host:loginServer,admin:adminUserEnabled,mode:roleAssignmentMode}', '-o', 'json']))
   assert.deepEqual(acr, { host, admin: false, mode: 'AbacRepositoryPermissions' })
 
-  const registered = await post(`${scope}/resources`, { kind: 'BaseImage', name: 'CShells base',
-    address: cloud.baseImage ?? (await read(portalUrl + scope)).suggestedBaseImage })
-  assert.equal(registered.status(), 201, await registered.text())
-  const baseImage = await registered.json()
   const repository = 'nuplane/hello-host'
-  const setup = await context.request.put(`${portalUrl}${scope}/projects/${project.id}`, { headers, data: {
-    name: project.name, revision: project.revision, baseImageId: baseImage.id, registryId: created.resource.id, repository,
-    shellSettings: (await read(portalUrl + scope)).starterSettings,
-  } })
-  assert.equal(setup.status(), 200, await setup.text())
+  const workspace = await read(portalUrl + scope)
+  await save(portalUrl, actor, organization, '/projects', { name: workspace.projects.find(row => row.id === project.id).shortName,
+    baseImage: cloud.baseImage ?? workspace.suggestedBaseImage, registry: created.shortName, repository, settings: JSON.parse(workspace.starterSettings) })
   const packageBytes = await readFile(resolve(directory, 'Acme.Hello.0.1.0.nupkg'))
   const upload = await context.request.post(api + '/packages', { headers: { ...headers, 'Content-Type': 'application/octet-stream' }, data: packageBytes })
   assert.equal(upload.status(), 200, await upload.text())

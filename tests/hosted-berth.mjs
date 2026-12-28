@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { callApi, save } from './api.mjs'
 import { proveHostedRegistration } from './hosted-registration.mjs'
 import { createHostedTarget } from './hosted-target.mjs'
 
@@ -54,15 +55,17 @@ export async function proveHostedBerth(args) {
   try {
     await fixture.configure(org, 'westus', target)
     await until(async () => (await read(provisioning)).connections.some(item => item.app === 'fixture-berth'), 'Hosted connection was not configured')
-    const { id: registryId } = await json(await post(owner, provisioning, { connectionId: fixture.connectionId,
-      name: 'Hosted fixture registry', registryName: 'pbhostedregistry' }), 202)
+    const change = (path, data) => callApi(portalUrl, owner, path, { organization: org, method: 'post', data })
+    const [connection] = (await read(provisioning)).connections
+    const { id: registryId, name: registryName } = await json(await change('/azure-registries',
+      { name: null, connection: connection.shortName, title: 'Hosted fixture registry', azureName: 'pbhostedregistry' }), 202)
     const registry = status => until(async () => (await read(provisioning + '?resource=' + registryId)).operations.find(op => op.status === status),
       'Hosted registry did not reach ' + status)
     await registry('ReadyToApply')
-    await json(await post(owner, provisioning + '/' + registryId + '/apply'), 202)
+    await json(await change(`/infrastructure-changes/${registryId}/approve`), 202)
     const { resource } = await registry('Succeeded')
-    const project = await json(await post(owner, workspace + '/projects', { name: 'Hosted fixture project',
-      baseImageId: baseImage.id, registryId: resource.id, repository: 'nuplane/hosted-proof', shellSettings: (await read(workspace)).starterSettings }), 201)
+    const project = await save(portalUrl, owner, org, '/projects', { title: 'Hosted fixture project', baseImage: baseImage.address, registry: registryName,
+      repository: 'nuplane/hosted-proof', settings: JSON.parse((await read(workspace)).starterSettings) })
     const projectApi = `${portalUrl}/api/orgs/${org}/projects/${project.id}`
     const actor = { ...owner, api: projectApi }
     const archive = await readFile(resolve(directory, 'Acme.Hello.0.1.0.nupkg'))

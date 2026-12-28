@@ -1,3 +1,4 @@
+import { save } from './api.mjs'
 import { openArea } from './navigation.mjs'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -13,18 +14,9 @@ export async function seedOperationsInventory({owner, portalUrl}) {
   const headers = { 'X-CSRF': owner.csrfToken }
   const api = portalUrl + '/api/orgs/' + org
   const config = await (await owner.context.request.get(api + '/workspace')).json()
-  async function register(kind, name, address) {
-    const response = await owner.context.request.post(api + '/workspace/resources', { headers, data:{kind,name,address} })
-    assert.equal(response.status(),201,'Create the test resource')
-    return (await response.json()).id
-  }
-  const baseImageId = await register('BaseImage','Inventory base',config.suggestedBaseImage)
-  const registryId = await register('Registry','Inventory registry',config.developmentRegistry)
-  const additional = await owner.context.request.post(api + '/workspace/projects', {
-    headers, data:{name:'Inventory production',shellSettings:'{}',repository:'inventory/production',baseImageId,registryId},
-  })
-  assert.equal(additional.status(),201,'Create the second image project')
-  const project = await additional.json()
+  const registry = await save(portalUrl, owner, org, '/registries', { title:'Inventory registry', address:config.developmentRegistry })
+  const project = await save(portalUrl, owner, org, '/projects',
+    { title:'Inventory production', repository:'inventory/production', baseImage:config.suggestedBaseImage, registry:registry.shortName })
   async function create(path, data) {
     const response = await owner.context.request.put(api + '/system/' + path + '/' + randomUUID(), {
       headers, data:{expectedRevision:0,...data},

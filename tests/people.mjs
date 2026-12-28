@@ -1,22 +1,7 @@
 import assert from 'node:assert/strict'
+import { callApi } from './api.mjs'
 
-// Members and invitations, through the same API that programs use.
-
-const slugs = new Map()
-
-async function slugOf(portalUrl, actor, organization) {
-  if (!slugs.has(organization))
-    for (const { id, slug } of await (await actor.context.request.get(portalUrl + '/api/organizations')).json()) slugs.set(id, slug)
-  assert.ok(slugs.has(organization), 'Nobody who works in this organization asked for its name yet')
-  return slugs.get(organization)
-}
-
-/** @param organization Its ID, or nothing for what belongs to the whole installation. */
-export async function callApi(portalUrl, actor, path, { organization, method = 'get', data } = {}) {
-  const headers = { 'X-CSRF': actor.csrfToken }
-  if (organization) headers['X-Organization'] = await slugOf(portalUrl, actor, organization)
-  return actor.context.request[method](portalUrl + '/api/v1' + path, { headers, data })
-}
+// Members and invitations.
 
 export const secretOf = link => new URLSearchParams(new URL(link).hash.slice(1)).get('invite')
 

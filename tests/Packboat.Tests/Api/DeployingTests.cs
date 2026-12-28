@@ -51,6 +51,33 @@ public sealed class DeployingTests(PortalHost portal) : ApiTests(portal)
     }
 
     [Fact]
+    public async Task Somebody_deploys_exactly_what_a_check_showed()
+    {
+        using var http = await PipelineAsync();
+        using var settings = await KeyAsync("settings", [Permission.SettingsEdit]);
+        await SaveAsync(http, Shop);
+        var seen = await CheckAsync(http, new());
+        Assert.Equal([new("web", "Color", "blue", false)], seen.Settings);
+        Assert.All(seen.Services, service => Assert.Equal((0.5m, 1m, null, null), (service.Cpu, service.Memory, service.Folder, service.Database)));
+        Assert.Equal(seen.Plan, (await CheckAsync(http, new(Version: 1))).Plan);
+
+        // The environment fills in something else in the meantime.
+        (await settings.PutAsJsonAsync(Demo + "/settings", new SaveEnvironmentSettings("packboat: 1\napp: shop\nenvironment: demo\nservices:\n  web:\n    settings:\n      Color: green\n"), Stop)).EnsureSuccessStatusCode();
+        await RefusedAsync(await http.PostAsJsonAsync(Demo + "/deploy", new DeployApplication(Secrets: Key("one"), BasedOn: seen.Plan), Stop), HttpStatusCode.Conflict, "changed");
+        var next = await CheckAsync(http, new());
+        Assert.Equal([new("web", "Color", "green", true)], next.Settings);
+        // A plan for one place, version or public address is no plan for another one.
+        await RefusedAsync(await http.PostAsJsonAsync(Demo + "/deploy", new DeployApplication(Private: true, Secrets: Key("one"), BasedOn: next.Plan), Stop), HttpStatusCode.Conflict, "changed");
+        var change = await DeployAsync(http, new(Secrets: Key("one"), BasedOn: next.Plan));
+        await FinishAsync(change);
+        await RefusedAsync(await http.PostAsJsonAsync(Demo + "/deploy", new DeployApplication(BasedOn: next.Plan), Stop), HttpStatusCode.Conflict, "changed");
+
+        // The same goes for taking it away.
+        await RefusedAsync(await http.PostAsJsonAsync(Demo + "/remove", new RemoveApplication(From: Guid.NewGuid()), Stop), HttpStatusCode.Conflict, "changed");
+        await FinishAsync(await ChangeAsync(http, "remove", new RemoveApplication(From: change.Id)));
+    }
+
+    [Fact]
     public async Task A_program_can_deploy_and_follow_that_and_go_back()
     {
         using var http = await PipelineAsync();

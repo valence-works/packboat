@@ -38,15 +38,34 @@ public sealed class ProjectSetupTests : ApiTests
             Assert.Equal("""{"CShells":{}}""", project.Settings.GetRawText());
             await packboat.Projects.BuildAutomaticallyAsync("webshop-api", new("Webshop.Api", "[1.0,2.0)"), Stop).OrThrow();
         }
-        Assert.Equal(new AutomaticBuilds("webshop.api", "[1.0,2.0)", false), (await packboat.Projects.GetSettingsAsync("webshop-api", Stop).OrThrow()).AutomaticBuilds);
+        Assert.Equal(new AutomaticBuilds("webshop.api", "[1.0,2.0)", false, 1), (await packboat.Projects.GetSettingsAsync("webshop-api", Stop).OrThrow()).AutomaticBuilds);
         // Another revision would end the builds that are going on.
         Assert.Equal(0, await InDatabaseAsync(db => db.Projects.Where(row => row.OrganizationId == Acme.Id).Select(row => row.Revision).SingleAsync(Stop)));
         Assert.Equal(["packages"], (await packboat.Feeds.ListAsync(Stop).OrThrow()).Select(row => row.Name));
 
-        await packboat.Projects.StopBuildingAutomaticallyAsync("webshop-api", Stop).OrThrow();
+        await packboat.Projects.StopBuildingAutomaticallyAsync("webshop-api", ct: Stop).OrThrow();
         var changed = await packboat.Projects.SaveAsync(new("webshop-api", BaseImage: "mcr.microsoft.com/dotnet/aspnet:10.0", Feed: ""), Stop).OrThrow();
         Assert.Equal(("Webshop API", "company", null, "mcr.microsoft.com/dotnet/aspnet:10.0", null), (changed.Title, changed.Registry, changed.Feed, changed.BaseImage, changed.AutomaticBuilds));
         Assert.Equal(1, await InDatabaseAsync(db => db.Projects.Where(row => row.OrganizationId == Acme.Id).Select(row => row.Revision).SingleAsync(Stop)));
+    }
+
+    [Fact]
+    public async Task Nobody_overwrites_the_automatic_builds_that_somebody_else_just_set_up()
+    {
+        var packboat = new PackboatClient(await ManagerAsync());
+        await packboat.Registries.SaveAsync(Company, Stop).OrThrow();
+        await packboat.Feeds.SaveAsync(new("packages", SimulatedFeed.Address, "reader", "secret"), Stop).OrThrow();
+        await packboat.Projects.SaveAsync(new("webshop-api", "company", Feed: "packages"), Stop).OrThrow();
+        var first = new SaveAutomaticBuilds("Webshop.Api", "[1.0,2.0)", BasedOn: 0);
+        await packboat.Projects.BuildAutomaticallyAsync("webshop-api", first, Stop).OrThrow();
+        Assert.Equal("changed", Problem(await packboat.Projects.BuildAutomaticallyAsync("webshop-api", first with { Versions = "[1.0,3.0)" }, Stop)));
+
+        var seen = (await packboat.Projects.GetSettingsAsync("webshop-api", Stop).OrThrow()).AutomaticBuilds!.Revision;
+        await packboat.Projects.BuildAutomaticallyAsync("webshop-api", first with { Versions = "[2.0,3.0)", BasedOn = seen }, Stop).OrThrow();
+        Assert.Equal("changed", Problem(await packboat.Projects.StopBuildingAutomaticallyAsync("webshop-api", seen, Stop)));
+        Assert.Equal("[2.0,3.0)", (await packboat.Projects.GetSettingsAsync("webshop-api", Stop).OrThrow()).AutomaticBuilds!.Versions);
+        await packboat.Projects.StopBuildingAutomaticallyAsync("webshop-api", seen + 1, Stop).OrThrow();
+        Assert.Null((await packboat.Projects.GetSettingsAsync("webshop-api", Stop).OrThrow()).AutomaticBuilds);
     }
 
     [Fact]
@@ -127,7 +146,7 @@ public sealed class ProjectSetupTests : ApiTests
         var packboat = new PackboatClient(await ManagerAsync());
         var seen = await packboat.Projects.SaveAsync(new("api", "", "First"), Stop).OrThrow();
         Assert.Equal(seen.Revision + 1, (await packboat.Projects.SaveAsync(new("api", Title: "Second", BasedOn: seen.Revision), Stop).OrThrow()).Revision);
-        Assert.Equal("busy", Problem(await packboat.Projects.SaveAsync(new("api", Title: "Third", BasedOn: seen.Revision), Stop)));
+        Assert.Equal("changed", Problem(await packboat.Projects.SaveAsync(new("api", Title: "Third", BasedOn: seen.Revision), Stop)));
         Assert.Equal("Second", (await packboat.Projects.GetSettingsAsync("api", Stop).OrThrow()).Title);
         // What a project has, it can't lose.
         await packboat.Registries.SaveAsync(Company, Stop).OrThrow();

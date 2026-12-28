@@ -2805,6 +2805,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "basedOn",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
           }
         ],
         "responses": {
@@ -2833,6 +2841,16 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4184,6 +4202,420 @@
           }
         }
       }
+    },
+    "/api/v1/projects/{project}/releases": {
+      "get": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Lists the images that a project published, and shows which one has the tag stable",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectReleases"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project}/stable": {
+      "post": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Gives an image the tag stable",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MakeStable"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StableChange"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project}/stable/{change}": {
+      "get": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Shows how far that is",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "change",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StableChange"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project}/maintainers": {
+      "get": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Lists who maintains a project",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Maintainer"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project}/maintainers/{member}": {
+      "put": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Lets a member maintain a project",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "member",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Takes that away again",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "member",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4285,7 +4717,8 @@
         "required": [
           "package",
           "versions",
-          "prereleases"
+          "prereleases",
+          "revision"
         ],
         "type": "object",
         "properties": {
@@ -4300,6 +4733,11 @@
           "prereleases": {
             "type": "boolean",
             "description": "Whether prereleases count too."
+          },
+          "revision": {
+            "type": "integer",
+            "description": "Goes up when this changes. Send it back as BasedOn.",
+            "format": "int32"
           }
         },
         "description": "What starts a build of a project by itself."
@@ -4793,6 +5231,13 @@
             "type": "boolean",
             "description": "Overwrites what somebody changed in Azure, outside Packboat.",
             "default": false
+          },
+          "basedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The Plan of a check. Packboat then only deploys when a check would still say the same, so nothing goes along that you didn't see. Send the rest as you did for that check."
           }
         },
         "additionalProperties": false,
@@ -5350,6 +5795,54 @@
         },
         "description": "A key for the API, without its secret."
       },
+      "Maintainer": {
+        "required": [
+          "member",
+          "name",
+          "byRole"
+        ],
+        "type": "object",
+        "properties": {
+          "member": {
+            "type": "string",
+            "description": "The ID of the member.",
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The name or address, if Packboat knows it."
+          },
+          "byRole": {
+            "type": "boolean",
+            "description": "Whether a role gives this for every project. It can't be taken away for one project then."
+          }
+        },
+        "description": "Somebody who maintains a project: sets up its automatic builds, and decides which image is stable."
+      },
+      "MakeStable": {
+        "required": [
+          "digest"
+        ],
+        "type": "object",
+        "properties": {
+          "digest": {
+            "type": "string",
+            "description": "The digest of an image that this project published."
+          },
+          "basedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The digest that was stable when you looked, or an empty text when there was none. Packboat then refuses when it is another one by now."
+          }
+        },
+        "additionalProperties": false,
+        "description": "An image that gets the tag stable."
+      },
       "Me": {
         "required": [
           "organization",
@@ -5508,7 +6001,9 @@
           "services",
           "stops",
           "secrets",
-          "changedOutside"
+          "changedOutside",
+          "settings",
+          "plan"
         ],
         "type": "object",
         "properties": {
@@ -5573,6 +6068,17 @@
               "type": "string"
             },
             "description": "Services that somebody changed in Azure, as far as the last change noticed. Deploying needs Replace to overwrite them."
+          },
+          "settings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlannedSetting"
+            },
+            "description": "The settings that the services get, without the secrets."
+          },
+          "plan": {
+            "type": "string",
+            "description": "Stands for everything in this answer. Send it back as BasedOn to deploy exactly this."
           }
         },
         "description": "What a deployment would do."
@@ -5583,7 +6089,11 @@
           "image",
           "copies",
           "new",
-          "changes"
+          "changes",
+          "cpu",
+          "memory",
+          "folder",
+          "database"
         ],
         "type": "object",
         "properties": {
@@ -5610,9 +6120,69 @@
               "type": "string"
             },
             "description": "What would be different, in words, such as image or settings. Empty for a new service."
+          },
+          "cpu": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "description": "The cores that each copy gets.",
+            "format": "double"
+          },
+          "memory": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "description": "The memory that each copy gets, in GB.",
+            "format": "double"
+          },
+          "folder": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The folder whose files it keeps, if there is one."
+          },
+          "database": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The name of its own database, if it has one."
           }
         },
         "description": "A service that a deployment would bring."
+      },
+      "PlannedSetting": {
+        "required": [
+          "service",
+          "name",
+          "value",
+          "fromEnvironment"
+        ],
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string",
+            "description": "The service that gets it."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name of the setting."
+          },
+          "value": {
+            "type": "string",
+            "description": "The value."
+          },
+          "fromEnvironment": {
+            "type": "boolean",
+            "description": "Whether the environment fills it in. If not, it is the default of the version."
+          }
+        },
+        "description": "A setting that a service would get."
       },
       "Problem": {
         "required": [
@@ -5695,6 +6265,51 @@
           }
         },
         "description": "A NuGet package of a project."
+      },
+      "ProjectReleases": {
+        "required": [
+          "repository",
+          "stable",
+          "registryUnavailable",
+          "images",
+          "changes"
+        ],
+        "type": "object",
+        "properties": {
+          "repository": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Where the images go, such as acme.azurecr.io/webshop-api. Empty when the project has no registry yet."
+          },
+          "stable": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The digest of the image with the tag stable, if there is one."
+          },
+          "registryUnavailable": {
+            "type": "boolean",
+            "description": "Whether the registry didn't answer. Packboat then doesn't know which image is stable."
+          },
+          "images": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReleasedImage"
+            },
+            "description": "The images in that repository, newest first."
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StableChange"
+            },
+            "description": "The last 50 times that somebody moved the tag, newest first."
+          }
+        },
+        "description": "The images that a project published, and which of them has the tag stable."
       },
       "ProjectSettings": {
         "required": [
@@ -5800,6 +6415,35 @@
         },
         "description": "A registry that holds images."
       },
+      "ReleasedImage": {
+        "required": [
+          "digest",
+          "package",
+          "version",
+          "publishedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "digest": {
+            "type": "string",
+            "description": "The digest, which starts with sha256."
+          },
+          "package": {
+            "type": "string",
+            "description": "The first package of the project."
+          },
+          "version": {
+            "type": "string",
+            "description": "The version of that package in this image."
+          },
+          "publishedAt": {
+            "type": "string",
+            "description": "When it was published.",
+            "format": "date-time"
+          }
+        },
+        "description": "An image that a project published."
+      },
       "RemoveApplication": {
         "type": "object",
         "properties": {
@@ -5807,6 +6451,14 @@
             "type": "boolean",
             "description": "Goes on when somebody changed the application in Azure, outside Packboat.",
             "default": false
+          },
+          "from": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The change that brought what you want to remove. Packboat then refuses when something else runs. When nothing runs, it is the last change.",
+            "format": "uuid"
           }
         },
         "additionalProperties": false,
@@ -5928,6 +6580,14 @@
             "type": "boolean",
             "description": "Whether prereleases count too.",
             "default": false
+          },
+          "basedOn": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The revision that you looked at. Packboat then refuses when somebody else changed this in the meantime. 0 means that nothing was set up yet.",
+            "format": "int32"
           }
         },
         "additionalProperties": false,
@@ -6338,6 +6998,66 @@
       "ServiceState": {
         "type": "string",
         "description": "One of unknown, waiting, starting, healthy, serving, stopped, failed. A newer version can add words."
+      },
+      "StableChange": {
+        "required": [
+          "id",
+          "digest",
+          "previousDigest",
+          "status",
+          "requestedBy",
+          "requestedAt",
+          "completedAt",
+          "error"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Follow the change with this.",
+            "format": "uuid"
+          },
+          "digest": {
+            "type": "string",
+            "description": "The image that gets the tag."
+          },
+          "previousDigest": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The image that had it, if one did."
+          },
+          "status": {
+            "description": "How far it is.",
+            "$ref": "#/components/schemas/ChangeStatus"
+          },
+          "requestedBy": {
+            "type": "string",
+            "description": "Who asked for it."
+          },
+          "requestedAt": {
+            "type": "string",
+            "description": "When it was asked for.",
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When it ended, also when it failed.",
+            "format": "date-time"
+          },
+          "error": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Why it failed."
+          }
+        },
+        "description": "One time that somebody moved the tag stable."
       },
       "StartBuild": {
         "type": "object",

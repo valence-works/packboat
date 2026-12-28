@@ -31,7 +31,8 @@ import { checkRivetlineBuild } from './rivetline-build.mjs'
 import { proveWorkshopBuild } from './workshop-build.mjs'
 import { proveGitHubPipeline } from './github-pipeline.mjs'
 import { launchBrowser, screenText } from './browser.mjs'
-import { callApi, invite, makeReader, readMembers, secretOf, setRole } from './people.mjs'
+import { callApi, findSaved, save } from './api.mjs'
+import { invite, makeReader, readMembers, secretOf, setRole } from './people.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const provider = process.argv[2] ?? 'Sqlite'
@@ -1272,41 +1273,40 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
 
   const managePath = `/api/orgs/${owner.project.organizationId}/workspace`
   const resourcePath = managePath + '/resources'
-  const projectsPath = managePath + '/projects'
   const admin = owner.page
   async function saveFromBrowser(path, button, status = 201) {
-    const registered = admin.waitForResponse(response => new URL(response.url()).pathname === path && response.request().method() !== 'GET')
+    const registered = admin.waitForResponse(response => new URL(response.url()).pathname === '/api/v1' + path && response.request().method() !== 'GET')
     await admin.getByRole('button', { name: button, exact: true }).click()
     const response = await registered
     const body = await response.text()
     assert.equal(response.status(), status, body)
     assert.ok(!body.includes(workspaceToken))
-    return JSON.parse(body)
+    return findSaved(portalUrl, owner, owner.project.organizationId, path, JSON.parse(body))
   }
   await openPage(admin, 'Settings', 'Base images')
   await admin.getByLabel('Resource name').fill('Stock CShells Host')
-  const baseImage = await saveFromBrowser(resourcePath, 'Add base image')
+  const baseImage = await saveFromBrowser('/base-images', 'Add base image')
   await admin.getByText('Stock CShells Host', { exact: true }).waitFor()
   await admin.getByLabel('Resource name').fill('Unassigned base image')
-  await saveFromBrowser(resourcePath, 'Add base image')
+  await admin.getByLabel('Base image reference').fill('ghcr.io/valence-works/unassigned:1')
+  await saveFromBrowser('/base-images', 'Add base image')
   await openPage(admin, 'Settings', 'Package feeds')
   await admin.getByLabel('Resource name').fill('Private workspace feed')
   await admin.getByLabel('NuGet v3 service index').fill(feedOrigin + '/workspace/v3/index.json')
   await admin.getByLabel('Feed username').fill('workspace-test')
   await admin.getByLabel('Feed password or token').fill(workspaceToken)
-  const configuredFeed = await saveFromBrowser(resourcePath, 'Test and add feed')
-  assert.deepEqual(Object.keys(configuredFeed).sort(), ['address', 'id', 'kind', 'name'])
+  const configuredFeed = await saveFromBrowser('/feeds', 'Test and add feed')
   await openPage(admin, 'Settings', 'Container registries')
   await admin.getByLabel('Resource name').fill('Workspace registry')
-  const configuredRegistry = await saveFromBrowser(resourcePath, 'Test and add registry')
+  const configuredRegistry = await saveFromBrowser('/registries', 'Test and add registry')
   assert.equal(configuredRegistry.address, repositoryHost)
   await openArea(admin, 'Build')
   const legacyVersions = developer.api + '/feed/versions?packageId=Elsa.Activities.Bpmn'
   assert.equal((await developer.context.request.get(legacyVersions)).status(), 404)
   const legacy = (await (await owner.context.request.get(portalUrl + managePath)).json()).projects.find(project => project.id === owner.project.id)
   await admin.getByRole('button', { name: 'Configure hello-host', exact: true }).click()
-  await admin.getByLabel('Package feed', { exact: true }).selectOption(configuredFeed.id)
-  const assignedLegacy = await saveFromBrowser(projectsPath + '/' + legacy.id, 'Save service settings', 200)
+  await admin.getByLabel('Package feed', { exact: true }).selectOption(configuredFeed.shortName)
+  const assignedLegacy = await saveFromBrowser('/projects', 'Save service settings', 200)
   assert.deepEqual([assignedLegacy.baseImageId, assignedLegacy.registryId, assignedLegacy.repository, assignedLegacy.shellSettings],
     [legacy.baseImageId, legacy.registryId, legacy.repository, legacy.shellSettings])
   assert.deepEqual(await (await developer.context.request.get(legacyVersions)).json(), ['4.0.39-preview', '4.0.38-preview'])
@@ -1314,14 +1314,14 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await admin.getByRole('button', { name: 'New service' }).click()
   await admin.getByRole('button', { name: 'Build a custom image' }).click()
   await admin.getByLabel('Service name').fill('managed-host')
-  await admin.getByLabel('Base image', { exact: true }).selectOption(baseImage.id)
-  await admin.getByLabel('Package feed', { exact: true }).selectOption(configuredFeed.id)
+  await admin.getByLabel('Base image', { exact: true }).selectOption(baseImage.address)
+  await admin.getByLabel('Package feed', { exact: true }).selectOption(configuredFeed.shortName)
   await admin.getByText('Publication destination', {exact:true}).click()
-  await admin.getByLabel('Destination registry').selectOption(configuredRegistry.id)
+  await admin.getByLabel('Destination registry').selectOption(configuredRegistry.shortName)
   await admin.getByLabel('Destination repository').fill('workspace/initial')
   await admin.getByText('Advanced configuration', {exact:true}).click()
   await admin.getByRole('button', { name: 'Use hello-host sample settings' }).click()
-  const configured = await saveFromBrowser(projectsPath, 'Create service')
+  const configured = await saveFromBrowser('/projects', 'Create service')
   const growthPage = await developer.context.newPage()
   const originalBookmark = portalUrl + '/?' + new URLSearchParams({view:'harbor-review',organization:developer.project.organizationId,
     project:developer.project.id,facility:'workshop',resource:configured.id,district:'workshop-lane',scale:'district'})
@@ -1336,8 +1336,9 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const assignedResources = await (await developer.context.request.get(portalUrl + resourcePath)).json()
   assert.deepEqual(assignedResources.map(resource => resource.id).sort(), [baseImage.id, configuredFeed.id, configuredRegistry.id].sort())
   assert.ok(assignedResources.every(resource => Object.keys(resource).sort().join(',') === 'address,id,kind,name'))
-  assert.equal((await command(developer, projectsPath, configured)).status(), 403)
-  assert.equal((await command(contoso, resourcePath, { name: 'Foreign feed', kind: 'Feed', address: configuredFeed.address })).status(), 404)
+  const inOwners = { organization: owner.project.organizationId, method: 'post' }
+  assert.equal((await callApi(portalUrl, developer, '/projects', { ...inOwners, data: { name: configured.shortName, title: 'Changed' } })).status(), 403)
+  assert.equal((await callApi(portalUrl, contoso, '/feeds', { ...inOwners, data: { name: 'foreign', address: configuredFeed.address } })).status(), 401)
   const managed = { ...developer, api: `${portalUrl}/api/orgs/${owner.project.organizationId}/projects/${configured.id}` }
   assert.deepEqual(await readLaunchJson(developer, managed.api + '/berth/launches'), [])
   assert.equal((await developer.context.request.get(`${managed.api}/berth/launches/${reviewedLaunch.id}`)).status(), 404)
@@ -1385,7 +1386,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   async function setDestination(repository) {
     await admin.getByRole('button', { name: 'Configure managed-host' }).click()
     await admin.getByLabel('Destination repository').fill(repository)
-    return saveFromBrowser(projectsPath + '/' + configured.id, 'Save service settings', 200)
+    return saveFromBrowser('/projects', 'Save service settings', 200)
   }
   await setDestination('workspace/reviewed')
   assert.equal((await command(developer, `/api/orgs/${owner.project.organizationId}/projects/${configured.id}/builds/${stale}`)).status(), 409)
@@ -1416,10 +1417,8 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.ok(await packageRow.getByText('acme.hello', { exact: true }).isVisible())
   assert.ok(await packageRow.getByText(feedOrigin + '/workspace/v3/index.json', { exact: true }).isVisible())
   assert.ok(await packageRow.getByRole('button', { name: 'Plan from package Hello endpoint, version 0.1.0' }).isVisible())
-  const secondFeed = await command(owner, resourcePath, { name: 'Decision packages', kind: 'Feed',
-    address: feedOrigin + '/decisions/v3/index.json', username: 'workspace-test', password: workspaceToken })
-  assert.equal(secondFeed.status(), 201)
-  const { id: decisionFeedId } = await secondFeed.json()
+  const { id: decisionFeedId } = await save(portalUrl, owner, owner.project.organizationId, '/feeds',
+    { title: 'Decision packages', address: feedOrigin + '/decisions/v3/index.json', username: 'workspace-test', password: workspaceToken })
   assert.equal((await managed.context.request.get(managed.api + '/feeds/search?q=decisions&prerelease=true&feedId=' + decisionFeedId)).status(), 404)
   const profilePage = await owner.context.newPage()
   try {
@@ -1495,20 +1494,14 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const readReleaseProject = async () => (await (await owner.context.request.get(portalUrl + managePath)).json())
     .projects.find(project => project.id === configured.id)
   const currentProject = await readReleaseProject()
-  async function configureReleaseProject(shellSettings) {
-    const current = await readReleaseProject()
-    const result = await owner.context.request.put(portalUrl + projectsPath + '/' + configured.id, {
-      data: { ...current, repository: 'workspace/reviewed', shellSettings }, headers: { 'X-CSRF': owner.csrfToken },
-    })
-    assert.equal(result.status(), 200, await result.text())
-  }
+  const configureReleaseProject = shellSettings => save(portalUrl, owner, owner.project.organizationId, '/projects',
+    { name: configured.shortName, repository: 'workspace/reviewed', settings: JSON.parse(shellSettings) })
   await configureReleaseProject(currentProject.shellSettings)
-  const promote = (actor, publicationId, digest, previousDigest) =>
-    actor.context.request.post(releasesApi + '/promotions', {
-      data: { publicationId, digest, previousDigest, destination }, headers: { 'X-CSRF': actor.csrfToken },
-    })
-  assert.equal((await promote(developer, managedPublish, firstDigest, null)).status(), 403)
-  assert.equal((await promote(contoso, managedPublish, firstDigest, null)).status(), 404)
+  const changeProject = (actor, method, path, data) =>
+    callApi(portalUrl, actor, `/projects/${configured.shortName}${path}`, { organization: owner.project.organizationId, method, data })
+  const promote = (actor, digest, basedOn) => changeProject(actor, 'post', '/stable', { digest, basedOn })
+  assert.equal((await promote(developer, firstDigest, '')).status(), 403)
+  assert.equal((await promote(contoso, firstDigest, '')).status(), 401)
   const stable = async digest => {
     await until(async () => {
       const result = await owner.context.request.get(releasesApi)
@@ -1539,7 +1532,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     new URL(managed.api).pathname + '/operations/' + managedBuild + '/logs')
   await promoteFromBrowser(admin, null, firstDigest)
   await stable(firstDigest)
-  assert.equal((await promote(owner, managedPublish, firstDigest, null)).status(), 409)
+  assert.equal((await promote(owner, firstDigest, '')).status(), 409)
   await admin.getByRole('region', { name: 'Promotion history' }).getByText(/Succeeded/).waitFor()
   await admin.getByText('Maintainers', { exact: true }).click()
   await admin.getByRole('button', { name: 'Make maintainer pilot-dev', exact: true }).click()
@@ -1589,7 +1582,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await comparison.getByText(/demo-release-two/).waitFor()
   await promoteFromBrowser(managed.page, firstDigest, secondDigest)
   await stable(secondDigest)
-  assert.equal((await promote(developer, managedPublish, firstDigest, firstDigest)).status(), 409)
+  assert.equal((await promote(developer, firstDigest, firstDigest)).status(), 409)
   await managed.page.getByRole('button', { name: /Compare acme.hello 0.1.0/ }).click()
   await promoteFromBrowser(managed.page, secondDigest, firstDigest)
   await stable(firstDigest)
@@ -1601,15 +1594,13 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   ])
   await admin.getByRole('button', { name: 'Remove maintainer pilot-dev', exact: true }).click()
   await admin.getByRole('button', { name: 'Make maintainer pilot-dev', exact: true }).waitFor()
-  assert.equal((await promote(developer, publishTwo.id, secondDigest, firstDigest)).status(), 403)
+  assert.equal((await promote(developer, secondDigest, firstDigest)).status(), 403)
   const watchApi = managed.api + '/automatic-builds'
   const automaticSettings = async () => (await (await owner.context.request.get(watchApi)).json())
   assert.equal((await automaticSettings()).watch, null)
   assert.equal((await automaticSettings()).baseline.buildId, buildTwo.id)
   assert.equal((await contoso.context.request.get(watchApi)).status(), 404)
-  assert.equal((await developer.context.request.put(watchApi, {
-    headers: { 'X-CSRF': developer.csrfToken }, data: { enabled: true, packageId: 'Acme.Hello', versionRange: '[0.1.2,0.2.0)' },
-  })).status(), 403)
+  assert.equal((await changeProject(developer, 'put', '/automatic-builds', { package: 'Acme.Hello', versions: '[0.1.2,0.2.0)' })).status(), 403)
   await admin.goto(portalUrl + '?project=' + configured.id)
   await admin.getByText('Automatic builds', { exact: true }).click()
   await admin.getByLabel('Enable automatic builds').check()
@@ -1623,10 +1614,10 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await until(() => replyToWatch, 'Automatic feed lookup did not start')
   const setWatchEnabled = async enabled => {
     const watch = (await automaticSettings()).watch
-    const response = await owner.context.request.put(watchApi, {
-      headers: { 'X-CSRF': owner.csrfToken }, data: { ...watch, enabled },
-    })
-    assert.equal(response.status(), 200, await response.text())
+    const response = enabled
+      ? await changeProject(owner, 'put', '/automatic-builds', { package: watch.packageId, versions: watch.versionRange, prereleases: watch.includePrerelease, basedOn: watch.revision })
+      : await changeProject(owner, 'delete', '/automatic-builds?basedOn=' + watch.revision)
+    assert.equal(response.status(), enabled ? 200 : 204, await response.text())
   }
   try { await setWatchEnabled(false) }
   finally { replyToWatch() }
@@ -1683,11 +1674,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   // An application can only use images from the folder of its own organization in the local registry.
   const { managedRepositoryPrefix } = await (await owner.context.request.get(portalUrl + managePath)).json()
   const pipelineRepository = `${managedRepositoryPrefix}${id(owner.project.organizationId)}/greeter`
-  const beforePipeline = await readReleaseProject()
-  const pipelineProject = await owner.context.request.put(portalUrl + projectsPath + '/' + configured.id, {
-    data: { ...beforePipeline, repository: pipelineRepository }, headers: { 'X-CSRF': owner.csrfToken },
-  })
-  assert.equal(pipelineProject.status(), 200, await pipelineProject.text())
+  await save(portalUrl, owner, owner.project.organizationId, '/projects', { name: configured.shortName, repository: pipelineRepository })
   const firstImage = `${repositoryHost}/${pipelineRepository}:first`
   docker('tag', managedImage, firstImage)
   localImages.push(firstImage)

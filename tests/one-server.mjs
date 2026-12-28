@@ -109,6 +109,13 @@ async function get(page, path) {
   return JSON.parse(text)
 }
 
+/** The public API, for whoever is signed in on this page. */
+async function postToApi(page, organization, path, json) {
+  const { csrfToken } = await get(page, '/session')
+  const { slug } = (await get(page, '/organizations')).find(row => row.id === organization)
+  return call(page, '/v1' + path, { method: 'POST', headers: { 'X-CSRF': csrfToken, 'X-Organization': slug }, json })
+}
+
 async function buildImage(page, organization) {
   const { csrfToken } = await get(page, '/session')
   const root = '/orgs/' + organization
@@ -119,8 +126,9 @@ async function buildImage(page, organization) {
   }
   const workspace = await get(page, root + '/workspace')
   assert.equal(workspace.managedRepositoryPrefix, 'packboat/')
-  const image = await post('/workspace/resources', { json: { kind: 'BaseImage', name: 'CShells host', address: workspace.suggestedBaseImage } }, 201)
-  const project = await post('/workspace/projects', { json: { name: 'Hello', baseImageId: image.id, shellSettings: workspace.starterSettings } }, 201)
+  const saved = await postToApi(page, organization, '/projects', { name: 'hello', title: 'Hello', registry: '', settings: JSON.parse(workspace.starterSettings) })
+  assert.equal(saved.status, 201, saved.text)
+  const project = (await get(page, root + '/workspace')).projects.find(row => row.shortName === 'hello')
   const api = '/projects/' + project.id
   const folder = await mkdtemp(join(tmpdir(), 'packboat-package-'))
   try {
@@ -152,8 +160,7 @@ async function composeApplication(page, organization) {
     json: { definition: { name: 'Website', services: [service], resources: [], connections: [] } } })
   assert.equal(saved.status, 200, saved.text)
   // The registry doesn't exist. A refusal of every registry would say something else.
-  const registry = await call(page, `/orgs/${organization}/workspace/resources`, { method: 'POST', headers: { 'X-CSRF': csrfToken },
-    json: { kind: 'Registry', name: 'Team', address: 'packboattestmissing.azurecr.io', username: 'pull', password: 'wrong' } })
+  const registry = await postToApi(page, organization, '/registries', { name: 'team', address: 'packboattestmissing.azurecr.io', username: 'pull', password: 'wrong' })
   assert.match(registry.text, /Could not authenticate to the registry/)
 }
 
@@ -200,9 +207,8 @@ try {
 
   await visit(address, async page => {
     await returnVisit(page, owner.email, owner.password, owner.secret)
-    const { csrfToken } = await get(page, '/session')
-    const [{ slug }] = await get(page, '/organizations')
-    const invited = await call(page, '/v1/invitations', { method: 'POST', headers: { 'X-CSRF': csrfToken, 'X-Organization': slug }, json: { email: 'bo@example.com', roles: ['developer'] } })
+    const [{ id }] = await get(page, '/organizations')
+    const invited = await postToApi(page, id, '/invitations', { email: 'bo@example.com', roles: ['developer'] })
     assert.ok(invited.status < 300, invited.text)
   })
   root('sed', '-i', '/^PACKBOAT_INSTALLED=/d', base + '/.env')

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { request, type Organization, type Project } from '../api'
+import { callApi, request, type Organization, type Project } from '../api'
 import type { EntityArtKey } from '../design/art/art'
 import { EmptyState, EntityIcon } from '../design/Primitives'
 import { WorkspaceLink } from './WorkspaceShell'
@@ -8,9 +8,9 @@ import { RegistryProvisioning } from './RegistryProvisioning'
 import type { WorkspaceLocation } from './navigation'
 
 type Kind = 'BaseImage' | 'Feed' | 'Registry'
-type Resource = { id: string; kind: Kind; name: string; address: string; managed?: boolean }
+type Resource = { id?: string; shortName?: string; kind: Kind; name: string; address: string; managed?: boolean }
 type Settings = {
-  id: string; name: string; baseImageId: string | null; feedId: string | null; registryId: string | null;
+  id: string; shortName: string; name: string; baseImageId: string | null; feedId: string | null; registryId: string | null;
   repository: string | null; shellSettings: string; revision: number; usesLegacyBaseImage?: boolean
 }
 type Workspace = { publicDockerHub?: boolean; resources: Resource[]; projects: Settings[]; managedRepositoryPrefix: string; suggestedBaseImage: string; starterSettings: string; developmentRegistry: string | null }
@@ -18,11 +18,8 @@ type Section = 'Projects' | Kind
 const labels: Record<Section, string> = { Projects: 'Projects', BaseImage: 'Base images', Feed: 'Package feeds', Registry: 'Container registries' }
 const resourceIcons: Record<Kind, EntityArtKey> = { BaseImage: 'baseImage', Feed: 'feed', Registry: 'registry' }
 
-function save<T>(url: string, token: string, body: object, method = 'POST') {
-  return request<T>(url, {
-    method, headers: { 'X-CSRF': token, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  })
-}
+/** What the API calls it. A base image is its address. */
+const nameOf = (resource: Resource) => resource.shortName ?? resource.address
 
 function errorText(error: unknown) {
   return error instanceof Error ? error.message : 'The request could not be completed.'
@@ -52,13 +49,12 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
     return () => abort.abort()
   }, [url])
 
-  const refreshWorkspace = useCallback(() => {
-    void request<Workspace>(url).then(setWorkspace, reason => setError(errorText(reason)))
-  }, [url])
+  const refreshWorkspace = useCallback(() => request<Workspace>(url).then(value => { setWorkspace(value); return value },
+    reason => { setError(errorText(reason)) }), [url])
 
-  function projectSaved(project: Settings) {
-    setWorkspace(state => state && ({ ...state, projects: [...state.projects.filter(row => row.id !== project.id), project] }))
-    if (selected === 'new') setCreated(project)
+  async function projectSaved(name: string) {
+    const saved = await refreshWorkspace()
+    if (selected === 'new') setCreated(saved?.projects.find(row => row.shortName === name))
     onProjectsChanged()
     closeEditor()
   }
@@ -77,7 +73,8 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
   }
 
   function addResource(resource: Resource) {
-    setWorkspace(state => state && ({ ...state, resources: [...state.resources, resource] }))
+    setWorkspace(state => state && ({ ...state, resources: [
+      ...state.resources.filter(row => row.kind !== resource.kind || nameOf(row) !== nameOf(resource)), resource] }))
   }
 
   return <div className="grid min-w-0 gap-5">
@@ -114,7 +111,7 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
           {selected && (selected !== 'new' || custom) &&
             <ProjectForm key={selected === 'new' ? 'new' : `${selected.id}/${selected.revision}`}
               value={selected === 'new' ? undefined : selected} workspace={workspace} token={token}
-              url={url} onSave={projectSaved} onResource={addResource} onCancel={closeEditor} />}
+              organization={organization} onSave={projectSaved} onResource={addResource} onCancel={closeEditor} />}
           <ProjectList organization={organization.id} navigate={navigate} onConfigure={configureProject ? undefined : setEditing}
             projects={[...workspace.projects].sort((left, right) => left.name.localeCompare(right.name)).map(project => ({
               ...project, latestBuild: projects.find(item => item.id === project.id)?.latestBuild ?? null,
@@ -132,9 +129,9 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
               : <ResourceList resources={workspace.resources} kind={section} />}
           </div>
           <div className="grid min-w-0 gap-4">
-            <ResourceForm key={section} kind={section} workspace={workspace} token={token} url={`${url}/resources`}
+            <ResourceForm key={section} kind={section} workspace={workspace} token={token} organization={organization}
               onSave={addResource} />
-            {section === 'Registry' && <RegistryProvisioning key={organization.id} workspaceUrl={url} token={token} onRegistryCreated={refreshWorkspace} />}
+            {section === 'Registry' && <RegistryProvisioning key={organization.id} organization={organization} token={token} onRegistryCreated={refreshWorkspace} />}
           </div>
         </div>}
   </div>
@@ -169,7 +166,7 @@ function ResourceList({ resources, kind, assigned }: { resources: Resource[]; ki
   const visible = resources.filter(resource => resource.kind === kind).sort((left, right) => left.name.localeCompare(right.name))
   return <section className="min-w-0" aria-label={labels[kind]}>
     {visible.length ? <ul className="entity-list">
-      {visible.map(resource => <li key={resource.id} className="entity-list-row">
+      {visible.map(resource => <li key={nameOf(resource)} className="entity-list-row">
         <span className="entity-list-art"><EntityIcon kind={resourceIcons[kind]} size={44} /></span>
         <div><strong>{resource.name}</strong><code className="text-sm text-muted">{resource.address}</code></div>
       </li>)}
@@ -179,8 +176,8 @@ function ResourceList({ resources, kind, assigned }: { resources: Resource[]; ki
   </section>
 }
 
-function ResourceForm({ kind, workspace, token, url, onSave, onCancel }: {
-  kind: Kind; workspace: Workspace; token: string; url: string; onSave: (resource: Resource) => void
+function ResourceForm({ kind, workspace, token, organization, onSave, onCancel }: {
+  kind: Kind; workspace: Workspace; token: string; organization: Organization; onSave: (resource: Resource) => void
   onCancel?: () => void
 }) {
   const [error, setError] = useState('')
@@ -198,9 +195,16 @@ function ResourceForm({ kind, workspace, token, url, onSave, onCancel }: {
     setBusy(true)
     setError('')
     try {
-      const resource = await save<Resource>(url, token, { kind, name: field.get('name'), address: field.get('address'),
-        username: field.get('username'), password: field.get('password') })
-      onSave(resource)
+      const post = <T,>(path: string, body: object) =>
+        callApi<T>(path, { token, organization: organization.slug, method: 'POST', body: { title: field.get('name'), ...body } })
+      if (baseImage) {
+        const saved = await post<{ image: string; title: string }>('/base-images', { image: field.get('address') })
+        onSave({ kind, name: saved.title, address: saved.image })
+      } else {
+        const saved = await post<{ name: string; title: string; address: string }>(registry ? '/registries' : '/feeds',
+          { name: null, address: field.get('address'), username: field.get('username'), password: field.get('password') })
+        onSave({ kind, shortName: saved.name, name: saved.title, address: saved.address })
+      }
       form.reset()
     } catch (reason) { setError(errorText(reason)) }
     finally { setBusy(false) }
@@ -226,31 +230,43 @@ function ResourceForm({ kind, workspace, token, url, onSave, onCancel }: {
   </form>
 }
 
-function ProjectForm({ value, workspace, token, url, onSave, onResource, onCancel }: {
-  value?: Settings; workspace: Workspace; token: string; url: string; onSave: (project: Settings) => void
+/** Adds the settings exactly as somebody typed them. Reading and writing them again would lose their layout, and digits of large numbers. */
+function withSettings(project: string, settings: string) {
+  let parsed: unknown
+  try { parsed = JSON.parse(settings) } catch { /* Refused below. */ }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Enter CShells settings as a JSON object.')
+  return `${project.slice(0, -1)},"settings":${settings}}`
+}
+
+function ProjectForm({ value, workspace, token, organization, onSave, onResource, onCancel }: {
+  value?: Settings; workspace: Workspace; token: string; organization: Organization; onSave: (name: string) => Promise<void>
   onResource: (resource: Resource) => void; onCancel: () => void
 }) {
   const [settings, setSettings] = useState(value?.shellSettings ?? '{}')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const resources = (kind: Kind) => workspace.resources.filter(resource => resource.kind === kind)
-  const [baseImageId, setBaseImageId] = useState(value?.baseImageId ?? '')
-  const [feedId, setFeedId] = useState(value?.feedId ?? '')
-  const [registryId, setRegistryId] = useState(value?.registryId ?? '')
+  const current = (id?: string | null) => {
+    const found = workspace.resources.find(resource => id && resource.id === id)
+    return found ? nameOf(found) : ''
+  }
+  const [baseImage, setBaseImage] = useState(() => current(value?.baseImageId))
+  const [feed, setFeed] = useState(() => current(value?.feedId))
+  const [registry, setRegistry] = useState(() => current(value?.registryId))
   const [connecting, setConnecting] = useState<Kind>()
   const title = useRef<HTMLHeadingElement>(null)
   const connector = useRef<HTMLDivElement>(null)
   useEffect(() => { title.current?.focus() }, [])
   useEffect(() => { if (connecting) connector.current?.focus() }, [connecting])
-  const managed = resources('Registry').some(resource => resource.id === registryId && resource.managed)
-  const canKeepDefaults = value?.usesLegacyBaseImage && !baseImageId
-  const registryRequired = Boolean(value?.registryId || (value?.usesLegacyBaseImage && baseImageId))
+  const managed = resources('Registry').some(resource => nameOf(resource) === registry && resource.managed)
+  const canKeepDefaults = value?.usesLegacyBaseImage && !baseImage
+  const registryRequired = Boolean(value?.registryId || (value?.usesLegacyBaseImage && baseImage))
 
   function connected(resource: Resource) {
     onResource(resource)
-    if (resource.kind === 'BaseImage') setBaseImageId(resource.id)
-    if (resource.kind === 'Feed') setFeedId(resource.id)
-    if (resource.kind === 'Registry') setRegistryId(resource.id)
+    if (resource.kind === 'BaseImage') setBaseImage(nameOf(resource))
+    if (resource.kind === 'Feed') setFeed(nameOf(resource))
+    if (resource.kind === 'Registry') setRegistry(nameOf(resource))
     setConnecting(undefined)
     title.current?.focus()
   }
@@ -261,12 +277,15 @@ function ProjectForm({ value, workspace, token, url, onSave, onResource, onCance
     setBusy(true)
     setError('')
     try {
-      const projects = url + '/projects'
-      const project = await save<Settings>(value ? `${projects}/${value.id}` : projects, token, {
-        name: fields.get('name'), baseImageId: fields.get('baseImageId') || null, feedId: fields.get('feedId') || null,
-        registryId: fields.get('registryId') || null, repository: registryId ? fields.get('repository') : null, shellSettings: settings, revision: value?.revision,
-      }, value ? 'PUT' : 'POST')
-      onSave(project)
+      // Nothing leaves an existing project as it is. An empty text says that a new one has none yet.
+      const none = value ? null : ''
+      const project = JSON.stringify({
+        name: value?.shortName ?? null, title: fields.get('name'), baseImage: baseImage || none, feed, registry: registry || none,
+        repository: registry ? fields.get('repository') : null, basedOn: value?.revision ?? null,
+      })
+      const saved = await callApi<{ name: string }>('/projects', { token, organization: organization.slug, method: 'POST',
+        body: settings === value?.shellSettings ? project : withSettings(project, settings) })
+      await onSave(saved.name)
     } catch (reason) { setError(errorText(reason)) }
     finally { setBusy(false) }
   }
@@ -276,20 +295,20 @@ function ProjectForm({ value, workspace, token, url, onSave, onResource, onCance
     {!value && <p className="text-sm text-muted">Only a name is required to save. Choose a base image before reviewing a build plan.</p>}
     <label className="grid gap-1">Service name<input name="name" className="field" required maxLength={120} defaultValue={value?.name} /></label>
     <div className="grid gap-3 sm:grid-cols-2">
-      <div className="grid gap-1"><label htmlFor="workspace-base-image">Base image</label><select id="workspace-base-image" name="baseImageId" required={Boolean(value?.baseImageId)} value={baseImageId} onChange={event => setBaseImageId(event.target.value)}>
-        <option value="">{value?.usesLegacyBaseImage ? 'Keep current base image' : 'Choose later'}</option>{resources('BaseImage').map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+      <div className="grid gap-1"><label htmlFor="workspace-base-image">Base image</label><select id="workspace-base-image" required={Boolean(value?.baseImageId)} value={baseImage} onChange={event => setBaseImage(event.target.value)}>
+        <option value="">{value?.usesLegacyBaseImage ? 'Keep current base image' : 'Choose later'}</option>{resources('BaseImage').map(row => <option key={row.address} value={row.address}>{row.name}</option>)}
       </select><button type="button" className="secondary justify-self-start" onClick={() => setConnecting('BaseImage')}>Enter a base image</button></div>
-      <div className="grid gap-1"><label htmlFor="workspace-package-feed">Package feed</label><select id="workspace-package-feed" name="feedId" value={feedId} onChange={event => setFeedId(event.target.value)}>
-        <option value="">{canKeepDefaults ? 'Use portal default feed' : 'Use uploaded packages'}</option>{resources('Feed').map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+      <div className="grid gap-1"><label htmlFor="workspace-package-feed">Package feed</label><select id="workspace-package-feed" value={feed} onChange={event => setFeed(event.target.value)}>
+        <option value="">{canKeepDefaults ? 'Use portal default feed' : 'Use uploaded packages'}</option>{resources('Feed').map(row => <option key={row.shortName} value={row.shortName}>{row.name}</option>)}
       </select><button type="button" className="secondary justify-self-start" onClick={() => setConnecting('Feed')}>Enter a feed endpoint</button></div>
     </div>
     <details open={value ? true : undefined} className="grid gap-2">
       <summary className="cursor-pointer font-semibold">Publication destination</summary>
       <div className="mt-2 grid gap-3 sm:grid-cols-2">
-        <div className="grid gap-1"><label htmlFor="workspace-registry">Destination registry</label><select id="workspace-registry" name="registryId" required={registryRequired} value={registryId} onChange={event => setRegistryId(event.target.value)}>
-          <option value="">{canKeepDefaults ? 'Keep current registry' : 'Choose at publication'}</option>{resources('Registry').map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+        <div className="grid gap-1"><label htmlFor="workspace-registry">Destination registry</label><select id="workspace-registry" required={registryRequired} value={registry} onChange={event => setRegistry(event.target.value)}>
+          <option value="">{canKeepDefaults ? 'Keep current registry' : 'Choose at publication'}</option>{resources('Registry').map(row => <option key={row.shortName} value={row.shortName}>{row.name}</option>)}
         </select><button type="button" className="secondary justify-self-start" onClick={() => setConnecting('Registry')}>Enter a registry endpoint</button></div>
-        <label className="grid gap-1">Destination repository<input name="repository" className="field" required={Boolean(registryId)} disabled={!registryId} maxLength={200}
+        <label className="grid gap-1">Destination repository<input name="repository" className="field" required={Boolean(registry)} disabled={!registry} maxLength={200}
           defaultValue={value?.repository ?? undefined} placeholder={`${managed ? workspace.managedRepositoryPrefix : 'team/'}hello-host`} />
         {managed && <span className="text-sm text-muted">Use a repository under <code>{workspace.managedRepositoryPrefix}</code>.</span>}</label>
       </div>
@@ -307,7 +326,7 @@ function ProjectForm({ value, workspace, token, url, onSave, onResource, onCance
     {error && <p className="notice" role="alert">{error}</p>}
   </form>
   {connecting && <div ref={connector} tabIndex={-1} aria-label="Connect existing resource" role="region">
-    <ResourceForm key={connecting} kind={connecting} workspace={workspace} token={token} url={url + '/resources'} onSave={connected}
+    <ResourceForm key={connecting} kind={connecting} workspace={workspace} token={token} organization={organization} onSave={connected}
       onCancel={() => { setConnecting(undefined); title.current?.focus() }} />
   </div>}
   </div>

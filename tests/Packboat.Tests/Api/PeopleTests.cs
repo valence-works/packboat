@@ -75,25 +75,6 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
     }
 
     [Fact]
-    public async Task Who_only_manages_projects_makes_nobody_a_maintainer()
-    {
-        var project = Seed.CreateSampleProject(Acme.Id);
-        await Portal.SaveAsync(project);
-        var (ann, bo) = (await MemberAsync("ann", BuiltInRole.Owner), await MemberAsync("bo", BuiltInRole.Reader));
-        using var http = await KeyAsync("admin", Permission.All);
-        var client = new PackboatClient(http);
-        (await client.Roles.SaveAsync(new("projects", [Permission.ProjectsRead, Permission.ProjectsManage]), Stop)).OrThrow();
-        (await client.Members.SetRolesAsync(bo.Id, ["projects"], ct: Stop)).OrThrow();
-        async Task<HttpStatusCode> MaintainAsync(Membership sender)
-        {
-            using var browser = await Portal.SignInAsync(sender.Subject);
-            return (await browser.PutAsJsonAsync($"/api/orgs/{Acme.Id}/projects/{project.Id}/releases/maintainers/{bo.Id}", new { Enabled = true }, Stop)).StatusCode;
-        }
-        Assert.Equal(HttpStatusCode.Forbidden, await MaintainAsync(bo));
-        Assert.Equal(HttpStatusCode.OK, await MaintainAsync(ann));
-    }
-
-    [Fact]
     public async Task A_key_that_is_revoked_while_it_waits_changes_nothing()
     {
         var bo = await MemberAsync("bo", BuiltInRole.Reader);

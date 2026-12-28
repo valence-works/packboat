@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { callApi, findSaved, save } from './api.mjs'
 import { invite } from './people.mjs'
 
 export async function proveProjectOnboarding({
@@ -9,7 +10,6 @@ export async function proveProjectOnboarding({
   const { page, context } = owner
   const root = portalUrl + '/api/orgs/' + org
   const settings = root + '/workspace'
-  const projects = settings + '/projects'
   const name = 'Workflow gateway'
   const at = (view, query = {}) => portalUrl + '/?' + new URLSearchParams({ view, organization:org, ...query })
   const command = (actor, url, data, method = 'POST') => actor.context.request.fetch(url, {
@@ -23,6 +23,11 @@ export async function proveProjectOnboarding({
     const saved = page.waitForResponse(response => response.url() === endpoint && ['POST','PUT'].includes(response.request().method()))
     await page.getByRole('button', {name:label,exact:true}).click()
     return json(await saved, status)
+  }
+  /** Saves a form through the API. What it saved has its ID in the list of the portal. */
+  async function submitted(label, path, status) {
+    const answer = await submit(label, portalUrl + '/api/v1' + path, status)
+    return { answer, saved: await findSaved(portalUrl, owner, org, path, answer) }
   }
   async function custom() {
     await page.getByRole('button', {name:'New service',exact:true}).click()
@@ -76,7 +81,7 @@ export async function proveProjectOnboarding({
   await page.getByLabel('Service name',{exact:true}).fill(name)
   await page.setViewportSize({width:320,height:780})
   await capture('project-draft-mobile',1120)
-  const saved = await submit('Create service', projects, 201)
+  const { saved } = await submitted('Create service', '/projects', 201)
   assert.deepEqual([saved.baseImageId,saved.feedId,saved.registryId,saved.repository],[null,null,null,null])
   const next = page.getByRole('link',{name:'Open build plan',exact:true})
   const savedNotice = next.locator('xpath=..')
@@ -122,17 +127,17 @@ export async function proveProjectOnboarding({
   await page.getByRole('heading',{name:'Configure ' + name,exact:true}).waitFor()
   await page.getByRole('button',{name:'Enter a base image',exact:true}).click()
   await page.getByLabel('Resource name',{exact:true}).fill('Stock CShells')
-  const baseImage = await submit('Add base image',settings + '/resources',201)
+  const { saved: baseImage } = await submitted('Add base image','/base-images',201)
   await page.getByRole('button',{name:'Enter a feed endpoint',exact:true}).click()
   await page.getByLabel('Resource name',{exact:true}).fill('Workflow package feed')
   await page.getByLabel('NuGet v3 service index',{exact:true}).fill(feedOrigin + '/workspace/v3/index.json')
   await page.getByLabel('Feed username',{exact:true}).fill('workspace-test')
   await page.getByLabel('Feed password or token',{exact:true}).fill(workspaceToken)
-  const feed = await submit('Test and add feed',settings + '/resources',201)
-  assert.equal(Object.keys(feed).sort().join(','),'address,id,kind,name')
+  const { saved: feed, answer: feedAnswer } = await submitted('Test and add feed','/feeds',201)
+  assert.deepEqual(feedAnswer,{name:'workflow-package-feed',title:'Workflow package feed',address:feedOrigin + '/workspace/v3/index.json',hasLogin:true})
   await page.getByText('Advanced configuration',{exact:true}).click()
   await page.getByRole('button',{name:'Use hello-host sample settings',exact:true}).click()
-  const configured = await submit('Save service settings', projects + '/' + saved.id, 200)
+  const { saved: configured } = await submitted('Save service settings', '/projects', 200)
   assert.deepEqual([configured.baseImageId,configured.feedId,configured.registryId],[baseImage.id,feed.id,null])
   await page.getByRole('heading',{name,exact:true}).waitFor()
   assert.equal(page.url(),planUrl)
@@ -160,7 +165,7 @@ export async function proveProjectOnboarding({
   const invitation = await invite(portalUrl,owner,org,'pilot-dev@example.invalid')
   const publisher = await login('pilot-dev')
   await json(await command(publisher,portalUrl + '/api/invitations/redeem',{token:invitation.token}))
-  assert.equal((await command(publisher,projects,{name:'Unauthorized draft'})).status(),403)
+  assert.equal((await callApi(portalUrl,publisher,'/projects',{organization:org,method:'post',data:{name:'unauthorized',registry:''}})).status(),403)
   await publisher.page.goto(at('builds',{project:saved.id,operation:built.id}))
   await publisher.page.getByRole('button',{name:'Review publication',exact:true}).click()
   await publisher.page.getByText(/Ask an organization owner to connect a registry/).waitFor()
@@ -172,9 +177,9 @@ export async function proveProjectOnboarding({
   await review.getByRole('link',{name:'Configure publication destination'}).click()
   await page.getByRole('button',{name:'Enter a registry endpoint',exact:true}).click()
   await page.getByLabel('Resource name',{exact:true}).fill('Shared image registry')
-  const registry = await submit('Test and add registry',settings + '/resources',201)
+  const { saved: registry } = await submitted('Test and add registry','/registries',201)
   await page.getByLabel('Destination repository',{exact:true}).fill('onboarding/workflow')
-  const destination = await submit('Save service settings',projects + '/' + saved.id,200)
+  const { saved: destination } = await submitted('Save service settings','/projects',200)
   assert.deepEqual([destination.registryId,destination.repository],[registry.id,'onboarding/workflow'])
   assert.equal(new URL(page.url()).searchParams.get('operation'),built.id)
   await review.getByText(repositoryHost + '/onboarding/workflow',{exact:true}).waitFor()
@@ -185,8 +190,7 @@ export async function proveProjectOnboarding({
   assert.equal((await command(owner,project + '/publications/' + built.id)).status(),409)
   await page.getByRole('button',{name:'Review publication',exact:true}).press('Enter')
   await review.getByText(repositoryHost + '/onboarding/workflow',{exact:true}).waitFor()
-  const update = await command(owner,projects + '/' + saved.id,{...destination,repository:'onboarding/current'},'PUT')
-  const currentDestination = await json(update)
+  const currentDestination = await save(portalUrl,owner,org,'/projects',{name:destination.shortName,repository:'onboarding/current',basedOn:destination.revision})
   const stale = page.waitForResponse(response => response.url().startsWith(project + '/publications/' + built.id + '?'))
   await review.getByRole('button',{name:'Confirm publication',exact:true}).press('Enter')
   assert.equal((await stale).status(),409)
@@ -217,9 +221,7 @@ export async function proveProjectOnboarding({
   const published = platformImage ? await manifest(platformImage.digest) : index
   assert.ok([publish.result.digest,platformImage?.digest,published.config.digest].includes(built.result.image),
     'Published manifest or config digest must identify the verified build image')
-  const laterDestination = await json(await command(owner,projects + '/' + saved.id,{
-    ...currentDestination,repository:'onboarding/later',
-  },'PUT'))
+  const laterDestination = await save(portalUrl,owner,org,'/projects',{name:destination.shortName,repository:'onboarding/later'})
   const recordedReview = await json(await context.request.get(project + '/publication-review/' + built.id))
   assert.equal(recordedReview.publicationId,publish.id)
   assert.equal(recordedReview.destination.repository,currentDestination.repository)
@@ -234,12 +236,12 @@ export async function proveProjectOnboarding({
   await page.goto(at('projects'))
   await custom()
   await page.getByLabel('Service name',{exact:true}).fill('Second gateway')
-  await page.getByLabel('Base image',{exact:true}).selectOption(baseImage.id)
-  await page.getByLabel('Package feed',{exact:true}).selectOption(feed.id)
+  await page.getByLabel('Base image',{exact:true}).selectOption(baseImage.address)
+  await page.getByLabel('Package feed',{exact:true}).selectOption(feed.shortName)
   await page.getByText('Publication destination',{exact:true}).click()
-  await page.getByLabel('Destination registry',{exact:true}).selectOption(registry.id)
+  await page.getByLabel('Destination registry',{exact:true}).selectOption(registry.shortName)
   await page.getByLabel('Destination repository',{exact:true}).fill('onboarding/second')
-  const second = await submit('Create service', projects, 201)
+  const { saved: second } = await submitted('Create service', '/projects', 201)
   assert.deepEqual([second.baseImageId,second.feedId,second.registryId],[baseImage.id,feed.id,registry.id])
   await writeFile(resolve(directory,'project-onboarding.json'), JSON.stringify({
     stock:{template,digest:stock.digest,confirmed:false}, project:saved.id, plan:plan.id, build:built.id,

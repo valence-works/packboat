@@ -22,7 +22,7 @@ export function useRegistryFacilities(organization: Organization) {
     })
     return () => controller.abort()
   }, [workspace, revision])
-  return { workspace, reload, facilities: read?.workspace === workspace ? read.facilities : undefined,
+  return { reload, facilities: read?.workspace === workspace ? read.facilities : undefined,
     error: read?.workspace === workspace ? read.error : undefined }
 }
 
@@ -30,7 +30,7 @@ export function RegistryFacilities({ organization, token, selected, route, navig
   organization: Organization; token: string; selected: string; route: WorkspaceLocation
   navigate: (next: WorkspaceLocation) => void; inventory: ReturnType<typeof useRegistryFacilities>
 }) {
-  const { workspace, facilities, error, reload } = inventory
+  const { facilities, error, reload } = inventory
   const owner = organization.role === 'Owner'
   const facility = facilities?.find(item => item.id === selected)
   function destination(registry?: string): WorkspaceLocation {
@@ -39,7 +39,7 @@ export function RegistryFacilities({ organization, token, selected, route, navig
   return <Inspector title={facility?.name ?? (selected === 'new' ? 'Registry creation draft' : 'Registry records')} eyebrow="Container registries" className="harbor-inspector">
     {error ? <div role="alert" className="notice">{error} <button type="button" className="secondary" onClick={reload}>Retry</button></div>
       : !facilities ? <p role="status">Reading registries…</p>
-      : selected === 'new' && owner ? <RegistryProvisioning workspaceUrl={workspace} token={token} onRegistryCreated={reload} showUnavailable/>
+      : selected === 'new' && owner ? <RegistryProvisioning organization={organization} token={token} onRegistryCreated={reload} showUnavailable/>
       : facility ? <>
         <dl className="harbor-facts"><dt>Registry host</dt><dd><code>{facility.address}</code></dd>
           <dt>Origin</dt><dd>{facility.managed ? 'Provider-provisioned registry' : 'Registered connection'}</dd>
@@ -47,7 +47,7 @@ export function RegistryFacilities({ organization, token, selected, route, navig
             <li key={project.id}><WorkspaceLink route={{view:'project',organization:organization.id,project:project.id}}
               navigate={navigate} className="project-text-link">{project.name}</WorkspaceLink> <code>{project.repository}</code></li>)}</ul> : 'No project is assigned.'}</dd>
         </dl>
-        {owner && facility.managed && <RegistryProvisioning key={facility.id} workspaceUrl={workspace} token={token} onRegistryCreated={reload} facilityId={facility.id}/>}
+        {owner && facility.managed && <RegistryProvisioning key={facility.id} organization={organization} token={token} onRegistryCreated={reload} facilityId={facility.id}/>}
       </> : selected === 'list' ? <>
         {facilities.length ? <ul className="entity-list">{facilities.map(item =>
           <li key={item.id}><WorkspaceLink className="entity-list-row" route={destination(item.id)} navigate={navigate}>

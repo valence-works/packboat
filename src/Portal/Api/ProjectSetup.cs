@@ -20,7 +20,7 @@ internal static class ProjectSetup
             .WithSummary("Builds an image when the feed has a new version of a package").Produces<AutomaticBuilds>()
             .Refuses(StatusCodes.Status400BadRequest, StatusCodes.Status404NotFound, StatusCodes.Status409Conflict);
         projects.MapDelete("/{project}/automatic-builds", StopAsync).RequirePermission(Permission.ProjectsMaintain)
-            .WithSummary("Stops the automatic builds").Produces(StatusCodes.Status204NoContent).Refuses(StatusCodes.Status404NotFound);
+            .WithSummary("Stops the automatic builds").Produces(StatusCodes.Status204NoContent).Refuses(StatusCodes.Status404NotFound, StatusCodes.Status409Conflict);
     }
 
     private static async Task<IResult> SaveAsync(SaveProject input, HttpContext http, PortalDb db, IConfiguration configuration, CancellationToken ct)
@@ -44,7 +44,7 @@ internal static class ProjectSetup
         // One project at a time. Otherwise two of them could both find a repository free.
         await Rights.LockAsync(db, organization, ct);
         if (known is null && await db.ShortNames.AnyAsync(row => row.OrganizationId == organization && row.Kind == NamedKind.Project && row.Name == name, ct)) return Changed(name);
-        if (known is not null && input.BasedOn is { } revision && revision != project.Revision) return Changed(name);
+        if (known is not null && input.BasedOn is { } revision && revision != project.Revision) return Newer(name);
         var baseImage = input.BaseImage is "" ? null : project.BaseImageId;
         if ((input.BaseImage ?? (known is null ? Seed.BaseImage : null)) is { Length: > 0 } image && (baseImage is null || image.Trim() != project.BaseImage))
         {
@@ -52,7 +52,7 @@ internal static class ProjectSetup
             if (refusal is not null) return refusal.AsResult();
         }
         var registry = input.Registry switch { null => project.RegistryId, "" => null, var sent => registries.Find(row => row.Name == sent)!.Id };
-        var repository = input.Repository?.Trim() ?? project.Repository ?? (registry is null ? null : await RepositoryAsync(db, configuration, organization, registry, name, ct));
+        var repository = input.Repository?.Trim() ?? (registry is null ? null : project.Repository ?? await RepositoryAsync(db, configuration, organization, registry, name, ct));
         // Two projects in one repository would replace each other's tags.
         if ((registry, repository) != (project.RegistryId, project.Repository) && registry is not null &&
             await db.Projects.AnyAsync(row => row.OrganizationId == organization && row.Id != project.Id && row.Repository == repository &&
@@ -84,7 +84,8 @@ internal static class ProjectSetup
         return Results.Json(await DescribeAsync(http, db, project.Id, ct), statusCode: known is null ? StatusCodes.Status201Created : StatusCodes.Status200OK);
     }
 
-    private static IResult Changed(string name) => Refusal.Conflict(AzureDeployments.Busy, $"Somebody else changed {name} in the meantime. Look at its settings again.").AsResult();
+    private static IResult Changed(string name) => Refusal.Conflict(AzureDeployments.Busy, $"Somebody else changed {name} at the same moment. Try again.").AsResult();
+    private static IResult Newer(string name) => Refusal.Conflict("changed", $"Somebody else changed {name} since you looked at it. Look at its settings again.").AsResult();
 
     // Other spaces are no other settings.
     private static string Settings(JsonElement? wanted, string current)
@@ -123,15 +124,16 @@ internal static class ProjectSetup
 
     private static async Task<IResult> AutomateAsync(string project, SaveAutomaticBuilds input, HttpContext http, PortalDb db, CancellationToken ct)
     {
-        var (watch, refusal) = await AutomaticBuildEndpoints.StoreAsync(await ProjectAsync(http, db, http.Named(NamedKind.Project).Id, ct), new(true, input.Package, input.Versions, input.Prereleases, null), db, ct);
+        var (watch, refusal) = await AutomaticBuildEndpoints.StoreAsync(await ProjectAsync(http, db, http.Named(NamedKind.Project).Id, ct), input, db, ct);
         return watch is null ? refusal!.AsResult() : Results.Ok(Describe(watch));
     }
 
-    private static async Task<IResult> StopAsync(string project, HttpContext http, PortalDb db, CancellationToken ct)
+    private static async Task<IResult> StopAsync(string project, int? basedOn, HttpContext http, PortalDb db, CancellationToken ct)
     {
         var (organization, id) = (http.Caller().OrganizationId, http.Named(NamedKind.Project).Id);
-        await db.PackageWatches.Where(row => row.OrganizationId == organization && row.ProjectId == id && row.Enabled)
+        var stopped = await db.PackageWatches.Where(row => row.OrganizationId == organization && row.ProjectId == id && row.Enabled && (basedOn == null || row.Revision == basedOn))
             .ExecuteUpdateAsync(set => set.SetProperty(row => row.Enabled, false).SetProperty(row => row.Revision, row => row.Revision + 1), ct);
+        if (stopped == 0 && await db.PackageWatches.AnyAsync(row => row.OrganizationId == organization && row.ProjectId == id && row.Enabled, ct)) return Newer(project);
         return Results.NoContent();
     }
 
@@ -152,6 +154,6 @@ internal static class ProjectSetup
         async Task<string?> NameAsync(NamedKind kind, Guid? target) => (await http.NamesAsync(kind)).Find(row => row.Id == target)?.Name;
     }
 
-    private static AutomaticBuilds Describe(ProjectPackageWatch watch) => new(watch.PackageId, watch.VersionRange, watch.IncludePrerelease);
+    private static AutomaticBuilds Describe(ProjectPackageWatch watch) => new(watch.PackageId, watch.VersionRange, watch.IncludePrerelease, watch.Revision);
     private static IResult Unknown(string kind, string name) => new Refusal(StatusCodes.Status404NotFound, "unknown-" + kind, $"There is no {kind} {name} that you can reach.").AsResult();
 }

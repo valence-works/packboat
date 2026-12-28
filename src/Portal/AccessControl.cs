@@ -12,7 +12,7 @@ internal sealed record AccessGiver(string Issuer, string Subject, IReadOnlyColle
 internal sealed class AccessControl(PortalDb db, TimeProvider clock)
 {
     private static readonly Refusal LastOwner = Refusal.Conflict("last-owner", "The organization must have at least one owner.");
-    private static readonly Refusal MemberChanged = Refusal.Conflict(AzureDeployments.Busy, "This membership changed. Refresh the list and try again.");
+    private static readonly Refusal MemberChanged = Refusal.Conflict("changed", "Somebody else changed this member. Look at the list again.");
     private static readonly Refusal UnknownMember = new(StatusCodes.Status404NotFound, "unknown-member", "There is no such member.");
     private static readonly Refusal UnknownInvitation = new(StatusCodes.Status404NotFound, "unknown-invitation", "This invitation is no longer pending.");
 

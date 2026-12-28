@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { request } from '../api'
-import { postAzure, text } from './AzureChange'
+import { text } from './AzureChange'
 import type { Application } from './azurePlaces'
 
 type Mail = { email?: string; error?: string; state: 'Off' | 'TurningOn' | 'Unconfirmed' | 'Unsure' | 'On' | 'TurningOff' | 'Failed' }
 
 /** Azure tests the address and sends the e-mail, so this also works while Packboat is off. */
 export function AzureMail({ row, root, token }: { row: Application; root: string; token: string }) {
-  const path = `/${row.environmentId}/${row.definitionId}/mail`
+  const url = `${root}/azure-applications/${row.environmentId}/${row.definitionId}/mail`
   const [mail, setMail] = useState<Mail>()
   const [unread, setUnread] = useState('')
   const [asking, setAsking] = useState(false)
@@ -18,13 +18,13 @@ export function AzureMail({ row, root, token }: { row: Application; root: string
   useEffect(() => {
     const abort = new AbortController()
     let timer: ReturnType<typeof setTimeout>
-    const read = () => void request<Mail>(`${root}/azure-applications${path}`, { signal: abort.signal }).then(value => { setMail(value); setUnread('') })
+    const read = () => void request<Mail>(url, { signal: abort.signal }).then(value => { setMail(value); setUnread('') })
       .catch(reason => { if (!abort.signal.aborted) setUnread(text(reason)) })
       // The worker changes it in Azure within some seconds. Later on, somebody else or a new version may change it.
       .finally(() => { if (!abort.signal.aborted) timer = setTimeout(read, soon ? 3000 : 15000) })
     read()
     return () => { abort.abort(); clearTimeout(timer) }
-  }, [root, path, soon])
+  }, [url, soon])
 
   function ask(open: boolean) {
     setError('')
@@ -36,7 +36,7 @@ export function AzureMail({ row, root, token }: { row: Application; root: string
     setPending(true)
     setError('')
     try {
-      setMail(await postAzure<Mail>(root, token, path, { email, again }))
+      setMail(await request<Mail>(url, { method: 'POST', headers: { 'X-CSRF': token, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, again }) }))
       ask(false)
     } catch (reason) { setError(text(reason)) }
     finally { setPending(false) }

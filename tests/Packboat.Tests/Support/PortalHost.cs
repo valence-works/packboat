@@ -29,6 +29,9 @@ public sealed class PortalHost : WebApplicationFactory<PortalFeature>
     /// <summary>Where the portal gets packages.</summary>
     internal SimulatedFeed Packages { get; } = new();
 
+    /// <summary>Has the images that projects published.</summary>
+    internal SimulatedRegistry Releases { get; } = new();
+
     /// <summary>False for a Packboat that only works with keys.</summary>
     internal bool Website { get; init; } = true;
     /// <summary>Signs people in for real. Without it, a header says who sends a request.</summary>
@@ -56,6 +59,7 @@ public sealed class PortalHost : WebApplicationFactory<PortalFeature>
             services.AddSingleton<IAzureApplicationAccess>(Vault);
             services.AddHttpClient(OciRegistry.PublicClient).ConfigurePrimaryHttpMessageHandler(() => Images);
             services.AddHttpClient(WorkspaceNetwork.Client).ConfigurePrimaryHttpMessageHandler(() => Packages);
+            services.AddHttpClient<ContainerRegistryReleases>().ConfigurePrimaryHttpMessageHandler(() => Releases);
             services.AddHttpClient(AzureConnecting.Client).ConfigurePrimaryHttpMessageHandler(() => Azure);
             if (Provider is { } provider)
                 services.Configure<OpenIdConnectOptions>(OpenIdConnectDefaults.AuthenticationScheme, options => options.BackchannelHttpHandler = provider);

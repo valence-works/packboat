@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { callApi } from './api.mjs'
 
 /** Deploys, updates, rolls back and removes an application in Azure. The provider is a fixture; tests/Packboat.Tests runs the real rollout. */
 export async function proveAzureApplications({ owner, outsider, reader, org, portalUrl, directory, fixture, until, docker, localImages }) {
@@ -55,26 +56,30 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   const v2 = await save(stored(shop([{ name: 'THEME', secret: false, value: 'dark' }], { mount: '/data' })))
   const broken = await save(shop([{ name: 'FIXTURE', secret: false, value: 'fail' }]))
   const { environments } = await read()
+  const known = Object.fromEntries(environments.map(item => [item.name, item.shortName]))
+  // What people do with an application goes through the public API, as programs do it.
+  const change = (actor, what, data = {}, where = known.Production) =>
+    callApi(portalUrl, actor, `/applications/shop/environments/${where}/${what}`, { organization: org, method: 'post', data })
   assert.deepEqual(environments.map(item => item.name).sort(), ['Acceptance', 'Production'])
   const production = environments.find(item => item.name === 'Production').id
-  const review = version => post(owner, azure + '/review', { version, environmentId: production })
+  const review = ({ version }) => change(owner, 'check', { version })
 
   // The review says what is missing or can't run in Azure.
-  const refused = async (version, message) => assert.match((await body(await review(version), 400)).error, message)
+  const refused = async (version, message) => assert.match((await body(await review(version), 400)).detail, message)
   await refused(v1, /No value for .*GREETING.* Production/)
   await body(await post(owner, `${root}/applications/definitions/${v1.id}/settings/${production}`, { previous: 0,
     values: [{ service: 'web', name: 'GREETING', value: 'Hello from production' }] }))
   const older = environments.find(item => item.name === 'Acceptance').id
   await body(await post(owner, `${root}/applications/definitions/${v1.id}/settings/${older}`, { previous: 0,
     values: [{ service: 'web', name: 'GREETING', value: 'Hello' }] }))
-  assert.match((await body(await post(owner, azure + '/review', { version: v2, environmentId: older }), 400)).error, /created before Packboat had file storage/)
-  assert.match((await body(await post(owner, azure + '/review', { version: await save(stored(shop())), environmentId: older }), 400)).error, /created before Packboat had databases/)
+  assert.match((await body(await change(owner, 'check', { version: v2.version }, known.Acceptance), 400)).detail, /created before Packboat had file storage/)
+  assert.match((await body(await change(owner, 'check', { version: (await save(stored(shop()))).version }, known.Acceptance), 400)).detail, /created before Packboat had databases/)
   await refused(await save(shop([], { user: '1000' })), /sets a user/)
   await refused(await save(shop([], { image: pins.arm64 })), /Linux AMD64 build of web/)
-  assert.equal((await post(outsider, azure + '/review', { version: v1, environmentId: production })).status(), 404)
+  assert.equal((await change(outsider, 'check')).status(), 401)
   assert.equal((await outsider.context.request.get(azure)).status(), 404)
-  assert.equal((await context.request.post(azure + '/review', { data: { version: v1, environmentId: production } })).status(), 400)
-  assert.equal((await post(owner, azure, { ticket: 'none' })).status(), 409)
+  assert.equal((await context.request.post(`${portalUrl}/api/v1/applications/shop/environments/${known.Production}/check`, { data: {} })).status(), 401)
+  assert.equal((await change(owner, 'deploy', { version: v1.version, basedOn: 'none' })).status(), 409)
 
   // Deploy the first version from the saved application, by keyboard.
   await page.setViewportSize({ width: 1366, height: 900 })
@@ -273,19 +278,17 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   await reader.page.unroute('**/runtime/applications')
 
   // Somebody who may not deploy sees the application and can't change it.
-  const { release: running } = await deployed()
-  const change = `${azure}/${production}/${v1.id}`
-  for (const [path, data] of [[azure + '/review', { version: v1, environmentId: production }], [azure, { ticket: 'none' }],
-    [change + '/rollback', { release: running }], [change + '/remove', { release: running }], [change + '/mail', { email: 'ops@example.com' }]])
-    assert.equal((await post(reader, path, data)).status(), 403, path)
-  assert.equal((await outsider.context.request.get(change)).status(), 404)
-  assert.equal((await reader.context.request.get(change + '/mail')).status(), 403, 'An e-mail address is personal')
+  const target = `${azure}/${production}/${v1.id}`
+  for (const what of ['check', 'deploy', 'rollback', 'remove']) assert.equal((await change(reader, what)).status(), 403, what)
+  assert.equal((await post(reader, target + '/mail', { email: 'ops@example.com' })).status(), 403)
+  assert.equal((await outsider.context.request.get(target)).status(), 404)
+  assert.equal((await reader.context.request.get(target + '/mail')).status(), 403, 'An e-mail address is personal')
   const choose = (path, email) => post(owner, path + '/mail', { email })
   for (const email of ['', 'ops', 'ops@example', 'ops@example.com, more@example.com', 'Ops <ops@example.com>'])
-    assert.equal((await choose(change, email)).status(), 400, email)
-  assert.equal((await post(owner, change + '/mail', { email: 'old@example.com', again: true })).status(), 409, 'A new code goes to the address of now')
+    assert.equal((await choose(target, email)).status(), 400, email)
+  assert.equal((await post(owner, target + '/mail', { email: 'old@example.com', again: true })).status(), 409, 'A new code goes to the address of now')
   assert.equal((await choose(`${azure}/${production}/${production}`, 'ops@example.com')).status(), 404)
-  const drawn = await body(await reader.context.request.get(change))
+  const drawn = await body(await reader.context.request.get(target))
   assert.deepEqual(drawn.connections, [{ consumer: 'web', provider: 'cache', variable: null }])
   assert.ok(!/GREETING|API_KEY|CACHE_ADDRESS/.test(JSON.stringify(drawn)), 'Settings are only for people who may deploy')
   await reader.page.goto(`${portalUrl}/?view=applications&organization=${org}&application=operate-${v1.id}-in-${production}`)
@@ -355,10 +358,8 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   assert.equal(await card('Production').getByRole('list', { name: 'Services' }).evaluate(list => getComputedStyle(list).display), 'grid')
 
   // A rollback restores the release that came before, including the secret it used.
-  const { release } = await deployed()
-  const target = `${azure}/${production}/${v1.id}`
-  assert.equal((await post(owner, target + '/rollback', { release: crypto.randomUUID() })).status(), 409)
-  assert.equal((await post(outsider, target + '/remove', { release })).status(), 404)
+  for (const what of ['rollback', 'remove']) assert.equal((await change(owner, what, { from: crypto.randomUUID() })).status(), 409, what)
+  assert.equal((await change(outsider, 'remove')).status(), 401)
   await writeFile(health, JSON.stringify([{ service: 'web', ready: 0, restarts: {}, reason: 'Exit code 1.' }]))
   await state('Down')
   const back1 = button('Roll back to v1')
@@ -392,10 +393,10 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
 
   // Changes made in Azure stop the deployment until somebody agrees to replace them.
   const edited = await save(shop([{ name: 'FIXTURE', secret: false, value: 'edited' }]))
-  const deploy = async (version, replace = false) => {
-    const { ticket } = await body(await post(owner, azure + '/review', { version, environmentId: production, replace }))
-    assert.equal((await post(owner, azure, { ticket })).status(), 202)
-    assert.equal((await post(owner, azure, { ticket })).status(), 409, 'A review is good for one deployment')
+  const deploy = async ({ version }) => {
+    const { plan } = await body(await review({ version }))
+    assert.equal((await change(owner, 'deploy', { version, basedOn: plan })).status(), 202)
+    assert.equal((await change(owner, 'deploy', { version, basedOn: plan })).status(), 409, 'A check is good for one deployment')
     return settled()
   }
   // Somebody else changes the application while a question is open. The question was about what ran before, so it goes away.

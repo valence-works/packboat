@@ -26,7 +26,7 @@ internal static class Deploying
                 ChangeAsync(AzureApplicationAction.Rollback, input?.From, input?.Replace ?? false, http, db, deployments, ct))
             .WithSummary("Goes back to the deployment before").Produces<DeploymentChange>(StatusCodes.Status202Accepted);
         changing.MapPost("/remove", (string application, string environment, RemoveApplication? input, HttpContext http, PortalDb db, AzureDeployments deployments, CancellationToken ct) =>
-                ChangeAsync(AzureApplicationAction.Remove, null, input?.Replace ?? false, http, db, deployments, ct))
+                ChangeAsync(AzureApplicationAction.Remove, input?.From, input?.Replace ?? false, http, db, deployments, ct))
             .WithSummary("Takes an application away from an environment").Produces<DeploymentChange>(StatusCodes.Status202Accepted);
     }
 
@@ -49,8 +49,10 @@ internal static class Deploying
         var release = plan.Reviewed.Input.Release!;
         return Results.Ok(new PlannedDeployment(release.Version.Version, plan.State.Current?.Version.Version, plan.Site, plan.Sites, plan.Address,
             [.. release.Services.Select(service => (Service: service, Changes: plan.Differences(service)))
-                .Select(row => new PlannedService(row.Service.Name, row.Service.Image, row.Service.Copies, row.Changes is null, row.Changes ?? []))],
-            [.. plan.Stops], [.. plan.Reviewed.Secrets.Select(secret => new NeededSecret(secret.Service, secret.Name, secret.Saved))], plan.ChangedOutside));
+                .Select(row => new PlannedService(row.Service.Name, row.Service.Image, row.Service.Copies, row.Changes is null, row.Changes ?? [], row.Service.Cpu, row.Service.Memory,
+                    row.Service.Folder?.Path, row.Service.Database?.Name))],
+            [.. plan.Stops], [.. plan.Reviewed.Secrets.Select(secret => new NeededSecret(secret.Service, secret.Name, secret.Saved))], plan.ChangedOutside,
+            [.. plan.Values.Select(value => new PlannedSetting(value.Service, value.Name, value.Value, value.FromEnvironment))], plan.Fingerprint));
     }
 
     private static async Task<IResult> DeployAsync(string application, string environment, DeployApplication? input, HttpContext http, PortalDb db, AzureDeployments deployments, CancellationToken ct)
@@ -58,6 +60,7 @@ internal static class Deploying
         input ??= new();
         var (place, plan, refusal) = await PlanAsync(input, http, db, deployments, ct);
         if (plan is null) return refusal!.AsResult();
+        if (input.BasedOn is { } seen && seen != plan.Fingerprint) return AzureDeployments.Outdated.AsResult();
         return await FollowAsync(await deployments.DeployAsync(http.Caller().OrganizationId, place!, plan.Reviewed, Secrets(input), http.Caller().Name, ct), http, db, ct);
     }
 
@@ -72,7 +75,7 @@ internal static class Deploying
         if (place is null) return refusal!.AsResult();
         var state = await deployments.StateAsync(organization, place.Id, id, ct);
         if (AzureDeployments.Shown(state, action) is null) return (state.Busy ? AzureDeployments.StillBusy : NotDeployed(http, StatusCodes.Status409Conflict)).AsResult();
-        return await FollowAsync(await deployments.ChangeAsync(organization, place, id, action, state, from is null || from == state.BroughtBy, replace, http.Caller().Name, ct), http, db, ct);
+        return await FollowAsync(await deployments.ChangeAsync(organization, place, id, action, state, from is null || from == (state.BroughtBy ?? state.Last?.Id), replace, http.Caller().Name, ct), http, db, ct);
     }
 
     private static async Task<(Place? Place, DeploymentPlan? Plan, Refusal? Refusal)> PlanAsync(DeployApplication input, HttpContext http, PortalDb db, AzureDeployments deployments, CancellationToken ct)

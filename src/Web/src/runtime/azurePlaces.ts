@@ -14,9 +14,10 @@ type Health = {
 }
 export type Application = {
   definitionId: string; environmentId: string; name: string; environment?: string; address?: string; busy: boolean
+  shortName: string; environmentShortName?: string; broughtBy: string // what the public API calls it, and the change that brought it
   release: string; current?: Release; previous?: Release; operation: Operation; health?: Health
 }
-export type Directory = { canManage: boolean; environments: { id: string; name: string; domain: string }[]; applications: Application[] }
+export type Directory = { canManage: boolean; environments: { id: string; name: string; shortName: string; domain: string }[]; applications: Application[] }
 
 // A browser slows the timers of a hidden page down to about one a minute.
 const Fresh = 90000

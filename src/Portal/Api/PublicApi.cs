@@ -62,6 +62,7 @@ internal static class PublicApi
         api.MapDefining();
         api.MapDeploying();
         api.MapBuilding();
+        api.MapReleasing();
     }
 
     public static Refusal InvalidName => Refusal.Invalid("invalid-name", $"Send a name with lowercase letters, digits and hyphens, at most {ShortName.MaxLength} characters.");

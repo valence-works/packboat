@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { request, type Project } from '../api'
+import { callProject, request, type Project } from '../api'
 import { EmptyState, EntityIcon, StatusBadge } from '../design/Primitives'
 import { ProjectDeployments } from './ProjectDeployments'
 
@@ -88,12 +88,7 @@ export function ProjectReleases({ project, token, owner, selectedId, onSelect, p
     setBusy(true)
     setPromotionError('')
     try {
-      const queued = await request<Promotion>(`${base}/promotions`, {
-        method: 'POST', headers: { 'X-CSRF': token, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ publicationId: view.proposed.candidate.id, digest: view.proposed.candidate.digest,
-          previousDigest: view.stableDigest, destination: view.destination }),
-      })
-      setState(current => current ? { ...current, promotions: [queued, ...(current.promotions ?? [])] } : current)
+      await callProject(project, token, '/stable', { method: 'POST', body: { digest: view.proposed.candidate.digest, basedOn: view.stableDigest ?? '' } })
       confirmDialog.current?.close()
       setRefresh(count => count + 1)
     } catch (reason) {
@@ -174,7 +169,7 @@ export function ProjectReleases({ project, token, owner, selectedId, onSelect, p
     {owner && <ProjectDeployments root={root} token={token} key={`${root}/${selectedId ?? ''}`} candidate={selected ? {
       id: selected.proposed.candidate.id, image: `${selected.destination}@${selected.proposed.candidate.digest}`,
     } : undefined} />}
-    {owner && <Maintainers base={base} token={token} />}
+    {owner && <Maintainers project={project} base={base} token={token} />}
     <dialog ref={confirmDialog} aria-labelledby="confirm-stable" onClose={() => setConfirmation(undefined)} onCancel={event => {
       if (busy) event.preventDefault()
     }} className="m-auto max-h-[90vh] w-[min(36rem,calc(100%-2rem))] overflow-auto rounded-xl border border-line bg-surface p-5 text-ink shadow-lg backdrop:bg-black/50">
@@ -248,7 +243,7 @@ function formatSettings(settings: Setting) {
   return JSON.stringify(ordered(settings), null, 2)
 }
 
-function Maintainers({ base, token }: { base: string; token: string }) {
+function Maintainers({ project, base, token }: { project: Project; base: string; token: string }) {
   const [members, setMembers] = useState<Maintainer[]>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -263,10 +258,7 @@ function Maintainers({ base, token }: { base: string; token: string }) {
   async function update(item: Maintainer) {
     setBusy(true)
     try {
-      await request(`${base}/maintainers/${item.id}`, {
-        method: 'PUT', headers: { 'X-CSRF': token, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ enabled: !item.assigned }),
-      })
+      await callProject(project, token, '/maintainers/' + item.id, { method: item.assigned ? 'DELETE' : 'PUT' })
       await load()
     } catch (reason) { setError(describe(reason)) }
     finally { setBusy(false) }
