@@ -1,0 +1,208 @@
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.EntityFrameworkCore;
+using Nuplane.Portal.Persistence;
+using Packboat.Client;
+using Packboat.Tests.Support;
+
+namespace Packboat.Tests.Api;
+
+public sealed class TemplateTests(PortalHost portal) : ApiTests(portal)
+{
+    private const string Address = "/api/v1/templates";
+    private const string Blog = """
+        packboat: 1
+        name: Our blog
+        template:
+          summary: A blog
+          ask:
+            web:
+              Title: What the blog is called
+              Password: At least 12 characters
+        services:
+          web:
+            image: acme/blog:1
+            port: 80
+            settings:
+              Color: blue
+              Title:
+              Region:
+            secrets: [Password, Token]
+        """;
+
+    [Fact]
+    public async Task A_template_moves_from_one_organization_to_another_as_a_file()
+    {
+        using var http = await EditorAsync();
+        Assert.Equal(new("our-blog", "Our blog", 1, true), await SaveAsync(http, Blog));
+        var content = (await http.GetFromJsonAsync<TemplateContent>($"{Address}/our-blog", Stop))!;
+        Assert.Equal(("Our blog", TemplateSource.Organization, 1), (content.Title, content.Source, content.Version));
+        Assert.Equal([new("web", "Title", "What the blog is called"), new("web", "Region", null)], content.Questions);
+        Assert.Equal([new("web", "Password", "At least 12 characters"), new("web", "Token", null)], content.Secrets);
+
+        using var other = await KeyAsync("other", [Permission.ApplicationsRead, Permission.ApplicationsEdit], organization: Contoso);
+        await RefusedAsync(await other.GetAsync($"{Address}/our-blog", Stop), HttpStatusCode.NotFound, "unknown-template");
+        Assert.Equal(new("our-blog", "Our blog", 1, true), await SaveAsync(other, content.File));
+        Assert.Equal(content.File, (await other.GetFromJsonAsync<TemplateContent>($"{Address}/our-blog", Stop))!.File);
+    }
+
+    [Fact]
+    public async Task The_answers_become_the_settings_of_a_new_application()
+    {
+        using var http = await EditorAsync();
+        await SaveAsync(http, Blog);
+        var made = await UseAsync(http, "our-blog", new("Blog of Ada", Answers: new() { ["web"] = new() { ["Title"] = "Ada writes" } }));
+        Assert.Equal(HttpStatusCode.Created, made.StatusCode);
+        Assert.Equal(new("blog-of-ada", "Blog of Ada", 1, true), await made.Content.ReadFromJsonAsync<SavedApplication>(Stop));
+
+        var file = (await http.GetFromJsonAsync<ApplicationContent>("/api/v1/applications/blog-of-ada/versions/1", Stop))!.File;
+        Assert.Contains("Title: Ada writes", file);
+        Assert.Contains("Color: blue", file);
+        // Nobody answered this one, so each environment has to.
+        Assert.Contains("Region:\n", file);
+        Assert.Contains(Portal.Images.Digest("acme/blog", "1"), file);
+        Assert.DoesNotContain("template", file);
+        Assert.Equal("our-blog", (await http.GetFromJsonAsync<Application>("/api/v1/applications/blog-of-ada", Stop))!.Template);
+
+        // The help stays with the application, also when it changes and when the template is gone.
+        await http.PostAsJsonAsync("/api/v1/applications", new SaveApplication(file.Replace("blue", "red")), Stop);
+        Assert.Equal(HttpStatusCode.NoContent, (await http.DeleteAsync($"{Address}/our-blog", Stop)).StatusCode);
+        var origins = await InDatabaseAsync(db => db.ApplicationVersions.Where(row => row.OrganizationId == Acme.Id).OrderBy(row => row.Version).Select(row => row.Origin).ToArrayAsync(Stop));
+        Assert.Equal(2, origins.Length);
+        Assert.All(origins, origin => Assert.Contains("At least 12 characters", origin));
+        Assert.Equal(origins[0], origins[1]);
+    }
+
+    [Fact]
+    public async Task Using_a_template_twice_never_changes_the_first_application()
+    {
+        using var http = await EditorAsync();
+        await SaveAsync(http, Blog);
+        Assert.Equal(HttpStatusCode.Created, (await UseAsync(http, "our-blog", new())).StatusCode);
+        await RefusedAsync(await UseAsync(http, "our-blog", new()), HttpStatusCode.Conflict, "name-taken");
+        await RefusedAsync(await UseAsync(http, "our-blog", new("Another", "our-blog")), HttpStatusCode.Conflict, "name-taken");
+        Assert.Equal(HttpStatusCode.Created, (await UseAsync(http, "our-blog", new(Name: "second"))).StatusCode);
+        Assert.Equal(1, (await http.GetFromJsonAsync<Application>("/api/v1/applications/our-blog", Stop))!.Version);
+
+        var answers = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => UseAsync(http, "our-blog", new("At once"))));
+        Assert.Single(answers, answer => answer.StatusCode == HttpStatusCode.Created);
+        foreach (var answer in answers.Where(answer => answer.StatusCode != HttpStatusCode.Created)) await RefusedAsync(answer, HttpStatusCode.Conflict, "name-taken");
+    }
+
+    [Fact]
+    public async Task Answers_that_do_not_fit_are_refused()
+    {
+        using var http = await EditorAsync();
+        await SaveAsync(http, Blog);
+        foreach (var (service, name, value) in new[] { ("api", "Title", "x"), ("web", "Titel", "x"), ("web", "Password", "x"), ("web", "Color", "x"), ("web", "Title", "a\nb"), ("web", "Title", null!) })
+            await RefusedAsync(await UseAsync(http, "our-blog", new(Answers: new() { [service] = new() { [name] = value } })), HttpStatusCode.BadRequest, "invalid-answer");
+        await RefusedAsync(await UseAsync(http, "our-blog", new(Images: new() { ["api"] = "acme/blog:1" })), HttpStatusCode.BadRequest, "invalid-answer");
+        await RefusedAsync(await UseAsync(http, "our-blog", new(Images: new() { ["web"] = "acme/blog@" })), HttpStatusCode.BadRequest, "invalid-image");
+        await RefusedAsync(await UseAsync(http, "our-blog", new(" ")), HttpStatusCode.BadRequest, "invalid-application");
+        await RefusedAsync(await UseAsync(http, "our-blog", new(Name: "Not good")), HttpStatusCode.BadRequest, "invalid-name");
+        await RefusedAsync(await UseAsync(http, "nothing", new()), HttpStatusCode.NotFound, "unknown-template");
+        Assert.Empty((await http.GetFromJsonAsync<Application[]>("/api/v1/applications", Stop))!);
+    }
+
+    [Fact]
+    public async Task An_image_that_somebody_else_cannot_use_can_be_replaced()
+    {
+        using var http = await EditorAsync();
+        await SaveAsync(http, Blog.Replace("acme/blog:1", "registry.example/acme/blog:1") + "\n  jobs:\n    image: acme/jobs:1");
+        var images = (await http.GetFromJsonAsync<TemplateImage[]>($"{Address}/our-blog/images", Stop))!;
+        Assert.Equal(["web", "jobs"], images.Select(row => row.Service));
+        Assert.Equal("registry.example/acme/blog:1", images[0].Image);
+        Assert.Contains("registry.example", images[0].Problem);
+        Assert.DoesNotContain("Line", images[0].Problem);
+        Assert.Null(images[1].Problem);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await UseAsync(http, "our-blog", new())).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await UseAsync(http, "our-blog", new(Images: new() { ["web"] = "acme/blog:1" }))).StatusCode);
+    }
+
+    [Fact]
+    public async Task An_old_template_still_gives_the_image_that_it_was_made_with()
+    {
+        using var http = await EditorAsync();
+        var before = Portal.Images.Digest("acme/moving", "1");
+        await SaveAsync(http, Blog.Replace("acme/blog:1", $"acme/moving:1@{before}"));
+        Portal.Images.Push("acme/moving", "1");
+        Assert.NotEqual(before, Portal.Images.Digest("acme/moving", "1"));
+        Assert.Null((await http.GetFromJsonAsync<TemplateImage[]>($"{Address}/our-blog/images", Stop))!.Single().Problem);
+        Assert.Equal(HttpStatusCode.Created, (await UseAsync(http, "our-blog", new())).StatusCode);
+        var file = (await http.GetFromJsonAsync<ApplicationContent>("/api/v1/applications/our-blog/versions/1", Stop))!.File;
+        Assert.Contains(before, file);
+        Assert.False((await (await http.PostAsJsonAsync("/api/v1/applications", new SaveApplication(file), Stop)).Content.ReadFromJsonAsync<SavedApplication>(Stop))!.Changed);
+    }
+
+    [Fact]
+    public async Task Nobody_replaces_a_template_by_accident()
+    {
+        using var http = await EditorAsync();
+        Assert.Equal(1, (await SaveAsync(http, Blog, basedOn: 0)).Version);
+        Assert.Equal(new("our-blog", "Our blog", 1, false), await SaveAsync(http, Blog.ReplaceLineEndings("\r\n")));
+        await RefusedAsync(await PostAsync(http, new(Blog.Replace("blue", "red"), BasedOn: 0)), HttpStatusCode.Conflict, "newer-version");
+        Assert.Equal(new("our-blog", "Our blog", 2, true), await SaveAsync(http, Blog.Replace("blue", "red"), basedOn: 1));
+        await RefusedAsync(await PostAsync(http, new(Blog, BasedOn: 1)), HttpStatusCode.Conflict, "newer-version");
+        // Another title with the same short form.
+        await RefusedAsync(await PostAsync(http, new(Blog.Replace("Our blog", "Our-blog"))), HttpStatusCode.Conflict, "name-taken");
+        Assert.Equal(new("our-blog", "Our-blog", 3, true), await SaveAsync(http, Blog.Replace("Our blog", "Our-blog"), "our-blog"));
+        await RefusedAsync(await PostAsync(http, new(Blog, "Not good")), HttpStatusCode.BadRequest, "invalid-name");
+        await RefusedAsync(await PostAsync(http, new(Blog, BasedOn: -1)), HttpStatusCode.BadRequest, "invalid-version");
+
+        var saved = await Task.WhenAll(Enumerable.Range(0, 5).Select(number => SaveAsync(http, Blog.Replace("blue", "color" + number), "at-once")));
+        Assert.Equal([1, 2, 3, 4, 5], saved.Select(row => row.Version).Order());
+    }
+
+    [Fact]
+    public async Task A_mistake_says_its_line_before_anything_is_saved()
+    {
+        using var http = await EditorAsync();
+        foreach (var (file, line) in new[] { (Blog.Replace("port: 80", "prot: 80"), "Line 12"), (Blog.Replace("port: 80", "port: 80\n    folder: data"), "Line 13"), (Blog.Replace("Title: What", "Titel: What"), "Line 7") })
+        {
+            var answer = await PostAsync(http, new(file));
+            Assert.Equal(HttpStatusCode.BadRequest, answer.StatusCode);
+            Assert.StartsWith(line, (await answer.Content.ReadFromJsonAsync<Problem>(Stop))!.Detail);
+        }
+        Assert.DoesNotContain(await ListAsync(http), row => row.Source == TemplateSource.Organization);
+    }
+
+    [Fact]
+    public async Task A_template_of_the_organization_replaces_one_of_Packboat()
+    {
+        using var http = await EditorAsync();
+        var offered = (await ListAsync(http)).Single(row => row.Name == "orchard-core");
+        Assert.Equal((TemplateSource.Packboat, null), (offered.Source, offered.SavedAt));
+        await RefusedAsync(await http.DeleteAsync($"{Address}/orchard-core", Stop), HttpStatusCode.Conflict, "built-in");
+        await RefusedAsync(await http.DeleteAsync($"{Address}/nothing", Stop), HttpStatusCode.NotFound, "unknown-template");
+
+        var file = (await http.GetFromJsonAsync<TemplateContent>($"{Address}/orchard-core", Stop))!.File;
+        await SaveAsync(http, file.Replace("RecipeName: Blog", "RecipeName: Agency"), basedOn: 0);
+        Assert.Equal(TemplateSource.Organization, (await ListAsync(http)).Single(row => row.Name == "orchard-core").Source);
+        Assert.Equal(HttpStatusCode.NoContent, (await http.DeleteAsync($"{Address}/orchard-core", Stop)).StatusCode);
+        Assert.Equal(TemplateSource.Packboat, (await ListAsync(http)).Single(row => row.Name == "orchard-core").Source);
+    }
+
+    [Fact]
+    public async Task Somebody_who_may_only_look_sees_the_list_and_not_the_settings()
+    {
+        using var editor = await EditorAsync();
+        await SaveAsync(editor, Blog);
+        using var http = await KeyAsync("reader", [Permission.ApplicationsRead]);
+        Assert.Contains(await ListAsync(http), row => row is { Name: "our-blog", Summary: "A blog", SavedAt: not null });
+        Assert.Equal(HttpStatusCode.Forbidden, (await http.GetAsync($"{Address}/our-blog", Stop)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await PostAsync(http, new(Blog))).StatusCode);
+    }
+
+    private Task<HttpClient> EditorAsync() => KeyAsync("editor", [Permission.ApplicationsRead, Permission.ApplicationsEdit]);
+    private static async Task<Template[]> ListAsync(HttpClient http) => (await http.GetFromJsonAsync<Template[]>(Address, Stop))!;
+    private static Task<HttpResponseMessage> UseAsync(HttpClient http, string template, UseTemplate choices) => http.PostAsJsonAsync($"{Address}/{template}/applications", choices, Stop);
+    private static Task<HttpResponseMessage> PostAsync(HttpClient http, SaveTemplate template) => http.PostAsJsonAsync(Address, template, Stop);
+
+    private static async Task<SavedTemplate> SaveAsync(HttpClient http, string file, string? name = null, int? basedOn = null)
+    {
+        var answer = await PostAsync(http, new(file, name, basedOn));
+        Assert.True(answer.IsSuccessStatusCode, await answer.Content.ReadAsStringAsync(Stop));
+        return (await answer.Content.ReadFromJsonAsync<SavedTemplate>(Stop))!;
+    }
+}

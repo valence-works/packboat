@@ -20,6 +20,7 @@ Each step ships as small pull requests. A later step can be designed while an ea
 
 - **Packboat on one server.** Done on 26 December 2026, together with step 3. [What was proven](checkpoint.md#packboat-on-one-server) · [Decision 0023](decisions/0023-one-server.md). A simple installation for a team that runs its own Packboat. Someone installs it on one Linux server from one page, signs in with their own account, builds an image, deploys it to an Azure environment, and updates Packboat without losing data. A second server restored from the backup can then deploy a new version of the same application.
 - **A public API and a .NET SDK.** Being built since 26 December 2026, next to step 5. [Approved design](https://claude.ai/artifact/Myr3uKjdi9tRaA54wDgQ9Q). Packboat then works completely without its portal and without Keycloak. It is built in eight steps: [permissions](decisions/0025-permissions.md), [keys](decisions/0026-api-keys.md) and reading, applications, builds with the [.NET client](decisions/0027-api-client.md), [other sign-in services](decisions/0028-sign-in.md), [infrastructure](decisions/0029-infrastructure.md), [access](decisions/0030-access.md), and [the portal on the same API](decisions/0032-portal-uses-the-api.md). Done when a script takes an empty server without portal and Keycloak to an application running in Azure, and a second script does the same with Microsoft Entra as the sign-in service.
+- **Templates as files.** Being built since 28 December 2026. [Approved design](https://claude.ai/artifact/X7jiMCFbQG6xw7rKvPNWu5) · [Decision 0033](decisions/0033-templates.md). First templates as application files that you save, download, upload and answer questions for. Then passwords that Packboat makes, own names for database settings, start commands and more registries, with templates for more services. Then adding a template to a design that is already open, after which the [service gallery](../reviews/application-composer/service-gallery.md) goes. Done when somebody saves an application as a template on their own computer, uploads the file to another Packboat, answers its questions and has a working site in Azure.
 
 **The new menu and canvas** are approved and on `main`: the menu, the service icons and canvas, and the Deploy and Operate screens. Both build on [PR 129](https://github.com/valence-works/packboat/pull/129), merged on 25 December, which saves versions without the local runner.
 
@@ -35,7 +36,6 @@ The first real application on Azure ended this freeze. Ask the owner before resu
 | --- | --- |
 | Kubernetes | The [local pilot](../reviews/application-composer/kubernetes.md) and its [managed mode](../reviews/application-composer/managed-kubernetes.md) |
 | Business map | The map and its [layered view](../guide.md#work-from-projects-and-environments) |
-| Template gallery | Marketplace templates and the [service gallery](../reviews/application-composer/service-gallery.md) |
 
 Their code stays, its tests keep running, and bugs and security problems get fixed. The canvas has its own approved list of services to drag in.
 
@@ -45,6 +45,7 @@ Their code stays, its tests keep running, and bugs and security problems get fix
 - **Your own Linux server.** Extending the [current pilot](../reviews/application-composer/bring-your-own-server.md) is on hold. Azure Container Apps needs no agent, and a plain server does.
 - **Shipyard as a separate package.** The code that creates infrastructure stays in Packboat. The owner chose the API above instead, on 25 December 2026.
 - **Other clouds.** AWS, Google Cloud, Hetzner and on-premise come after Azure. The owner decides when.
+- **A public gallery of templates**, and a way for vendors to offer theirs. The owner decides when, once other people use Packboat.
 - **Parked ideas.** Preview environments, events, more artifact types, AI summaries and the optional rendered client from the old roadmap are not scheduled.
 
 ## Needed from the owner

@@ -140,6 +140,29 @@ jq --null-input --rawfile file webshop.yaml '{ name: "webshop", file: $file }' |
 { "images": { "api": "ghcr.io/acme/webshop-api:2.4.0" } }
 ```
 
+### Use a template
+
+A template is an application file that [says what to ask](application-file.md#a-file-as-a-template). The list takes `applications:read`. The rest takes `applications:edit`, because a template holds settings.
+
+| Address | What it does |
+| --- | --- |
+| `GET /templates` | Lists the templates of your organization and those that come with Packboat |
+| `GET /templates/orchard-core` | Shows the file, its questions and its secrets |
+| `GET /templates/orchard-core/images` | Checks which images you can use. A `problem` says why not. |
+| `POST /templates` | Saves the `file`, or replaces it. `name` and `basedOn` work as for an application, and `basedOn: 0` never replaces one. |
+| `DELETE /templates/blog` | Removes a template of your organization. Applications that were made from it stay. |
+| `POST /templates/orchard-core/applications` | Makes an application |
+
+```sh
+curl https://packboat.example.com/api/v1/templates/blog/applications --header "Authorization: Bearer $KEY" --json '{
+  "title": "Blog of Ada", "answers": { "web": { "Title": "Ada writes" } }
+}'
+```
+
+- **This always makes a new application.** When the name is in use, Packboat refuses with `name-taken`. To change the application afterwards, [save it](#save-an-application) as usual.
+- **`images` replaces images that you can’t use**, such as `{ "web": "ghcr.io/acme/blog:2.0" }`.
+- **Leave secrets out.** The [check of a deployment](#deploy-an-application) names them, with what the template says about each.
+
 What an environment fills in itself, such as values and copies, is at `/applications/webshop/environments/demo/settings`. Read it with `GET` and replace it with `PUT`. Both take `settings:edit`. It takes effect with the next deployment.
 
 ## Build an image

@@ -16,8 +16,30 @@ internal sealed class ApplicationFileException(string message, long? line = null
 }
 
 /// <param name="Definition">An image without a digest has an empty one. Packboat still has to look it up.</param>
-/// <param name="ImageLines">Where the image of each service is, for an error that only shows up later. Empty when there is no file.</param>
-internal sealed record ReadApplication(ApplicationDefinition Definition, IReadOnlyDictionary<string, long> ImageLines);
+/// <param name="Lines">Where each service and each part of it is, for an error that only shows up later. Empty when there is no file.</param>
+/// <param name="Template">What the file says about itself as a template, if it does.</param>
+internal sealed record ReadApplication(ApplicationDefinition Definition, IReadOnlyDictionary<string, long> Lines, TemplateDetails? Template = null)
+{
+    private static readonly string AnyDigest = "sha256:" + new string('0', 64);
+
+    /// <summary>Everything that is wrong without asking a registry, so before that costs time.</summary>
+    public ApplicationFileException? Problem()
+    {
+        var pinned = Definition with { Services = [.. Definition.Services.Select(service => service.Image.Digest.Length > 0 ? service : service with { Image = service.Image with { Digest = AnyDigest } })] };
+        return (pinned.FindProblem() ?? KnownImages.FindProblem(pinned)) is { } problem ? new(problem.Message, LineOf(problem.Member, problem.Part)) : null;
+    }
+
+    public long? LineOf(string? member, string? part = null) => member is null ? null
+        : part is not null && Lines.TryGetValue(Key(member, part), out var exact) ? exact : Lines.TryGetValue(member, out var line) ? line : null;
+    internal static string Key(string member, string part) => $"{member}/{part}";
+}
+
+/// <summary>What makes an application file a template: a few words for people, and what to ask them.</summary>
+/// <param name="Ask">What to ask for a setting without a default, or what to tell about a secret, by service and then by name.</param>
+internal sealed record TemplateDetails(string? Summary, string? Category, string? Website, Dictionary<string, Dictionary<string, string>> Ask)
+{
+    public string? About(string service, string setting) => Ask.GetValueOrDefault(service)?.GetValueOrDefault(setting);
+}
 
 /// <summary>
 /// The YAML of an application, and the smaller one of its values in an environment. Both are another way to write what Packboat
@@ -29,14 +51,15 @@ internal static class ApplicationFile
     private const string Format = "1", Always = "always";
     private static readonly string[] Formats = ["host", "port", "host-port", "http", "https", "tcp"], Restarts = [Always, "on-failure", "never"];
 
-    public static string Write(ApplicationDefinition definition)
+    public static string Write(ApplicationDefinition definition, TemplateDetails? template = null)
     {
         var file = new YamlMappingNode { { "packboat", Format }, { "name", Text(definition.Name) } };
+        if (template is not null) Describe(Add(file, "template"), template);
         var services = Add(file, "services");
         foreach (var service in definition.Services)
         {
             var node = Add(services, service.Name);
-            node.Add("image", $"{service.Image.Registry}/{service.Image.Repository}{(service.Tag is null ? "" : ":" + service.Tag)}@{service.Image.Digest}");
+            node.Add("image", Image(service));
             if (service.Port is { } port) node.Add("port", Number(port));
             // A health check already says that a service speaks HTTP.
             if (service.Path is { } path && (path != "/" || service.Readiness is null)) node.Add("path", Text(path));
@@ -78,42 +101,91 @@ internal static class ApplicationFile
         return Save(file);
     }
 
-    /// <summary>Checks everything that needs no registry. <see cref="ApplicationDefinition.Validate"/> has the last word.</summary>
+    private static void Describe(YamlMappingNode node, TemplateDetails template)
+    {
+        if (template.Summary is { } summary) node.Add("summary", Text(summary));
+        if (template.Category is { } category) node.Add("category", Text(category));
+        if (template.Website is { } website) node.Add("website", Text(website));
+        if (template.Ask.All(service => service.Value.Count == 0)) return;
+        var ask = Add(node, "ask");
+        foreach (var (service, settings) in template.Ask.Where(service => service.Value.Count > 0))
+        {
+            var rows = Add(ask, service);
+            foreach (var (name, about) in settings) rows.Add(name, Text(about));
+        }
+    }
+
+    /// <summary>Checks the shape. <see cref="ReadApplication.Problem"/> has the last word.</summary>
     public static ReadApplication Read(string? text)
     {
-        var file = Open(text, "name", "services", "needs");
+        var file = Open(text, "name", "template", "services", "needs");
         var name = file.Required("name").Value();
         var needs = file.Optional("needs")?.Map().All().Select(need => (need.Key, Kind: need.Value.Value(), need.Line)).ToArray() ?? [];
+        var lines = new Dictionary<string, long>();
         foreach (var need in needs)
+        {
+            lines[need.Key] = need.Line;
             if (DatabaseProviders.Find(need.Kind) is null)
                 throw new ApplicationFileException($"Packboat doesn’t know “{need.Kind}”. Use {string.Join(" or ", DatabaseProviders.All.Select(kind => kind.Id))}.", need.Line);
+        }
         var rows = file.Required("services").Map().All().ToArray();
         // Everything after this costs time for each service, and later a call to its registry.
         if (rows.Length + needs.Length > ContainerApplication.MaxMembers)
             throw new ApplicationFileException($"An application can have up to {ContainerApplication.MaxMembers} services and databases.");
         var services = new List<WorkloadSpec>();
-        var lines = new Dictionary<string, long>();
         var connections = new List<(Section Service, string Consumer)>();
         foreach (var row in rows)
         {
             if (!ContainerSettings.ValidService(row.Key)) throw new ApplicationFileException($"Use lowercase letters, digits and hyphens in the name “{row.Key}”.", row.Line);
             var node = row.Value.Map("image", "port", "path", "health", "folder", "user", "restart", "settings", "secrets", "connections", "database");
             var image = node.Required("image");
-            lines[row.Key] = image.Line;
+            lines[row.Key] = row.Line;
+            foreach (var part in node.All().Concat(node.Optional("settings")?.Rows() ?? []).Concat(node.Optional("connections")?.Rows() ?? []))
+                lines.TryAdd(ReadApplication.Key(row.Key, part.Key), part.Line);
             var (identity, tag) = Image(image);
             var port = node.Optional("port") is { } number ? Port(number) : (int?)null;
             var (path, health) = (node.Optional("path"), node.Optional("health"));
             if (port is null && (path ?? health) is { } http) throw new ApplicationFileException($"Add the port of {row.Key}, so Packboat can reach this path.", http.Line);
             var settings = node.Optional("settings")?.Map().All().Select(setting => Setting(setting)).ToArray() ?? [];
-            var secrets = node.Optional("secrets")?.List().Select(secret => new SettingSpec(Key(secret.Value(), secret.Line), true)).ToArray() ?? [];
-            services.Add(new(row.Key, identity, [.. settings, .. secrets], port, path?.Value() ?? (health is null ? null : "/"), health?.Value(),
+            var secrets = node.Optional("secrets")?.List().Select(secret => (Setting: new SettingSpec(Key(secret.Value(), secret.Line), true), secret.Line)).ToArray() ?? [];
+            // A name that is a setting too is the mistake here, so this line wins.
+            foreach (var (secret, line) in secrets) lines[ReadApplication.Key(row.Key, secret.Name)] = line;
+            services.Add(new(row.Key, identity, [.. settings, .. secrets.Select(secret => secret.Setting)], port, path?.Value() ?? (health is null ? null : "/"), health?.Value(),
                 node.Optional("folder")?.Value(), node.Optional("user")?.Value(), node.Optional("restart")?.OneOf(Restarts) ?? Always, tag));
             connections.Add((node, row.Key));
         }
         var servers = needs.Select(need => need.Key).ToHashSet();
         var links = connections.SelectMany(row => Links(row.Service, row.Consumer, services, servers)).ToArray();
-        return new(new(name, [.. services], [.. needs.Select(need => new ResourceSpec(need.Key, need.Kind))], links), lines);
+        return new(new(name, [.. services], [.. needs.Select(need => new ResourceSpec(need.Key, need.Kind))], links), lines, file.Optional("template") is { } template ? Details(template, services) : null);
     }
+
+    public const int MaxAbout = 300;
+    private static TemplateDetails Details(Field field, List<WorkloadSpec> services)
+    {
+        var node = field.Map("summary", "category", "website", "ask");
+        var ask = new Dictionary<string, Dictionary<string, string>>();
+        foreach (var row in node.Optional("ask")?.Rows() ?? [])
+        {
+            var service = services.Find(service => service.Name == row.Key) ?? throw new ApplicationFileException($"There is no service named {row.Key}.", row.Line);
+            var about = ask[row.Key] = [];
+            foreach (var setting in row.Value.Rows())
+            {
+                var known = Array.Find(service.Settings, known => known.Name == setting.Key) ??
+                    throw new ApplicationFileException($"{row.Key} has no setting or secret named {setting.Key}.", setting.Line);
+                if (known.Value is not null) throw new ApplicationFileException($"{setting.Key} has a default, so Packboat doesn’t ask for it. Remove the default or this line.", setting.Line);
+                about[setting.Key] = Sentence(setting.Value, MaxAbout);
+            }
+        }
+        var website = node.Optional("website");
+        if (website is { } link && !IsWebsite(link.Value())) throw new ApplicationFileException("Write a complete address that starts with https://.", link.Line);
+        return new(node.Optional("summary") is { } summary ? Sentence(summary, 200) : null, node.Optional("category") is { } category ? Sentence(category, 40) : null, website?.Value(), ask);
+    }
+
+    // People click on it, so it can't be anything else than a website.
+    private static bool IsWebsite(string text) => text.Length <= 300 && Uri.TryCreate(text, UriKind.Absolute, out var address) && address.Scheme == Uri.UriSchemeHttps && address.UserInfo.Length == 0;
+
+    private static string Sentence(Field field, int length) => field.Value() is var text && text.Length <= length && !text.Any(char.IsControl) ? text :
+        throw new ApplicationFileException($"Use up to {length} characters on one line.", field.Line);
 
     public static string WriteSettings(ApplicationDefinition definition, string environment, ApplicationSettings settings)
     {
@@ -203,6 +275,9 @@ internal static class ApplicationFile
         }
         return links;
     }
+
+    /// <summary>Writes an image as people do. In a template it can be without a digest.</summary>
+    public static string Image(WorkloadSpec service) => $"{service.Image.Registry}/{service.Image.Repository}{(service.Tag is null ? "" : ":" + service.Tag)}{(service.Image.Digest.Length > 0 ? "@" + service.Image.Digest : "")}";
 
     private static (ImageIdentity Image, string? Tag) Image(Field field) => Image(field.Value(), field.Line);
 
@@ -359,6 +434,7 @@ internal static class ApplicationFile
                     throw new ApplicationFileException($"Packboat doesn’t know “{row.Key}” here. Use {string.Join(", ", names)}.", row.Line);
             return section;
         }
+        public IEnumerable<Row> Rows() => Map().All();
         public IEnumerable<Field> List() => Node is YamlSequenceNode list ? list.Children.Select(item => new Field(item, item.Start.Line)) :
             throw new ApplicationFileException("Write a list here, such as [First, Second].", Line);
     }

@@ -92,9 +92,10 @@ internal static partial class OciRuntimeEndpoints
     {
         var row = await db.ApplicationVersions.AsNoTracking()
             .Where(x => x.OrganizationId == org && x.DefinitionId == id && x.Version == version)
-            .Select(x => new { x.Document, x.Layout }).SingleOrDefaultAsync(ct);
+            .Select(x => new { x.Document, x.Layout, x.Origin }).SingleOrDefaultAsync(ct);
         return row is null ? null : new(new(id, version), PortalJson.Decode<ApplicationDefinition>(row.Document),
-            row.Layout is null ? null : PortalJson.Decode<Dictionary<string, CanvasPosition>>(row.Layout));
+            row.Layout is null ? null : PortalJson.Decode<Dictionary<string, CanvasPosition>>(row.Layout),
+            row.Origin is null ? null : PortalJson.Decode<TemplateOrigin>(row.Origin));
     }
 
     // The newest published image of each service built here, when this organization may run it.
@@ -171,8 +172,10 @@ internal static partial class OciRuntimeEndpoints
     /// <summary>Checks and saves a version, for the canvas and for the API.</summary>
     /// <param name="parent">The version that was edited. It has to be the newest one. Null makes a new application.</param>
     /// <param name="name">The short name that a new application gets, if it is known already.</param>
+    /// <param name="origin">The template that a new application is made from. Later versions keep it.</param>
     internal static async Task<(SavedDefinition? Saved, Refusal? Refusal)> StoreVersionAsync(Guid org, ApplicationDefinition definition, DefinitionReference? parent,
-        Dictionary<string, CanvasPosition>? newLayout, string? name, LocalBerthClient runner, PortalDb db, IConfiguration config, CancellationToken ct)
+        Dictionary<string, CanvasPosition>? newLayout, string? name, LocalBerthClient runner, PortalDb db, IConfiguration config, CancellationToken ct,
+        TemplateOrigin? origin = null)
     {
         static (SavedDefinition?, Refusal?) Invalid(string message) => (null, Refusal.Invalid("invalid-application", message));
         if ((definition.Validate() ?? KnownImages.Problem(definition)) is { } error) return Invalid(error);
@@ -193,10 +196,12 @@ internal static partial class OciRuntimeEndpoints
         if (parent is not null && parent.Version != await versions.MaxAsync(x => (int?)x.Version, ct)) return Changed();
         var version = (parent?.Version ?? 0) + 1;
         // A caller that knows nothing about the canvas keeps the positions of the version it edited.
-        var layout = newLayout ?? (parent is null ? null : (await LoadDefinition(org, id, version - 1, db, ct))?.Layout);
+        var before = parent is null ? null : await LoadDefinition(org, id, version - 1, db, ct);
+        var layout = newLayout ?? before?.Layout;
+        origin ??= before?.Origin;
         var positions = EncodeLayout(definition, layout);
         db.ApplicationVersions.Add(new() { OrganizationId = org, DefinitionId = id, Version = version,
-            Name = definition.Name, Document = document, Layout = positions, CreatedUtc = DateTime.UtcNow });
+            Name = definition.Name, Document = document, Layout = positions, Origin = origin is null ? null : PortalJson.Encode(origin), CreatedUtc = DateTime.UtcNow });
         // Together, so two scripts that create the same application at the same moment don't make two.
         if (name is not null) db.ShortNames.Add(new() { OrganizationId = org, Kind = NamedKind.Application, TargetId = id, Name = name });
         try { await db.SaveChangesAsync(ct); }
@@ -207,6 +212,6 @@ internal static partial class OciRuntimeEndpoints
                 name is not null && await db.ShortNames.AnyAsync(row => row.OrganizationId == org && row.Kind == NamedKind.Application && row.Name == name, ct)) return Changed();
             throw;
         }
-        return (new(new(id, version), definition, positions is null ? null : PortalJson.Decode<Dictionary<string, CanvasPosition>>(positions)), null);
+        return (new(new(id, version), definition, positions is null ? null : PortalJson.Decode<Dictionary<string, CanvasPosition>>(positions), origin), null);
     }
 }

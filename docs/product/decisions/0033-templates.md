@@ -1,0 +1,21 @@
+# 0033 · Templates are application files
+
+28 December 2026. Owner approved the [design of templates and the shared gallery](https://claude.ai/artifact/X7jiMCFbQG6xw7rKvPNWu5) up to and including adding templates to an open design. The public gallery waits until other people use Packboat. [The format](../../application-file.md#a-file-as-a-template).
+
+## One format
+
+- **A template is an application file with a `template` part.** People and AI tools can write it, Git can hold it, and every check of an application file counts for it too. There is no second format to keep in step.
+- **A setting without a default is the question.** `ask` only adds words. So a template can't ask for something that the application doesn't have.
+- **Packboat keeps the file as somebody sent it**, with its comments, and reads it again on every use. Older files have to stay readable for that, as they do for application files.
+- **Its own templates are files in the program.** One of the organization with the same short name replaces it, so a team can adapt one without a new name.
+
+## What people get
+
+- **The digest in a template counts, even when its tag has moved.** When somebody edits an application, Packboat refuses that difference, because it can't know which of the two they mean. A template gets old, and then the image that it was tried with is the safe one.
+- **A template always makes a new application.** It refuses a name that is in use, unlike saving a file, which adds a version. A mistake can't change an application that runs.
+- **An application remembers its template**: the name, and what it says about settings and secrets. That is a copy, so removing the template takes no help away. Later versions keep it.
+- **An image that this Packboat can't reach doesn't stop somebody from saving a template.** It may be meant for another one. Using it says which image is the problem, and lets you choose another.
+
+## Rights
+
+- **`applications:read` shows the list, and `applications:edit` everything else.** A template holds the settings of an application, and those have the same limit everywhere.

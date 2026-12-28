@@ -4,6 +4,7 @@
     <InternalsVisibleTo Include="Packboat.Tests" />
     <InternalsVisibleTo Include="Packboat.ProtectedReaderCheck" />
     <EmbeddedResource Include="../../deploy/server/packboat-server.py" LogicalName="packboat-server.py" />
+    <EmbeddedResource Include="Templates/*.yaml" LogicalName="Templates.%(Filename)%(Extension)" />
     <ProjectReference Include="../Client/Client.csproj" />
     <ProjectReference Include="../CloudAccess/CloudAccess.csproj" />
     <ProjectReference Include="../Persistence/Persistence.csproj" />

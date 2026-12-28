@@ -39,6 +39,13 @@ await packboat.Feeds.SaveAsync(new("company", "https://nuget.example.com/v3/inde
 await packboat.Projects.SaveAsync(new("webshop-api", "images", Feed: "company")).OrThrow();
 ```
 
+Start with a template, which is an application file that says what to ask:
+
+```csharp
+await packboat.Templates.SaveAsync(File.ReadAllText("blog.yaml")).OrThrow();
+var blog = await packboat.Templates.UseAsync("blog", new("Blog of Ada") { Answers = new() { ["web"] = new() { ["Title"] = "Ada writes" } } }).OrThrow();
+```
+
 Decide who may do what:
 
 ```csharp

@@ -35,7 +35,7 @@ public sealed class DeployingTests(PortalHost portal) : ApiTests(portal)
         Assert.Equal((1, null, "web"), (first.Version, first.CurrentVersion, first.PublicService));
         Assert.Matches(@"^https://shop-web-[0-9a-f]{6}\.calm-sea\.example/$", first.Address);
         Assert.Equal(["web"], first.PublicServices);
-        Assert.Equal([new("web", "ApiKey", false)], first.Secrets);
+        Assert.Equal([new("web", "ApiKey", false, null)], first.Secrets);
         Assert.All(first.Services, service => Assert.True(service.New));
         Assert.Contains($"docker.io/acme/web@{Portal.Images.Digest("acme/web", "1")}", first.Services.Select(service => service.Image));
         Assert.Equal((null, null), await CheckAsync(http, new(Private: true)) is var hidden ? (hidden.PublicService, hidden.Address) : default);
@@ -47,7 +47,7 @@ public sealed class DeployingTests(PortalHost portal) : ApiTests(portal)
         Assert.Equal((2, 1), (second.Version, second.CurrentVersion));
         Assert.Equal(["settings"], Assert.Single(second.Services).Changes);
         Assert.Equal(["jobs"], second.Stops);
-        Assert.Equal([new("web", "ApiKey", true)], second.Secrets);
+        Assert.Equal([new("web", "ApiKey", true, null)], second.Secrets);
     }
 
     [Fact]

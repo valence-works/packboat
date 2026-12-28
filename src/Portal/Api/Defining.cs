@@ -42,7 +42,7 @@ internal static class Defining
             var same = input.Name is null ? all.FindAll(row => row.Title.Equals(title, StringComparison.OrdinalIgnoreCase)) : [];
             if (same.Count > 1)
                 return Refusal.Conflict("name-needed", $"More than one application is called {title}. Send the name of the one that you mean: {string.Join(", ", same.Select(row => row.Name))}.").AsResult();
-            var name = input.Name ?? (same is [var only] ? only.Name : ShortName.From(title, NamedKind.Application, new HashSet<string>()));
+            var name = input.Name ?? (same is [var only] ? only.Name : ShortName.From(title, "application"));
             var known = all.Find(row => row.Name == name);
             // Two titles can have the same short form. Without a word from the sender, that must not turn one application into the other.
             if (known is not null && input.Name is null && same.Count == 0)

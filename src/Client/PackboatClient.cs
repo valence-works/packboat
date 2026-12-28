@@ -23,7 +23,7 @@ public sealed class PackboatClient
     internal PackboatClient(Connection connection)
     {
         this.connection = connection;
-        (Applications, Projects) = (new(connection), new(connection));
+        (Applications, Templates, Projects) = (new(connection), new(connection), new(connection));
         (Members, Invitations, Roles, Groups, Keys) = (new(connection), new(connection), new(connection), new(connection), new(connection));
         Installation = new(connection);
         (Environments, Registries, Feeds, BaseImages, AzureConnections, Infrastructure) = (new(connection), new(connection), new(connection), new(connection), new(connection), new(connection));
@@ -31,6 +31,9 @@ public sealed class PackboatClient
 
     /// <summary>Applications: what they are made of, and where they run.</summary>
     public ApplicationCalls Applications { get; }
+
+    /// <summary>Templates: application files to start an application with.</summary>
+    public TemplateCalls Templates { get; }
 
     /// <summary>Projects, which turn packages into images.</summary>
     public ProjectCalls Projects { get; }

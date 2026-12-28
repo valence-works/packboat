@@ -34,6 +34,7 @@
 | [0030 · Access through the API](0030-access.md) | Owner approved | Members keep the result of their roles, and groups count when somebody signs in |
 | [0031 · A stable API and client](0031-stable-api.md) | Owner approved | `v1` only grows, and a release stops when it doesn't |
 | [0032 · The portal uses the API](0032-portal-uses-the-api.md) | Owner approved | What somebody does in the portal goes through `/api/v1`, and nothing changes by accident |
+| [0033 · Templates are application files](0033-templates.md) | Owner approved | A template is a file with questions, and moves between Packboats |
 
 The [typed relationship API](../../api/connected-system.md) implements decision 0002. The [versioned deployment template contract](../../deployment-template-contract.md) and [protected distribution proof](../../protected-distribution.md) describe the two other executable foundations.
 

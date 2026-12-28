@@ -6,6 +6,12 @@ The [roadmap](roadmap.md) decides what comes next. A next step named in a sectio
 
 Keep only the current work here. When a delivery is no longer current, move its section to the top of the [delivery history](history.md).
 
+## Templates as files · step 1 of 3
+
+A template is an application file that also says what to ask. The API saves, lists, checks and removes templates, and makes an application from one with somebody's answers. The application remembers what the template said, so a deployment still explains each secret. Packboat comes with a template for Orchard Core with PostgreSQL. [The format](../application-file.md#a-file-as-a-template) · [Decision 0033](decisions/0033-templates.md)
+
+The portal still shows the earlier Templates page. The new page, saving an application as a template and a template for Elsa come next. The .NET tests cover the file, the rules and the API. Nobody has deployed the new Orchard Core template to Azure yet.
+
 ## The public API · step 8 of 8
 
 Packboat now decides with permissions such as `applications:deploy` instead of roles, with one check for every address. Nobody's rights changed. A test calls every address as every kind of member and compares the answers with a recorded list. [Decision 0025](decisions/0025-permissions.md)

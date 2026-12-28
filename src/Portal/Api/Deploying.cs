@@ -43,7 +43,7 @@ internal static class Deploying
     private static async Task<IResult> CheckAsync(string application, string environment, DeployApplication? input, HttpContext http, PortalDb db, AzureDeployments deployments, CancellationToken ct)
     {
         input ??= new();
-        var (_, plan, refusal) = await PlanAsync(input, http, db, deployments, ct);
+        var (_, plan, refusal, origin) = await PlanAsync(input, http, db, deployments, ct);
         if (plan is null) return refusal!.AsResult();
         if (AzureDeployments.Problem(plan.Reviewed.Secrets, Secrets(input)) is { } wrong) return wrong.AsResult();
         var release = plan.Reviewed.Input.Release!;
@@ -53,14 +53,14 @@ internal static class Deploying
             [.. release.Services.Select(service => (Service: service, Changes: plan.Differences(service)))
                 .Select(row => new PlannedService(row.Service.Name, row.Service.Image, row.Service.Copies, row.Changes is null, row.Changes ?? [], row.Service.Cpu, row.Service.Memory,
                     row.Service.Folder?.Path, row.Service.Database?.Name))],
-            [.. plan.Stops], [.. plan.Reviewed.Secrets.Select(secret => new NeededSecret(secret.Service, secret.Name, secret.Saved))], plan.ChangedOutside,
+            [.. plan.Stops], [.. plan.Reviewed.Secrets.Select(secret => new NeededSecret(secret.Service, secret.Name, secret.Saved, origin?.About(secret.Service, secret.Name)))], plan.ChangedOutside,
             [.. plan.Values.Select(value => new PlannedSetting(value.Service, value.Name, Sees(value.FromEnvironment) ? value.Value : null, value.FromEnvironment))], plan.Fingerprint));
     }
 
     private static async Task<IResult> DeployAsync(string application, string environment, DeployApplication? input, HttpContext http, PortalDb db, AzureDeployments deployments, CancellationToken ct)
     {
         input ??= new();
-        var (place, plan, refusal) = await PlanAsync(input, http, db, deployments, ct);
+        var (place, plan, refusal, _) = await PlanAsync(input, http, db, deployments, ct);
         if (plan is null) return refusal!.AsResult();
         if (input.BasedOn is { } seen && seen != plan.Fingerprint) return AzureDeployments.Outdated.AsResult();
         return await FollowAsync(await deployments.DeployAsync(http.Caller().OrganizationId, place!, plan.Reviewed, Secrets(input), http.Caller().Name, ct), http, db, ct);
@@ -80,16 +80,16 @@ internal static class Deploying
         return await FollowAsync(await deployments.ChangeAsync(organization, place, id, action, state, from is null || from == (state.BroughtBy ?? state.Last?.Id), replace, http.Caller().Name, ct), http, db, ct);
     }
 
-    private static async Task<(Place? Place, DeploymentPlan? Plan, Refusal? Refusal)> PlanAsync(DeployApplication input, HttpContext http, PortalDb db, AzureDeployments deployments, CancellationToken ct)
+    private static async Task<(Place? Place, DeploymentPlan? Plan, Refusal? Refusal, TemplateOrigin? Origin)> PlanAsync(DeployApplication input, HttpContext http, PortalDb db, AzureDeployments deployments, CancellationToken ct)
     {
         var (organization, application) = (http.Caller().OrganizationId, http.Named(NamedKind.Application));
-        if (input is { Private: true, PublicService: not null }) return (null, null, Refusal.Invalid(AzureDeployments.NoPublicService, "Choose a public service or make the application private, not both."));
+        if (input is { Private: true, PublicService: not null }) return (null, null, Refusal.Invalid(AzureDeployments.NoPublicService, "Choose a public service or make the application private, not both."), null);
         var (place, refusal) = await PlaceAsync(http, deployments, ct);
-        if (place is null) return (null, null, refusal);
+        if (place is null) return (null, null, refusal, null);
         var saved = input.Version is { } version ? await OciRuntimeEndpoints.LoadDefinition(organization, application.Id, version, db, ct) : await OciRuntimeEndpoints.LatestDefinition(organization, application.Id, db, ct);
-        if (saved is null) return (null, null, Reading.UnknownVersion(application.Name, input.Version!.Value));
+        if (saved is null) return (null, null, Reading.UnknownVersion(application.Name, input.Version!.Value), null);
         var (plan, reason) = await deployments.PlanAsync(organization, saved, place, input.PublicService, input.Private, input.Replace, ct);
-        return (place, plan, reason);
+        return (place, plan, reason, saved.Origin);
     }
 
     private static async Task<(Place? Place, Refusal? Refusal)> PlaceAsync(HttpContext http, AzureDeployments deployments, CancellationToken ct)

@@ -8,7 +8,8 @@ namespace Packboat.Client;
 /// <param name="Version">The newest saved version.</param>
 /// <param name="SavedAt">When that version was saved.</param>
 /// <param name="Deployments">Where it runs, or where a change of it failed.</param>
-public sealed record Application(string Name, string Title, int Version, DateTimeOffset SavedAt, Deployment[] Deployments);
+/// <param name="Template">The short name of the template that it was made from, if it was.</param>
+public sealed record Application(string Name, string Title, int Version, DateTimeOffset SavedAt, Deployment[] Deployments, string? Template);
 
 /// <summary>A saved version of an application.</summary>
 /// <param name="Version">The number, counted from 1.</param>
@@ -222,4 +223,5 @@ public sealed record PlannedSetting(string Service, string Name, string? Value, 
 /// <param name="Service">The service that gets it.</param>
 /// <param name="Name">The name of the setting.</param>
 /// <param name="Saved">Whether the environment already has a value. If not, send one with the deployment.</param>
-public sealed record NeededSecret(string Service, string Name, bool Saved);
+/// <param name="About">What to fill in, in words, if the template of the application says so.</param>
+public sealed record NeededSecret(string Service, string Name, bool Saved, string? About);

@@ -1,0 +1,116 @@
+using Microsoft.EntityFrameworkCore;
+using Nuplane.Portal.Persistence;
+using Packboat.Client;
+
+namespace Nuplane.Portal.Api;
+
+/// <summary>Keeps templates and makes applications from them.</summary>
+internal static class Templates
+{
+    private const int Attempts = 10;
+
+    public static void MapTemplates(this IEndpointRouteBuilder api)
+    {
+        var templates = api.MapGroup("/templates").WithTags("Templates");
+        templates.MapGet("", async (HttpContext http, PortalDb db, CancellationToken ct) =>
+                Results.Ok((await ApplicationTemplates.ReadAsync(db, http.Caller().OrganizationId, ct)).Select(row =>
+                    new Template(row.Name, row.Title, row.Details.Summary, row.Details.Category, row.Details.Website, row.Source, row.SavedUtc is { } saved ? Reading.Utc(saved) : null))))
+            .RequirePermission(Permission.ApplicationsRead).WithSummary("Lists the templates of the organization and those of Packboat").Produces<Template[]>();
+
+        // The file has settings of an application, and only people who may change those see them anywhere else.
+        var editing = templates.MapGroup("").RequirePermission(Permission.ApplicationsEdit);
+        editing.MapGet("/{template}", ReadAsync).WithSummary("Shows a template and what it needs from you").Produces<TemplateContent>().Refuses(StatusCodes.Status404NotFound);
+        editing.MapGet("/{template}/images", ImagesAsync).WithSummary("Checks which images of a template the organization can use").Produces<TemplateImage[]>().Refuses(StatusCodes.Status404NotFound);
+        editing.MapPost("", SaveAsync).WithSummary("Saves a template for the organization, or replaces it").Produces<SavedTemplate>().Produces<SavedTemplate>(StatusCodes.Status201Created)
+            .Refuses(StatusCodes.Status400BadRequest, StatusCodes.Status409Conflict);
+        editing.MapDelete("/{template}", RemoveAsync).WithSummary("Removes a template of the organization").Produces(StatusCodes.Status204NoContent)
+            .Refuses(StatusCodes.Status404NotFound, StatusCodes.Status409Conflict);
+        editing.MapPost("/{template}/applications", UseAsync).WithSummary("Makes a new application from a template").Produces<SavedApplication>(StatusCodes.Status201Created)
+            .Refuses(StatusCodes.Status400BadRequest, StatusCodes.Status404NotFound, StatusCodes.Status409Conflict).ExplainsTrouble();
+    }
+
+    private static async Task<IResult> ReadAsync(string template, HttpContext http, PortalDb db, CancellationToken ct)
+    {
+        if (await ApplicationTemplates.FindAsync(db, http.Caller().OrganizationId, template, ct) is not { } found) return Unknown(template);
+        TemplateQuestion[] Needed(bool secret) => [.. found.Content.Definition.Services.SelectMany(service => service.Settings.Where(setting => setting.Secret == secret && setting.Value is null)
+            .Select(setting => new TemplateQuestion(service.Name, setting.Name, found.Details.About(service.Name, setting.Name))))];
+        return Results.Ok(new TemplateContent(found.Name, found.Title, found.Source, found.Version, found.File, Needed(secret: false), Needed(secret: true)));
+    }
+
+    private static async Task<IResult> ImagesAsync(string template, HttpContext http, PortalDb db, LocalBerthClient runner, IConfiguration config, OciRegistry registries, CancellationToken ct)
+    {
+        var organization = http.Caller().OrganizationId;
+        if (await ApplicationTemplates.FindAsync(db, organization, template, ct) is not { } found) return Unknown(template);
+        return Results.Ok((await OciRuntimeEndpoints.CheckImagesAsync(organization, found.Content.Definition, runner, db, config, registries, ct))
+            .Select(row => new TemplateImage(row.Service.Name, ApplicationFile.Image(row.Service), row.Problem)));
+    }
+
+    private static async Task<IResult> SaveAsync(SaveTemplate input, HttpContext http, PortalDb db, TimeProvider clock, CancellationToken ct)
+    {
+        if (input.Name is not null && !ShortName.IsValid(input.Name)) return PublicApi.InvalidName.AsResult();
+        if (input.BasedOn < 0) return Refusal.Invalid("invalid-version", "Send the number of a version in basedOn, or 0 when there is none yet.").AsResult();
+        ReadApplication content;
+        try { content = ApplicationFile.Read(input.File); }
+        catch (ApplicationFileException problem) { return problem.Refusal.AsResult(); }
+        // An image that can't be reached is no reason to refuse. Another Packboat, or this one later, may reach it.
+        if (content.Problem() is { } wrong) return wrong.Refusal.AsResult();
+
+        var (organization, title) = (http.Caller().OrganizationId, content.Definition.Name);
+        var name = input.Name ?? ShortName.From(title, "template");
+        var file = input.File.TrimStart('\uFEFF').ReplaceLineEndings("\n");
+        for (var attempt = 1; ; attempt++)
+        {
+            var row = await db.ApplicationTemplates.SingleOrDefaultAsync(row => row.OrganizationId == organization && row.Name == name, ct);
+            if (row?.File == file) return Results.Ok(new SavedTemplate(name, title, row.Version, Changed: false));
+            // Two titles can have the same short form. Without a word from the sender, that must not replace somebody else's template.
+            if (row is not null && input.Name is null && ApplicationFile.Read(row.File).Definition.Name is var other && other != title)
+                return Refusal.Conflict("name-taken", $"The name {name} belongs to {other}. Send the name {name} to replace that template, or another name to keep both.").AsResult();
+            if (input.BasedOn is { } edited && edited != (row?.Version ?? 0))
+                return Refusal.Conflict(OciRuntimeEndpoints.NewerVersion, row is null ? $"There is no template {name} any more." : $"The newest version of {name} is {row.Version}. Read it, and make your change again.").AsResult();
+            var added = row is null;
+            if (row is null) db.ApplicationTemplates.Add(row = new() { OrganizationId = organization, Name = name, File = file });
+            (row.File, row.Version, row.SavedUtc) = (file, row.Version + 1, clock.GetUtcNow().UtcDateTime);
+            try
+            {
+                await db.SaveChangesAsync(ct);
+                return Results.Json(new SavedTemplate(name, title, row.Version, Changed: true), statusCode: added ? StatusCodes.Status201Created : StatusCodes.Status200OK);
+            }
+            // Somebody else saved it at the same moment, so look again.
+            catch (DbUpdateException) when (attempt < Attempts) { db.ChangeTracker.Clear(); }
+        }
+    }
+
+    private static async Task<IResult> RemoveAsync(string template, HttpContext http, PortalDb db, CancellationToken ct)
+    {
+        var organization = http.Caller().OrganizationId;
+        if (await db.ApplicationTemplates.Where(row => row.OrganizationId == organization && row.Name == template).ExecuteDeleteAsync(ct) > 0) return Results.NoContent();
+        return ApplicationTemplates.BuiltIn.Any(row => row.Name == template)
+            ? Refusal.Conflict("built-in", $"{template} comes with Packboat, so you can’t remove it. A template of your own with the same name replaces it.").AsResult() : Unknown(template);
+    }
+
+    private static async Task<IResult> UseAsync(string template, UseTemplate? input, HttpContext http, PortalDb db, LocalBerthClient runner, IConfiguration config, OciRegistry registries, CancellationToken ct)
+    {
+        var organization = http.Caller().OrganizationId;
+        if (input?.Name is { } chosen && !ShortName.IsValid(chosen)) return PublicApi.InvalidName.AsResult();
+        if (await ApplicationTemplates.FindAsync(db, organization, template, ct) is not { } found) return Unknown(template);
+        var (application, wrong) = ApplicationTemplates.Fill(found, input ?? new());
+        if (application is null) return wrong!.AsResult();
+        // There is no file here, so a mistake is in the title or in an answer.
+        if (application.Problem() is { } problem) return Refusal.Invalid("invalid-application", problem.Message).AsResult();
+        var title = application.Definition.Name;
+        var name = input?.Name ?? ShortName.From(title, "application");
+        if (await TakenAsync() is { } taken) return taken;
+        var (definition, unknown) = await OciRuntimeEndpoints.LookUpAsync(organization, application, null, runner, db, config, registries, ct, template: true);
+        if (definition is null) return unknown!.AsResult();
+        var (saved, refusal) = await OciRuntimeEndpoints.StoreVersionAsync(organization, definition, null, null, name, runner, db, config, ct, found.Origin);
+        if (saved is not null) return Results.Json(new SavedApplication(name, title, saved.Reference.Version, Changed: true), statusCode: StatusCodes.Status201Created);
+        // Somebody else took the name at the same moment.
+        return refusal!.Code == OciRuntimeEndpoints.NewerVersion && await TakenAsync() is { } late ? late : refusal.AsResult();
+
+        // A template always makes something new. Running this twice must not change the application of the first time.
+        async Task<IResult?> TakenAsync() => (await Names.ReadAsync(db, organization, NamedKind.Application, ct)).Find(row => row.Name == name) is { } other
+            ? Refusal.Conflict("name-taken", $"There already is an application {other.Title}. Choose another name.").AsResult() : null;
+    }
+
+    private static IResult Unknown(string template) => new Refusal(StatusCodes.Status404NotFound, "unknown-template", $"There is no template {template}.").AsResult();
+}

@@ -12,13 +12,16 @@ public static class KnownImages
     ];
 
     /// <summary>The first database that its service can't use, in words that say what to change.</summary>
-    public static string? Problem(ApplicationDefinition definition)
+    public static string? Problem(ApplicationDefinition definition) => FindProblem(definition)?.Message;
+
+    /// <summary>The same, and which service it is about.</summary>
+    public static DefinitionProblem? FindProblem(ApplicationDefinition definition)
     {
         foreach (var link in definition.Connections.Where(link => link.Binding is not null))
         {
             var kind = definition.Resources.FirstOrDefault(resource => resource.Name == link.Provider)?.Kind;
             if (definition.Services.FirstOrDefault(service => service.Name == link.Consumer) is { } service &&
-                Problem(service.Name, service.Image.Registry, service.Image.Repository, kind) is { } problem) return problem;
+                Problem(service.Name, service.Image.Registry, service.Image.Repository, kind) is { } problem) return new(problem, service.Name, "database");
         }
         return null;
     }
