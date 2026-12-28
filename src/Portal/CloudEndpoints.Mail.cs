@@ -17,7 +17,7 @@ internal static partial class CloudEndpoints
         return Results.Ok(DescribeMail(await db.ApplicationMails.AsNoTracking().SingleOrDefaultAsync(row => row.Target == target, ct)));
     }
 
-    private static async Task<IResult> ChangeMailAsync(Guid org, Guid environment, Guid definition, MailChoice choice, PortalDb db, HttpContext http, TimeProvider clock, CancellationToken ct)
+    private static async Task<IResult> ChangeMailAsync(Guid org, Guid environment, Guid definition, MailChoice choice, PortalDb db, AzureDeployments deployments, HttpContext http, TimeProvider clock, CancellationToken ct)
     {
         var (email, target) = (choice.Email?.Trim(), AzureApplication.Target(org, environment, definition));
         if (email is not null && (email.Length > 254 || email.Contains('"') || !MailAddress.TryCreate(email, out var parsed) || parsed.Address != email ||
@@ -26,7 +26,7 @@ internal static partial class CloudEndpoints
         var row = await db.ApplicationMails.SingleOrDefaultAsync(row => row.Target == target, ct);
         if (choice.Again && (email is null || row?.Email != email)) return Conflict("The e-mail setting changed. Refresh and try again.");
         if (row is null && email is null) return Results.Ok(DescribeMail(null));
-        var state = await StateAsync(db, org, environment, definition, ct);
+        var state = await deployments.StateAsync(org, environment, definition, ct);
         if (state.Current is null) return Results.NotFound();
         if (email is not null && state.Address is null) return Conflict("This application has no public address, so Azure can't test it.");
         if (row is null) db.Add(row = new()
