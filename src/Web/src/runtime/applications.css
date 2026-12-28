@@ -262,3 +262,4 @@
 .pt-needs {margin-top:.4rem;gap:.5rem}
 .pc-fields .pt-title {font-weight:650}
 .pt-instructions {flex:1 0 100%}
+.pt-question {display:grid;gap:.8rem;min-width:0}

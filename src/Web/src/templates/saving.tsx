@@ -66,7 +66,7 @@ export function useSaving({ calls, navigate, at }: TemplatePage) {
 function ReplaceQuestion({ conflict, keep, replace }: { conflict: Conflict; keep: () => void; replace: () => void }) {
   const first = useRef<HTMLButtonElement>(null)
   useEffect(() => first.current?.focus(), [])
-  return <div role="alertdialog" aria-labelledby="replace-template" className="notice pc-fields">
+  return <div role="alertdialog" aria-labelledby="replace-template" className="notice pt-question">
     <span id="replace-template">{conflict.question}</span>
     {conflict.theirs !== undefined && <Difference label="What saving yours would change" before={conflict.theirs} after={conflict.file}/>}
     <span className="pa-actions"><button type="button" ref={first} className="secondary" onClick={keep}>{conflict.name ? 'Keep editing' : 'Keep it'}</button>
