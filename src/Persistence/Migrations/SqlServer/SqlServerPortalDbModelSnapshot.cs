@@ -845,11 +845,11 @@ namespace Persistence.Migrations.SqlServer
                         .HasMaxLength(120)
                         .HasColumnType("nvarchar(120)");
 
-                    b.Property<bool>("ForAnotherProvider")
-                        .HasColumnType("bit");
-
                     b.Property<bool>("IsFirstOwner")
                         .HasColumnType("bit");
+
+                    b.Property<string>("NotForRegistration")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("uniqueidentifier");

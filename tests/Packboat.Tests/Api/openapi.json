@@ -4349,7 +4349,7 @@
           },
           "evenIfMember": {
             "type": "boolean",
-            "description": "Also invites somebody who is a member already. They need such a link when another provider is going to sign people in.",
+            "description": "Also invites somebody who is a member already. They need such a link when another provider is going to sign people in, and it only works after that change.",
             "default": false
           }
         },

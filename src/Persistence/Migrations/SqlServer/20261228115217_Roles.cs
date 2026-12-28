@@ -39,12 +39,11 @@ namespace Persistence.Migrations.SqlServer
                 nullable: false,
                 defaultValue: "[]");
 
-            migrationBuilder.AddColumn<bool>(
-                name: "ForAnotherProvider",
+            migrationBuilder.AddColumn<string>(
+                name: "NotForRegistration",
                 table: "Invitations",
-                type: "bit",
-                nullable: false,
-                defaultValue: false);
+                type: "nvarchar(max)",
+                nullable: true);
 
             // What the two switches of before allowed stays exactly the same. The permissions are here too, because the worker can look before the new portal does.
             foreach (var (role, permissions, condition) in new[]
@@ -167,7 +166,7 @@ namespace Persistence.Migrations.SqlServer
                 "RevokedUtc = CASE WHEN Roles IN ('[\"owner\"]', '[\"developer\"]') THEN RevokedUtc ELSE COALESCE(RevokedUtc, CreatedUtc) END WHERE RedeemedUtc IS NULL");
 
             migrationBuilder.DropColumn(
-                name: "ForAnotherProvider",
+                name: "NotForRegistration",
                 table: "Invitations");
 
             migrationBuilder.DropColumn(

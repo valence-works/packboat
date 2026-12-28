@@ -108,7 +108,7 @@ internal static partial class OnboardingEndpoints
     {
         if (OrganizationAccess.Roles(request.Role ?? OrganizationAccess.DeveloperName) is not { } roles)
             return Results.BadRequest(new { error = "Enter a valid email address and organization role." });
-        var (invitation, token, refusal) = await access.InviteAsync(org, request.Email, roles, replace: false, evenIfMember: true, OrganizationAccess.Giver(http), ct);
+        var (invitation, token, refusal) = await access.InviteAsync(org, request.Email, roles, replace: false, evenIfMember: null, OrganizationAccess.Giver(http), ct);
         if (invitation is null) return refusal!.AsError();
         var organization = await db.Organizations.Where(row => row.Id == org).Select(row => row.Name).SingleAsync(ct);
         return new InvitationResponse(db, invitation, organization, token!);
@@ -126,7 +126,7 @@ internal static partial class OnboardingEndpoints
         var organization = await db.Organizations.Where(row => row.Id == org).Select(row => row.Name).SingleAsync(ct);
         // Only a link from the server can make an owner of a member, so it stays one from the server.
         var by = previous.InvitedByIssuer == InstallationData.ByServer ? (previous.InvitedByIssuer, previous.InvitedBySubject) : Sender(http.User);
-        var (replacement, token) = Issue(org, previous.Email, previous.Roles, by, clock.GetUtcNow().UtcDateTime, previous.IsFirstOwner, previous.ForAnotherProvider);
+        var (replacement, token) = Issue(org, previous.Email, previous.Roles, by, clock.GetUtcNow().UtcDateTime, previous.IsFirstOwner, previous.NotForRegistration);
         previous.RevokedUtc = replacement.CreatedUtc;
         db.Invitations.Add(replacement);
         try { await db.SaveChangesAsync(ct); }
@@ -144,7 +144,7 @@ internal static partial class OnboardingEndpoints
         return Results.Ok(new { Organization = org!.Name, Role = OrganizationAccess.Describe(invitation.Roles), ExpiresUtc = DateTime.SpecifyKind(invitation.ExpiresUtc, DateTimeKind.Utc) });
     }
 
-    private static async Task<IResult> RedeemAsync(InviteToken request, ClaimsPrincipal user, PortalDb db,
+    private static async Task<IResult> RedeemAsync(InviteToken request, ClaimsPrincipal user, PortalDb db, IConfiguration configuration,
         TimeProvider clock, CancellationToken ct)
     {
         // A role that changes at this moment must also count for this new member.
@@ -160,8 +160,9 @@ internal static partial class OnboardingEndpoints
         var member = await MembershipsFor(db, user).AsTracking().SingleOrDefaultAsync(x => x.OrganizationId == org, ct);
         // Signing in can make somebody a member because of a group, and then the invitation adds its roles.
         // With a role of their own, only the server still makes somebody an owner. In the portal, owners change a role themselves.
-        if (member is not null && (invitation.InvitedByIssuer == InstallationData.ByServer ? Rights.IsOwner(member.Roles) : member.Roles.Length > 0 || invitation.ForAnotherProvider))
-            return invitation.ForAnotherProvider ? Results.Conflict(new { error = "You are a member already. Open this link again after Packboat changed to another provider." }) : AlreadyMember();
+        if (member is { Roles.Length: > 0 } && (invitation.InvitedByIssuer != InstallationData.ByServer || Rights.IsOwner(member.Roles))) return AlreadyMember();
+        if (invitation.NotForRegistration == configuration.Registration())
+            return Results.Conflict(new { error = "This link is for when Packboat changes to another sign-in provider. Keep it, and open it again after that." });
 
         invitation.RedeemedUtc = now;
         invitation.RedeemedByIssuer = issuer;
@@ -219,12 +220,12 @@ internal static partial class OnboardingEndpoints
 
     private static (string Issuer, string Subject) Sender(ClaimsPrincipal user) => (user.FindFirstValue(PortalFeature.IssuerClaim)!, user.FindFirstValue("sub")!);
 
-    internal static (OrganizationInvitation Invite, string Token) Issue(Guid org, string email, string[] roles, (string Issuer, string Subject) by, DateTime now, bool isFirstOwner = false, bool forAnotherProvider = false)
+    internal static (OrganizationInvitation Invite, string Token) Issue(Guid org, string email, string[] roles, (string Issuer, string Subject) by, DateTime now, bool isFirstOwner = false, string? notFor = null)
     {
         var token = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
         return (new OrganizationInvitation
         {
-            Id = Guid.NewGuid(), OrganizationId = org, Email = email, Roles = roles, TokenHash = Hash(token), IsFirstOwner = isFirstOwner, ForAnotherProvider = forAnotherProvider,
+            Id = Guid.NewGuid(), OrganizationId = org, Email = email, Roles = roles, TokenHash = Hash(token), IsFirstOwner = isFirstOwner, NotForRegistration = notFor,
             InvitedByIssuer = by.Issuer, InvitedBySubject = by.Subject,
             CreatedUtc = now, ExpiresUtc = now + Lifetime
         }, token);

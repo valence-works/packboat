@@ -123,13 +123,14 @@ public sealed class WithoutWebsiteTests
         await portal.SaveAsync(new Membership { OrganizationId = organization, Issuer = PortalHost.Issuer, Subject = "ann" }.Give([BuiltInRole.Owner]));
         var invited = await bo.PostAsJsonAsync($"/api/orgs/{organization}/invitations", new { Email = "bo@example.com", Role = "Owner" }, Stop);
         var ordinary = (await invited.Content.ReadFromJsonAsync<JsonElement>(Stop)).GetProperty("token").GetString()!;
+        Assert.Equal(HttpStatusCode.Conflict, await RedeemAsync(ordinary));
         var access = $"/api/orgs/{organization}/access";
         var self = (await bo.GetFromJsonAsync<JsonElement>(access, Stop)).GetProperty("members").EnumerateArray().Single(row => row.GetProperty("role").GetString() == "Owner" && row.GetProperty("email").GetString() == "bo@example.com");
         var demoted = await bo.PutAsJsonAsync($"{access}/members/{self.GetProperty("id").GetGuid()}",
             new { Role = "Developer", CanBuild = true, CanPublish = false, Revision = self.GetProperty("revision").GetInt32() }, Stop);
         Assert.Equal(HttpStatusCode.OK, demoted.StatusCode);
 
-        Assert.Equal(HttpStatusCode.Conflict, await RedeemAsync(ordinary));
+        Assert.Equal(HttpStatusCode.Gone, await RedeemAsync(ordinary));
         Assert.NotEqual(HttpStatusCode.OK, await RedeemAsync(spare));
         Assert.Equal("Developer", (await bo.GetFromJsonAsync<JsonElement>("/api/organizations", Stop)).EnumerateArray().Single().GetProperty("role").GetString());
     }

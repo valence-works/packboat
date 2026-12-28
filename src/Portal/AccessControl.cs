@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using Nuplane.Portal.Api;
+using Nuplane.Portal.Identity;
 using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal;
@@ -9,7 +10,7 @@ namespace Nuplane.Portal;
 internal sealed record AccessGiver(string Issuer, string Subject, IReadOnlyCollection<string> Permissions);
 
 /// <summary>Decides who may do what in an organization, for the portal and for programs. Nobody can give, change or take away more than they have themselves.</summary>
-internal sealed class AccessControl(PortalDb db, TimeProvider clock)
+internal sealed class AccessControl(PortalDb db, TimeProvider clock, IConfiguration configuration)
 {
     private static readonly Refusal LastOwner = Refusal.Conflict("last-owner", "The organization must have at least one owner.");
     private static readonly Refusal MemberChanged = Refusal.Conflict(AzureDeployments.Busy, "This membership changed. Refresh the list and try again.");
@@ -30,9 +31,9 @@ internal sealed class AccessControl(PortalDb db, TimeProvider clock)
         // Somebody who gets a role from a group doesn't need one here.
         if ((roles is not [] || member.Groups.Length == 0) && await CheckAsync(organization, roles, giver, ct) is { } wrong) return (null, wrong);
         if (Rights.IsOwner(member.Roles) && !Rights.IsOwner(roles!) && await IsLastOwnerAsync(member, ct)) return (null, LastOwner);
-        // An invitation from before must not bring back what they lose now, for example after another provider makes them somebody new.
-        if (member.Roles.Except(roles!).Any() && member.Email is { } email && await RevokeAsync(organization, email, giver, ct) is { } more) return (null, more);
         var rules = await AccessRules.ReadAsync(db, organization, ct);
+        // An invitation from before must not bring back what they lose now, for example after another provider makes them somebody new.
+        if (Rights.Allowed(member.Roles, rules).Except(Rights.Allowed(roles!, rules)).Any() && member.Email is { } email && await RevokeAsync(organization, email, giver, ct) is { } more) return (null, more);
         var (before, owned) = (member.Roles, Owns(member, rules));
         if (!before.SequenceEqual(member.Give(roles!, rules).Roles)) member.Revision++;
         if (owned && !Owns(member, rules)) await EndServerLinksAsync(organization, ct);
@@ -53,20 +54,20 @@ internal sealed class AccessControl(PortalDb db, TimeProvider clock)
 
     /// <summary>Makes an invitation, without sending it.</summary>
     /// <param name="replace">Whether earlier links for this address stop working, and members are refused.</param>
-    /// <param name="evenIfMember">Whether members are invited after all.</param>
-    public async Task<(OrganizationInvitation? Invitation, string? Token, Refusal? Refusal)> InviteAsync(Guid organization, string? address, string[]? roles, bool replace, bool evenIfMember, AccessGiver giver, CancellationToken ct)
+    /// <param name="evenIfMember">Whether members are invited after all, with a link that only works after a change of provider. The portal leaves it out, and means whoever has a role of their own.</param>
+    public async Task<(OrganizationInvitation? Invitation, string? Token, Refusal? Refusal)> InviteAsync(Guid organization, string? address, string[]? roles, bool replace, bool? evenIfMember, AccessGiver giver, CancellationToken ct)
     {
         if (OnboardingEndpoints.ParseEmail(address) is not { } email) return (null, null, Refusal.Invalid("invalid-email", "Enter a valid email address."));
         if (await CheckAsync(organization, roles, giver, ct) is { } refusal) return (null, null, refusal);
         var normalized = email.ToUpperInvariant();
-        var known = await db.Memberships.AnyAsync(row => row.OrganizationId == organization && row.Email != null && row.Email.ToUpper() == normalized, ct);
+        var known = await db.Memberships.Where(row => row.OrganizationId == organization && row.Email != null && row.Email.ToUpper() == normalized).Select(row => row.Roles).ToListAsync(ct);
         if (replace)
         {
-            if (known && !evenIfMember)
+            if (known.Count > 0 && evenIfMember is not true)
                 return (null, null, Refusal.Conflict("already-member", "Somebody with this email address is a member already. Change their roles instead. To invite them for another provider, send evenIfMember."));
             if (await RevokeAsync(organization, email, giver, ct) is { } more) return (null, null, more);
         }
-        var (invitation, token) = OnboardingEndpoints.Issue(organization, email, [.. roles!.Distinct()], (giver.Issuer, giver.Subject), clock.GetUtcNow().UtcDateTime, forAnotherProvider: known);
+        var (invitation, token) = OnboardingEndpoints.Issue(organization, email, [.. roles!.Distinct()], (giver.Issuer, giver.Subject), clock.GetUtcNow().UtcDateTime, notFor: evenIfMember ?? known.Exists(own => own.Length > 0) ? configuration.Registration() : null);
         db.Invitations.Add(invitation);
         await db.SaveChangesAsync(ct);
         return (invitation, token, null);

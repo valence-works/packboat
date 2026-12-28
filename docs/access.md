@@ -42,7 +42,7 @@ curl https://packboat.example.com/api/v1/roles --header "Authorization: Bearer $
 | `POST /invitations` | Invites somebody: `email` and `roles`. For a member, see [another provider](sign-in.md#settings) |
 | `DELETE /invitations/{id}` | Makes the link stop working |
 
-The answer to an invitation has the `link`, once. Packboat also mails it when [email is set up](sign-in.md#invitations-by-email), and `sentAt` says whether that worked. The link works once, within seven days, for somebody who signs in with that email address. When you invite the same address again, the earlier link stops working. So does a link for somebody who loses a role or is removed. Somebody who is in because of a group can also accept one, and then has the roles of both.
+The answer to an invitation has the `link`, once. Packboat also mails it when [email is set up](sign-in.md#invitations-by-email), and `sentAt` says whether that worked. The link works once, within seven days, for somebody who signs in with that email address. When you invite the same address again, the earlier link stops working. So does a link for a member who gets fewer rights or is removed. Somebody who is in because of a group can also accept one, and then has the roles of both.
 
 A member who came in through a group has an email address here only when the provider says that it checked it.
 

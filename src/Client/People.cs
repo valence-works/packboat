@@ -28,7 +28,7 @@ public sealed record Invitation(Guid Id, string Email, string[] Roles, DateTimeO
 /// <summary>Somebody to invite.</summary>
 /// <param name="Email">Their address at the provider that signs people in.</param>
 /// <param name="Roles">The names of the roles that they get. You can only give roles that allow nothing more than you may do yourself.</param>
-/// <param name="EvenIfMember">Also invites somebody who is a member already. They need such a link when another provider is going to sign people in.</param>
+/// <param name="EvenIfMember">Also invites somebody who is a member already. They need such a link when another provider is going to sign people in, and it only works after that change.</param>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record CreateInvitation(string Email, string[] Roles, bool EvenIfMember = false);
 

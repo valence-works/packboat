@@ -111,9 +111,13 @@ public static class Rights
     public static IEnumerable<string> RolesOf(Membership member, AccessRules rules) =>
         member.Roles.Concat(member.Groups.SelectMany(group => rules.Groups.GetValueOrDefault(group) ?? [])).Distinct();
 
+    /// <summary>What these roles allow together.</summary>
+    public static HashSet<string> Allowed(IEnumerable<string> roles, AccessRules rules) =>
+        [.. roles.SelectMany(role => BuiltInRole.All.GetValueOrDefault(role) ?? rules.Roles.GetValueOrDefault(role) ?? [])];
+
     private static Membership WorkOut(this Membership member, AccessRules rules)
     {
-        var allowed = RolesOf(member, rules).SelectMany(role => BuiltInRole.All.GetValueOrDefault(role) ?? rules.Roles.GetValueOrDefault(role) ?? []).ToHashSet();
+        var allowed = Allowed(RolesOf(member, rules), rules);
         string[] permissions = [.. Permission.All.Where(allowed.Contains)];
         // What they approved for the infrastructure ends with the right to do that, also when they get it back later.
         if (member.Permissions.Except(permissions).Contains(Permission.InfrastructureManage)) member.OwnerGeneration++;

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Nuplane.Portal.Api;
 using Nuplane.Portal.Persistence;
@@ -146,9 +147,11 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
         Assert.Equal(["publisher"], bo.Roles);
         Assert.Equal(["/dev"], bo.Groups);
 
-        // A link for a member is only for another provider. It ends when they lose a role.
+        // A link for a member is only for another provider. It ends when they may do less, and not when they may do more.
         Assert.Equal("already-member", Problem(await client.Invitations.CreateAsync(new("bo@example.com", ["owner"]), Stop)));
         var second = (await client.Invitations.CreateAsync(new("bo@example.com", ["owner"], EvenIfMember: true), Stop)).OrThrow();
+        Assert.Equal(HttpStatusCode.Conflict, await AcceptAsync(second));
+        (await client.Members.SetRolesAsync(bo.Id, ["developer"], Stop)).OrThrow();
         Assert.Equal(HttpStatusCode.Conflict, await AcceptAsync(second));
         (await client.Members.SetRolesAsync(bo.Id, ["reader"], Stop)).OrThrow();
         Assert.Equal(HttpStatusCode.Gone, await AcceptAsync(second));
@@ -157,9 +160,13 @@ public sealed class PeopleTests(PortalHost portal) : ApiTests(portal)
         (await client.Members.SetRolesAsync(bo.Id, [], Stop)).OrThrow();
         var third = (await client.Invitations.CreateAsync(new("bo@example.com", ["reader"], EvenIfMember: true), Stop)).OrThrow();
         Assert.Equal(HttpStatusCode.Conflict, await AcceptAsync(third));
-        (says["sub"], says["groups"]) = ("bo elsewhere", Array.Empty<string>());
+        (await client.Groups.SetRolesAsync("/dev", [], Stop)).OrThrow();
+        Assert.Empty((await client.Members.ListAsync(Stop)).OrThrow());
+        Assert.Equal(HttpStatusCode.Conflict, await AcceptAsync(third));
+        portal.Services.GetRequiredService<IConfiguration>()["Identity:ClientId"] = "another-registration";
+        says["sub"] = "bo elsewhere";
         Assert.Equal(HttpStatusCode.OK, await AcceptAsync(third));
-        Assert.Contains((await client.Members.ListAsync(Stop)).OrThrow(), member => member.Id != bo.Id && member.Roles is ["reader"]);
+        Assert.Equal(["reader"], Assert.Single((await client.Members.ListAsync(Stop)).OrThrow()).Roles);
     }
 
     [Theory]
