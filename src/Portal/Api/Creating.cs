@@ -57,12 +57,7 @@ internal static class Creating
 
         if (last.ConnectionId != connection.Id) return OtherConnection(input.Name);
         // Somebody asked for it in the portal, where it gets no short name before it exists.
-        if (!named.Exists(row => row.TargetId == id))
-        {
-            db.ShortNames.Add(new() { OrganizationId = organization, Kind = NamedKind.Environment, TargetId = id.Value, Name = input.Name });
-            try { await db.SaveChangesAsync(ct); }
-            catch (DbUpdateException) { return Refusal.Conflict(AzureDeployments.Busy, $"Somebody else asked for {input.Name} at the same moment. Try again.").AsResult(); }
-        }
+        if (!named.Exists(row => row.TargetId == id) && (await requests.NameAsync(last, id.Value, input.Name, ct)).Refusal is { } late) return late.AsResult();
         if (attempts.Find(row => row.Status == CloudOperationStatus.Succeeded) is { } ready && (!input.Postgres || HasPostgres(ready))) return Results.Ok(await DescribeAsync(http, ready, ct));
         return last.Status switch
         {
@@ -92,7 +87,7 @@ internal static class Creating
         if (last is not null && last.Status != CloudOperationStatus.Failed)
         {
             if (last.ConnectionId != connection.Id) return OtherConnection(input.Name);
-            if (input.AzureName is not null && input.AzureName != requested!.RegistryName) return Refusal.Conflict("name-taken", $"The registry {input.Name} is called {requested.RegistryName} in Azure.").AsResult();
+            if (input.AzureName is not null && input.AzureName.Trim() != requested!.RegistryName) return Refusal.Conflict("name-taken", $"The registry {input.Name} is called {requested.RegistryName} in Azure.").AsResult();
             return last.Status == CloudOperationStatus.Succeeded ? Results.Ok(await DescribeAsync(http, last, ct)) : await JoinAsync(last, input.Approve, requests, http, db, ct);
         }
         return await FollowAsync(await requests.CreateRegistryAsync(organization, connection.Id, input.Title ?? requested?.Name ?? input.Name, input.AzureName ?? requested?.RegistryName ?? AzureName(organization, input.Name),

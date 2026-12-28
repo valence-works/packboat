@@ -200,6 +200,64 @@ public sealed class CreatingTests : ApiTests
         Assert.Equal(first.Id, await InDatabaseAsync(db => db.ShortNames.Where(row => row.OrganizationId == Acme.Id && row.Kind == NamedKind.Registry && row.Name == "images").Select(row => row.TargetId).SingleAsync(Stop)));
     }
 
+    /// <summary>Does something in the organization while a request is on its way.</summary>
+    private async Task<HttpResponseMessage> DuringAsync(Func<Task<HttpResponseMessage>> request, Func<PortalDb, Task> change)
+    {
+        await using var scope = Portal.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PortalDb>();
+        await using var transaction = await db.Database.BeginTransactionAsync(Stop);
+        await Rights.LockAsync(db, Acme.Id, Stop);
+        var answer = Task.Run(request, Stop);
+        await Task.Delay(TimeSpan.FromSeconds(1), Stop);
+        Assert.False(answer.IsCompleted);
+        await change(db);
+        await transaction.CommitAsync(Stop);
+        return await answer;
+    }
+
+    [Fact]
+    public async Task Nothing_starts_with_a_connection_that_somebody_removes_at_the_same_moment()
+    {
+        using var http = await ManagerAsync();
+        Task RemoveAsync(PortalDb db) => db.CloudConnections.Where(row => row.OrganizationId == Acme.Id).ExecuteDeleteAsync(Stop);
+        await RefusedAsync(await DuringAsync(() => CreateAsync(http, new CreateEnvironment("demo", "azure")), RemoveAsync), HttpStatusCode.NotFound, "unknown-change");
+        Assert.False(await InDatabaseAsync(db => db.CloudOperations.AnyAsync(row => row.OrganizationId == Acme.Id, Stop)));
+        Assert.False(await InDatabaseAsync(db => db.ShortNames.AnyAsync(row => row.OrganizationId == Acme.Id && row.Kind == NamedKind.Environment, Stop)));
+    }
+
+    [Fact]
+    public async Task A_connection_stays_when_somebody_asks_for_something_with_it_at_the_same_moment()
+    {
+        using var http = await ManagerAsync();
+        var plan = await ReadAsync(await CreateAsync(http, new CreateEnvironment("demo", "azure")));
+        await SetAsync(plan.Id, CloudOperationStatus.Discarded);
+        await RefusedAsync(await DuringAsync(() => http.DeleteAsync("/api/v1/azure-connections/azure", Stop),
+            db => db.CloudOperations.Where(row => row.Id == plan.Id).ExecuteUpdateAsync(set => set.SetProperty(row => row.Status, CloudOperationStatus.PreviewQueued), Stop)), HttpStatusCode.Conflict, "in-use");
+    }
+
+    [Fact]
+    public async Task Asking_again_is_refused_when_somebody_gives_up_at_the_same_moment()
+    {
+        using var http = await ManagerAsync();
+        var failed = await ReadAsync(await CreateAsync(http, new CreateEnvironment("demo", "azure")));
+        await SetAsync(failed.Id, CloudOperationStatus.Failed, error: "It stopped.");
+        await RefusedAsync(await DuringAsync(() => CreateAsync(http, new CreateEnvironment("demo", "azure")), async db =>
+        {
+            await db.CloudOperations.Where(row => row.Id == failed.Id).ExecuteUpdateAsync(set => set.SetProperty(row => row.Status, CloudOperationStatus.Discarded), Stop);
+            await db.ShortNames.Where(row => row.OrganizationId == Acme.Id && row.Kind == NamedKind.Environment).ExecuteDeleteAsync(Stop);
+        }), HttpStatusCode.Conflict, "changed");
+        // The next one starts from the beginning, and has its name.
+        Assert.Equal("demo", (await ReadAsync(await CreateAsync(http, new CreateEnvironment("demo", "azure")))).Name);
+    }
+
+    [Fact]
+    public async Task Spaces_around_the_name_in_Azure_make_no_other_registry()
+    {
+        using var http = await ManagerAsync();
+        var first = await ReadAsync(await CreateAsync(http, new CreateRegistry("images", "azure", AzureName: " acmespaces ")));
+        Assert.Equal(first.Id, (await ReadAsync(await CreateAsync(http, new CreateRegistry("images", "azure", AzureName: " acmespaces ")))).Id);
+    }
+
     [Fact]
     public async Task Giving_up_on_a_registry_frees_every_name_that_was_tried_for_it()
     {
