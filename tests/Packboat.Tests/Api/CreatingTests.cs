@@ -266,11 +266,45 @@ public sealed class CreatingTests : ApiTests
     }
 
     [Fact]
+    public async Task A_registry_that_failed_keeps_its_place_in_Azure_until_somebody_gives_up()
+    {
+        using var http = await ManagerAsync();
+        Assert.Equal(HttpStatusCode.Created, (await http.PostAsJsonAsync("/api/v1/azure-connections", Login with { ResourceGroup = "other-apps", Name = "other" }, Stop)).StatusCode);
+        var failed = await ReadAsync(await CreateAsync(http, new CreateRegistry("images", "azure", AzureName: "acmepartly")));
+        await SetAsync(failed.Id, CloudOperationStatus.Failed, error: "It stopped.");
+        await RefusedAsync(await CreateAsync(http, new CreateRegistry("images", "azure", AzureName: "acmeelsewhere")), HttpStatusCode.Conflict, "name-taken");
+        await RefusedAsync(await CreateAsync(http, new CreateRegistry("images", "other")), HttpStatusCode.Conflict, "other-connection");
+        await RefusedAsync(await http.DeleteAsync("/api/v1/azure-connections/azure", Stop), HttpStatusCode.Conflict, "in-use");
+
+        // Asking for the same goes on with the same.
+        var again = await ReadAsync(await CreateAsync(http, new CreateRegistry("images", "azure")));
+        Assert.Equal(1, await InDatabaseAsync(db => db.CloudOperations.Where(row => row.Id == failed.Id || row.Id == again.Id).Select(row => row.Target).Distinct().CountAsync(Stop)));
+
+        // A no to that plan is no reason to forget what failed.
+        await SetAsync(again.Id, CloudOperationStatus.ReadyToApply);
+        await ReadAsync(await http.PostAsync($"{Changes}/{again.Id}/discard", null, Stop), HttpStatusCode.OK);
+        await RefusedAsync(await CreateAsync(http, new CreateRegistry("images", "other")), HttpStatusCode.Conflict, "other-connection");
+        await ReadAsync(await http.PostAsync($"{Changes}/{failed.Id}/discard", null, Stop), HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.NoContent, (await http.DeleteAsync("/api/v1/azure-connections/azure", Stop)).StatusCode);
+        await ReadAsync(await CreateAsync(http, new CreateRegistry("images", "other", AzureName: "acmeelsewhere")));
+    }
+
+    [Fact]
     public async Task Spaces_around_the_name_in_Azure_make_no_other_registry()
     {
         using var http = await ManagerAsync();
         var first = await ReadAsync(await CreateAsync(http, new CreateRegistry("images", "azure", AzureName: " acmespaces ")));
         Assert.Equal(first.Id, (await ReadAsync(await CreateAsync(http, new CreateRegistry("images", "azure", AzureName: " acmespaces ")))).Id);
+    }
+
+    [Fact]
+    public async Task A_failed_registry_frees_its_name_when_another_one_goes_on_in_its_place()
+    {
+        using var http = await ManagerAsync();
+        var failed = await ReadAsync(await CreateAsync(http, new CreateRegistry("images", "azure", AzureName: "acmetwice")));
+        await SetAsync(failed.Id, CloudOperationStatus.Failed, error: "It stopped.");
+        await ReadAsync(await CreateAsync(http, new CreateRegistry("company", "azure", AzureName: "acmetwice")));
+        await ReadAsync(await CreateAsync(http, new CreateRegistry("images", "azure", AzureName: "acmethird")));
     }
 
     [Fact]

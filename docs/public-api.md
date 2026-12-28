@@ -63,7 +63,7 @@ curl https://packboat.example.com/api/v1/azure-connections --header "Authorizati
 - **It works at once**, without a restart. Packboat encrypts the secret in its database, and the API never shows it.
 - **For a new secret, send the same request again** with that secret. The login itself can't be replaced by another one, because what it made belongs to it.
 - **A connection from `packboat azure connect` is in the list too**, with `fromServer`. It only changes on the server.
-- **`DELETE /azure-connections/production` forgets a connection** that Packboat made nothing with. The login stays in Azure.
+- **`DELETE /azure-connections/production` forgets a connection** that Packboat made nothing with. After a failure, [give up](#create-an-environment-or-a-registry-in-azure) first. The login stays in Azure.
 - **`packboat status` doesn't check these connections**, and after a restore Packboat doesn't look in their resource groups for things that are newer than the backup.
 
 ## Create an environment or a registry in Azure
@@ -80,7 +80,7 @@ A registry goes to `/azure-registries`, with a `name` and a `connection`. Both t
 
 - **A script can say yes in advance** with `"approve": true`. An environment then takes about ten minutes.
 - **Azure sends a bill for what it creates**, also for an environment without applications.
-- **Sending the same request again is safe.** It shows what is going on or ready, and goes on where it failed. A yes in advance is refused with `other-plan` when somebody else already asked for the same environment with a PostgreSQL server.
+- **Sending the same request again is safe.** It shows what is going on or ready, and goes on where it failed. For the same `name`, the connection and `azureName` stay as they were, until you give up. A yes in advance is refused with `other-plan` when somebody else already asked for the same environment with a PostgreSQL server.
 - **For a PostgreSQL server later, send the request again** with `"postgres": true`.
 - **If `status` is `failed`, `error` says why.** What Azure already created stays there. With `/discard` you give up. The name is then free again, unless the environment was ready before and only its PostgreSQL server failed. That environment stays as it was.
 - **Packboat doesn't take a PostgreSQL server away** that Azure already started on. For an environment without one, send another title, and also another name if the first environment stays.

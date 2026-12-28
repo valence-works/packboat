@@ -26,9 +26,9 @@ internal sealed class CloudRequests(PortalDb db, CloudConnections connections, T
         if (await db.Resources.AnyAsync(row => row.OrganizationId == org && row.Kind == ResourceKind.Registry && (row.NameKey == title.ToUpperInvariant() || row.Address == target.Host), ct))
             return (null, Refusal.Conflict("title-taken", "This registry name or address is already registered."));
         var id = Guid.NewGuid();
-        // An attempt that failed had this name, and this one takes over. Anything else keeps it, and then the database refuses this one.
-        db.ShortNames.RemoveRange(await db.ShortNames.Where(row => row.OrganizationId == org && row.Kind == NamedKind.Registry && row.Name == requester.Name &&
-            db.CloudOperations.Any(attempt => attempt.OrganizationId == org && attempt.Id == row.TargetId && attempt.Status == CloudOperationStatus.Failed)).ToListAsync(ct));
+        // This one takes over from the attempts at the same registry that failed, also the name. Anything else keeps its name, and then the database refuses this one.
+        db.ShortNames.RemoveRange(await db.ShortNames.Where(row => row.OrganizationId == org && row.Kind == NamedKind.Registry &&
+            db.CloudOperations.Any(attempt => attempt.OrganizationId == org && attempt.Id == row.TargetId && attempt.Target == target.Id && attempt.Status == CloudOperationStatus.Failed)).ToListAsync(ct));
         db.ShortNames.Add(new() { OrganizationId = org, Kind = NamedKind.Registry, TargetId = id, Name = requester.Name });
         return await QueueAsync(connection, CloudOperationKind.Registry, target.Id, new RegistryProvisionInput(title, registry), requester, ct, id);
     }, ct);
@@ -187,9 +187,12 @@ internal sealed class CloudRequests(PortalDb db, CloudConnections connections, T
         var org = dropped.OrganizationId;
         if (dropped.Kind == CloudOperationKind.Registry)
         {
-            // Giving up also ends earlier attempts at the same registry, and those can have another name.
-            await db.ShortNames.Where(row => row.OrganizationId == org && row.Kind == NamedKind.Registry && db.CloudOperations.Any(attempt => attempt.OrganizationId == org &&
-                attempt.Id == row.TargetId && attempt.Target == dropped.Target && attempt.Status == CloudOperationStatus.Discarded)).ExecuteDeleteAsync(ct);
+            var name = db.ShortNames.Where(row => row.OrganizationId == org && row.Kind == NamedKind.Registry && row.TargetId == dropped.Id);
+            // A no to the plan for another attempt doesn't give up on the one that failed.
+            if (await db.CloudOperations.Where(row => row.OrganizationId == org && row.Target == dropped.Target && row.Status == CloudOperationStatus.Failed)
+                .OrderByDescending(row => row.RequestedUtc).Select(row => (Guid?)row.Id).FirstOrDefaultAsync(ct) is { } failed)
+                await name.ExecuteUpdateAsync(set => set.SetProperty(row => row.TargetId, failed), ct);
+            else await name.ExecuteDeleteAsync(ct);
             return;
         }
         var id = PortalJson.Decode<EnvironmentProvisionInput>(dropped.Input).EnvironmentId;

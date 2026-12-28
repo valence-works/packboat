@@ -61,7 +61,7 @@ export function RegistryProvisioning({ organization, token, onRegistryCreated, f
     const fields = new FormData(event.currentTarget)
     const azureName = fields.get('registryName')
     // Trying again after a failure keeps the short name.
-    const failed = state?.operations.find(job => job.status === 'Failed' && job.input.registryName === azureName)
+    const failed = state?.operations.find(job => job.status === 'Failed' && job.input.registryName === azureName && job.connectionId === connection?.id)
     void submit('/azure-registries', { name: failed?.shortName ?? null, title: fields.get('name'), azureName, connection: fields.get('connection') })
   }
 

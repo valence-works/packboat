@@ -15,7 +15,7 @@
 
 - **A program gets the same plan as a person in the portal**, and the same worker does the work. `approve` only says yes in advance.
 - **Saying yes in advance is safe enough for a script**, because a plan that changes or deletes something is always refused. What is left is the bill, and that is why it isn't the default.
-- **The name belongs to the request, not to what comes out of it.** So sending it again finds the same change, also when it failed halfway. Nobody gets two environments because a pipeline ran twice.
+- **The name belongs to the request, not to what comes out of it.** So sending it again finds the same change, also when it failed halfway. Nobody gets two environments because a pipeline ran twice. After a failure, the name stays with the connection and the place in Azure of the first request, because Azure can already have a part of it. Only giving up lets go of that.
 - **`/azure-registries` creates a registry and `/registries` adds one that exists.** They need other fields and give another answer, so one address would need a page of exceptions.
 - **Deleting isn't part of this.** It can destroy databases, so it gets a design of its own.
 

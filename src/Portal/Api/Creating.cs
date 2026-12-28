@@ -86,11 +86,14 @@ internal static class Creating
         var last = id is null ? null : await db.CloudOperations.AsNoTracking().SingleOrDefaultAsync(row => row.OrganizationId == organization && row.Id == id && row.Kind == CloudOperationKind.Registry, ct);
         if (id is not null && last is null) return Refusal.Conflict("name-taken", $"{name} is a registry that Packboat didn't create. Choose another name.").AsResult();
         var requested = last is null ? null : PortalJson.Decode<RegistryProvisionInput>(last.Input);
-        if (last is not null && last.Status != CloudOperationStatus.Failed)
+        if (last is not null)
         {
-            if (last.ConnectionId != connection.Id) return OtherConnection(name);
-            if (input.AzureName is not null && input.AzureName.Trim() != requested!.RegistryName) return Refusal.Conflict("name-taken", $"The registry {name} is called {requested.RegistryName} in Azure.").AsResult();
-            return last.Status == CloudOperationStatus.Succeeded ? Results.Ok(await DescribeAsync(http, last, ct)) : await JoinAsync(last, input.Approve, requests, http, db, ct);
+            // Also after a failure, because Azure can already have a part of it. Only giving up lets go of that.
+            var giveUp = last.Status == CloudOperationStatus.Failed ? $" To start over, discard {last.Id} first." : "";
+            if (last.ConnectionId != connection.Id) return OtherConnection(name, giveUp);
+            if (input.AzureName is not null && input.AzureName.Trim() != requested!.RegistryName) return Refusal.Conflict("name-taken", $"The registry {name} is called {requested.RegistryName} in Azure.{giveUp}").AsResult();
+            if (last.Status == CloudOperationStatus.Succeeded) return Results.Ok(await DescribeAsync(http, last, ct));
+            if (last.Status != CloudOperationStatus.Failed) return await JoinAsync(last, input.Approve, requests, http, db, ct);
         }
         return await FollowAsync(await requests.CreateRegistryAsync(organization, connection.Id, input.Title ?? requested?.Name ?? name, input.AzureName ?? requested?.RegistryName ?? AzureName(organization, name),
             new(http.Caller().Name, input.Approve, name), ct), http, db, ct);
@@ -110,7 +113,7 @@ internal static class Creating
             : (null, new(StatusCodes.Status404NotFound, "unknown-connection", $"There is no Azure connection {connection} that you can reach."));
     }
 
-    private static IResult OtherConnection(string name) => Refusal.Conflict("other-connection", $"{name} already belongs to another Azure connection, and it can't move.").AsResult();
+    private static IResult OtherConnection(string name, string giveUp = "") => Refusal.Conflict("other-connection", $"{name} already belongs to another Azure connection, and it can't move.{giveUp}").AsResult();
 
     /// <summary>Somebody already asked for this, and it isn't done.</summary>
     private static async Task<IResult> JoinAsync(CloudOperation active, bool approve, CloudRequests requests, HttpContext http, PortalDb db, CancellationToken ct)
