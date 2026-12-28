@@ -95,6 +95,14 @@ public static class Infrastructure
         var db = scope.ServiceProvider.GetRequiredService<PortalDb>();
         await MigrateAsync(db, CancellationToken.None);
         if (seed) await Seed.InitializeAsync(db, issuer);
+        // A new version of Packboat can change what a role allows.
+        foreach (var organization in await db.Organizations.Select(row => row.Id).ToListAsync())
+        {
+            await using var tx = await db.Database.BeginTransactionAsync();
+            await Rights.LockAsync(db, organization, CancellationToken.None);
+            await Rights.RefreshAsync(db, organization, CancellationToken.None);
+            await tx.CommitAsync();
+        }
     }
 
     public static async Task MigrateAsync(PortalDb db, CancellationToken ct)

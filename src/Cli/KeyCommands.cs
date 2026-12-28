@@ -10,7 +10,7 @@ internal sealed record CreatedApiKey(ApiKey Key, string Secret);
 internal static class KeyCommands
 {
     /// <summary>Only the key itself goes to the standard output, so a script can catch it.</summary>
-    public static async Task CreateAsync(string? givenName, string[] permissions, string[] projects, string[] environments, int? days, CancellationToken ct)
+    public static async Task CreateAsync(string? givenName, string[] permissions, string? role, string[] projects, string[] environments, int? days, CancellationToken ct)
     {
         var name = Questions.Ask(givenName, "--name", "Name of the key, such as first-key:", Questions.Text);
         var (compose, only) = await OpenAsync(ct);
@@ -18,7 +18,7 @@ internal static class KeyCommands
         var created = Read<CreatedApiKey>(await compose.ChangeDatabaseAsync("create-key",
             new
             {
-                name, permissions, expiresAt = days is { } count ? DateTimeOffset.UtcNow.AddDays(count) : (DateTimeOffset?)null,
+                name, permissions = permissions.Length > 0 ? permissions : null, role, expiresAt = days is { } count ? DateTimeOffset.UtcNow.AddDays(count) : (DateTimeOffset?)null,
                 projects = projects.Length > 0 ? projects : null, environments = environments.Length > 0 ? environments : null
             }, ct));
         await Console.Error.WriteLineAsync($"The key {created.Key.Name} works until {created.Key.ExpiresAt:yyyy-MM-dd}. Keep it like a password. Packboat doesn't show it again:");

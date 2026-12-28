@@ -84,7 +84,7 @@ public sealed class SignInTests
         var organization = new Organization { Id = Guid.NewGuid(), Name = "Acme", Slug = "acme" };
         await portal.SaveAsync(organization, new OrganizationInvitation
         {
-            Id = Guid.NewGuid(), OrganizationId = organization.Id, Email = "bo@example.com", Role = MembershipRole.Developer, InvitedByIssuer = PortalHost.Issuer, InvitedBySubject = "owner",
+            Id = Guid.NewGuid(), OrganizationId = organization.Id, Email = "bo@example.com", Roles = [BuiltInRole.Developer], InvitedByIssuer = PortalHost.Issuer, InvitedBySubject = "owner",
             TokenHash = Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(secret))), CreatedUtc = DateTime.UtcNow, ExpiresUtc = DateTime.UtcNow.AddDays(7)
         });
         return secret;

@@ -44,10 +44,11 @@ days.Validators.Add(result =>
 {
     if (result.Tokens is [{ Value: var text }] && int.TryParse(text, out var count) && count is < 1 or > 3650) result.AddError("Choose 1 to 3650 days.");
 });
-var keyProjects = new Option<string[]>("--project") { Description = "The only project that the key reaches, by its short name. Needs --permission. Give it more than once for more.", DefaultValueFactory = _ => [] };
-var keyEnvironments = new Option<string[]>("--environment") { Description = "The only environment that the key reaches, such as demo. Needs --permission. Give it more than once for more.", DefaultValueFactory = _ => [] };
-var createKey = new Command("create", "Make a key and show it once") { keyName, permission, keyProjects, keyEnvironments, days };
-createKey.SetAction((input, ct) => KeyCommands.CreateAsync(input.GetValue(keyName), input.GetValue(permission)!, input.GetValue(keyProjects)!, input.GetValue(keyEnvironments)!, input.GetValue(days), ct));
+var keyRole = new Option<string?>("--role") { Description = "Gives the key what this role allows now, such as pipeline. Use it instead of --permission." };
+var keyProjects = new Option<string[]>("--project") { Description = "The only project that the key reaches, by its short name. Needs --permission or --role. Give it more than once for more.", DefaultValueFactory = _ => [] };
+var keyEnvironments = new Option<string[]>("--environment") { Description = "The only environment that the key reaches, such as demo. Needs --permission or --role. Give it more than once for more.", DefaultValueFactory = _ => [] };
+var createKey = new Command("create", "Make a key and show it once") { keyName, permission, keyRole, keyProjects, keyEnvironments, days };
+createKey.SetAction((input, ct) => KeyCommands.CreateAsync(input.GetValue(keyName), input.GetValue(permission)!, input.GetValue(keyRole), input.GetValue(keyProjects)!, input.GetValue(keyEnvironments)!, input.GetValue(days), ct));
 var listKeys = new Command("list", "Show the keys, without their secret");
 listKeys.SetAction((_, ct) => KeyCommands.ListAsync(ct));
 var revoked = new Argument<string>("name") { Description = "The name of the key" };

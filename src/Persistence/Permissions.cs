@@ -33,30 +33,3 @@ public static class Permission
     public static readonly string[] All = [ApplicationsRead, ApplicationsEdit, ApplicationsDeploy, SettingsEdit, ProjectsRead, ProjectsManage, ProjectsMaintain,
         ImagesBuild, ImagesPublish, InfrastructureRead, InfrastructureManage, AccessManage, InstallationManage];
 }
-
-/// <summary>What the roles of an organization allow. This is the only place that knows.</summary>
-public static class Rights
-{
-    private static readonly string[] Everyone = [Permission.ApplicationsRead, Permission.ProjectsRead, Permission.InfrastructureRead];
-    private static readonly string[] Builder = [Permission.ApplicationsEdit, Permission.SettingsEdit, Permission.ApplicationsDeploy, Permission.ImagesBuild];
-    private static readonly string[] Publisher = [Permission.ImagesPublish];
-    private static readonly string[] Maintainer = [Permission.ProjectsMaintain];
-    private static readonly string[] Owner = [.. Everyone, .. Builder, .. Publisher, .. Maintainer,
-        Permission.ProjectsManage, Permission.InfrastructureManage, Permission.AccessManage];
-
-    /// <summary>The permissions of this member. A maintainer has more of them inside the project they maintain.</summary>
-    public static IReadOnlySet<string> Of(Membership member, bool maintainsProject = false) => member.Role == MembershipRole.Owner ? Owner.ToHashSet() :
-    [
-        .. Everyone,
-        .. member.CanBuild ? Builder : [],
-        .. member.CanPublish ? Publisher : [],
-        .. maintainsProject ? Maintainer : []
-    ];
-
-    /// <summary>The members with this permission in their whole organization, for a check inside the query that makes a change.</summary>
-    public static IQueryable<Membership> Allowed(this IQueryable<Membership> members, string permission)
-    {
-        bool everyone = Everyone.Contains(permission), builder = Builder.Contains(permission), publisher = Publisher.Contains(permission), owner = Owner.Contains(permission);
-        return members.Where(member => everyone || owner && member.Role == MembershipRole.Owner || builder && member.CanBuild || publisher && member.CanPublish);
-    }
-}

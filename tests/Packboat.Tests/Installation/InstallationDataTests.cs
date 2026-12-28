@@ -20,8 +20,8 @@ public sealed class InstallationDataTests : IAsyncLifetime
         var organization = await db.Organizations.SingleAsync(Stop);
         Assert.Equal(("Acme & Sons", "acme-sons"), (organization.Name, organization.Slug));
         var owner = await db.Memberships.SingleAsync(Stop);
-        Assert.Equal((organization.Id, Address, "subject-1", MembershipRole.Owner, "ann@example.com", "Ann"),
-            (owner.OrganizationId, owner.Issuer, owner.Subject, owner.Role, owner.Email, owner.DisplayName));
+        Assert.Equal((organization.Id, Address, "subject-1", BuiltInRole.Owner, "ann@example.com", "Ann"),
+            (owner.OrganizationId, owner.Issuer, owner.Subject, Assert.Single(owner.Roles), owner.Email, owner.DisplayName));
     }
 
     [Theory]
@@ -140,8 +140,8 @@ public sealed class InstallationDataTests : IAsyncLifetime
         var organization = (await db.Organizations.SingleAsync(Stop)).Id;
         db.Add(use switch
         {
-            "member" => new Membership { OrganizationId = organization, Issuer = Address, Subject = "subject-2", Role = MembershipRole.Developer },
-            "invitation" => new OrganizationInvitation { Id = Guid.NewGuid(), OrganizationId = organization, Email = "bo@example.com", TokenHash = "hash",
+            "member" => new Membership { OrganizationId = organization, Issuer = Address, Subject = "subject-2" }.Give([BuiltInRole.Developer]),
+            "invitation" => new OrganizationInvitation { Id = Guid.NewGuid(), OrganizationId = organization, Email = "bo@example.com", Roles = [BuiltInRole.Developer], TokenHash = "hash",
                 InvitedByIssuer = Address, InvitedBySubject = "subject-1", CreatedUtc = DateTime.UtcNow, ExpiresUtc = DateTime.UtcNow.AddDays(1) },
             "application" => new ApplicationVersion { OrganizationId = organization, DefinitionId = Guid.NewGuid(), Version = 1, Name = "Shop", Document = "{}" },
             _ => (object)new ServiceEnvironment { OrganizationId = organization, Id = Guid.NewGuid(), Name = "Test", NameKey = "TEST" }
@@ -165,7 +165,7 @@ public sealed class InstallationDataTests : IAsyncLifetime
     {
         await InstallationData.CreateOrganizationAsync(db, Address, new("Acme", "subject-1", "Ann", "ann@example.com"), Stop);
         var organization = (await db.Organizations.SingleAsync(Stop)).Id;
-        db.Invitations.Add(new OrganizationInvitation { Id = Guid.NewGuid(), OrganizationId = organization, Email = "bo@example.com", TokenHash = "hash",
+        db.Invitations.Add(new OrganizationInvitation { Id = Guid.NewGuid(), OrganizationId = organization, Email = "bo@example.com", Roles = [BuiltInRole.Developer], TokenHash = "hash",
             InvitedByIssuer = Address, InvitedBySubject = "subject-1", RedeemedByIssuer = Address, RedeemedBySubject = "subject-2",
             CreatedUtc = DateTime.UtcNow, ExpiresUtc = DateTime.UtcNow.AddDays(1) });
         await db.SaveChangesAsync(Stop);

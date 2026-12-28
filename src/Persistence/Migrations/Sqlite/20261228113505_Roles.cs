@@ -1,0 +1,135 @@
+﻿using System;
+using Microsoft.EntityFrameworkCore.Migrations;
+
+#nullable disable
+
+namespace Persistence.Migrations.Sqlite
+{
+    /// <inheritdoc />
+    public partial class Roles : Migration
+    {
+        /// <inheritdoc />
+        protected override void Up(MigrationBuilder migrationBuilder)
+        {
+            migrationBuilder.AddColumn<string>(
+                name: "Permissions",
+                table: "Memberships",
+                type: "TEXT",
+                nullable: false,
+                defaultValue: "[]");
+
+            migrationBuilder.AddColumn<string>(
+                name: "Roles",
+                table: "Memberships",
+                type: "TEXT",
+                nullable: false,
+                defaultValue: "[]");
+
+            migrationBuilder.AddColumn<string>(
+                name: "Roles",
+                table: "Invitations",
+                type: "TEXT",
+                nullable: false,
+                defaultValue: "[]");
+
+            // What the two switches of before allowed stays exactly the same. The permissions are here too, because the worker can look before the new portal does.
+            foreach (var (role, permissions, condition) in new[]
+            {
+                ("owner", """["applications:read","applications:edit","applications:deploy","settings:edit","projects:read","projects:manage","projects:maintain","images:build","images:publish","infrastructure:read","infrastructure:manage","access:manage"]""", "Role = 1"),
+                ("developer", """["applications:read","applications:edit","applications:deploy","settings:edit","projects:read","images:build","images:publish","infrastructure:read"]""", "Role = 0 AND CanBuild = 1 AND CanPublish = 1"),
+                ("builder", """["applications:read","applications:edit","applications:deploy","settings:edit","projects:read","images:build","infrastructure:read"]""", "Role = 0 AND CanBuild = 1 AND CanPublish = 0"),
+                ("publisher", """["applications:read","projects:read","images:publish","infrastructure:read"]""", "Role = 0 AND CanBuild = 0 AND CanPublish = 1"),
+                ("reader", """["applications:read","projects:read","infrastructure:read"]""", "Role = 0 AND CanBuild = 0 AND CanPublish = 0")
+            }) migrationBuilder.Sql($"UPDATE Memberships SET Roles = '[\"{role}\"]', Permissions = '{permissions}' WHERE {condition}");
+            migrationBuilder.Sql("UPDATE Invitations SET Roles = CASE Role WHEN 1 THEN '[\"owner\"]' ELSE '[\"developer\"]' END");
+
+            migrationBuilder.DropColumn(
+                name: "CanBuild",
+                table: "Memberships");
+
+            migrationBuilder.DropColumn(
+                name: "CanPublish",
+                table: "Memberships");
+
+            migrationBuilder.DropColumn(
+                name: "Role",
+                table: "Memberships");
+
+            migrationBuilder.DropColumn(
+                name: "Role",
+                table: "Invitations");
+
+            migrationBuilder.CreateTable(
+                name: "Roles",
+                columns: table => new
+                {
+                    OrganizationId = table.Column<Guid>(type: "TEXT", nullable: false),
+                    Name = table.Column<string>(type: "TEXT", maxLength: 60, nullable: false),
+                    Permissions = table.Column<string>(type: "TEXT", nullable: false),
+                    Projects = table.Column<string>(type: "TEXT", nullable: true),
+                    Environments = table.Column<string>(type: "TEXT", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_Roles", x => new { x.OrganizationId, x.Name });
+                    table.ForeignKey(
+                        name: "FK_Roles_Organizations_OrganizationId",
+                        column: x => x.OrganizationId,
+                        principalTable: "Organizations",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Restrict);
+                });
+        }
+
+        /// <inheritdoc />
+        protected override void Down(MigrationBuilder migrationBuilder)
+        {
+            migrationBuilder.DropTable(
+                name: "Roles");
+
+            migrationBuilder.AddColumn<bool>(
+                name: "CanBuild",
+                table: "Memberships",
+                type: "INTEGER",
+                nullable: false,
+                defaultValue: false);
+
+            migrationBuilder.AddColumn<bool>(
+                name: "CanPublish",
+                table: "Memberships",
+                type: "INTEGER",
+                nullable: false,
+                defaultValue: false);
+
+            migrationBuilder.AddColumn<int>(
+                name: "Role",
+                table: "Memberships",
+                type: "INTEGER",
+                nullable: false,
+                defaultValue: 0);
+
+            migrationBuilder.AddColumn<int>(
+                name: "Role",
+                table: "Invitations",
+                type: "INTEGER",
+                nullable: false,
+                defaultValue: 0);
+
+            migrationBuilder.Sql("UPDATE Memberships SET Role = CASE WHEN Permissions LIKE '%\"access:manage\"%' THEN 1 ELSE 0 END, " +
+                "CanBuild = CASE WHEN Permissions LIKE '%\"images:build\"%' THEN 1 ELSE 0 END, CanPublish = CASE WHEN Permissions LIKE '%\"images:publish\"%' THEN 1 ELSE 0 END");
+            migrationBuilder.Sql("UPDATE Invitations SET Role = CASE WHEN Roles LIKE '%\"owner\"%' THEN 1 ELSE 0 END");
+
+            migrationBuilder.DropColumn(
+                name: "Permissions",
+                table: "Memberships");
+
+            migrationBuilder.DropColumn(
+                name: "Roles",
+                table: "Memberships");
+
+            migrationBuilder.DropColumn(
+                name: "Roles",
+                table: "Invitations");
+        }
+    }
+}

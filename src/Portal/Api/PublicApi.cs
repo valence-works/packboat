@@ -52,6 +52,7 @@ internal static class PublicApi
             .Refuses(StatusCodes.Status401Unauthorized, StatusCodes.Status403Forbidden);
         api.AddEndpointFilter(Names.ResolveAsync);
         api.MapKeys();
+        api.MapPeople();
         api.MapReading();
         api.MapAzureConnecting();
         api.MapCreating();

@@ -1,5 +1,7 @@
 using System.Reflection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Nuplane.Portal.Persistence;
 using Packboat.Tests.Support;
@@ -15,25 +17,29 @@ public sealed class RightsTests
     public void The_list_of_permissions_is_complete() => Assert.Equal(All.Order(), Permission.All.Order());
 
     [Fact]
-    public void An_owner_may_do_everything_except_manage_the_installation() =>
-        Assert.Equal(All.Except([Permission.InstallationManage]).Order(), Rights.Of(Member(MembershipRole.Owner, false, false)).Order());
+    public void An_owner_may_do_everything_except_manage_the_installation()
+    {
+        Assert.Equal(All.Except([Permission.InstallationManage]).Order(), Rights.Of(Member(BuiltInRole.Owner)).Order());
+        Assert.Equal(All.Order(), Rights.Of(Member(BuiltInRole.Administrator)).Order());
+    }
 
     [Fact]
     public void A_developer_gets_what_the_owner_switched_on()
     {
         string[] read = [Permission.ApplicationsRead, Permission.InfrastructureRead, Permission.ProjectsRead];
         string[] build = [Permission.ApplicationsDeploy, Permission.ApplicationsEdit, Permission.ImagesBuild, Permission.SettingsEdit];
-        Assert.Equal(read, Rights.Of(Member(MembershipRole.Developer, false, false)).Order());
-        Assert.Equal(read.Concat(build).Order(), Rights.Of(Member(MembershipRole.Developer, true, false)).Order());
-        Assert.Equal(read.Append(Permission.ImagesPublish).Order(), Rights.Of(Member(MembershipRole.Developer, false, true)).Order());
-        Assert.Equal(read.Append(Permission.ProjectsMaintain).Order(), Rights.Of(Member(MembershipRole.Developer, false, false), maintainsProject: true).Order());
+        Assert.Equal(read, Rights.Of(Member(BuiltInRole.Reader)).Order());
+        Assert.Equal(read.Concat(build).Order(), Rights.Of(Member(BuiltInRole.Builder)).Order());
+        Assert.Equal(read.Append(Permission.ImagesPublish).Order(), Rights.Of(Member(BuiltInRole.Publisher)).Order());
+        Assert.Equal(Rights.Of(Member(BuiltInRole.Builder, BuiltInRole.Publisher)).Order(), Rights.Of(Member(BuiltInRole.Developer)).Order());
+        Assert.Equal(read.Append(Permission.ProjectsMaintain).Order(), Rights.Of(Member(BuiltInRole.Reader), maintainsProject: true).Order());
     }
 
     [Fact]
     public async Task A_check_inside_a_query_gives_the_same_answer()
     {
-        bool[] choices = [true, false];
-        Membership[] members = [.. from role in Enum.GetValues<MembershipRole>() from build in choices from publish in choices select Member(role, build, publish)];
+        Membership[] members = [.. BuiltInRole.All.Keys.Select(role => Member(role)), Member("deployer"), Member()];
+        members[^2].Give(["deployer"], new Dictionary<string, string[]> { ["deployer"] = [Permission.ApplicationsDeploy] });
         await using var portal = new PortalHost();
         await portal.SaveAsync([new Organization { Id = Org, Name = "Acme", Slug = "acme" }, .. members]);
         await using var scope = portal.Services.CreateAsyncScope();
@@ -43,6 +49,35 @@ public sealed class RightsTests
                 (await db.Memberships.Allowed(permission).Select(member => member.Id).ToListAsync(TestContext.Current.CancellationToken)).Order());
     }
 
-    private static Membership Member(MembershipRole role, bool build, bool publish) =>
-        new() { OrganizationId = Org, Issuer = PortalHost.Issuer, Subject = $"{role} {build} {publish}", Role = role, CanBuild = build, CanPublish = publish };
+    [Fact]
+    public async Task A_new_version_of_Packboat_leaves_everybody_what_they_had()
+    {
+        var folder = Directory.CreateTempSubdirectory("packboat-");
+        try
+        {
+            await using var db = new SqlitePortalDb(new DbContextOptionsBuilder<SqlitePortalDb>().UseSqlite($"Data Source={Path.Combine(folder.FullName, "portal.db")};Pooling=False").Options);
+            var stop = TestContext.Current.CancellationToken;
+            await db.GetService<IMigrator>().MigrateAsync("ApprovedInAdvance", stop);
+            await db.Database.ExecuteSqlAsync($"INSERT INTO Organizations (Id, Name, Slug, AccessRevision) VALUES ({Org}, 'Acme', 'acme', 0)", stop);
+            foreach (var (subject, role, build, publish) in new[] { ("owner", 1, 0, 0), ("developer", 0, 1, 1), ("builder", 0, 1, 0), ("publisher", 0, 0, 1), ("reader", 0, 0, 0) })
+                await db.Database.ExecuteSqlAsync($"INSERT INTO Memberships (Id, OrganizationId, Issuer, Subject, Role, CanBuild, CanPublish, Revision, OwnerGeneration) VALUES ({Guid.NewGuid()}, {Org}, 'x', {subject}, {role}, {build}, {publish}, 3, 2)", stop);
+            foreach (var role in new[] { 0, 1 })
+                await db.Database.ExecuteSqlAsync($"INSERT INTO Invitations (Id, OrganizationId, Email, Role, TokenHash, IsFirstOwner, InvitedByIssuer, InvitedBySubject, CreatedUtc, ExpiresUtc) VALUES ({Guid.NewGuid()}, {Org}, {$"{role}@example.com"}, {role}, {$"hash {role}"}, 0, 'x', 'owner', {DateTime.UtcNow}, {DateTime.UtcNow})", stop);
+
+            await db.Database.MigrateAsync(stop);
+
+            var members = await db.Memberships.AsNoTracking().ToListAsync(stop);
+            Assert.Equal(5, members.Count);
+            Assert.All(members, member => Assert.Equal([member.Subject], member.Roles));
+            Assert.All(members, member => Assert.Equal(Permission.All.Where(BuiltInRole.All[member.Subject].Contains), member.Permissions));
+            Assert.Equal([BuiltInRole.Developer, BuiltInRole.Owner], (await db.Invitations.OrderBy(row => row.Email).ToListAsync(stop)).Select(row => Assert.Single(row.Roles)));
+            // What owners approved for the infrastructure still counts.
+            await Rights.RefreshAsync(db, Org, stop);
+            Assert.All(await db.Memberships.AsNoTracking().ToListAsync(stop), member => Assert.Equal((3, 2), (member.Revision, member.OwnerGeneration)));
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    private static Membership Member(params string[] roles) =>
+        new Membership { OrganizationId = Org, Issuer = PortalHost.Issuer, Subject = $"{string.Join(' ', roles)} {Guid.NewGuid()}" }.Give(roles);
 }

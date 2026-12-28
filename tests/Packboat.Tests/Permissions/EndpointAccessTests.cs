@@ -18,12 +18,12 @@ public sealed partial class EndpointAccessTests
 
     private static readonly Membership[] Members =
     [
-        Member("owner", MembershipRole.Owner, false, false),
-        Member("developer", MembershipRole.Developer, true, true),
-        Member("builder", MembershipRole.Developer, true, false),
-        Member("publisher", MembershipRole.Developer, false, true),
-        Member("maintainer", MembershipRole.Developer, false, false),
-        Member("reader", MembershipRole.Developer, false, false)
+        Member("owner", BuiltInRole.Owner),
+        Member("developer", BuiltInRole.Developer),
+        Member("builder", BuiltInRole.Builder),
+        Member("publisher", BuiltInRole.Publisher),
+        Member("maintainer", BuiltInRole.Reader),
+        Member("reader", BuiltInRole.Reader)
     ];
 
     [Fact]
@@ -89,8 +89,8 @@ public sealed partial class EndpointAccessTests
             ? await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken) : "");
     }
 
-    private static Membership Member(string name, MembershipRole role, bool build, bool publish) =>
-        new() { OrganizationId = Org, Issuer = PortalHost.Issuer, Subject = name, Role = role, CanBuild = build, CanPublish = publish };
+    private static Membership Member(string name, string role) =>
+        new Membership { OrganizationId = Org, Issuer = PortalHost.Issuer, Subject = name }.Give([role]);
 
     [GeneratedRegex(@"\{\*{0,2}([a-zA-Z]+)[^}]*\}")]
     private static partial Regex Parameter();

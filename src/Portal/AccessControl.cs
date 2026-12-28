@@ -1,0 +1,181 @@
+using Microsoft.EntityFrameworkCore;
+using Nuplane.Portal.Api;
+using Nuplane.Portal.Persistence;
+
+namespace Nuplane.Portal;
+
+/// <summary>Who changes something, and with which permissions. For people, that is their membership.</summary>
+internal sealed record AccessGiver(string Issuer, string Subject, IReadOnlyCollection<string> Permissions);
+
+/// <summary>Decides who may do what in an organization, for the portal and for programs. Nobody can give, change or take away more than they have themselves.</summary>
+internal sealed class AccessControl(PortalDb db, TimeProvider clock)
+{
+    private static readonly Refusal LastOwner = Refusal.Conflict("last-owner", "The organization must have at least one owner.");
+    private static readonly Refusal MemberChanged = Refusal.Conflict(AzureDeployments.Busy, "This membership changed. Refresh the list and try again.");
+    private static readonly Refusal UnknownMember = new(StatusCodes.Status404NotFound, "unknown-member", "There is no such member.");
+    private static readonly Refusal UnknownInvitation = new(StatusCodes.Status404NotFound, "unknown-invitation", "This invitation is no longer pending.");
+
+    public IQueryable<OrganizationInvitation> Pending(Guid organization)
+    {
+        var now = clock.GetUtcNow().UtcDateTime;
+        return db.Invitations.Where(row => row.OrganizationId == organization && row.RevokedUtc == null && row.RedeemedUtc == null && row.ExpiresUtc > now);
+    }
+
+    /// <param name="revision">What the sender looked at. Without it, the newest counts.</param>
+    public async Task<(Membership? Member, Refusal? Refusal)> SetRolesAsync(Guid organization, Guid id, string[]? roles, int? revision, AccessGiver giver, CancellationToken ct)
+    {
+        var (member, refusal) = await FindAsync(organization, id, revision, giver, ct);
+        if (member is null) return (null, refusal);
+        if (await CheckAsync(organization, roles, giver, ct) is { } wrong) return (null, wrong);
+        if (Rights.IsOwner(member.Roles) && !Rights.IsOwner(roles!))
+        {
+            if (await IsLastOwnerAsync(member, ct)) return (null, LastOwner);
+            await EndServerLinksAsync(organization, ct);
+        }
+        var own = await Rights.OwnRolesAsync(db, organization, ct);
+        var before = member.Roles;
+        if (!before.SequenceEqual(member.Give(roles!, own).Roles)) member.Revision++;
+        return await SaveAsync(ct) ? (member, null) : (null, MemberChanged);
+    }
+
+    public async Task<Refusal?> RemoveAsync(Guid organization, Guid id, int? revision, AccessGiver giver, CancellationToken ct)
+    {
+        var (member, refusal) = await FindAsync(organization, id, revision, giver, ct);
+        if (member is null) return refusal;
+        if (Rights.IsOwner(member.Roles))
+        {
+            if (await IsLastOwnerAsync(member, ct)) return LastOwner;
+            await EndServerLinksAsync(organization, ct);
+        }
+        // Otherwise they come back in with a link that they still have.
+        if (member.Email is { } email) await RevokeAsync(To(organization, email), ct);
+        db.Memberships.Remove(member);
+        return await SaveAsync(ct) ? null : MemberChanged;
+    }
+
+    /// <summary>Makes an invitation, without sending it.</summary>
+    /// <param name="replace">Whether earlier links for this address stop working, and members are refused.</param>
+    public async Task<(OrganizationInvitation? Invitation, string? Token, Refusal? Refusal)> InviteAsync(Guid organization, string? address, string[]? roles, bool replace, AccessGiver giver, CancellationToken ct)
+    {
+        if (OnboardingEndpoints.ParseEmail(address) is not { } email) return (null, null, Refusal.Invalid("invalid-email", "Enter a valid email address."));
+        if (await CheckAsync(organization, roles, giver, ct) is { } refusal) return (null, null, refusal);
+        if (replace)
+        {
+            var normalized = email.ToUpperInvariant();
+            if (await db.Memberships.AnyAsync(row => row.OrganizationId == organization && row.Email != null && row.Email.ToUpper() == normalized, ct))
+                return (null, null, Refusal.Conflict("already-member", "Somebody with this email address is a member already. Change their roles instead."));
+            // Only somebody who could have sent the earlier one may replace it.
+            foreach (var earlier in await To(organization, email).AsNoTracking().ToListAsync(ct))
+                if (await CheckAsync(organization, earlier.Roles, giver, ct) is { } more) return (null, null, more);
+            await RevokeAsync(To(organization, email), ct);
+        }
+        var (invitation, token) = OnboardingEndpoints.Issue(organization, email, [.. roles!.Distinct()], (giver.Issuer, giver.Subject), clock.GetUtcNow().UtcDateTime);
+        db.Invitations.Add(invitation);
+        await db.SaveChangesAsync(ct);
+        return (invitation, token, null);
+    }
+
+    public async Task<Refusal?> RevokeInvitationAsync(Guid organization, Guid id, CancellationToken ct)
+    {
+        if (await Pending(organization).SingleOrDefaultAsync(row => row.Id == id, ct) is not { } invitation) return UnknownInvitation;
+        invitation.RevokedUtc = clock.GetUtcNow().UtcDateTime;
+        return await SaveAsync(ct) ? null : Refusal.Conflict(AzureDeployments.Busy, "This invitation just changed. Refresh the list and try again.");
+    }
+
+    /// <summary>Makes a role, or changes what an existing one allows. That counts at once for everybody who has it.</summary>
+    public async Task<(OrganizationRole? Role, bool Added, Refusal? Refusal)> SaveRoleAsync(Guid organization, string name, string[] permissions, Guid[]? projects, Guid[]? environments, AccessGiver giver, CancellationToken ct)
+    {
+        if (BuiltInRole.All.ContainsKey(name)) return Refused(Refusal.Conflict("built-in-role", $"{name} is a role of Packboat itself, and can't change. Choose another name."));
+        if (Exceeds(permissions, giver) is { } more) return Refused(more);
+        var role = await db.Roles.SingleOrDefaultAsync(row => row.OrganizationId == organization && row.Name == name, ct);
+        var added = role is null;
+        if (role is null) db.Roles.Add(role = new() { OrganizationId = organization, Name = name, Permissions = permissions, Projects = projects, Environments = environments });
+        else
+        {
+            if (Exceeds(role.Permissions, giver) is { } had) return Refused(had);
+            if ((projects ?? environments) is not null && !role.IsLimited && await UsedByAsync(organization, name, ct) is { } used)
+                return Refused(Refusal.Conflict("in-use", $"{used} the role {name}, and a role for people can't have a limit yet. Make another one."));
+            (role.Permissions, role.Projects, role.Environments) = (permissions, projects, environments);
+        }
+        await db.SaveChangesAsync(ct);
+        await Rights.RefreshAsync(db, organization, ct);
+        return (role, added, null);
+
+        static (OrganizationRole?, bool, Refusal?) Refused(Refusal refusal) => (null, false, refusal);
+    }
+
+    public async Task<Refusal?> DeleteRoleAsync(Guid organization, string name, AccessGiver giver, CancellationToken ct)
+    {
+        if (BuiltInRole.All.ContainsKey(name)) return Refusal.Conflict("built-in-role", $"{name} is a role of Packboat itself, and always exists.");
+        if (await db.Roles.SingleOrDefaultAsync(row => row.OrganizationId == organization && row.Name == name, ct) is not { } role)
+            return new(StatusCodes.Status404NotFound, "unknown-role", $"There is no role {name}.");
+        if (Exceeds(role.Permissions, giver) is { } more) return more;
+        if (await UsedByAsync(organization, name, ct) is { } used) return Refusal.Conflict("in-use", $"{used} the role {name}. Give them another one first.");
+        db.Roles.Remove(role);
+        await db.SaveChangesAsync(ct);
+        return null;
+    }
+
+    /// <summary>Whether these roles exist, and the sender may give them to people.</summary>
+    public async Task<Refusal?> CheckAsync(Guid organization, string[]? roles, AccessGiver giver, CancellationToken ct)
+    {
+        if (roles is not { Length: > 0 }) return Refusal.Invalid("no-roles", "Choose at least one role.");
+        var own = await db.Roles.AsNoTracking().Where(row => row.OrganizationId == organization).ToDictionaryAsync(row => row.Name, ct);
+        foreach (var role in roles)
+        {
+            if (role is null || !BuiltInRole.All.ContainsKey(role) && !own.ContainsKey(role))
+                return Refusal.Invalid("unknown-role", $"There is no role {role}. These exist: {string.Join(", ", BuiltInRole.All.Keys.Concat(own.Keys.Order()))}.");
+            // The pages of the portal can't show a part of an organization yet.
+            if (own.GetValueOrDefault(role) is { IsLimited: true }) return Refusal.Invalid("limited-role", $"{role} only reaches some projects or environments. That works for keys, and not for people yet.");
+            if (Exceeds(BuiltInRole.All.GetValueOrDefault(role) ?? own[role].Permissions, giver) is { } more) return more;
+        }
+        return null;
+    }
+
+    private static Refusal? Exceeds(IEnumerable<string> permissions, AccessGiver giver) => permissions.Except(giver.Permissions).ToArray() is { Length: > 0 } missing
+        ? new(StatusCodes.Status403Forbidden, "missing-permission", $"This takes {string.Join(" and ", missing)}, which you don't have yourself.") : null;
+
+    private async Task<(Membership? Member, Refusal? Refusal)> FindAsync(Guid organization, Guid id, int? revision, AccessGiver giver, CancellationToken ct)
+    {
+        if (await db.Memberships.SingleOrDefaultAsync(row => row.OrganizationId == organization && row.Id == id, ct) is not { } member) return (null, UnknownMember);
+        if (revision is not null && member.Revision != revision) return (null, MemberChanged);
+        return Exceeds(member.Permissions, giver) is { } more ? (null, more) : (member, null);
+    }
+
+    private async Task<bool> IsLastOwnerAsync(Membership member, CancellationToken ct) =>
+        !(await db.Memberships.AsNoTracking().Where(row => row.OrganizationId == member.OrganizationId && row.Id != member.Id).Select(row => row.Roles).ToListAsync(ct)).Exists(Rights.IsOwner);
+
+    private async Task<string?> UsedByAsync(Guid organization, string role, CancellationToken ct)
+    {
+        var members = await db.Memberships.CountAsync(row => row.OrganizationId == organization && row.Roles.Contains(role), ct);
+        var invitations = await Pending(organization).CountAsync(row => row.Roles.Contains(role), ct);
+        return (members, invitations) switch
+        {
+            (0, 0) => null,
+            (0, _) => invitations == 1 ? "1 invitation has" : $"{invitations} invitations have",
+            _ => members == 1 ? "1 member has" : $"{members} members have"
+        };
+    }
+
+    /// <summary>A link from the server makes an owner, also of a member. One that is still open must not bring an owner back. The server can always make another.</summary>
+    private Task EndServerLinksAsync(Guid organization, CancellationToken ct) => RevokeAsync(Pending(organization).Where(row => row.InvitedByIssuer == InstallationData.ByServer), ct);
+
+    private IQueryable<OrganizationInvitation> To(Guid organization, string email)
+    {
+        var normalized = email.ToUpperInvariant();
+        return Pending(organization).Where(row => row.Email.ToUpper() == normalized);
+    }
+
+    private Task RevokeAsync(IQueryable<OrganizationInvitation> invitations, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow().UtcDateTime;
+        return invitations.ExecuteUpdateAsync(set => set.SetProperty(row => row.RevokedUtc, now), ct);
+    }
+
+    private async Task<bool> SaveAsync(CancellationToken ct)
+    {
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) { return false; }
+        return true;
+    }
+}

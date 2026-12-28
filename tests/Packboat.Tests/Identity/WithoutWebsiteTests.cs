@@ -46,7 +46,7 @@ public sealed class WithoutWebsiteTests
         {
             await using var scope = portal.Services.CreateAsyncScope();
             var id = await InstallationData.OrganizationAsync(scope.ServiceProvider.GetRequiredService<PortalDb>(), Stop);
-            await portal.SaveAsync(new Membership { OrganizationId = id, Issuer = PortalHost.Issuer, Subject = "bo", Role = MembershipRole.Developer, CanPublish = false });
+            await portal.SaveAsync(new Membership { OrganizationId = id, Issuer = PortalHost.Issuer, Subject = "bo" }.Give([BuiltInRole.Builder]));
         }
         var secret = (await CommandAsync(portal, "invite-owner", "\"bo@example.com\"")).Trim();
 
@@ -73,7 +73,7 @@ public sealed class WithoutWebsiteTests
 
         Guid organization;
         await using (var scope = portal.Services.CreateAsyncScope()) organization = await InstallationData.OrganizationAsync(scope.ServiceProvider.GetRequiredService<PortalDb>(), Stop);
-        await portal.SaveAsync(new Membership { OrganizationId = organization, Issuer = PortalHost.Issuer, Subject = "ann", Role = MembershipRole.Owner });
+        await portal.SaveAsync(new Membership { OrganizationId = organization, Issuer = PortalHost.Issuer, Subject = "ann" }.Give([BuiltInRole.Owner]));
         var invited = await bo.PostAsJsonAsync($"/api/orgs/{organization}/invitations", new { Email = "bo@example.com", Role = "Owner" }, Stop);
         var ordinary = (await invited.Content.ReadFromJsonAsync<JsonElement>(Stop)).GetProperty("token").GetString()!;
         var access = $"/api/orgs/{organization}/access";

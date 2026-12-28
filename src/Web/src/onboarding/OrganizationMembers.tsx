@@ -5,8 +5,10 @@ import { EmptyState, EntityIcon, StatusBadge } from '../design/Primitives'
 type Member = {
   id: string; displayName: string | null; email: string | null; role: MembershipRole
   canBuild: boolean; canPublish: boolean; revision: number
+  // Roles that this page can't show. Only a program can change them.
+  otherRoles: string[] | null
 }
-type PendingInvitation = { id: string; email: string; role: MembershipRole; expiresUtc: string; emailSentUtc: string | null }
+type PendingInvitation = { id: string; email: string; role: string; expiresUtc: string; emailSentUtc: string | null }
 type Access = { self: string; members: Member[]; invitations: PendingInvitation[]; emailDeliveryEnabled: boolean }
 type Confirmation = { kind: 'member' | 'invitation'; id: string }
 
@@ -112,11 +114,11 @@ export function OrganizationMembers({ organization, token, invitationsRevision, 
               {member.email && member.email !== memberName(member) && <p className="text-sm text-muted wrap-anywhere">{member.email}</p>}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <StatusBadge>{member.role}</StatusBadge>
-              <button type="button" className="secondary" disabled={busy} onClick={() => {
+              {(member.otherRoles ?? [member.role]).map(role => <StatusBadge key={role}>{role}</StatusBadge>)}
+              {!member.otherRoles && <button type="button" className="secondary" disabled={busy} onClick={() => {
                 setConfirmation(undefined)
                 setEditing(editing === member.id ? undefined : member.id)
-              }}>Edit access</button>
+              }}>Edit access</button>}
               {!isLastOwner(member) && <button type="button" className="secondary" disabled={busy} onClick={() => {
                 setEditing(undefined)
                 setConfirmation({ kind: 'member', id: member.id })
@@ -124,7 +126,7 @@ export function OrganizationMembers({ organization, token, invitationsRevision, 
             </div>
           </div>
           <p className="text-sm text-muted">
-            {member.role === 'Owner' ? isLastOwner(member) ? 'All permissions · Last owner' : 'All permissions'
+            {member.otherRoles ? 'Change these roles through the API' : member.role === 'Owner' ? isLastOwner(member) ? 'All permissions · Last owner' : 'All permissions'
               : [member.canBuild && 'Build images', member.canPublish && 'Publish candidates'].filter(Boolean).join(' · ') || 'Read-only access'}
           </p>
           {editing === member.id && <MemberEditor key={member.revision} member={member} lastOwner={isLastOwner(member)} busy={busy}

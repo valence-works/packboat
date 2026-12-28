@@ -11,8 +11,6 @@ public sealed class Organization
     public int AccessRevision { get; set; }
 }
 
-public enum MembershipRole { Developer, Owner }
-
 public sealed class Membership
 {
     public int OwnerGeneration { get; set; }
@@ -22,9 +20,9 @@ public sealed class Membership
     public Guid Id { get; init; } = Guid.NewGuid();
     public string? DisplayName { get; set; }
     public string? Email { get; init; }
-    public MembershipRole Role { get; set; }
-    public bool CanBuild { get; set; } = true;
-    public bool CanPublish { get; set; } = true;
+    public string[] Roles { get; internal set; } = [];
+    /// <summary>What the roles allow. <see cref="Rights"/> keeps it up to date.</summary>
+    public string[] Permissions { get; internal set; } = [];
     public int Revision { get; set; }
 }
 
@@ -41,7 +39,7 @@ public sealed class OrganizationInvitation
     public Guid OrganizationId { get; init; }
     public required string Email { get; init; }
     public required string TokenHash { get; init; }
-    public MembershipRole Role { get; init; }
+    public required string[] Roles { get; init; }
     public bool IsFirstOwner { get; init; }
     public required string InvitedByIssuer { get; init; }
     public required string InvitedBySubject { get; init; }
@@ -163,6 +161,7 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
     public DbSet<ApplicationSettingsVersion> ApplicationSettings => Set<ApplicationSettingsVersion>();
     public DbSet<Organization> Organizations => Set<Organization>();
     public DbSet<Membership> Memberships => Set<Membership>();
+    public DbSet<OrganizationRole> Roles => Set<OrganizationRole>();
     public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
     public DbSet<ShortName> ShortNames => Set<ShortName>();
     public DbSet<SavedCloudConnection> CloudConnections => Set<SavedCloudConnection>();
@@ -204,6 +203,7 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
         MonitoringModel.Configure(model);
         ConnectedSystemModel.Configure(model, Database.IsSqlServer());
         ApiKey.Configure(model);
+        OrganizationRole.Configure(model);
         ShortName.Configure(model);
         SavedCloudConnection.Configure(model);
         ProjectBuild.Configure(model);

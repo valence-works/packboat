@@ -12,6 +12,8 @@ public static class InstallationData
 {
     /// <summary>The issuer of an invitation that the server itself made. No provider can have this name, because an issuer is a web address.</summary>
     public const string ByServer = "packboat";
+    /// <summary>The same for a key, next to its name.</summary>
+    public const string ByKey = "key";
 
     /// <summary>Refuses when people already work with this Packboat. Until then, an installation can be repeated.</summary>
     public static async Task RequireUnusedAsync(PortalDb db, CancellationToken ct)
@@ -51,8 +53,8 @@ public static class InstallationData
             db.Memberships.Add(new Membership
             {
                 OrganizationId = organization.Value, Issuer = issuer ?? throw new InvalidOperationException("Set Identity:Authority, because a member belongs to a provider."),
-                Subject = subject, Role = MembershipRole.Owner, DisplayName = asked.Name, Email = asked.Email
-            });
+                Subject = subject, DisplayName = asked.Name, Email = asked.Email
+            }.Give([BuiltInRole.Owner]));
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }
@@ -62,7 +64,7 @@ public static class InstallationData
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.Memberships.Where(row => row.Issuer != issuer).ExecuteUpdateAsync(set => set.SetProperty(row => row.Issuer, issuer), ct);
-        await db.Invitations.Where(row => row.InvitedByIssuer != issuer && row.InvitedByIssuer != ByServer).ExecuteUpdateAsync(set => set.SetProperty(row => row.InvitedByIssuer, issuer), ct);
+        await db.Invitations.Where(row => row.InvitedByIssuer != issuer && row.InvitedByIssuer != ByServer && row.InvitedByIssuer != ByKey).ExecuteUpdateAsync(set => set.SetProperty(row => row.InvitedByIssuer, issuer), ct);
         await db.Invitations.Where(row => row.RedeemedByIssuer != null && row.RedeemedByIssuer != issuer)
             .ExecuteUpdateAsync(set => set.SetProperty(row => row.RedeemedByIssuer, issuer), ct);
         await transaction.CommitAsync(ct);

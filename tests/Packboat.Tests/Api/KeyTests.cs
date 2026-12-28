@@ -47,7 +47,7 @@ public sealed class KeyTests(PortalHost portal) : ApiTests(portal)
     public async Task Every_address_refuses_a_sender_without_the_right_key()
     {
         using var nobody = Portal.CreateClient();
-        await Portal.SaveAsync(new Membership { OrganizationId = Acme.Id, Issuer = PortalHost.Issuer, Subject = "owner", Role = MembershipRole.Owner });
+        await Portal.SaveAsync(new Membership { OrganizationId = Acme.Id, Issuer = PortalHost.Issuer, Subject = "owner" }.Give([BuiltInRole.Owner]));
         using var owner = await Portal.SignInAsync("owner");
         var seen = 0;
         foreach (var endpoint in Portal.Services.GetServices<EndpointDataSource>().SelectMany(source => source.Endpoints).OfType<RouteEndpoint>())
