@@ -58,8 +58,8 @@ done
 say "Creating the registry and the environment"
 registry=$(call POST /azure-registries "$(jq -n '{name: "images", connection: "azure", azureName: env.REGISTRY, approve: true}')" | jq -r .id)
 place=$(call POST /environments "$(jq -n --arg name "$environment" '{name: $name, connection: "azure", approve: true}')" | jq -r .id)
-follow "/infrastructure-changes/$registry" | jq -c .creates
-follow "/infrastructure-changes/$place" | jq -c .creates
+follow "/infrastructure-changes/$registry" >/dev/null
+follow "/infrastructure-changes/$place" >/dev/null
 
 say "Building an image from $(basename "$package")"
 call POST /projects '{"name": "hello", "registry": "images", "settings": {"CShells":{"Shells":{"demo":{"Configuration":{"WebRouting":{"Path":"demo"}},"Features":{"Hello":true}}}}}}' | jq -c .
