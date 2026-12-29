@@ -61,10 +61,10 @@ public sealed class BackupTests
     [Fact]
     public void Says_why_the_backup_server_cannot_be_reached()
     {
-        const string end = "Fatal: unable to open repository at sftp://a@b//c: unable to start the sftp session, error: unexpected EOF\n";
-        Assert.Equal("Connection refused", Restic.Last("subprocess ssh: Connection refused\n" + end));
-        Assert.Equal("a@b: Permission denied (publickey).", Restic.Last("subprocess ssh: Warning: Permanently added 'b'\nsubprocess ssh: a@b: Permission denied (publickey).\n" + end));
-        Assert.Equal(end.Trim(), Restic.Last(end));
+        const string end = "subprocess ssh: Authorized users only\nFatal: unable to open repository at sftp://a@b//c: unable to start the sftp session, error: unexpected EOF\n";
+        Assert.Equal("Connection refused", Restic.Last(Restic.WithSsh(["Connection refused"], end)));
+        Assert.Equal("a@b: Permission denied (publickey).", Restic.Last(Restic.WithSsh(["Warning: Permanently added 'b'", "a@b: Permission denied (publickey)."], end)));
+        Assert.StartsWith("Fatal: unable to open repository", Restic.Last(Restic.WithSsh([], end)));
         Assert.Equal("Fatal: wrong", Restic.Last("Load failed, retrying\nFatal: wrong\n"));
     }
 

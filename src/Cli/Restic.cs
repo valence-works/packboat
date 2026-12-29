@@ -19,7 +19,7 @@ internal sealed class Restic(string folder, BackupPlace place, string recoveryKe
     /// <summary>A fixed name, so there is never a second one that an interrupted command left behind.</summary>
     private const string Container = "packboat-restic";
     private const string Unfinished = "unfinished";
-    private const string SaidBySsh = "subprocess ssh: ";
+    private const string SaidBySsh = "SSH: ";
     private const int NoRepository = 10, WrongKey = 12;
     /// <summary>With a wrong password or address, restic itself keeps trying for a quarter of an hour.</summary>
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(60);
@@ -93,6 +93,9 @@ internal sealed class Restic(string folder, BackupPlace place, string recoveryKe
     private async Task<CommandException> UnreachableAsync(string error, CancellationToken ct) => new($"Can't use {place.Address}: {Last(error)}" +
         (place.IsSftp ? $"\nThis server signs in with its own key. Add this line to ~/.ssh/authorized_keys of that user, check that the folder exists, and try again:\n{await File.ReadAllTextAsync(Path.Combine(Ssh, "id_ed25519.pub"), ct)}" : ""));
 
+    /// <summary>What restic passes on from SSH has another prefix. That can be the welcome text of the server, which explains nothing.</summary>
+    internal static string WithSsh(IEnumerable<string> messages, string error) => string.Concat(messages.Select(line => $"{SaidBySsh}{line}\n")) + error;
+
     /// <summary>What it said last. While restic keeps trying, it repeats the same problem many times. When SSH can't connect, only SSH itself says why.</summary>
     internal static string Last(string error)
     {
@@ -123,8 +126,7 @@ internal sealed class Restic(string folder, BackupPlace place, string recoveryKe
             var (exit, output, error) = await Shell.RunAsync("docker", ["run", "--rm", "--name", Container, "--network", "host", "--volume", Path.Combine(folder, "cache") + ":/cache", "--volume", Ssh + ":/root/.ssh",
                 .. environment.Keys.SelectMany(name => new[] { "--env", name }), .. container, Image, "--cache-dir", "/cache", "--retry-lock", "5m",
                 .. place.IsSftp ? new[] { "--option", "sftp.args=-E /root/.ssh/messages" } : [], .. arguments], null, null, environment, ct);
-            if (place.IsSftp && File.Exists(messages)) error = string.Concat((await File.ReadAllLinesAsync(messages, ct)).Select(line => $"{SaidBySsh}{line}\n")) + error;
-            return (exit, output, error);
+            return (exit, output, place.IsSftp && File.Exists(messages) ? WithSsh(await File.ReadAllLinesAsync(messages, ct), error) : error);
         }
         finally
         {

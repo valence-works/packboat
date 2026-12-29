@@ -101,7 +101,7 @@ internal static class ApplicationFile
                 var stored = Flow(("server", database.Provider), ("name", binding.Scope));
                 if (binding.Into is { } into) stored.Add("into", Flow([.. Names(into)]));
                 else stored.Add("prefix", Text(binding.Prefix));
-                if (binding.ConnectionString is { } whole) stored.Add("connection", whole);
+                if (binding.ConnectionString is { } whole) stored.Add("connection", Text(whole));
                 node.Add("database", stored);
             }
         }

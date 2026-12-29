@@ -211,6 +211,7 @@ public sealed class ApplicationFileTests
     [InlineData("into: {url: DATABASE_URL}", "DATABASE_URL")]
     [InlineData("into: {host: DB_ADDR, name: DB_DATABASE, user: DB_USER, password: DB_PASSWORD}", "DB_ADDR")]
     [InlineData("into: {user: DB_USER}, connection: ConnectionStrings__Orders", "DB_USER")]
+    [InlineData("into: {user: DB_USER}, connection: \"null\"", "DB_USER")]
     public void A_program_can_name_its_own_database_settings(string names, string variable)
     {
         var text = Shop.Replace("prefix: ORDERS_", names);
