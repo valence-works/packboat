@@ -42,6 +42,8 @@ public sealed class OciSourceTests
         // What another organization may use says nothing about this one.
         limit[1] = ("Oci:Sources:ours:OrganizationId", Guid.NewGuid().ToString());
         Assert.Contains("ghcr.io", Registries(limit));
+        // Also when its key is the name of the registry.
+        Assert.Contains("ghcr.io", Registries([.. limit.Select(setting => (setting.Item1.Replace("ours", "github"), setting.Item2))]));
 
         static string[] Registries(params (string, string?)[] settings) => [.. OciSources.For(Org, null, Settings.Of(settings)).Select(source => source.Registry)];
     }

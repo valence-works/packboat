@@ -45,7 +45,7 @@ export function SaveAsTemplate({ page, version, token }: { page: TemplatePage; v
   const { definition, reference, origin } = saved
   const settings = definition.services.flatMap(service => service.settings.map(setting => ({ service: service.name, ...setting })))
   const open = settings.filter(row => row.secret || row.value === null || asked.includes(questionKey(row)))
-  const registries = [...new Set(definition.services.map(service => service.image.registry))].filter(registry => registry !== 'docker.io')
+  const registries = [...new Set(definition.services.map(service => service.image.registry))].filter(registry => !['docker.io', 'mcr.microsoft.com'].includes(registry))
   const here = registries.filter(local), elsewhere = registries.filter(registry => !local(registry))
   const said = (key: string) => [...before?.questions ?? [], ...before?.secrets ?? []].find(row => questionKey(row) === key)?.about
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -68,7 +68,7 @@ export function SaveAsTemplate({ page, version, token }: { page: TemplatePage; v
     <Heading page={page} title="Save as template"><p>From version {reference.version} of {definition.name}. The application stays as it is.</p></Heading>
     {error && <p ref={alert} tabIndex={-1} role="alert" className="notice">{error}</p>}
     {!!here.length && <p className="notice">The images from {here.join(' and ')} are only on this computer. To use this template on another Packboat, publish them to a registry that it can reach.</p>}
-    {!!elsewhere.length && <p className="notice">Whoever uses this template needs access to {elsewhere.join(' and ')}.</p>}
+    {!!elsewhere.length && <p className="notice">Whoever uses this template needs access to {elsewhere.join(' and ')}, unless the images there are public.</p>}
     <form className="pa-form" onSubmit={submit} onChange={() => { clear(); page.onDraft(true) }}>
       <Panel className="pc-fields" title="About the template">
         <label>Name<input className="field" name="name" required maxLength={80} defaultValue={definition.name} disabled={pending}/></label>

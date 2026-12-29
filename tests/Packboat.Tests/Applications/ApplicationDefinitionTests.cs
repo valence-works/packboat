@@ -114,6 +114,9 @@ public sealed class ApplicationDefinitionTests
         Check(!(grant with { Consumer = "other" }).Matches(saved));
         Check(!(grant with { Requirement = "another" }).Matches(saved));
         Check(!(grant with { Access = "admin" }).Matches(saved));
+        // Kubernetes doesn't offer names that a program chose itself.
+        var named = Edge.Binding! with { Prefix = "", Into = new(Host: "MONGO_HOST", Password: "MONGO_PASSWORD") };
+        Check(!(grant with { Binding = named }).Matches(saved with { Definition = Definition with { Connections = [Edge with { Binding = named }] } }));
         Check(!(grant with { ServiceUid = Guid.Empty }).Matches(saved));
         Check(!(grant with { Host = "outside.invalid" }).Matches(saved));
         Check(!(grant with { Image = Image with { Repository = "other/notes" } }).Matches(saved));

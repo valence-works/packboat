@@ -14,13 +14,14 @@ public sealed record OciSource(string Id, string Name, string Registry, string N
 
 public static partial class OciSources
 {
-    // Anybody can read public images here without an account.
+    // Anybody can read public images here without an account. A grant with the same key replaces one of these for everybody, as it always did
+    // for Docker Hub, so the others have keys that no operator uses for something else.
     private static readonly OciSource[] Public =
     [
         new("docker-hub", "Docker Hub", "docker.io", ""),
-        new("quay", "Quay (quay.io)", "quay.io", ""),
-        new("github", "GitHub (ghcr.io)", "ghcr.io", ""),
-        new("microsoft", "Microsoft (mcr.microsoft.com)", "mcr.microsoft.com", "")
+        new("public-quay", "Quay (quay.io)", "quay.io", ""),
+        new("public-github", "GitHub (ghcr.io)", "ghcr.io", ""),
+        new("public-microsoft", "Microsoft (mcr.microsoft.com)", "mcr.microsoft.com", "")
     ];
 
     public static IEnumerable<OciSource> For(Guid organization, string? localRegistry, IConfiguration config)

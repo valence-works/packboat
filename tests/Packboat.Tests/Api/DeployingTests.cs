@@ -180,6 +180,54 @@ public sealed class DeployingTests(PortalHost portal) : ApiTests(portal)
     }
 
     [Fact]
+    public async Task A_database_gets_its_password_once_and_the_program_gets_a_url()
+    {
+        const string file = """
+            packboat: 1
+            name: Shop
+            services:
+              web:
+                image: acme/web:1
+                port: 80
+                path: /
+                database: {server: data, name: shop, into: {url: DATABASE_URL}}
+            needs: {data: postgresql}
+            """;
+        await EnvironmentAsync("Demo", databases: new("db.example", "/setup", Guid.NewGuid(), "setup"));
+        using var http = await KeyAsync("pipeline", [Permission.ApplicationsRead, Permission.ApplicationsEdit, Permission.ApplicationsDeploy]);
+        await SaveAsync(http, file);
+        await FinishAsync(await DeployAsync(http, new()));
+        var first = await LastAsync();
+        var database = first.Release!.Services.Single().Database!;
+        var (password, url) = (Portal.Vault.Values[database.Password!], Portal.Vault.Values[database.Url!]);
+        Assert.Equal($"postgresql://{database.Name}:{password}@db.example:5432/{database.Name}?sslmode=require", url);
+        Assert.Equal([new("DATABASE_URL", database.Url!)], first.Release.Services.Single().Secrets);
+
+        // The version that serves signs in with this password, so a new version keeps it.
+        var stored = Portal.Vault.Values.Count;
+        await SaveAsync(http, file.Replace("into: {url: DATABASE_URL}", "prefix: DB_"));
+        await FinishAsync(await DeployAsync(http, new()));
+        var second = await LastAsync();
+        Assert.Equal((stored, database.Password, database.Url), (Portal.Vault.Values.Count, second.Release!.Services.Single().Database!.Password, second.Release.Services.Single().Database!.Url));
+
+        // A database from before Packboat made urls can't get one.
+        await InDatabaseAsync(async db =>
+        {
+            foreach (var row in await db.CloudOperations.Where(row => row.OrganizationId == Acme.Id && row.Kind == CloudOperationKind.Application).ToListAsync(Stop))
+                db.Entry(row).Property(row => row.Input).CurrentValue = row.Input.Replace(database.Url!, "").Replace("\"url\":\"\"", "\"url\":null");
+            return await db.SaveChangesAsync(Stop);
+        });
+        await SaveAsync(http, file);
+        var refused = await http.PostAsJsonAsync(Demo + "/deploy", new DeployApplication(), Stop);
+        Assert.Contains("nobody can read its password back", await refused.Content.ReadAsStringAsync(Stop));
+        await SaveAsync(http, file.Replace("url: DATABASE_URL", "host: DB, password: PASS"));
+        await FinishAsync(await DeployAsync(http, new()));
+
+        Task<AzureApplicationInput> LastAsync() => InDatabaseAsync(async db => PortalJson.Decode<AzureApplicationInput>(await db.CloudOperations
+            .Where(row => row.OrganizationId == Acme.Id && row.Kind == CloudOperationKind.Application).OrderByDescending(row => row.RequestedUtc).Select(row => row.Input).FirstAsync(Stop))!);
+    }
+
+    [Fact]
     public async Task What_cannot_be_deployed_is_refused_with_a_reason()
     {
         using var http = await PipelineAsync();

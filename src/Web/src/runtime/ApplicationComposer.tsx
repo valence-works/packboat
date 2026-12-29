@@ -21,9 +21,14 @@ import { draftKind } from './serviceKind'
 
 export const accessLabel = (grant:DatabaseGrant) => grant.access === 'read' ? 'Read only' : 'Read and write'
 
-function ClusterDatabase({row,choices,requirement,change}:{row:Draft;choices?:DatabaseGrant[];requirement?:Requirement;change:(patch:Partial<Draft>)=>void}) {
+function ClusterDatabase({row,named,choices,requirement,change}:{row:Draft;named?:string;choices?:DatabaseGrant[];requirement?:Requirement;change:(patch:Partial<Draft>)=>void}) {
   const available = choices?.filter(g=>g.requirement === row.requirement)
   const grant = available?.find(g=>g.id === row.launchId)
+  // No operator can offer such names, so don't send people to one.
+  if (named) return <>
+    <h3>{row.requirement} · {row.image}</h3>
+    <p role="status">{named} gives its database settings names of its own. Kubernetes only offers names with a prefix, so choose another place or change the application.</p>
+  </>
   return <>
     <h3>{row.requirement} · {row.image}</h3>
     {requirement && <small>{requirement.row.service} needs {requirement.need.protocol} · {requirement.need.role}</small>}
@@ -670,7 +675,7 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
           {inputs.map(row=>{
             const update=(patch:Partial<Draft>)=>change(patch,row.key)
             return row.resourceKind ? <section key={row.key} className="pc-fields pa-input-group">
-              {cluster ? <ClusterDatabase row={row} choices={databases} requirement={needs.find(r=>r.provider===row)} change={update}/>
+              {cluster ? <ClusterDatabase row={row} named={edges.filter(e=>e.provider===row.key && e.binding?.into).map(e=>label(e.consumer))[0]} choices={databases} requirement={needs.find(r=>r.provider===row)} change={update}/>
                 : <AssignResource row={row} environmentId={environmentId} root={client.root} saved={saved} items={scopedItems} change={update}/>}
             </section> : <ServiceEditor key={row.key} deploymentOnly about={name=>explained(saved.origin,row.service,name)} grants={grants} sources={sources.sources} client={client}
               draft={row} metadata={match(row,catalog)?.metadata} change={update}/>
