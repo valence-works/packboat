@@ -44,6 +44,8 @@ public sealed class CreatingTests : ApiTests
     /// <summary>The worker of this Packboat, with a cloud that does what the test says.</summary>
     private async Task<T> WorkAsync<T>(Func<Task<T>> action)
     {
+        // A worker does the work of every organization, so also what the tests before this one left behind.
+        await InDatabaseAsync(db => db.CloudOperations.Where(row => row.OrganizationId != Acme.Id).ExecuteDeleteAsync(Stop));
         using var worker = new CloudOperationService(Portal.Services.GetRequiredService<IServiceScopeFactory>(), [cloud], Portal.Services.GetRequiredService<CloudConnections>(),
             Portal.Services.GetRequiredService<IHostEnvironment>(), NullLogger<CloudOperationService>.Instance);
         await worker.StartAsync(Stop);
