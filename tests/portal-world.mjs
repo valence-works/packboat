@@ -152,7 +152,7 @@ export async function provePortalWorld(context, project, portalUrl, directory, f
       if (focused) {
         const arm64 = focused.docker('version','--format','{{.Server.Arch}}') === 'arm64'
         const app = arm64 ? 'Elsa Essentials Development' : 'Orchard'
-        await press(page.getByRole('link',{name:arm64 ? 'Inspect Essentials template' : 'Inspect template',exact:true}))
+        await page.goto(href('deployments',{template:arm64 ? 'elsa-essentials-development' : 'orchard-core'}))
         const stock = page.getByRole('region',{name:'Application template deployment'})
         const review = 'Review '+app+' deployment'
         await stock.getByRole('button',{name:review,exact:true}).press('Enter')
@@ -182,9 +182,7 @@ export async function provePortalWorld(context, project, portalUrl, directory, f
       assert.equal(params().has('project'),false)
     }
     await page.setViewportSize({width:1440,height:960})
-    await page.goto(href('marketplace',{project:project.id,catalog:'applications'}))
-    await page.getByRole('heading',{name:'Templates',exact:true}).waitFor()
-    await press(page.getByRole('link',{name:'Package library',exact:true}))
+    await page.goto(href('packages',{project:project.id}))
     await page.getByRole('heading',{name:'Package library',exact:true}).waitFor()
     assert.equal(params().get('project'),project.id)
 

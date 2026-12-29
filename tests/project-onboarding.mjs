@@ -58,7 +58,8 @@ export async function proveProjectOnboarding({
   if (arm) await page.getByRole('link',{name:'Review Elsa Essentials',exact:true}).press('Enter')
   else {
     await page.getByRole('link',{name:'Browse application templates',exact:true}).click()
-    await page.getByRole('link',{name:'Inspect template',exact:true}).click()
+    await page.getByRole('link',{name:'Orchard Core',exact:true}).waitFor()
+    await page.goto(at('deployments',{template}))
   }
   const templateReview = 'Review ' + application + ' deployment'
   const stockRequest = page.waitForResponse(response => response.url() === root + '/runtime/templates/' + template + '/review')

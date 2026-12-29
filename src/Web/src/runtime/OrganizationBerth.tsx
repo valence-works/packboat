@@ -158,7 +158,7 @@ export default function OrganizationBerth({ organization, subject, token, route,
         <><WorkspaceLink route={{view:'applications', organization:organization.id, runtimeApplication:'image'}} navigate={navigate} className="primary">Deploy an image</WorkspaceLink>
           <WorkspaceLink route={{view:'deployments', organization:organization.id, registryImage:true}} navigate={navigate} className="secondary">Advanced standalone deployment</WorkspaceLink></>}
       {sources?.enabled && <WorkspaceLink route={{view:'applications', organization:organization.id}} navigate={navigate} className="secondary">View applications</WorkspaceLink>}
-      <WorkspaceLink route={{view:'marketplace', organization:organization.id, catalog:'applications'}} navigate={navigate} className="secondary">Application templates</WorkspaceLink>
+      <WorkspaceLink route={{view:'marketplace', organization:organization.id}} navigate={navigate} className="secondary">Application templates</WorkspaceLink>
       <WorkspaceLink route={{view:'deployment-preview',organization:organization.id}} navigate={navigate} className="secondary">Preview monitoring</WorkspaceLink>
       {sources?.connections?.map(item => <WorkspaceLink key={item.id} className="secondary" navigate={navigate}
         route={{view:'deployments', organization:organization.id, runtimePlacement:item.id}}>

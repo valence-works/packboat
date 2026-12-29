@@ -14,7 +14,9 @@ internal sealed record OfferedTemplate(string Name, TemplateSource Source, strin
     public TemplateDetails Details => Content?.Template ?? new(null, null, null, []);
 
     /// <summary>What an application that is made from it remembers.</summary>
-    public TemplateOrigin Origin => new(Name, Title, Source == TemplateSource.Organization ? "organization" : "packboat", Details.Ask);
+    public TemplateOrigin Origin => new(Name, Title, Source == TemplateSource.Organization ? "organization" : "packboat", Details.Ask,
+        (Content?.Definition.Services ?? []).Select(service => (service.Name, Open: service.Settings.Where(setting => !setting.Secret && setting.Value is null).Select(setting => setting.Name).ToArray()))
+            .Where(service => service.Open.Length > 0).ToDictionary(service => service.Name, service => service.Open));
 }
 
 /// <summary>Finds templates: those of an organization, and those that come with Packboat. The first replace the second when they have the same name.</summary>
@@ -47,6 +49,21 @@ internal static class ApplicationTemplates
         var saved = new OfferedTemplate(row.Name, TemplateSource.Organization, row.File!, row.Version, row.SavedUtc, null);
         try { return saved with { Content = ApplicationFile.Read(row.File) }; }
         catch (ApplicationFileException problem) { return saved with { Problem = problem.Message }; }
+    }
+
+    /// <summary>Makes the file of a template from an application that exists. What it asks for loses its value.</summary>
+    public static string Write(Persistence.ApplicationDefinition definition, WriteTemplate input)
+    {
+        static string? Filled(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+        var ask = input.Ask ?? [];
+        var services = definition.Services.Select(service => service with
+        {
+            Settings = [.. service.Settings.Select(setting => ask.GetValueOrDefault(service.Name)?.ContainsKey(setting.Name) == true ? setting with { Value = null } : setting)]
+        });
+        var words = ask.ToDictionary(service => service.Key, service => (service.Value ?? []).Where(setting => Filled(setting.Value) is not null).ToDictionary(setting => setting.Key, setting => Filled(setting.Value)!));
+        var file = ApplicationFile.Write(definition with { Name = Filled(input.Name) ?? definition.Name, Services = [.. services] },
+            new(Filled(input.Summary), Filled(input.Category), Filled(input.Website), words));
+        return ApplicationFile.Read(file).Problem() is { } problem ? throw problem : file;
     }
 
     /// <summary>The application that somebody gets: with their answers, and without questions that they left open.</summary>

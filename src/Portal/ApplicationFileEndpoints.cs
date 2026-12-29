@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Nuplane.Portal.Persistence;
 
@@ -7,6 +8,9 @@ namespace Nuplane.Portal;
 internal sealed record WriteFile(ApplicationDefinition Definition);
 /// <param name="Parent">The version that was edited. Images that it already has are not looked up again.</param>
 internal sealed record ReadFile(string Text, DefinitionReference? Parent = null);
+/// <param name="Ask">Settings to ask for and secrets to explain, by service and then by name. The text can be empty.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record WriteTemplate(string? Name = null, string? Summary = null, string? Category = null, string? Website = null, Dictionary<string, Dictionary<string, string?>>? Ask = null);
 
 internal static partial class OciRuntimeEndpoints
 {
@@ -16,6 +20,12 @@ internal static partial class OciRuntimeEndpoints
         library.MapPost("/file/write", (WriteFile input) => input.Definition is not { } definition ? Results.BadRequest() :
             definition.Validate() is { } error ? Results.BadRequest(new { error }) : Results.Ok(new { text = ApplicationFile.Write(definition) }));
         library.MapPost("/file/read", ReadFileAsync);
+        library.MapPost("/{id:guid}/{version:int}/template", async (Guid org, Guid id, int version, WriteTemplate input, PortalDb db, CancellationToken ct) =>
+        {
+            if (await LoadDefinition(org, id, version, db, ct) is not { } saved) return Results.NotFound();
+            try { return Results.Ok(new { text = ApplicationTemplates.Write(saved.Definition, input) }); }
+            catch (ApplicationFileException problem) { return Results.BadRequest(new { error = problem.Reason }); }
+        });
         library.MapPost("/{id:guid}/settings/{environment:guid}/file/write", async (Guid org, Guid id, Guid environment, SaveSettings input,
             PortalDb db, CancellationToken ct) => await PlaceAsync(org, id, environment, db, ct) is not { } place ? Results.NotFound() :
             new ApplicationSettings(input.Values, input.Scales).Validate(place.Definition, place.Settings) is { } error ? Results.BadRequest(new { error })

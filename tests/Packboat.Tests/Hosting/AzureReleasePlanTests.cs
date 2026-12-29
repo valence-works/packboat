@@ -92,6 +92,12 @@ public sealed class AzureReleasePlanTests
         Assert.StartsWith("This version needs MongoDB", AzureReleasePlan.Problem(Shop with { Resources = [new("store", "mongodb")] }));
         Assert.StartsWith("cache listens on port 443", AzureReleasePlan.Problem(Shop with { Services = [Web, Api, Cache with { Port = 443 }] }));
         Assert.StartsWith("api sets a user", AzureReleasePlan.Problem(Shop with { Services = [Web, Api with { User = "1000" }] }));
+
+        // The template for Elsa writes SQLite to its folder. A database server changes nothing, because the image ignores it.
+        var elsa = ApplicationTemplates.BuiltIn.Single(row => row.Name == "elsa").Content!.Definition;
+        Assert.StartsWith("elsa keeps its data in a SQLite file", AzureReleasePlan.Problem(elsa));
+        Assert.Null(AzureReleasePlan.Problem(elsa with { Services = [elsa.Services[0] with { Mount = null }] }));
+        Assert.StartsWith("elsa keeps its data in a SQLite file", AzureReleasePlan.Problem(elsa with { Resources = [new("store", "postgresql")], Connections = [new("elsa", "store", "DB_HOST", "host", null, new("DB_", "elsa"))] }));
     }
 
     [Fact]

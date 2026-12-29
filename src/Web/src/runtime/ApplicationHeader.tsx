@@ -19,6 +19,7 @@ export function ApplicationHeader({name,version,view,canManage,children,location
       <WorkspaceLink route={location(operateRoute(version.id))} navigate={leave} current={view==='operate'}>Operate</WorkspaceLink>
     </div>
       <WorkspaceLink route={location(valuesRoute(version.id))} navigate={view==='values' ? navigate : leave} current={view==='values'} className="pc-text">Environment values</WorkspaceLink>
+      {view==='design' && <WorkspaceLink route={{view:'marketplace',organization:location().organization,templates:{task:'save',version:version.id+'-'+version.version}}} navigate={leave} className="pc-text">Save as template</WorkspaceLink>}
     </nav>}
     {children}
   </header>

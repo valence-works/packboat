@@ -73,6 +73,7 @@ public sealed class TemplateTests(PortalHost portal) : ApiTests(portal)
         var origins = await InDatabaseAsync(db => db.ApplicationVersions.Where(row => row.OrganizationId == Acme.Id).OrderBy(row => row.Version).Select(row => row.Origin).ToArrayAsync(Stop));
         Assert.Equal(2, origins.Length);
         Assert.All(origins, origin => Assert.Contains("At least 12 characters", origin));
+        Assert.Equal(["Title", "Region"], PortalJson.Decode<TemplateOrigin>(origins[0]!).Questions!["web"]);
         Assert.Equal(origins[0], origins[1]);
     }
 

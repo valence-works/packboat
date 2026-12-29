@@ -67,6 +67,14 @@ export type EnvironmentListLocation = {
   placements?: 'with' | 'without'
 }
 
+/** One template, or a task: writing a file, or making a template from a saved version of an application. */
+export type TemplatesLocation = { name?: string; task?: 'file' | 'save'; version?: string }
+function readTemplates(query: URLSearchParams): TemplatesLocation | undefined {
+  const name = /^[a-z0-9-]{1,60}$/.exec(query.get('template') ?? '')?.[0], version = /^[a-f0-9-]{36}-[1-9][0-9]*$/.exec(query.get('version') ?? '')?.[0]
+  if (query.get('task') === 'save' && version) return { task: 'save', version }
+  return query.get('task') === 'file' ? { task: 'file', name } : name ? { name } : undefined
+}
+
 export const mapLayers = ['environments', 'resources', 'evidence'] as const
 export type MapLayer = typeof mapLayers[number]
 
@@ -81,7 +89,7 @@ export type WorkspaceLocation = {
   registryImage?: boolean
   mapLayer?: MapLayer
   environmentList?: EnvironmentListLocation
-  view: WorkspaceView; planSection?: PlanSection; packageQuery?: string; observation?: string; service?: string; heartbeat?: string; catalog?: 'applications'; template?: 'orchard-core' | 'elsa-essentials-development' | 'elsa-workbench-postgresql'; organization?: string; project?: string; operation?: string; deployment?: string; environment?: string; harbor?: HarborLocation; business?: { environment?: string; node?: string }; preview?: PreviewLocation
+  view: WorkspaceView; planSection?: PlanSection; packageQuery?: string; observation?: string; service?: string; heartbeat?: string; templates?: TemplatesLocation; template?: 'orchard-core' | 'elsa-essentials-development' | 'elsa-workbench-postgresql'; organization?: string; project?: string; operation?: string; deployment?: string; environment?: string; harbor?: HarborLocation; business?: { environment?: string; node?: string }; preview?: PreviewLocation
 }
 
 export function isProjectView(view: WorkspaceView): view is ProjectView {
@@ -104,7 +112,7 @@ export function readWorkspaceLocation(): WorkspaceLocation {
     ...(view === 'environments' && { environmentList: readEnvironmentList(query) }),
     planSection: view === 'profile' ? planSections.find(section => section === query.get('section')) : undefined,
     packageQuery: view === 'profile' ? query.get('q')?.slice(0, 100) : undefined,
-    catalog: view === 'marketplace' && query.get('catalog') === 'applications' ? 'applications' : undefined,
+    templates: view === 'marketplace' ? readTemplates(query) : undefined,
     template: view === 'deployments' && (template === 'orchard-core' || template === 'elsa-essentials-development' || template === 'elsa-workbench-postgresql') ? template : undefined,
     configureProject: view === 'projects' ? query.get('configure') ?? undefined : undefined,
     registryResource: view === 'registries' ? query.get('registry') ?? undefined : undefined,
@@ -196,7 +204,11 @@ export function workspaceHref(route: WorkspaceLocation) {
   if (route.view === 'projects' && route.configureProject) query.set('configure', route.configureProject)
   if (route.view === 'registries' && route.registryResource) query.set('registry', route.registryResource)
   if ((route.view === 'builds' || route.view === 'workshop') && route.publicationReview) query.set('review', 'publication')
-  if (route.view === 'marketplace' && route.catalog) query.set('catalog', route.catalog)
+  if (route.view === 'marketplace' && route.templates) {
+    if (route.templates.name) query.set('template', route.templates.name)
+    if (route.templates.task) query.set('task', route.templates.task)
+    if (route.templates.version) query.set('version', route.templates.version)
+  }
   if (route.view === 'resources' && route.resourceProvider) query.set('provider', route.resourceProvider)
   if (route.view === 'applications' && route.runtimeApplication) query.set('application', route.runtimeApplication)
   if (route.view === 'deployments' && route.template) query.set('template', route.template)

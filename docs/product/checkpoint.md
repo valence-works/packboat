@@ -8,9 +8,11 @@ Keep only the current work here. When a delivery is no longer current, move its 
 
 ## Templates as files · step 1 of 3
 
-A template is an application file that also says what to ask. The API saves, lists, checks and removes templates, and makes an application from one with somebody's answers. The application remembers what the template said, so a deployment still explains each secret. Packboat comes with a template for Orchard Core with PostgreSQL. [The format](../application-file.md#a-file-as-a-template) · [Decision 0033](decisions/0033-templates.md)
+A template is an application file that also says what to ask. The API saves, lists, checks and removes templates, and makes an application from one with somebody's answers. The application remembers what the template said, so a deployment still explains each secret. Packboat comes with a template for Orchard Core with PostgreSQL, and one for Elsa with SQLite in local Docker. [The format](../application-file.md#a-file-as-a-template) · [Decision 0033](decisions/0033-templates.md)
 
-The portal still shows the earlier Templates page. The new page, saving an application as a template and a template for Elsa come next. The .NET tests cover the file, the rules and the API. Nobody has deployed the new Orchard Core template to Azure yet.
+The new **Templates** page lists the templates of the organization and of Packboat. It asks the questions, takes and gives files, and copies instructions for an AI that writes one. **Save as template** on an application chooses which settings to ask for. The page replaces the earlier one with two fixed examples. Their own pages still work by address, because placements use them.
+
+The official Elsa images from 3.9 to 3.11.1 only contain SQLite and ignore the setting for PostgreSQL, so Packboat refuses the Elsa template in Azure for now. Its image, settings and folder were tried in Docker: signing in works, also after the container was replaced. The .NET tests cover the file, the rules and the API, and `--design-only` moves a template as a file in the browser. Nobody has deployed the new Orchard Core template to Azure yet.
 
 ## The public API · step 8 of 8
 

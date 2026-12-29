@@ -102,4 +102,37 @@ public sealed class TemplateFileTests
             Assert.All(service.Settings.Where(setting => setting.Value is null), setting => Assert.NotNull(template.Details.Ask.About(service.Name, setting.Name)));
         }
     }
+
+    [Fact]
+    public void The_example_that_an_AI_gets_works()
+    {
+        var instructions = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "instructions.md")).ReplaceLineEndings("\n");
+        var template = ApplicationFile.Read(instructions.Split("```yaml\n")[1].Split("```")[0]);
+        Assert.Null(template.Problem());
+        Assert.NotNull(template.Template!.Ask.About("web", "Shop__AdminPassword"));
+    }
+
+    [Fact]
+    public void An_application_becomes_a_template_without_the_values_that_it_asks_for()
+    {
+        var application = ApplicationFile.Read(Blog).Definition;
+        application = application with { Services = [application.Services[0] with { Settings =
+            [.. application.Services[0].Settings.Select(setting => setting.Name == "Title" ? setting with { Value = "Mine" } : setting)] }] };
+        var file = ApplicationTemplates.Write(application, new("Our blog", " A blog ", " ", null,
+            new() { ["web"] = new() { ["Title"] = "What the blog is called", ["Password"] = " " } }));
+        var template = ApplicationFile.Read(file);
+        Assert.Equal(("Our blog", "A blog", null, null), (template.Definition.Name, template.Template!.Summary, template.Template.Category, template.Template.Website));
+        Assert.Equal([("Color", "blue"), ("Title", null), ("Password", null)], template.Definition.Services[0].Settings.Select(setting => (setting.Name, setting.Value)));
+        Assert.Equal(("What the blog is called", null), (template.Template.Ask.About("web", "Title"), template.Template.Ask.About("web", "Password")));
+        // Asking for a setting without saying anything about it is fine too.
+        Assert.DoesNotContain("Mine", ApplicationTemplates.Write(application, new(Ask: new() { ["web"] = new() { ["Title"] = null } })));
+    }
+
+    [Fact]
+    public void A_mistake_in_the_form_is_explained_without_a_line()
+    {
+        var application = ApplicationFile.Read(Blog).Definition;
+        var problem = Assert.Throws<ApplicationFileException>(() => ApplicationTemplates.Write(application, new(Website: "blog.example")));
+        Assert.StartsWith("Write a complete address", problem.Reason);
+    }
 }

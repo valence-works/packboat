@@ -33,7 +33,7 @@ internal static partial class OciRuntimeEndpoints
         var rows = await db.ApplicationSettings.AsNoTracking().Where(x => x.OrganizationId == org && x.DefinitionId == id &&
                 x.Version == db.ApplicationSettings.Where(y => y.OrganizationId == org && y.DefinitionId == id && y.EnvironmentId == x.EnvironmentId).Max(y => y.Version))
             .ToDictionaryAsync(x => x.EnvironmentId, ct);
-        return Results.Ok(new { saved.Reference, saved.Definition, environments = environments.Select(e =>
+        return Results.Ok(new { saved.Reference, saved.Definition, saved.Origin, environments = environments.Select(e =>
         {
             var row = rows.GetValueOrDefault(e.Id);
             var settings = row is null ? ApplicationSettings.Empty : PortalJson.Decode<ApplicationSettings>(row.Document);

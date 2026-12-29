@@ -7,7 +7,7 @@ import { unusable, type ContainerService, type RuntimeSources } from './registry
 import { address, blank, compositionSize, connections, imageInput, message, post, suggestedName, type Application, type ImageInfo, type Client, type Draft,
   type DatabaseGrant, type Edge, type Observation, type Member, type SecretOption, type Receipt, type Review, type Target } from './application'
 import { CodeFile, Difference, fileName } from './CodeFile'
-import { assignments, describe, replaceDesign, restore, signature, valuesRoute, versionPath, type Definition, type SavedDefinition, type VersionRef } from './definitions'
+import { assignments, describe, explained, replaceDesign, restore, signature, valuesRoute, versionPath, type Definition, type SavedDefinition, type VersionRef } from './definitions'
 import { readWorkspaceLocation, workspaceHref } from '../workspace/navigation'
 import { AssignResource, ResourcePicker } from './ResourcePicker'
 import { ServiceEditor } from './ServiceEditor'
@@ -672,7 +672,7 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
             return row.resourceKind ? <section key={row.key} className="pc-fields pa-input-group">
               {cluster ? <ClusterDatabase row={row} choices={databases} requirement={needs.find(r=>r.provider===row)} change={update}/>
                 : <AssignResource row={row} environmentId={environmentId} root={client.root} saved={saved} items={scopedItems} change={update}/>}
-            </section> : <ServiceEditor key={row.key} deploymentOnly grants={grants} sources={sources.sources} client={client}
+            </section> : <ServiceEditor key={row.key} deploymentOnly about={name=>explained(saved.origin,row.service,name)} grants={grants} sources={sources.sources} client={client}
               draft={row} metadata={match(row,catalog)?.metadata} change={update}/>
           })}
         </Panel>}

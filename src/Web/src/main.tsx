@@ -28,7 +28,7 @@ const Applications = lazy(() => import('./runtime/Applications'))
 const WebServer = lazy(() => import('./runtime/WebServer'))
 const AzureDeployment = lazy(() => import('./runtime/AzureDeployment'))
 const OrganizationBerth = lazy(() => import('./runtime/OrganizationBerth'))
-const ApplicationCatalog = lazy(() => import('./workspace/ApplicationCatalog'))
+const Templates = lazy(() => import('./templates/Templates'))
 const ProjectDelivery = lazy(() => import('./runtime/ProjectDelivery'))
 const RegistryRecord = lazy(() => import('./harbor/RegistryFacilities').then(module=>({default:module.RegistryRecord})))
 
@@ -164,7 +164,7 @@ function App() {
     preview: isPreviewView(view) ? locationState.preview : undefined,
     environmentList: view === 'environments' ? locationState.environmentList : undefined,
     mapLayer: view === 'business-map' || isConnectedView(view) ? locationState.mapLayer : undefined,
-    environment: locationState.environment, business: locationState.business, deployment: view === 'blueprint' ? locationState.deployment : undefined, catalog: locationState.catalog, template: locationState.template,
+    environment: locationState.environment, business: locationState.business, deployment: view === 'blueprint' ? locationState.deployment : undefined, templates: view === 'marketplace' ? locationState.templates : undefined, template: locationState.template,
     runtimePlacement: view === 'deployments' ? locationState.runtimePlacement : undefined,
     resourceProvider: view === 'resources' ? locationState.resourceProvider : undefined,
     runtimeApplication: view === 'applications' && (session.webServers || locationState.runtimeApplication !== 'server') ? locationState.runtimeApplication : undefined,
@@ -220,7 +220,8 @@ function App() {
       <Applications webServers={session.webServers} key={organization.id + session.subject + view} organization={organization} token={session.csrfToken} route={route} navigate={navigate}/>
     </Suspense> : organization && view === 'deployments' ? <Suspense fallback={<p role="status">Opening organization deployments…</p>}>
       <OrganizationBerth key={organization.id + session.subject + (route.runtimePlacement ?? '') + '/' + (route.runtimeService ?? '')} organization={organization} subject={session.subject} token={session.csrfToken} route={route} navigate={navigate}/>
-    </Suspense> : organization && view === 'marketplace' ? <Suspense fallback={<p role="status">Opening catalog…</p>}><ApplicationCatalog route={route} navigate={navigate}/></Suspense>
+    </Suspense> : organization && view === 'marketplace' ? <Suspense fallback={<p role="status">Opening templates…</p>}>
+      <Templates key={organization.id + session.subject} organization={organization} token={session.csrfToken} route={route.templates} navigate={navigate}/></Suspense>
     : project && view === 'blueprint' ? <Suspense fallback={<p role="status">Opening Blueprint…</p>}>
       <PublicationBlueprint key={[project.id,route.operation,route.deployment].join('/')} project={project} route={route} navigate={navigate}/>
     </Suspense> : project && (view === 'project-runtime' || view === 'project-images') ? <Suspense fallback={<p role="status">Opening service delivery…</p>}>

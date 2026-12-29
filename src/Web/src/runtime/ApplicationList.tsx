@@ -77,7 +77,7 @@ export function ApplicationList({azure,websites,webServers,sources,items,complet
       </WorkspaceLink>)}</div>
     </Panel>}
     <nav className="pa-more" aria-label="More for applications">
-      {canManage && link('gallery','Start from a template')}
+      {canManage && <WorkspaceLink className="pc-text" route={{view:'marketplace',organization}} navigate={navigate}>Start from a template</WorkspaceLink>}
       {canManage && enabled && <>{link('image','Deploy an image')}{link('requirements','Import requirements')}{link('new','Group services or use an example')}</>}
       {webServers && link('server','Web server')}
       {destination && <>{link('settings-'+destination,'Shared settings')}{link('secrets-'+destination,'Shared secrets')}</>}

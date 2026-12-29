@@ -11,6 +11,13 @@ public static class KnownImages
         new("Orchard Core", "docker.io", ["orchardproject/orchardcore-cms-linux", "orchardproject/orchardcore-cms-windows"], [DatabaseProviders.Postgres.Id])
     ];
 
+    // These programs keep a SQLite file in their folder. They ignore the settings for a database server, so a connected one changes nothing.
+    private static readonly string[] FileDatabases = ["elsaworkflows/elsa-server-v3", "elsaworkflows/elsa-server-and-studio-v3"];
+
+    /// <summary>Whether a service writes a database file to its folder. That goes wrong where an update runs the old and the new version at the same time.</summary>
+    public static bool KeepsDatabaseFile(WorkloadSpec service) =>
+        service.Mount is not null && service.Image.Registry is "docker.io" or "registry-1.docker.io" && FileDatabases.Contains(service.Image.Repository);
+
     /// <summary>The first database that its service can't use, in words that say what to change.</summary>
     public static string? Problem(ApplicationDefinition definition) => FindProblem(definition)?.Message;
 

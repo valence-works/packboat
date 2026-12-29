@@ -1,0 +1,26 @@
+packboat: 1
+name: Elsa
+template:
+  summary: Elsa Server and Studio, to try workflows in local Docker. It keeps its data in a SQLite file, so don't use it in Azure.
+  category: Automation
+  website: https://docs.elsaworkflows.io
+  ask:
+    elsa:
+      DefaultAdminUser__AdminUserName: The name that you sign in with as the first administrator, such as admin.
+      DefaultAdminUser__AdminPassword: The password of the first administrator.
+      Identity__Tokens__SigningKey: A long random text that signs the sessions of Elsa. Use at least 64 characters, and keep it the same.
+services:
+  elsa:
+    image: docker.io/elsaworkflows/elsa-server-and-studio-v3:3.11.1@sha256:5bdd04c1401768675b0f7ee0753d5bf2e8f85965e4576b48180541e1459e70c6
+    port: 8080
+    path: /
+    health: /health/ready
+    folder: /data
+    settings:
+      # Studio shows http://localhost:13000 in front of the path of an HTTP workflow. Use the address that Packboat shows instead.
+      # The official image has no other database than SQLite.
+      ConnectionStrings__Sqlite: Data Source=/data/elsa.db
+      DefaultAdminUser__AdminRoleName: admin
+      DefaultAdminUser__AdminUserName:
+      Scripting__Python__AllowHostCodeExecution: false
+    secrets: [DefaultAdminUser__AdminPassword, Identity__Tokens__SigningKey]

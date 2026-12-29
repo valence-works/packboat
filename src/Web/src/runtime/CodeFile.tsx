@@ -5,9 +5,17 @@ export const fileName = (...parts:string[]) => parts.map(p=>p.toLowerCase().repl
 // A # inside quotes is part of a value.
 const hasComment = (text:string) => /(^|\s)#/m.test(text.replace(/([\s[{,])("(?:\\.|[^"\\\n])*"|'(?:''|[^'\n])*')/g,'$1'))
 
+export function downloadFile(name:string,text:string) {
+  const url = URL.createObjectURL(new Blob([text],{type:'application/yaml'}))
+  const link = document.createElement('a')
+  link.href = url; link.download = name; link.click()
+  // The browser needs the address until the download has started.
+  setTimeout(()=>URL.revokeObjectURL(url),1000)
+}
+
 // A plain text field on purpose. The server reads the file and names the line when something is wrong.
-export function CodeFile({label,name,text,setText,error,busy}:{
-  label:string; name:string; text:string; setText:(text:string)=>void; error:string; busy:boolean
+export function CodeFile({label,name,text,setText,error,busy,keepsComments}:{
+  label:string; name:string; text:string; setText:(text:string)=>void; error:string; busy:boolean; keepsComments?:boolean
 }) {
   const area = useRef<HTMLTextAreaElement>(null)
   useEffect(()=>{
@@ -19,20 +27,13 @@ export function CodeFile({label,name,text,setText,error,busy}:{
     field.setSelectionRange(start,start+(lines[line-1]?.length ?? 0))
     field.scrollTop = Math.max(0,(line-5)*field.scrollHeight/lines.length)
   },[error])
-  function download() {
-    const url = URL.createObjectURL(new Blob([text],{type:'application/yaml'}))
-    const link = document.createElement('a')
-    link.href = url; link.download = name; link.click()
-    // The browser needs the address until the download has started.
-    setTimeout(()=>URL.revokeObjectURL(url),1000)
-  }
   return <div className="pa-code">
     <textarea ref={area} className="field" aria-label={label} spellCheck={false} autoCapitalize="off" autoCorrect="off" wrap="off"
       rows={Math.min(32,Math.max(14,text.split('\n').length+1))} value={text} disabled={busy} onChange={e=>setText(e.target.value)}/>
     {error && <p role="alert" className="notice">{error}</p>}
-    {hasComment(text) && <p role="status" className="notice">Packboat doesn’t keep comments (#). They disappear once it reads this file.</p>}
+    {!keepsComments && hasComment(text) && <p role="status" className="notice">Packboat doesn’t keep comments (#). They disappear once it reads this file.</p>}
     <div className="pa-actions">
-      <button type="button" className="pc-text" onClick={download}>Download {name}</button>
+      <button type="button" className="pc-text" onClick={()=>downloadFile(name,text)}>Download {name}</button>
       <label className="pc-text pa-upload">Upload a file<input type="file" accept=".yaml,.yml" disabled={busy} onChange={async e=>{
         const input = e.currentTarget, file = input.files?.[0]
         if (file) setText((await file.text()).replace(/\r\n?/g,'\n'))

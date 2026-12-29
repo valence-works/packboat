@@ -4,7 +4,7 @@ import { EmptyState, Panel } from '../design/Primitives'
 import { useSignalMotion } from '../design/HealthSignals'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
-import { leaving as shell } from '../workspace/leaving'
+import { useLeaving } from '../workspace/LeaveQuestion'
 import type { RuntimeSources } from './registryImage'
 import './applications.css'
 
@@ -43,7 +43,6 @@ export default function Applications({ organization, route, token, navigate, web
   const [versionsError,setVersionsError] = useState('')
   const [coverage,setCoverage] = useState<Coverage>()
   const [draft,setDraft] = useState(false)
-  const [leaving,setLeaving] = useState<WorkspaceLocation>()
   // Older links name a list for each task. They all open the one list.
   const id = ['design','deploy','operate','azure'].includes(route.runtimeApplication ?? '') ? undefined : route.runtimeApplication
   const library = route.view === 'applications' && !id
@@ -61,15 +60,7 @@ export default function Applications({ organization, route, token, navigate, web
   // Composing and saving need only a registry. Everything else on this page needs a deployment target.
   const designing = id === 'gallery' || id === 'compose' || !!values || version || !!operating
   const location = (runtimeApplication?: string): WorkspaceLocation => ({ view:'applications', organization:organization.id, runtimeApplication })
-  // Leaving the editor drops what was typed there, so ask first.
-  const leave = (next:WorkspaceLocation) => draft ? ask(next) : navigate(next)
-  const asked = useRef<HTMLElement>(undefined)
-  const ask = (next:WorkspaceLocation) => {asked.current = document.activeElement as HTMLElement; setLeaving(next)}
-  useEffect(() => {
-    if (!draft) return
-    shell.ask = ask
-    return () => {shell.ask = undefined}
-  },[draft])
+  const {leave,question:leaveQuestion} = useLeaving(draft,route.view+' '+id,navigate)
   const loaded = useRef(false)
   const azure = useAzure(root,!!sources?.azure && route.view === 'applications',refresh)
   const select = (value?: string) => { setItems(undefined); navigate(location(value)); setRefresh(x => x + 1) }
@@ -169,13 +160,6 @@ export default function Applications({ organization, route, token, navigate, web
     }
   }, [removing, items, id, navigate, organization.id])
 
-  useEffect(() => setLeaving(undefined),[id,route.view])
-  useEffect(() => {
-    if (draft || !leaving) return
-    setLeaving(undefined)
-    asked.current?.focus()
-  },[draft])
-
   const running = operating && !place ? items?.filter(item => item.receipt.application.definition?.id === operating) : undefined
   const selected = running ? running[0] : id ? items?.find(item => item.receipt.application.id === (editing ?? id)) : undefined
   const definition = reference?.id ?? operating ?? values ?? selected?.receipt.application.definition?.id
@@ -211,10 +195,7 @@ export default function Applications({ organization, route, token, navigate, web
     </div>
       {!id && sources?.canManage && <WorkspaceLink route={location('compose')} navigate={navigate} className="primary">New application</WorkspaceLink>}
     </header>}
-    {leaving && <div role="alertdialog" aria-labelledby="leave-design" className="notice pa-row">
-      <span id="leave-design">Leave without saving? What you entered here will be lost.</span>
-      <span className="pa-actions"><button autoFocus className="secondary" onClick={()=>{setLeaving(undefined);asked.current?.focus()}}>Keep editing</button>
-        <button className="secondary" onClick={()=>{document.getElementById('workspace-main')?.focus({preventScroll:true});navigate(leaving)}}>Leave</button></span></div>}
+    {leaveQuestion}
     {targetError && <p className="notice" role="status">{targetError}{creating && <> <button className="pc-text" onClick={() => setRefresh(x => x+1)}>Retry</button></>}</p>}
     {azure.failed && (!id || deploying || operating) && <p className="notice" role="status">Azure could not be checked. Its status is unknown. <button className="pc-text" onClick={() => setRefresh(x => x+1)}>Retry</button></p>}
     {operated && versionsError && <p className="notice" role="status">The saved versions could not be read, so you can’t deploy from here now. <button className="pc-text" onClick={() => setRefresh(x => x+1)}>Retry</button></p>}

@@ -9,6 +9,8 @@ namespace Nuplane.Portal;
 /// <summary>Something in the file is wrong. The message says what to change and starts with the line, if there is one.</summary>
 internal sealed class ApplicationFileException(string message, long? line = null) : Exception(line is null ? message : $"Line {line}: {message}")
 {
+    /// <summary>The message without its line, for somebody who doesn't see the file.</summary>
+    public string Reason => message;
     /// <summary>What the API answers. The file itself can be fine while a registry isn't.</summary>
     public Refusal Refusal => new(Status, Code, Message);
     public int Status { get; init; } = StatusCodes.Status400BadRequest;
