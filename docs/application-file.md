@@ -38,7 +38,8 @@ needs:
 | `command` | What the container [starts with](#another-start-command), if it isn’t what the image says. A list, such as `[n8n, worker]`. |
 | `restart` | `always`, `on-failure` or `never`. The default is `always`. |
 | `settings` | Names with their default. Nothing after the colon means no default. Write `""` for empty text. |
-| `secrets` | Names only. You supply the values when you deploy. |
+| `secrets` | Names only. You supply the values when you deploy, unless [Packboat makes one](#a-password-that-packboat-makes). |
+| `passwords` | Names of the [passwords that Packboat makes](#a-password-that-packboat-makes). |
 | `connections` | The setting that receives the address, the service it points `to`, and the form it is written `as`: `http`, `https`, `tcp`, `host`, `port` or `host-port`. `port` is only needed when it isn’t the port of that service. |
 | `database` | The `server` under `needs`, the `name` of the database, and the `prefix` of the four settings that receive it: `HOST`, `DATABASE`, `USER` and `PASSWORD`. With PostgreSQL, `connection` names a setting that receives the complete .NET connection string. A program with other names uses [`into`](#a-program-with-its-own-database-settings) instead of `prefix`. |
 | `needs` | The databases that the application needs: `postgresql` or `mongodb`. |
@@ -88,6 +89,33 @@ services:
 - **Never write a password in it.** Everybody who may see the application can read the command. Put the password under `secrets` and let a shell read it, as above.
 - **Unless your organization can use all of Docker Hub, quay.io or ghcr.io, it is off** until the operator [allows it](guide.md#deploy-an-existing-registry-image), because a command can run anything that an image holds.
 - **Kubernetes and a [web server of your own](guide.md#bring-your-own-web-server) refuse it.**
+
+## A password that Packboat makes
+
+Programs often need a password only for each other. Name it under `passwords`, and give each service the setting that it reads.
+
+```yaml
+packboat: 1
+name: Shop with a cache
+services:
+  cache:
+    image: redis:8.2
+    port: 6379
+    command: [sh, -c, 'docker-entrypoint.sh redis-server --requirepass "$REDIS_PASSWORD"']
+    secrets: {REDIS_PASSWORD: cache}
+  web:
+    image: ghcr.io/acme/shop:1.4
+    port: 8080
+    path: /
+    connections: {Cache__Host: {to: cache, as: host}}
+    secrets: {Cache__Password: cache, Payments__ApiKey: }
+passwords: [cache]
+```
+
+- **`secrets` is a list, or names with the password that each gets.** Nothing after the colon, as for `Payments__ApiKey`, means that you supply it when you deploy.
+- **Every environment has its own password**, of 48 letters and digits. It stays the same in every later version, also after the application was removed, because a program can have stored it in its files.
+- **Nobody sees it.** In Azure it is in the Key Vault of the environment. On a local server Packboat derives it from a key that only its runner can read. So use it between programs, and ask for the password of a person as a secret.
+- **It works for a saved version**, in Azure and in local Docker. Kubernetes refuses it.
 
 ## A file as a template
 

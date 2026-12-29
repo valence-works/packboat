@@ -58,7 +58,8 @@ needs:
 - **`user`** and **`restart`** (`always`, `on-failure` or `never`) are seldom needed.
 - **`command`** replaces what the image starts with, but not its entrypoint. Write a list with one part per item, such as `[n8n, worker]`. Leave it out when the image already does the right thing. Only a shell fills in a setting: `[sh, -c, 'exec server --key "$KEY"']`. Never write a secret in it.
 - **`settings`** are environment variables with letters, digits and underscores in their names. A name doesn't start with a digit. A value is one line of up to 2048 characters. Nothing after the colon means that somebody has to fill it in. Write `""` for an empty text.
-- **`secrets`** is a list of names, without values.
+- **`secrets`** is a list of names, without values. Somebody types them when they deploy.
+- **`passwords`** lists passwords that Packboat makes, for programs that sign in to each other or need a random key. Then write `secrets` as names with the password that each gets: `secrets: {REDIS_PASSWORD: cache, AdminPassword: }` with `passwords: [cache]`. Nothing after the colon means that somebody types it. Nobody can see a made password, so never use one for a person who signs in. Its name has lowercase letters, digits and hyphens, and the password is 48 letters and digits long.
 - **`connections`**: the setting that gets an address, the service it goes `to`, and `as`: `http` for a complete address, or `host`, `port`, `host-port`, `https` or `tcp`. Services can't refer to each other in a circle.
 - **`database`** gives a service a database of its own. `server` is a name under `needs`, and `name` is the database: up to 24 lowercase letters, digits and underscores, starting with a letter. The settings `HOST`, `DATABASE`, `USER` and `PASSWORD` start with the `prefix`. With PostgreSQL, `connection` names a setting that gets a complete .NET connection string. When the program reads other names, write `into` instead of `prefix`, such as `into: {url: DATABASE_URL}` or `into: {host: DB_ADDR, name: DB_NAME, user: DB_USER, password: DB_PASSWORD}`. Name only what the program reads. `url` is for PostgreSQL, and `postgresql://` is how it starts.
 - **`needs`** lists database servers: `postgresql` or `mongodb`. Never add a database as a service when one of these fits.
@@ -66,4 +67,4 @@ needs:
 
 ## What Packboat can't do yet
 
-Say so, and don't work around it, when the program needs another entrypoint than the one in its image, more than one kept folder in a service, a file that has to exist before it starts, extra rights on the server, or a secret that two services share.
+Say so, and don't work around it, when the program needs another entrypoint than the one in its image, more than one kept folder in a service, a file that has to exist before it starts, or extra rights on the server.

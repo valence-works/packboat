@@ -43,6 +43,7 @@ internal static class AzureReleasePlan
         var definition = saved.Definition;
         var id = saved.Reference.Id;
         var services = new Dictionary<string, AzureService>();
+        var passwords = Passwords(known, current) ?? [];
         foreach (var spec in ProvidersFirst(definition))
         {
             var serving = current?.Services.FirstOrDefault(service => service.Name == spec.Name);
@@ -55,8 +56,9 @@ internal static class AzureReleasePlan
             var size = scale?.Size ?? ServiceSize.Default;
             var app = before?.App ?? AzureApplication.AppName(environment, id, definition.Name, spec.Name);
             // A person's own secret must not get the value that Packboat made for a database under the same name.
-            var typed = before?.Secrets.Where(secret => secret.Id != before.Database?.Password && secret.Id != before.Database?.Connection && secret.Id != before.Database?.Url);
-            var secrets = spec.Settings.Where(setting => setting.Secret).Select(setting => setting.Name);
+            var typed = before?.Secrets.Where(secret => secret.Id != before.Database?.Password && secret.Id != before.Database?.Connection && secret.Id != before.Database?.Url && passwords.All(password => password.Id != secret.Id));
+            var secrets = spec.Settings.Where(setting => setting.Asked).Select(setting => setting.Name);
+            AzurePassword[] made = [.. spec.Settings.Where(setting => setting.Password is not null).Select(setting => new AzurePassword(setting.Name, setting.Password!))];
             AzureDatabase? database = null;
             if (definition.Connections.FirstOrDefault(link => link.Consumer == spec.Name && link.Binding is not null)?.Binding is { Names: var names } binding)
             {
@@ -68,17 +70,22 @@ internal static class AzureReleasePlan
             var service = new AzureService(spec.Name, app, images[spec.Name],
                 spec.Port, spec.Path is not null, spec.Readiness, spec.Name == site,
                 [.. spec.Settings.Where(setting => !setting.Secret).Select(setting => new AzureVariable(setting.Name, setting.Value!)), .. links],
-                [.. secrets.Select(name => typed?.FirstOrDefault(secret => secret.Name == name)).OfType<AzureSecret>()],
+                [.. secrets.Select(name => typed?.FirstOrDefault(secret => secret.Name == name)).OfType<AzureSecret>(),
+                    .. made.SelectMany(use => passwords.Where(password => password.Name == use.Password).Select(password => new AzureSecret(use.Setting, password.Id)))],
                 spec.Mount is { } path ? new(path, before?.Folder?.Share ?? app) : null, database,
-                scale?.Copies ?? 1, size.Cpu, size.Memory, spec.Command);
+                scale?.Copies ?? 1, size.Cpu, size.Memory, spec.Command, made.Length > 0 ? made : null);
             services.Add(spec.Name, database is not null && stored?.Database is { Password: { } password, Connection: { } connection, Url: var url }
                 ? service.SignsInWith(password, connection, url) : service);
         }
-        return new(Guid.NewGuid(), saved.Reference, definition.Name, settings, [.. services.Values]);
+        return new(Guid.NewGuid(), saved.Reference, definition.Name, settings, [.. services.Values], passwords.Length > 0 ? passwords : null);
     }
 
+    /// <summary>Every password that Packboat made for one application, whichever version needed it first.</summary>
+    public static AzureSecret[]? Passwords(params AzureRelease?[] releases) =>
+        releases.SelectMany(release => release?.Passwords ?? []).DistinctBy(password => password.Name).ToArray() is { Length: > 0 } made ? made : null;
+
     public static AzureSecretSlot[] Secrets(ApplicationDefinition definition, AzureRelease release) =>
-        [.. from service in definition.Services from setting in service.Settings where setting.Secret
+        [.. from service in definition.Services from setting in service.Settings where setting.Asked
             select new AzureSecretSlot(service.Name, setting.Name, release.Services.Single(planned => planned.Name == service.Name).Secrets.Any(secret => secret.Name == setting.Name))];
 
     /// <summary>The names of what differs, never a value: "image", "settings", "secrets", "public address", "database", "kept folder", "start command", "copies", "size" or "port".</summary>
@@ -87,7 +94,7 @@ internal static class AzureReleasePlan
         var changes = new List<string>();
         if (before.Image != after.Image) changes.Add("image");
         if (!before.Variables.ToHashSet().SetEquals(after.Variables)) changes.Add("settings");
-        if (!before.Secrets.ToHashSet().SetEquals(after.Secrets)) changes.Add("secrets");
+        if (!before.Secrets.ToHashSet().SetEquals(after.Secrets) || !(before.Passwords ?? []).ToHashSet().SetEquals(after.Passwords ?? [])) changes.Add("secrets");
         if (before.Port != after.Port || before.Http != after.Http || before.Readiness != after.Readiness) changes.Add("port or health check");
         if (before.Public != after.Public) changes.Add("public address");
         if (before.Database != after.Database) changes.Add("database");

@@ -180,7 +180,7 @@ export function EnvironmentValues({client,id,organization,navigate,onDraft}:{
           const k = key(r)
           return <tr key={k}>
             <th scope="row"><code>{r.name}</code><small>{r.service}</small>{explained(snapshot.origin,r.service,r.name) && <small>{explained(snapshot.origin,r.service,r.name)}</small>}</th>
-            {r.secret ? <td colSpan={environments.length+1}><small>Secret · Supply it when you deploy</small></td> : <>
+            {r.secret ? <td colSpan={environments.length+1}><small>Secret · {r.password ? 'Packboat makes it' : 'Supply it when you deploy'}</small></td> : <>
               <td>{r.value===null ? <small>None</small> : r.value==='' ? <small>Empty text</small> : r.value}</td>
               {environments.map(e=>{
                 const current = value(e,k)

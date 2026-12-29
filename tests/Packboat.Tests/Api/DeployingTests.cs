@@ -244,10 +244,47 @@ public sealed class DeployingTests(PortalHost portal) : ApiTests(portal)
         Assert.Contains("nobody can read its password back", await refused.Content.ReadAsStringAsync(Stop));
         await SaveAsync(http, file.Replace("url: DATABASE_URL", "host: DB, password: PASS"));
         await FinishAsync(await DeployAsync(http, new()));
-
-        Task<AzureApplicationInput> LastAsync() => InDatabaseAsync(async db => PortalJson.Decode<AzureApplicationInput>(await db.CloudOperations
-            .Where(row => row.OrganizationId == Acme.Id && row.Kind == CloudOperationKind.Application).OrderByDescending(row => row.RequestedUtc).Select(row => row.Input).FirstAsync(Stop))!);
     }
+
+    [Fact]
+    public async Task Services_share_a_password_that_survives_a_rollback()
+    {
+        const string plain = """
+            packboat: 1
+            name: Shop
+            services:
+              web: {image: acme/web:1, port: 80, path: /}
+              cache: {image: acme/cache:1, port: 6379}
+            """;
+        const string file = """
+            packboat: 1
+            name: Shop
+            services:
+              web: {image: acme/web:1, port: 80, path: /, secrets: {CACHE_PASSWORD: cache}}
+              cache: {image: acme/cache:1, port: 6379, secrets: {REDIS_PASSWORD: cache}}
+            passwords: [cache]
+            """;
+        using var http = await PipelineAsync();
+        await SaveAsync(http, plain);
+        await FinishAsync(await DeployAsync(http, new()));
+        await SaveAsync(http, file);
+        await FinishAsync(await DeployAsync(http, new()));
+        var made = Assert.Single((await LastAsync()).Release!.Passwords!);
+        Assert.Matches("^[0-9a-f]{48}$", Portal.Vault.Values[made.Id]);
+        Assert.All((await LastAsync()).Release!.Services, service => Assert.Equal(made.Id, service.Secrets.Single().Id));
+
+        await FinishAsync(await ChangeAsync(http, "rollback", null));
+        Assert.All((await LastAsync()).Release!.Services, service => Assert.Empty(service.Secrets));
+        await FinishAsync(await DeployAsync(http, new()));
+        Assert.All((await LastAsync()).Release!.Services, service => Assert.Equal(made.Id, service.Secrets.Single().Id));
+        // Also after the application was removed, because its folder stays.
+        await FinishAsync(await ChangeAsync(http, "remove", null));
+        await FinishAsync(await DeployAsync(http, new()));
+        Assert.Equal([made], (await LastAsync()).Release!.Passwords);
+    }
+
+    private Task<AzureApplicationInput> LastAsync() => InDatabaseAsync(async db => PortalJson.Decode<AzureApplicationInput>(await db.CloudOperations
+        .Where(row => row.OrganizationId == Acme.Id && row.Kind == CloudOperationKind.Application).OrderByDescending(row => row.RequestedUtc).Select(row => row.Input).FirstAsync(Stop))!);
 
     [Fact]
     public async Task What_cannot_be_deployed_is_refused_with_a_reason()

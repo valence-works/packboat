@@ -35,7 +35,7 @@ internal static class Templates
     private static async Task<IResult> ReadAsync(string template, HttpContext http, PortalDb db, CancellationToken ct)
     {
         if (await ApplicationTemplates.FindAsync(db, http.Caller().OrganizationId, template, ct) is not { } found) return Unknown(template);
-        TemplateQuestion[] Needed(bool secret) => [.. (found.Content?.Definition.Services ?? []).SelectMany(service => service.Settings.Where(setting => setting.Secret == secret && setting.Value is null)
+        TemplateQuestion[] Needed(bool secret) => [.. (found.Content?.Definition.Services ?? []).SelectMany(service => service.Settings.Where(setting => setting.Secret == secret && setting.Value is null && setting.Password is null)
             .Select(setting => new TemplateQuestion(service.Name, setting.Name, found.Details.Ask.About(service.Name, setting.Name))))];
         return Results.Ok(new TemplateContent(found.Name, found.Title, found.Source, found.Version, found.File, Needed(secret: false), Needed(secret: true), found.Problem));
     }

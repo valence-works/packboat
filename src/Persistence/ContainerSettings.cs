@@ -5,7 +5,11 @@ namespace Nuplane.Portal.Persistence;
 
 // Values travel only in a protected review and the transient runner request.
 // The launch journal and its public receipt contain names and storage identity.
-public sealed record ContainerVariable(string Name, string Value, bool Secret = false);
+public sealed record ContainerVariable(string Name, string Value, bool Secret = false)
+{
+    /// <summary>The name of a password of the application. The runner makes it, and it replaces the value, so it never travels.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Password { get; init; }
+}
 
 public sealed record ContainerVolume(string Name, string MountPath, Guid Id, string State)
 {

@@ -4,7 +4,7 @@ import type { RuntimeSources } from './registryImage'
 export type VersionRef = {id:string; version:number}
 export type ImagePin = {registry:string; repository:string; digest:string}
 type ServiceSpec = {
-  name:string; image:ImagePin; settings:{name:string;secret:boolean;value:string|null}[]
+  name:string; image:ImagePin; settings:{name:string;secret:boolean;value:string|null;password?:string|null}[]
   port:number|null; path:string|null; readiness:string|null; mount:string|null; user:string|null; restart:string; tag?:string|null; command?:string[]|null
 }
 export type Definition = {name:string; services:ServiceSpec[]; resources:{name:string;kind:string}[]; connections:Edge[]}
@@ -49,7 +49,7 @@ export function describe(name:string, rows:Draft[], edges:Edge[]):Definition {
     names.set(d.key,d.service)
     // Inspecting a pinned image again reads its digest. The tag it came from still holds.
     const tag = source && !source.reference.startsWith('sha256:') ? source.reference : !source || source.sourceDigest === d.pin?.digest ? d.tag ?? null : null
-    return {name:d.service,image,tag,settings:d.variables.map(v => ({name:v.name,secret:v.secret,value:v.secret || v.perEnvironment ? null : v.value})),
+    return {name:d.service,image,tag,settings:d.variables.map(v => ({name:v.name,secret:v.secret,value:v.secret || v.perEnvironment ? null : v.value,password:v.password ?? null})),
       port:d.endpoint === 'none' ? null : Number(d.port),path:d.endpoint === 'http' ? d.path.trim() : null,
       readiness:d.endpoint === 'http' && d.check.trim() || null,mount:d.mount.trim() || null,user:d.user.trim() || null,command:d.command ?? null,
       restart:d.restart === 'no' ? 'never' : d.restart === 'unless-stopped' ? 'always' : d.restart}
@@ -75,7 +75,7 @@ export function restore(definition:Definition, sources:RuntimeSources) {
     return {...blank(source?.id ?? ''), service:s.name, pin:s.image, tag:s.tag, image:display+'@'+s.image.digest,
       endpoint:s.path ? 'http' : s.port ? 'tcp' : 'none',port:String(s.port ?? ''),path:s.path ?? '/',check:s.readiness ?? '',
       mount:s.mount ?? '',user:s.user ?? '',command:s.command,restart:s.restart === 'never' ? 'no' : s.restart === 'always' ? 'unless-stopped' : s.restart,
-      variables:s.settings.map(v => ({name:v.name,secret:v.secret,value:v.value ?? '',perEnvironment:!v.secret && v.value===null || undefined}))}
+      variables:s.settings.map(v => ({name:v.name,secret:v.secret,value:v.value ?? '',password:v.password ?? undefined,perEnvironment:!v.secret && v.value===null || undefined}))}
   })
   for (const r of definition.resources)
     rows.push({...blank(''), service:r.name,requirement:r.name,resourceKind:r.kind,
@@ -111,7 +111,7 @@ export function replaceDesign(definition:Definition, sources:RuntimeSources, bef
       (source?.repository ?? old.pin?.repository) === pin.repository && (source?.registry ?? old.pin?.registry) === pin.registry
     const kept = {...row,key:old.key,volume:row.mount === old.mount ? old.volume : '',
       ...same && old.info ? {info:{...old.info,source:{...old.info.source,reference:row.tag ?? pin.digest}}} : {},
-      variables:row.variables.map(v => (v.secret && same && old.variables.find(o => o.secret && o.name === v.name)) || v)}
+      variables:row.variables.map(v => (v.secret && !v.password && same && old.variables.find(o => o.secret && !o.password && o.name === v.name)) || v)}
     if (supplied(kept) === supplied(old)) cleared.delete(row.service)
     return kept
   })
@@ -125,7 +125,7 @@ export function replaceDesign(definition:Definition, sources:RuntimeSources, bef
 
 export function assignments(rows:Draft[], definition:Definition) {
   return {
-    secrets:rows.flatMap(d => d.variables.filter(v => v.secret).map(v => ({service:d.service,name:v.name,value:v.grant?null:v.value,grant:v.grant,pin:v.pin}))),
+    secrets:rows.flatMap(d => d.variables.filter(v => v.secret && !v.password).map(v => ({service:d.service,name:v.name,value:v.grant?null:v.value,grant:v.grant,pin:v.pin}))),
     storage:rows.filter(d => d.mount.trim()).map(d => ({service:d.service,name:d.volume.trim()})),
     resources:rows.filter(d => d.resourceKind).map((d,i) => {
       if (!d.launchId && !d.resource) throw Error('Choose a server for '+definition.resources[i].name+'.')

@@ -38,6 +38,27 @@ public sealed class EnvironmentSecretTests : IDisposable
         Check(store.Resolve(_org, _environment, _source, _revision with { Revoked = true }) is null);
     }
 
+    [Fact]
+    public void A_saved_secret_is_never_replaced()
+    {
+        using var runner = Runner("runner");
+        var store = Store(runner);
+        store.Save(_org, _environment, _source, _revision, "value");
+        Assert.Throws<IOException>(() => store.Save(_org, _environment, _source, _revision, "other"));
+        Assert.Equal("value", store.Resolve(_org, _environment, _source, _revision));
+        Assert.Single(_root.GetFiles(_revision.Reference.ToString("N") + "*", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public void A_made_password_belongs_to_one_application_and_one_name()
+    {
+        var (key, shop) = (new string('A', 64), Guid.NewGuid());
+        var password = LocalBerths.Password(key, shop, "cache");
+        Assert.Matches("^[0-9a-f]{48}$", password);
+        Assert.Equal(password, LocalBerths.Password(key, shop, "cache"));
+        Assert.Equal(4, new[] { password, LocalBerths.Password(key, shop, "queue"), LocalBerths.Password(key, Guid.NewGuid(), "cache"), LocalBerths.Password(new('B', 64), shop, "cache") }.Distinct().Count());
+    }
+
     private static IEnvironmentSecretStore Store(ServiceProvider runner) => runner.GetRequiredService<IEnvironmentSecretStore>();
 
     private ServiceProvider Runner(string folder)

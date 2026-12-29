@@ -21,3 +21,11 @@
 - **It is a list, not one line of text.** Compose also splits a text as a shell would, and people get that wrong with quotes.
 - **It is on for an organization that may use all of Docker Hub, quay.io or ghcr.io.** There it adds nothing, because anybody can put a program in an image and publish it. Only Microsoft can do that at mcr.microsoft.com, so that one doesn't count. Where an operator chose the images, also with own sources that replace the public ones, it does add something, so it's off until `Oci:Commands` allows it. The runner checks this too, and it holds for going back to an earlier version. When the operator turns this off, an application that already runs keeps its command. On local Docker it also keeps it with a new setting or password. In Azure those take a new deployment, which is refused.
 - **Kubernetes refuses it** until somebody needs it there.
+
+## Passwords that Packboat makes
+
+- **A setting names a password, and settings with the same name share it.** The file lists the names under `passwords` too, so a typing mistake doesn't silently become a second password.
+- **It never changes by itself.** Programs such as RabbitMQ and n8n store it in their files on the first start. So a rollback, a removal and a version without it all keep it. There is no button to replace it until somebody needs one, because only the program knows how.
+- **In Azure it is one secret in the Key Vault**, and each release remembers its address, like the password of a database.
+- **On a local server nothing is stored for each password.** The runner has one random key for each environment and derives the password from it, the application and the name. The portal never gets it. If that key is there but can't be read, Packboat refuses to deploy instead of making another one.
+- **It isn't for people.** Nobody can look it up, so a first administrator still needs a secret that somebody types.

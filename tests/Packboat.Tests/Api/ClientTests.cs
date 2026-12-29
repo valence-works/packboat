@@ -25,7 +25,7 @@ public sealed class ClientTests(PortalHost portal) : ApiTests(portal)
             Services =
             {
                 ["web"] = new("acme/web:1") { Port = 8080, Path = "/shop", Health = "/health", Folder = "/data", User = "1000", Command = ["web", "--fast"], Restart = Restart.OnFailure,
-                    Settings = { ["Currency"] = "EUR", ["Region"] = null, ["Text"] = "null" }, Secrets = { "ApiKey" },
+                    Settings = { ["Currency"] = "EUR", ["Region"] = null, ["Text"] = "null" }, Secrets = { "ApiKey" }, Passwords = { ["QUEUE_PASSWORD"] = "queue" },
                     Connections = { ["Services__Api"] = Connect.Http("api"), ["QUEUE_HOST"] = Connect.Host("queue"), ["QUEUE"] = Connect.HostAndPort("queue", 5672) } },
                 ["api"] = new("acme/api:1") { Port = 8080, Database = new("orders-db", "orders", prefix: "ORDERS_", connection: "ConnectionStrings__Orders") },
                 ["queue"] = new("acme/queue:1") { Restart = Restart.Never, Database = new("content", "pages", prefix: "CONTENT_") },
@@ -48,7 +48,7 @@ public sealed class ClientTests(PortalHost portal) : ApiTests(portal)
                 command: [web, --fast]
                 restart: on-failure
                 settings: {Currency: EUR, Region: , Text: "null"}
-                secrets: [ApiKey]
+                secrets: {ApiKey: , QUEUE_PASSWORD: queue}
                 connections:
                   Services__Api: {to: api, as: http}
                   QUEUE_HOST: {to: queue, as: host}
@@ -64,6 +64,7 @@ public sealed class ClientTests(PortalHost portal) : ApiTests(portal)
               stats:
                 image: acme/stats:1
                 database: {server: orders-db, name: stats, into: {host: DB_ADDR, url: DATABASE_URL}}
+            passwords: [queue]
             needs: {orders-db: postgresql, content: mongodb}
             """;
         Assert.False((await packboat.Applications.SaveFileAsync(file, "webshop").OrThrow()).Changed);

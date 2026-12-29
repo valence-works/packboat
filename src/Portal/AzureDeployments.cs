@@ -183,6 +183,15 @@ internal sealed class AzureDeployments(PortalDb db, CloudConnections connections
                 var id = await WriteAsync(secret.Service, secret.Name, secret.Value);
                 Change(secret.Service, service => service with { Secrets = [.. service.Secrets.Where(known => known.Name != secret.Name), new(secret.Name, id)] });
             }
+            foreach (var password in release.Services.SelectMany(service => service.Passwords ?? []).Select(use => use.Password).Distinct().Except((release.Passwords ?? []).Select(made => made.Name)).ToArray())
+            {
+                var id = await azure.WriteSecretAsync(place.Connection, place.Azure, AzureApplication.PasswordName(input.DefinitionId, password), RandomNumberGenerator.GetHexString(48, lowercase: true), ct);
+                release = release with
+                {
+                    Passwords = [.. release.Passwords ?? [], new(password, id)],
+                    Services = [.. release.Services.Select(service => service with { Secrets = [.. service.Secrets, .. (service.Passwords ?? []).Where(use => use.Password == password).Select(use => new AzureSecret(use.Setting, id))] })]
+                };
+            }
             // Nobody needs to know a database password, so nobody types one.
             foreach (var service in release.Services.Where(service => service.Database is { Password: null }))
             {
@@ -218,7 +227,10 @@ internal sealed class AzureDeployments(PortalDb db, CloudConnections connections
         if (!expected) return (null, Refusal.Conflict("changed", "This application changed in the meantime. Look at it again before you change it."));
         if (action == AzureApplicationAction.Rollback && state.Previous is null) return (null, Refusal.Conflict("no-previous-version", "There is no previous version to go back to."));
         if (action == AzureApplicationAction.Rollback && CommandsOff(org, state.Previous!.Services.Select(service => service.Command))) return (null, Refusal.Conflict("cannot-roll-back", StartCommand.Off));
-        return await QueueAsync(org, place, new(definition, place.Id, shown.Name, action, action == AzureApplicationAction.Rollback ? state.Previous : null, shown, replace, state.Failed), actor, ct);
+        // A later deployment looks at this one, and must find the passwords that programs keep in their files.
+        var made = AzureReleasePlan.Passwords(state.Known, state.Current, state.Previous);
+        var next = action == AzureApplicationAction.Rollback ? state.Previous! with { Passwords = made } : null;
+        return await QueueAsync(org, place, new(definition, place.Id, shown.Name, action, next, shown with { Passwords = made }, replace, state.Failed), actor, ct);
     }
 
     private bool CommandsOff(Guid org, IEnumerable<string[]?> commands) => commands.Any(command => command is not null) && !StartCommand.Allowed(org, config["Workspace:DevelopmentRegistry"], config);
