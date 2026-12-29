@@ -2,7 +2,7 @@
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-alpine@sha256:9dd98219c969bce690111b002347724bbcb903c4604ec3bd09b452ed640b816a AS app
 WORKDIR /app
 COPY . .
-# The isolated cluster harness uses umask 077. Keep published files root-owned and readable.
+# The app doesn't run as root, and the umask of whoever publishes can hide files from it.
 RUN chmod -R a+rX /app
 USER $APP_UID
 ENTRYPOINT ["dotnet","Orders.dll"]

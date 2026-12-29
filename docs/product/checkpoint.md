@@ -12,6 +12,8 @@ Keep only the current work here. When a delivery is no longer current, move its 
 
 `--design-only` adds Grafana three times and a template of the organization once, and saves that as one version: two of the three share a server, each with its own database. It doesn't deploy the result.
 
+The service gallery is gone, because templates do its work without a format of their own. [What stayed](decisions/0033-templates.md#instead-of-the-service-gallery). Its sample, an ASP.NET Core API and a worker with PostgreSQL, RabbitMQ and Redis, is now a [template with made passwords](../../samples/orders/README.md). `--orders-template` uploads it, deploys it to local Docker without asking for a password of the broker or the cache, and places real orders, also after a restart of PostgreSQL and Redis. The earlier check of the same sample on Kubernetes ended with the gallery, because Kubernetes refuses passwords that Packboat makes.
+
 ## Programs that other people made · step 2 of 3
 
 The four parts of the format are ready. Packboat reads public images from quay.io, ghcr.io and Microsoft wherever it may read Docker Hub. A service can name its own database settings with `into`, or get one `url`, in Azure and in local Docker. It can also have a start command of its own, and share a password that Packboat makes with other services. [The format](../application-file.md#a-program-with-its-own-database-settings) · [Decision 0034](decisions/0034-programs-from-others.md)
@@ -97,7 +99,7 @@ The .NET tests cover the limits, older saved settings and releases, and a rollou
 
 ## Orchard Core on Azure · step 4 of 4
 
-A database connection can also fill one setting with the complete connection string, for programs such as Orchard Core that read nothing else. Packboat writes it to the Key Vault next to the password, and it works the same on local Docker and Kubernetes. Setting names may have 128 characters. The [guide](../orchard-core-azure.md) has every setting for a blog. `--design-only`, `--service-gallery` and `--azure-environment` cover it in the browser.
+A database connection can also fill one setting with the complete connection string, for programs such as Orchard Core that read nothing else. Packboat writes it to the Key Vault next to the password, and it works the same on local Docker and Kubernetes. Setting names may have 128 characters. The [guide](../orchard-core-azure.md) has every setting for a blog. `--design-only`, `--orders-template` and `--azure-environment` cover it in the browser.
 
 On 25 December 2026 Packboat created an environment in a real subscription in under 9 minutes and put Orchard Core 3.0.0 online in about 2, with its own database and a kept folder. Three posts and an uploaded picture survived an update to 3.0.1 (77 seconds), a rollback (67 seconds), a second update and a restart. None of 743 visits during the first update and the rollback failed. **Environments** names the applications that run in Azure, with their version and status.
 
@@ -166,12 +168,6 @@ The [operator guide and signed-in checks](../reviews/application-composer/bring-
 On local branch `codex/packboat-consolidation`, product commit `fdbd438` follows `e056afe`. In **Applications → Operate**, deployment managers can give independent applications HTTPS subdomains on one loopback listener. They can review a switch to an already running replacement, roll back, release the previous deployment and disconnect. Other services stay off the gateway.
 
 The [walkthrough and signed-in checks](../reviews/application-composer/web-hosting.md) cover real TLS on macOS, two applications, a failed replacement, stale review, restart, rollback and independent removal. [Image digests and results](../reviews/application-composer/web-result.json) accompany the screenshots. The separate Docker Orders journey also passed. This is a local pilot with a private issuer. Public domains, remote server onboarding, Kubernetes ingress and staging remain outside this check. No issue, PR or release was created.
-
-## Service gallery and Orders · local pilot
-
-[Try the gallery and inspect the local evidence](../reviews/application-composer/service-gallery.md). Product revision `35e401e` adds a searchable gallery to Design and the existing composer. Operator profiles expand into ordinary saved services, settings and connections. Deployment credentials stay outside the version. The local sample includes an ASP.NET Core API and worker, a managed PostgreSQL resource, a RabbitMQ broker and a Redis cache.
-
-One saved Orders version processed real orders independently on Docker and local Kubernetes. The checks cover incompatible wiring, database reads after cache loss, and processing a new order after restart. The operator supplied the namespace database. Public routing, domain automation, a vendor marketplace and production operations remain separate. No publishing or staging changes.
 
 ## Application inputs and task navigation · local pilot
 

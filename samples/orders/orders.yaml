@@ -1,0 +1,39 @@
+# The images are built from this folder, so install.mjs puts the address of its own registry in the place of registry.example.
+packboat: 1
+name: Orders
+template:
+  summary: Takes orders, passes them to a worker and reads them back from a cache.
+  category: Samples
+services:
+  orders-api:
+    image: registry.example/orders-api:1.0.0
+    port: 8080
+    health: /ready
+    secrets: {Broker__Password: broker, Cache__Password: cache}
+    connections:
+      Broker__Host: {to: rabbitmq, as: host}
+      Broker__Port: {to: rabbitmq, as: port}
+      Cache__Host: {to: redis, as: host}
+      Cache__Port: {to: redis, as: port}
+    database: {server: orders-db, name: orders, prefix: PG_, connection: Site__Connection}
+  orders-worker:
+    image: registry.example/orders-worker:1.0.0
+    secrets: {Broker__Password: broker, Cache__Password: cache}
+    connections:
+      Broker__Host: {to: rabbitmq, as: host}
+      Broker__Port: {to: rabbitmq, as: port}
+      Cache__Host: {to: redis, as: host}
+      Cache__Port: {to: redis, as: port}
+  rabbitmq:
+    image: registry.example/rabbitmq:4.4.2
+    port: 5672
+    secrets: {RABBITMQ_DEFAULT_PASS: broker}
+  redis:
+    image: registry.example/redis:8.12.2
+    port: 6379
+    settings:
+      CACHE_MB: 64
+    secrets: {REDIS_PASSWORD: cache}
+passwords: [broker, cache]
+needs:
+  orders-db: postgresql

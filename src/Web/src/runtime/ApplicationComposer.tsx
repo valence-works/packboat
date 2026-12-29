@@ -17,7 +17,6 @@ import { bindings, createsCycle, inspectChoice, match, mismatch, needKey, Needs,
 import { AddTemplate } from '../templates/AddTemplate'
 import type { TemplateCalls } from '../templates/templateApi'
 import type { TemplateChoices } from '../templates/TemplateQuestions'
-import { Gallery, PasswordSetup, expandProfile, type Profile } from './Gallery'
 import { ServiceGraph, type Layout, type Point } from './ServiceGraph'
 import { Palette, paletteItems, type Build, type PaletteItem } from './Palette'
 import { draftKind } from './serviceKind'
@@ -123,8 +122,8 @@ services:
     port: 80
     path: /
 `
-type Props = { templates?:TemplateCalls; azure?:{id:string;name:string}[]; openAzure?:(version:SavedDefinition['reference'],environment:string)=>void; onDraft?:(draft:boolean)=>void; gallery?:boolean; openResource?:(provider:string)=>void; onSetup?:(ref:SavedDefinition['reference'])=>void; deploymentOnly?:boolean; owner?:boolean; saved?:SavedDefinition; onSaved?:(saved:SavedDefinition,here:boolean)=>void; items:Observation[]; client:Client; sources:RuntimeSources; base?:Application; quick:boolean; select:(id?:string) => void }
-export function ApplicationComposer({templates, azure=[], openAzure, onDraft, client, gallery, openResource, deploymentOnly, onSetup, items, owner, sources:access, base, quick, select, saved, onSaved, targets=[]}: Props & {targets?:Target[]}) {
+type Props = { templates?:TemplateCalls; azure?:{id:string;name:string}[]; openAzure?:(version:SavedDefinition['reference'],environment:string)=>void; onDraft?:(draft:boolean)=>void; onSetup?:(ref:SavedDefinition['reference'])=>void; deploymentOnly?:boolean; owner?:boolean; saved?:SavedDefinition; onSaved?:(saved:SavedDefinition,here:boolean)=>void; items:Observation[]; client:Client; sources:RuntimeSources; base?:Application; quick:boolean; select:(id?:string) => void }
+export function ApplicationComposer({templates, azure=[], openAzure, onDraft, client, deploymentOnly, onSetup, items, owner, sources:access, base, quick, select, saved, onSaved, targets=[]}: Props & {targets?:Target[]}) {
   const [target,setTarget] = useState('local-docker')
   // Without a target there is nothing to review or assign. The design and its versions still work.
   const designOnly = !access.enabled
@@ -141,7 +140,6 @@ export function ApplicationComposer({templates, azure=[], openAzure, onDraft, cl
   const later = designOnly || remote || !!environmentId
   const scopedItems = items.filter(o=>(o.receipt.application.environment?.id ?? '')===environmentId && (!o.target || o.target.id==='local-docker'))
   const destination = {...client,target:target === 'local-docker' ? undefined : target,environmentId}
-  const [browsing,browse] = useState(!!gallery)
   const [addingTemplate,addTemplates] = useState(false)
   const [library,showLibrary] = useState(false)
   const [changes,setCatalog] = useState<Catalog>()
@@ -446,18 +444,6 @@ export function ApplicationComposer({templates, azure=[], openAzure, onDraft, cl
     } catch (reason) {setError(message(reason))}
     finally {setInspecting(false)}
   }
-  async function addProfile(entry:Description,profile?:Profile,quickStart=false) {
-    setInspecting(true);setError('')
-    try {
-      const currentRows=services.filter(d=>!pristine(d))
-      const {members,edges:links}=await expandProfile(client,sources,currentRows,entry,profile)
-      if (members.length+currentRows.length>32) throw Error('A design can contain up to 32 services and resources.')
-      setServices([...currentRows,...members]);setEdges([...edges,...links])
-      setCanvas(!quickStart);browse(false)
-      choose(members[0].key)
-    } catch (reason) {setError(message(reason))}
-    finally {setInspecting(false)}
-  }
   // The names that a template can't get. A database has the name in the design, and perhaps the one of the server that somebody chose for it.
   function readTemplate(template:string,choices:TemplateChoices,servers:Record<string,string>) {
     const databases:Record<string,string[]> = Object.create(null)
@@ -684,8 +670,6 @@ export function ApplicationComposer({templates, azure=[], openAzure, onDraft, cl
         <small>Required for this target. Replace lost Pods and restart stopped services for this deployment only. Saved restart settings stay unchanged.</small>
       </label>}
   </>
-  if (browsing && !deploymentOnly) return <Gallery catalog={catalog} busy={inspecting} empty={!saved && services.every(pristine)} deployable={!designOnly} describable={!!sources.composerRevision}
-    error={error} close={()=>{browse(false);setError('')}} add={addProfile} resource={openResource}/>
   if (addingTemplate && templates && !deploymentOnly) return <AddTemplate calls={templates} organization={client.root} servers={chosen.flatMap(d=>d.requirement && d.resourceKind ? [{name:d.requirement,kind:d.resourceKind}] : [])}
     label={kind=>providerLabel(kind,sources)} close={()=>{addTemplates(false);focusBlock()}} read={readTemplate} add={addTemplate}/>
   if (deploymentOnly && saved) {
@@ -702,7 +686,6 @@ export function ApplicationComposer({templates, azure=[], openAzure, onDraft, cl
         {!azurePlace && clearedNotice}
         {inputs.length>0 && !azurePlace && <Panel className="pc-fields" title="Deployment inputs">
           <small>These choices stay with this deployment. The saved version stays unchanged.</small>
-          <PasswordSetup rows={services} edges={edges} catalog={catalog} update={setServices}/>
           {inputs.map(row=>{
             const update=(patch:Partial<Draft>)=>change(patch,row.key)
             return row.resourceKind ? <section key={row.key} className="pc-fields pa-input-group">
@@ -776,7 +759,6 @@ export function ApplicationComposer({templates, azure=[], openAzure, onDraft, cl
             setResourceConsumer(current && unbound.includes(current) ? current.key : unbound[0].key);choose('resource')}}] : [],
           ...!saved && !designOnly ? [{label:'Use existing',run:()=>choose('existing')}] : [],
           ...chosen.length>1 && consumers.length ? [{label:'Connect',run:()=>connect()}] : [],
-          ...!base && !editing ? [{label:'Service gallery',run:()=>{browse(true);setError('')}}] : [],
           ...!base && !editing && sources.composerRevision ? [{label:'Image catalog',run:()=>showLibrary(true)}] : [],
         ]}/>
       {library && <ImageCatalog client={client} sources={sources} owner={!!owner} close={()=>showLibrary(false)}
@@ -800,7 +782,6 @@ export function ApplicationComposer({templates, azure=[], openAzure, onDraft, cl
         <button type="button" className="pc-text" onClick={restoreRemoved}>Undo</button></div>}
       {unplaced && <div className="pc-undo" role="status"><span>The new positions were not saved.</span>
         <button type="button" className="pc-text" onClick={()=>{retry(n=>n+1);focusBlock()}}>Try again</button></div>}
-      {!designOnly && <PasswordSetup rows={services} edges={edges} catalog={catalog} update={setServices}/>}
       <small className="pc-help">{compositionSize(chosen)} · {pairs} connection{pairs !== 1 && 's'}<span className="pc-drag-help"> · {base ? '' : 'Drag a block to move it. '}Drag a round handle to connect.</span></small>
       </div>
       {selected && <div className="pc-inspector">

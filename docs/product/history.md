@@ -2,6 +2,10 @@
 
 Earlier deliveries, newest first. Each section describes the product as it was at the revision it names, so use the [checkpoint](checkpoint.md) for the current state.
 
+## Service gallery and Orders · local pilot
+
+A searchable gallery added services with their settings and connections to a design, from descriptions that an operator installed. One saved version of the Orders sample processed real orders on Docker and on a local Kubernetes cluster. [Templates replaced it](decisions/0033-templates.md#instead-of-the-service-gallery) on 29 December 2026. The [walkthrough and evidence](https://github.com/valence-works/packboat/blob/150548c/docs/reviews/application-composer/service-gallery.md) are still in Git.
+
 ## Shorter menu
 
 The header now has four areas: Build, Applications, Environments and Settings. They replace nine side-menu links and three header links. This was the first of three steps towards a canvas-first composer. [Design and evidence](../reviews/shorter-menu/README.md)

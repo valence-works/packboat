@@ -15,13 +15,8 @@ internal sealed record ComposerCatalog(string Revision, ComposerCatalog.Image[] 
         public IEnumerable<string> Keys() => Prefix is null ? [Host, Port!] :
             [Prefix + "HOST", Prefix + "USER", Prefix + "PASSWORD", Prefix + "DATABASE"];
     }
-    // Operator profiles are data only. They expand to ordinary settings and edges before save.
-    internal sealed record LaunchProfile(string Name, Dictionary<string, string> Values, string[]? Include = null);
-    internal sealed record Listing(string Version, string Summary, LaunchProfile[] Profiles,
-        Dictionary<string, string>? PasswordInputs = null);
-
     internal sealed record Image(string Name, string Service, string Registry, string Repository, string Digest,
-        Need[] Needs, ProvidedInterface[] Offers, int? HttpPort = null, string? Resource = null, DeclaredSetting[]? Settings = null, Listing? Gallery = null)
+        Need[] Needs, ProvidedInterface[] Offers, int? HttpPort = null, string? Resource = null, DeclaredSetting[]? Settings = null)
     {
         static bool Text(string? text) => text is { Length: > 0 and <= 100 } && text == text.Trim() && !text.Any(char.IsControl);
         static bool List(string[]? items) => items is { Length: <= 16 } && items.All(Text) && items.Distinct().Count() == items.Length;
@@ -56,22 +51,6 @@ internal sealed record ComposerCatalog(string Revision, ComposerCatalog.Image[] 
             if (Offers.Any(o => o is null || !Text(o.Protocol) || o.Port is < 1 or > 65535 ||
                 !List(o.Roles) || o.Roles.Length == 0 || !List(o.Features)) || Offers.DistinctBy(o => o.Port).Count() != Offers.Length)
                 return "Give each offer a protocol, roles and a distinct port from 1 to 65535.";
-            if (Gallery is { } listing)
-            {
-                var fields = Settings ?? [];
-                if (!Text(listing.Version) || !Text(listing.Summary) ||
-                    listing.Profiles is not { Length: > 0 and <= 12 } profiles ||
-                    profiles.Any(p => p is null || !Text(p.Name) || p.Values is null ||
-                        p.Values.Any(v => v.Value is null || !fields.Any(f => !f.Secret && f.Name == v.Key && f.Accepts(v.Value))) ||
-                        fields.Any(f => f.Required && !f.Secret && !p.Values.ContainsKey(f.Name)) ||
-                        p.Include is { } names && (names.Length > 31 || names.Any(n => !ContainerSettings.ValidService(n) || n == Service) ||
-                            names.Distinct().Count() != names.Length)) ||
-                    profiles.DistinctBy(p => p.Name).Count() != profiles.Length ||
-                    listing.PasswordInputs is { } inputs && (inputs.Values.Distinct().Count() != inputs.Count ||
-                        inputs.Any(v => !fields.Any(f => f.Secret && f.Required && f.Name == v.Value) ||
-                            !Needs.Any(n => n.Port != null && n.Host == v.Key) && !Offers.Any(o => o.Port.ToString() == v.Key))))
-                    return "Check the gallery version, launch profiles and declared inputs.";
-            }
             if (Needs.Count(n => n.Prefix is not null) > 1)
                 return "A service supports one managed database along with its other connections.";
             if (Resource is not null && (DatabaseProviders.Find(Resource) is not { } db || Registry != "docker.io" ||
@@ -81,14 +60,14 @@ internal sealed record ComposerCatalog(string Revision, ComposerCatalog.Image[] 
         }
     }
 
-    // Accept the original single-interface pilot operator files.
+    // Accept the original single-interface pilot operator files, and those for the gallery that templates replaced.
     private sealed record Seed(string Name, string Service, string Registry, string Repository, string Digest,
         Need? Need = null, ProvidedInterface? Offer = null, int? HttpPort = null, string? Resource = null,
-        Need[]? Needs = null, ProvidedInterface[]? Offers = null, DeclaredSetting[]? Settings = null, Listing? Gallery = null)
+        Need[]? Needs = null, ProvidedInterface[]? Offers = null, DeclaredSetting[]? Settings = null, JsonElement? Gallery = null)
     {
         public Image Normalize() => new(Name, Service, Registry, Repository, Digest,
             Need is null ? Needs ?? [] : [Need, .. Needs ?? []],
-            Offer is null ? Offers ?? [] : [Offer, .. Offers ?? []], HttpPort, Resource, Settings, Gallery);
+            Offer is null ? Offers ?? [] : [Offer, .. Offers ?? []], HttpPort, Resource, Settings);
     }
 
     internal static readonly JsonSerializerOptions Format = new(JsonSerializerDefaults.Web)
@@ -110,11 +89,9 @@ internal sealed record ComposerCatalog(string Revision, ComposerCatalog.Image[] 
             var local = ReadFile(LocalFile(folder, org));
             var supplied = JsonSerializer.Deserialize<Seed[]>(seeds, Format) ?? throw new JsonException();
             var own = JsonSerializer.Deserialize<Image[]>(local, Format) ?? throw new JsonException();
-            if (supplied.Any(s => s is null) || own.Any(i => i is null || i.Resource is not null || i.Gallery is not null)) throw new JsonException();
+            if (supplied.Any(s => s is null) || own.Any(i => i is null || i.Resource is not null)) throw new JsonException();
             var images = supplied.Select(s => s.Normalize()).Concat(own).ToArray();
-            var operatorServices = images.Take(supplied.Length).Select(i => i.Service).ToHashSet();
             if (images.Any(x => x.Error() is not null) ||
-                images.Any(x => x.Gallery?.Profiles.Any(p => p.Include?.Any(n => !operatorServices.Contains(n)) == true) == true) ||
                 images.DistinctBy(x => (x.Registry, x.Repository, x.Digest)).Count() != images.Length ||
                 images.DistinctBy(x => x.Service).Count() != images.Length) throw new JsonException();
             var revision = Convert.ToHexString(SHA256.HashData([.. seeds, 0, .. local]));
