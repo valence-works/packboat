@@ -432,11 +432,21 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   await mail.getByRole('button', { name: 'Turn off' }).click()
   await mail.waitFor({ state: 'detached' })
 
+  const [before] = (await read()).applications
   await button('Remove from Azure…').click()
   await button('Remove from Azure').click()
   await page.getByText('Not running any more', { exact: true }).waitFor()
-  await page.getByText(/^Removed from Production\. Its .*secrets are still there, so you can deploy it again\.$/).waitFor()
+  const left = 'Removed from Production. What it kept there, such as files, databases and secrets, is still in Azure.'
+  await page.getByText(left, { exact: true }).waitFor()
   await screen('removed')
+  // The same, while the application still runs somewhere else.
+  await intercept(owner, '/azure-applications', { applications: [{ ...before, environmentId: older, environment: 'Acceptance' }] })
+  await open(`operate-${v1.id}-in-${production}`)
+  await page.getByText('Not running in this environment', { exact: true }).waitFor()
+  await page.getByText(left, { exact: false }).waitFor()
+  await page.getByRole('link', { name: /^Acceptance · Azure/ }).waitFor()
+  await screen('removed-here')
+  await page.unroute('**/runtime/azure-applications')
   const { secrets } = await body(await review(v1))
   assert.deepEqual(secrets, [{ service: 'web', name: 'API_KEY', saved: true, about: null }], 'The secrets survive a removal')
   console.log('An application was deployed, updated, rolled back and removed in Azure; a failed or refused change kept the old version')

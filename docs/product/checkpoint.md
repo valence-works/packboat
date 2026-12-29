@@ -42,7 +42,7 @@ The new **Templates** page lists the templates of the organization and of Packbo
 
 The official Elsa images from 3.9 to 3.11.1 only contain SQLite and ignore the setting for PostgreSQL, so Packboat refuses the Elsa template in Azure for now. Its image, settings and folder were tried in Docker: signing in works, also after the container was replaced. The .NET tests cover the file, the rules and the API, and `--design-only` moves a template as a file in the browser.
 
-On 29 December 2026 a blog with Orchard Core 3.0.1 went to a real subscription from an uploaded template file. The deployment took 2 minutes and 17 seconds, and the site had the name that was answered. The run also showed two things that the pages left out, and now say: that a database is being prepared during the first minute, and which files, databases and secrets stay in Azure after a removal.
+On 29 December 2026 a blog with Orchard Core 3.0.1 went to a real subscription from an uploaded template file. The deployment took 2 minutes and 17 seconds, and the site had the name that was answered. The run also showed two things that the pages left out, and now say: that a database is being prepared during the first minute, and that files, databases and secrets stay in Azure after a removal.
 
 ## The public API · step 8 of 8
 

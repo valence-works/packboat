@@ -15,7 +15,7 @@ import { ApplicationList, badge, NotRunning } from './ApplicationList'
 import { VersionEditor } from './VersionEditor'
 import { EnvironmentSecrets } from './EnvironmentSecrets'
 import { EnvironmentSettings } from './EnvironmentSettings'
-import { azurePlace, azureStatus, azureVersion, useAzure } from './azurePlaces'
+import { azurePlace, azureStatus, azureVersion, leftBehind, useAzure } from './azurePlaces'
 import { AzureOperate } from './AzureOperate'
 import { EnvironmentValues } from './EnvironmentValues'
 import { azureRoute, deployRoute, operateRoute, versionPath, versionRoute, type Coverage, type SavedDefinition, type VersionRef, type VersionSummary } from './definitions'
@@ -168,6 +168,7 @@ export default function Applications({ organization, route, token, navigate, web
   const history = versions?.filter(v=>v.id===definition).sort((a,b)=>b.version-a.version) ?? []
   const siblings = items?.filter(item => definition && item.receipt.application.definition?.id === definition) ?? []
   const inAzure = azure.applications.filter(row => row.definitionId === definition)
+  const removed = azure.removed.filter(row => row.definitionId === definition)
   const operated = !operating || selected ? undefined : place ? inAzure.find(row => row.environmentId === place) : inAzure[0]
   const deployable = !!sources?.enabled || azure.environments.length > 0
   const connected = !!sources?.enabled || !!sources?.azure
@@ -219,7 +220,7 @@ export default function Applications({ organization, route, token, navigate, web
           destination={organization.role==='Owner' && sources.canManage ? destination : undefined} location={location} navigate={navigate}/>
       : (deploying && !deployable || operating && !selected) && azure.loading ? <p role="status">Checking Azure…</p>
       : deploying && !deployable && azure.failed ? <EmptyState title="Azure is unavailable" icon="environment">You can choose where to deploy once Azure answers.</EmptyState>
-      : (operating && !selected && !inAzure.length) || (deploying && !deployable) ? <NotRunning version={history[0]} removed={azure.removed.filter(row => row.definitionId === definition)} enabled={deploying ? deployable : connected} known={known} webServers={webServers} location={location} navigate={navigate}/>
+      : (operating && !selected && !inAzure.length && !siblings.length) || (deploying && !deployable) ? <NotRunning version={history[0]} removed={removed} enabled={deploying ? deployable : connected} known={known} webServers={webServers} location={location} navigate={navigate}/>
       : id === 'requirements' ? <ApplicationImport owner={organization.role==='Owner'} client={{root,token}} sources={sources}
           status={placement=>navigate({view:'deployments',organization:organization.id,runtimePlacement:placement})}/>
       : secrets ? organization.role === 'Owner' && environments.some(e=>e.id===id!.slice(8))
@@ -255,7 +256,7 @@ export default function Applications({ organization, route, token, navigate, web
           : operated ? <AzureOperate key={operated.environmentId + operated.definitionId} row={operated} root={root} organization={organization.slug} token={token} canManage={sources.canManage} history={history}
               location={location} navigate={navigate} refresh={() => setRefresh(x => x+1)}/>
           : place ? <EmptyState title="Not running in this environment" icon="target" action={history[0] && <WorkspaceLink className="primary" route={location(deployRoute(history[0]))} navigate={navigate}>Deploy</WorkspaceLink>}>
-            See the other places above.</EmptyState>
+            {removed.filter(row => row.environmentId === place).map(row => leftBehind(row) + ' ')}See the other places above.</EmptyState>
           : <EmptyState title="Application unavailable">Check the destination or return to the deployment list.</EmptyState>}
       </>}
   </section>

@@ -38,16 +38,11 @@ internal static partial class CloudEndpoints
                 Release = (row.State.Current ?? row.State.Known)?.Id, Current = Summary(row.State.Current), Previous = Summary(row.State.Previous), row.State.Address, row.State.Busy,
                 Operation = Describe(row.State.Last!), Health = Health(row.Check)
             }).OrderBy(row => row.Name).ThenBy(row => row.Environment),
-            // What stayed behind in an environment that is still there.
+            // An environment that is still there keeps their files, databases and secrets.
             Removed = from row in deployed[true]
                 join place in places on row.Input.EnvironmentId equals place.Id
-                let services = row.State.Known?.Services ?? []
                 orderby place.Name
-                select new
-                {
-                    row.Input.DefinitionId, Environment = place.Name, Files = services.Any(service => service.Folder is not null),
-                    Databases = services.Any(service => service.Database is not null), Secrets = services.Any(service => service.Secrets.Length > 0)
-                }
+                select new { row.Input.DefinitionId, row.Input.EnvironmentId, Environment = place.Name }
         });
 
         static object? Health(DeploymentCheck? check) => check is null ? null : new

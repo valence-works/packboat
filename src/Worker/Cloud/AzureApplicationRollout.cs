@@ -33,8 +33,8 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
             // A new database takes about a minute, in which nothing else moves.
             WaitFor("Preparing its database.");
             await report(Progress);
-            await databases.PrepareAsync(input, ct);
-            WaitFor(database: null);
+            try { await databases.PrepareAsync(input, ct); }
+            finally { WaitFor(database: null); }
             foreach (var service in input.Release.Services)
             {
                 await SayAsync(service, AzureServiceState.Starting);
