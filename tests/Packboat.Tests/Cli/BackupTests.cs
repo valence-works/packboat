@@ -64,7 +64,8 @@ public sealed class BackupTests
         const string end = "subprocess ssh: Authorized users only\nFatal: unable to open repository at sftp://a@b//c: unable to start the sftp session, error: unexpected EOF\n";
         Assert.Equal("Connection refused", Restic.Last(Restic.WithSsh(["Connection refused"], end)));
         Assert.Equal("a@b: Permission denied (publickey).", Restic.Last(Restic.WithSsh(["Warning: Permanently added 'b'", "a@b: Permission denied (publickey)."], end)));
-        Assert.StartsWith("Fatal: unable to open repository", Restic.Last(Restic.WithSsh([], end)));
+        // A warning is no reason.
+        foreach (var said in new string[][] { [], ["Warning: Permanently added 'b'"] }) Assert.StartsWith("Fatal: unable to open repository", Restic.Last(Restic.WithSsh(said, end)));
         Assert.Equal("Fatal: wrong", Restic.Last("Load failed, retrying\nFatal: wrong\n"));
     }
 

@@ -101,7 +101,7 @@ internal sealed class Restic(string folder, BackupPlace place, string recoveryKe
     {
         var lines = error.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         var last = lines.LastOrDefault() ?? "it doesn't answer.";
-        return last.Contains("unable to start the sftp session", StringComparison.Ordinal) && lines.LastOrDefault(line => line.StartsWith(SaidBySsh, StringComparison.Ordinal)) is { } reason
+        return last.Contains("unable to start the sftp session", StringComparison.Ordinal) && lines.LastOrDefault(line => line.StartsWith(SaidBySsh, StringComparison.Ordinal) && !line.StartsWith(SaidBySsh + "Warning:", StringComparison.Ordinal)) is { } reason
             ? reason[SaidBySsh.Length..] : last;
     }
 

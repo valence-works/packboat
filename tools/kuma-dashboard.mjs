@@ -34,7 +34,7 @@ export async function openKumaDashboard(container) {
       {stdio:['pipe','pipe','ignore']})
     child.stdin.on('error', () => socket.destroy())
     child.on('error', () => socket.destroy())
-    socket.once('close', () => child.kill())
+    socket.once('close', () => { child.stdout.destroy(); child.kill() })
     socket.pipe(child.stdin)
     child.stdout.pipe(socket)
   })
