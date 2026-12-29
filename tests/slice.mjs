@@ -186,14 +186,18 @@ qualification: try {
   })
   assert.equal(upgrade.status, 0, upgrade.stderr || upgrade.stdout)
   console.log(upgrade.stdout.trim())
+  async function openDatabase(options) {
+    const { DatabaseSync } = await import('node:sqlite')
+    // The portal and its worker write to the same file. Without a timeout, a change fails at once when one of them is busy.
+    return new DatabaseSync(sqlite, { timeout: 30_000, ...options })
+  }
   async function expireInvitation(invitationId) {
     if (sql) {
       assert.match(invitationId, /^[0-9a-f-]{36}$/)
       const output = sqlQuery(`USE NuplanePortal; UPDATE Invitations SET ExpiresUtc = '2000-01-01' WHERE Id = '${invitationId}'`)
       assert.match(output, /\(1 rows affected\)/)
     } else {
-      const { DatabaseSync } = await import('node:sqlite')
-      const db = new DatabaseSync(sqlite)
+      const db = await openDatabase()
       try {
         const result = db.prepare("UPDATE Invitations SET ExpiresUtc = '2000-01-01 00:00:00' WHERE Id = ? COLLATE NOCASE").run(invitationId)
         assert.equal(result.changes, 1)
@@ -354,8 +358,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const workerEnv = { ...common, Testing__MonitoringFaultDirectory: directory, Runner__Endpoint: runnerUrl + '/', Runner__PortalEndpoint: portalUrl + '/',
     Workspace__CredentialKey: workspaceKey, Workspace__DevelopmentRegistry: repositoryHost }
   if (cloud) {
-    const { DatabaseSync } = await import('node:sqlite')
-    const db = new DatabaseSync(sqlite)
+    const db = await openDatabase()
     // The portal only works out the permissions of a role when it starts or when it changes them itself.
     const permissions = JSON.stringify(['applications:read', 'applications:edit', 'applications:deploy', 'settings:edit', 'projects:read', 'projects:manage', 'projects:maintain',
       'images:build', 'images:publish', 'infrastructure:read', 'infrastructure:manage', 'access:manage'])
@@ -574,8 +577,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     await proveDesign({owner,other:contoso,org:owner.project.organizationId,portalUrl,directory,docker,localImages,
       publish:async result=>{
         assert.equal(provider,'Sqlite')
-        const {DatabaseSync}=await import('node:sqlite')
-        const db=new DatabaseSync(sqlite,{enableForeignKeyConstraints:false})
+        const db=await openDatabase({enableForeignKeyConstraints:false})
         const now=new Date().toISOString().replace('T',' ').replace('Z','')
         try {
           db.prepare('INSERT INTO Operations (OrganizationId,ProjectId,Id,PackageId,Kind,Status,InputJson,ResultJson,CreatedUtc,CompletedUtc) VALUES (?,?,?,?,2,2,?,?,?,?)')
@@ -1400,8 +1402,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   if (sql) {
     assert.match(sqlQuery('USE NuplanePortal; ' + clearMetadata), /\(1 rows affected\)/)
   } else {
-    const { DatabaseSync } = await import('node:sqlite')
-    const db = new DatabaseSync(sqlite)
+    const db = await openDatabase()
     try { assert.equal(db.prepare(clearMetadata).run().changes, 1) }
     finally { db.close() }
   }

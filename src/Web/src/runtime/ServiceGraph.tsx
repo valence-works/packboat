@@ -112,11 +112,15 @@ export function ServiceGraph({nodes, edges, selection, select, chooseEdge,active
   })
   // A crossing can put two port buttons on the same spot. Slide along the curve, and let the short ones, with the least room, choose first.
   const labels=new Map<number,Point>()
+  // The middle of everything that a label must stay clear of, and how far. A label may touch the edge of a block, because there is little room between two columns.
+  const avoid=positions.map(p=>{const half=(size(p.node)-36)/2;return {x:p.x+nodeWidth/2,y:p.y+half,across:nodeWidth/2+40,down:half+12}})
   for (const {i,at} of [...curves].sort((a,b)=>a.length-b.length)) {
-    const spots=slide.map(at), taken=[...labels.values()]
-    const room=(p:Point)=>Math.min(...taken.map(l=>Math.max(Math.abs(p.x-l.x)/94,Math.abs(p.y-l.y)/31)))
+    // How much of a label, about 80 by 24, lies on something else.
+    const part=(length:number,most:number)=>Math.min(most,Math.max(0,length))
+    const cover=(p:Point)=>avoid.reduce((sum,t)=>sum+part(t.across-Math.abs(p.x-t.x),80)*part(t.down-Math.abs(p.y-t.y),24),0)
     // With too many wires for the space, take the spot that covers the least.
-    labels.set(i,spots.find(p=>room(p)>1) ?? spots.reduce((best,p)=>room(p)>room(best) ? p : best))
+    const spots=slide.map(at), spot=spots.find(p=>!cover(p)) ?? spots.reduce((best,p)=>cover(p)<cover(best) ? p : best)
+    labels.set(i,spot);avoid.push({...spot,across:94,down:31})
   }
   const lines=curves.map(curve=>({...curve,...labels.get(curve.i)!}))
   const links=<div className="pc-links">{edges.map((edge,i) => <button type="button" key={i}

@@ -4,7 +4,7 @@ import {resolve} from 'node:path'
 import {screenText} from './browser.mjs'
 
 // Upload the template of the Orders sample, make an application from it, and place real orders.
-export async function proveOrders({page,org,portalUrl,file,read,submit,screen,current,deploy,button,field,password,directory,until,docker}) {
+export async function proveOrders({page,org,csrf,portalUrl,file,read,submit,screen,current,deploy,button,field,password,directory,until,docker}) {
   const values=[password]
   const redacted=doc=>assert.ok(values.every(v=>!JSON.stringify(doc).includes(v)),'Deployment input leaked')
   const templates=portalUrl+'/?view=marketplace&organization='+org
@@ -28,10 +28,18 @@ export async function proveOrders({page,org,portalUrl,file,read,submit,screen,cu
     assert.equal(await page.getByRole('heading',{name:'You need this when you deploy'}).count(),0)
     await button('Create application').click()
     await page.getByText('Saved version 1',{exact:true}).waitFor()
-    const ports=await page.locator('.pc-wire').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().toJSON()))
-    assert.equal(ports.length,5)
-    for (const [i,a] of ports.entries()) for (const b of ports.slice(i+1))
-      assert.ok(a.right<=b.left || a.left>=b.right || a.bottom<=b.top || a.top>=b.bottom,'Overlapping port labels')
+    // The labels of connections can be read, and lie on no block. Their edges may touch.
+    const labels=async()=>{
+      const boxes=selector=>page.locator(selector).evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().toJSON()))
+      const apart=(a,b)=>a.right<=b.left+3 || a.left>=b.right-3 || a.bottom<=b.top+3 || a.top>=b.bottom-3
+      const [ports,blocks]=[await boxes('.pc-wire'),await boxes('.pc-vertex')]
+      assert.deepEqual([ports.length,blocks.length],[5,5])
+      for (const [i,a] of ports.entries()) {
+        assert.ok(ports.slice(i+1).every(b=>apart(a,b)),'Overlapping port labels')
+        assert.ok(blocks.every(b=>apart(a,b)),'A port label covers a block')
+      }
+    }
+    await labels()
     await screen('orders-design')
     const {id}=(await read('/applications/definitions')).find(row=>row.name==='Orders')
     const saved=await read('/applications/definitions/'+id+'/1')
@@ -39,6 +47,12 @@ export async function proveOrders({page,org,portalUrl,file,read,submit,screen,cu
     assert.equal(saved.definition.services.length,4)
     assert.equal(saved.definition.connections.length,9)
     const path='/definitions/'+id+'/1'
+    // Little room between the blocks.
+    const layout={'orders-api':{x:32,y:32},'orders-worker':{x:16,y:256},rabbitmq:{x:352,y:160},redis:{x:320,y:288},'orders-db':{x:352,y:416}}
+    assert.equal((await page.request.put(portalUrl+'/api/orgs/'+org+'/runtime/applications'+path+'/layout',{data:layout,headers:{'X-CSRF':csrf}})).status(),204)
+    await page.reload()
+    await page.getByText('Saved version 1',{exact:true}).waitFor()
+    await labels()
 
     await button('Deploy…').press('Enter')
     await page.getByRole('combobox',{name:'Database server',exact:true}).selectOption('dedicated')

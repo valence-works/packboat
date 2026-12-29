@@ -78,7 +78,7 @@ export async function guidedComposer({owner,kubernetes,org,portalUrl,directory,d
   }
   page.setDefaultTimeout(15000)
   try {
-    if (orders) return await (await import('./orders-template.mjs')).proveOrders({page,org,portalUrl,file:orders,read,submit,screen,current,deploy,button,field,password,directory,until,docker})
+    if (orders) return await (await import('./orders-template.mjs')).proveOrders({page,org,csrf:owner.csrfToken,portalUrl,file:orders,read,submit,screen,current,deploy,button,field,password,directory,until,docker})
     await page.goto(compose)
     await button('Harbor Notes').waitFor()
     if (reference.length) {
