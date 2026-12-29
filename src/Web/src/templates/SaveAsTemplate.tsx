@@ -31,7 +31,7 @@ export function SaveAsTemplate({ page, version, token }: { page: TemplatePage; v
       const content = row && !row.problem ? await page.calls.read(row.name, abort.signal) : undefined
       if (abort.signal.aborted) return
       // Under a new name, the words of the template that this came from are a better start than nothing.
-      const { summary, category, website } = row ?? templates.find(other => other.name === next.origin?.name) ?? {}
+      const { summary, category, website } = row ?? templates.find(other => other.name === next.origin?.name && other.source === next.origin.source) ?? {}
       setBefore({ summary, category, website, questions: content?.questions ?? [], secrets: content?.secrets ?? [] })
       // What a template asked for holds somebody's own answers now, so they must not go along unnoticed.
       ask([...content?.questions.map(questionKey) ?? [], ...Object.entries(next.origin?.questions ?? {}).flatMap(([service, names]) => names.map(name => questionKey({ service, name })))])
