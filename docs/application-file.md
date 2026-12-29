@@ -67,7 +67,7 @@ needs:
 ```
 
 - **`host`, `name`, `user` and `password`** each get one part. Leave out what the program doesn’t read, but it needs the `password`, the `url` or `connection`.
-- **`url` gets everything in one address**: `postgresql://user:password@host:5432/name`. In Azure it ends in `?sslmode=require`, because the server there only accepts an encrypted connection. PostgreSQL only.
+- **`url` gets everything in one address**: `postgresql://user:password@host:5432/name`. Some programs, such as Grafana, only know `postgres://`. Give those the separate names. In Azure it ends in `?sslmode=require`, because the server there only accepts an encrypted connection. PostgreSQL only.
 - **An application that already had a database in Azure before this existed can’t get a `url`.** Nobody can read its password back. The four separate names do work.
 - **Kubernetes only offers a `prefix`.**
 
@@ -160,7 +160,15 @@ services:
 
 An AI can write one too. **Copy instructions for an AI** on that page copies [everything it has to know](../src/Web/src/templates/instructions.md). Read what it made before you use it, because Packboat checks the file and not the program.
 
-Packboat comes with templates for Orchard Core and for Elsa. The one for Elsa is for local Docker, because the official Elsa image only contains SQLite. A template of your own with the same short name replaces it for your organization.
+Packboat comes with templates for Orchard Core, Elsa, n8n, Grafana, Keycloak, Redis and RabbitMQ. A template of your own with the same short name replaces one for your organization. Good to know:
+
+- **Elsa** is for local Docker, because its official image only contains SQLite.
+- **n8n, Grafana and Keycloak should know their public address.** The review of a deployment to Azure shows it. Fill it in under **Environment values** as `N8N_WEBHOOK_URL`, `GF_SERVER_ROOT_URL` or `KC_HOSTNAME`, starting with `https://`, and review again. Without it, webhooks and alerts link to the wrong place. For Keycloak it is about safety: a visitor could choose the address in the links that it mails.
+- **n8n** lets the first visitor make the owner account, so open it right after deploying. To close that gap, [let n8n make the owner](https://docs.n8n.io/deploy/host-n8n/configure-n8n/manage-settings-using-environment-variables) with `N8N_INSTANCE_OWNER_MANAGED_BY_ENV`, `N8N_INSTANCE_OWNER_EMAIL` and the secret `N8N_INSTANCE_OWNER_PASSWORD_HASH`, a bcrypt hash. It installs community nodes again at every start, which makes starting slower. In local Docker, open it with Chrome or Firefox, because n8n refuses Safari without HTTPS.
+- **Grafana** loses plugins that you install in the browser at the next restart or update. List them in `GF_PLUGINS_PREINSTALL` instead.
+- **Keycloak** needs 1 core and 2 GB to start in time. Choose that under **Environment values** before you deploy to Azure.
+- **Redis and RabbitMQ keep nothing on a disk.** What is in them is gone after a restart or an update. To let another service sign in, add it to the application and give one of its secrets the same password: `redis` or `rabbitmq`. The user in RabbitMQ is `app`. When you use Redis as a cache, add `--maxmemory 700mb --maxmemory-policy allkeys-lru` to its start command, with a limit below the memory of the service. It then removes old entries instead of running out of memory.
+- **Keep all five at one copy.** More copies don't know about each other, so Grafana would send every alert twice.
 
 ## The file of an environment
 

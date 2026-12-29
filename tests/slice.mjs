@@ -617,6 +617,13 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     }
     await kubernetes.restart()
   }
+  if (process.argv.includes('--built-in-templates')) {
+    const {proveBuiltInTemplates} = await import('./built-in-templates.mjs')
+    const org = owner.project.organizationId
+    serviceNetworks.push(org)
+    await proveBuiltInTemplates({owner,org,portalUrl,docker,containers,volumes})
+    break qualification
+  }
   if (process.argv.includes('--workspace-resources') || process.argv.includes('--saved-resource') || process.argv.includes('--database-grants') || process.argv.includes('--shared-connections')) {
     const { proveResources } = await import('./workspace-resources.mjs')
     const org = owner.project.organizationId

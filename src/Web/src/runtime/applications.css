@@ -108,6 +108,7 @@
   .pc-top label {max-width:100%}
   .pc-quick,.pc-inspector,.pc-links,.pc-top {padding:.8rem}
   .pc-top .pa-actions,.pc-inline {grid-template-columns:minmax(0,1fr)}
+  .pc-inline>.pc-text {justify-self:start}
   .pc-node {position:relative;inset:auto!important;width:100%;height:auto;min-height:84px}
   .pc-layer {width:100%!important;min-width:0!important;min-height:0!important;height:auto!important;display:grid;gap:.6rem;padding:.7rem;grid-template-columns:minmax(0,1fr)}
   .pc-scroll {display:block}

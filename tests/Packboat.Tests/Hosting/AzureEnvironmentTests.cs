@@ -325,7 +325,7 @@ public sealed class AzureEnvironmentStackTests : IAsyncLifetime
     {
         // As if a stopped engine had used each port. Nothing answers on the port of this connection.
         using var broken = GrpcChannel.ForAddress("http://127.0.0.1:1");
-        await Assert.ThrowsAnyAsync<Exception>(() => broken.ConnectAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(1)));
+        await Assert.ThrowsAnyAsync<Exception>(() => broken.ConnectAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken));
         Assert.Equal(2, PulumiStacks.Connections.Length);
         foreach (var port in Enumerable.Range(1024, 65536 - 1024))
         {

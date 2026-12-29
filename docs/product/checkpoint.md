@@ -8,9 +8,11 @@ Keep only the current work here. When a delivery is no longer current, move its 
 
 ## Programs that other people made · step 2 of 3
 
-The four parts of the format are ready. Packboat reads public images from quay.io, ghcr.io and Microsoft wherever it may read Docker Hub. A service can name its own database settings with `into`, or get one `url`, in Azure and in local Docker. It can also have a start command of its own, and share a password that Packboat makes with other services. Five new templates come next. [The format](../application-file.md#a-program-with-its-own-database-settings) · [Decision 0034](decisions/0034-programs-from-others.md)
+The four parts of the format are ready. Packboat reads public images from quay.io, ghcr.io and Microsoft wherever it may read Docker Hub. A service can name its own database settings with `into`, or get one `url`, in Azure and in local Docker. It can also have a start command of its own, and share a password that Packboat makes with other services. [The format](../application-file.md#a-program-with-its-own-database-settings) · [Decision 0034](decisions/0034-programs-from-others.md)
 
 `--database-grants` runs a private and a shared database under such names in Docker, for services with their own start command. The same test shows that a made password stays the same after a removal and a restart. None of this has run in Azure yet. That run must also show what Azure does with `$(NAME)` and `$$` in a start command. The `url` has only been checked by the .NET tests, so no program has used one yet.
+
+Packboat now comes with templates for n8n, Grafana, Keycloak, Redis and RabbitMQ too. `--built-in-templates` deploys the ones for a single program to local Docker with their real images, and signs in to each. It pulls gigabytes, so it doesn't run in CI. Run it after changing a version: `PACKBOAT_TEMPLATES=redis,n8n` picks some. Keycloak ran with the same image from Docker Hub instead of quay.io. Each still has to run once in Azure.
 
 ## Templates as files · step 1 of 3
 

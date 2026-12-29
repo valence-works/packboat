@@ -95,6 +95,8 @@ public sealed class TemplateFileTests
         Assert.NotNull(template.Details.Summary);
         Assert.NotNull(template.Details.Category);
         Assert.NotNull(template.Details.Website);
+        // Elsa is the one that only works in local Docker.
+        Assert.Equal(name == "elsa", AzureReleasePlan.Problem(template.Content.Definition) is not null);
         foreach (var service in template.Content!.Definition.Services)
         {
             // Without a digest, somebody could change what everybody gets.
