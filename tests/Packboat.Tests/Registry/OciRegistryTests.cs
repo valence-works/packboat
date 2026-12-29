@@ -176,6 +176,17 @@ public sealed class OciRegistryTests : IAsyncLifetime
         Check(artifact is not null && template.MatchesArtifact(artifact));
     }
 
+    [Theory(Explicit = true)]
+    [InlineData("quay.io", "keycloak/keycloak", "26.6")]
+    [InlineData("ghcr.io", "umami-software/umami", "postgresql-latest")]
+    [InlineData("mcr.microsoft.com", "dotnet/aspnet", "10.0")]
+    public async Task Reads_an_image_from_a_public_registry(string registry, string repository, string tag)
+    {
+        using var http = new HttpClient(WorkspaceNetwork.CreateHandler(HostEnvironment, _config, developmentLoopback: false));
+        var source = OciSources.For(_org, null, Settings.Of(("Oci:PublicDockerHub", "true"))).Single(source => source.Registry == registry);
+        Assert.NotNull(await Resolver(http).ReviewAsync(_org, source, repository, tag, "linux/amd64", TestContext.Current.CancellationToken));
+    }
+
     private Task<OciArtifact?> Review(OciSource source, string repository, string tag, string platform = "linux/amd64", Guid? org = null) =>
         _registry.ReviewAsync(org ?? _org, source, repository, tag, platform, TestContext.Current.CancellationToken);
 

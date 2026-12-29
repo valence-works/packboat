@@ -14,14 +14,24 @@ public sealed record OciSource(string Id, string Name, string Registry, string N
 
 public static partial class OciSources
 {
+    // Anybody can read public images here without an account.
+    private static readonly OciSource[] Public =
+    [
+        new("docker-hub", "Docker Hub", "docker.io", ""),
+        new("quay", "Quay (quay.io)", "quay.io", ""),
+        new("github", "GitHub (ghcr.io)", "ghcr.io", ""),
+        new("microsoft", "Microsoft (mcr.microsoft.com)", "mcr.microsoft.com", "")
+    ];
+
     public static IEnumerable<OciSource> For(Guid organization, string? localRegistry, IConfiguration config)
     {
         // The local Docker pilot can pull anonymously. An operator can disable
-        // this source and use only explicit organization/namespace grants.
+        // these sources and use only explicit organization/namespace grants.
         var grants = config.GetSection("Oci:Sources").GetChildren().ToArray();
-        if ((config.GetValue<bool?>("Oci:PublicDockerHub") ?? (Local(localRegistry) && grants.Length == 0)) &&
-            !grants.Any(section => section.Key == "docker-hub"))
-            yield return new("docker-hub", "Docker Hub", "docker.io", "");
+        // The setting is older than the other three registries, so it has the name of the first one.
+        if (config.GetValue<bool?>("Oci:PublicDockerHub") ?? (Local(localRegistry) && grants.Length == 0))
+            foreach (var source in Public.Where(source => !grants.Any(section => section.Key == source.Id || Limits(section, source, organization))))
+                yield return source;
         if (Local(localRegistry))
         {
             yield return new("local", "Local development registry", localRegistry!, $"packboat/external/{organization:N}");
@@ -45,6 +55,12 @@ public static partial class OciSources
             yield return new(section.Key, section["Name"] ?? registry, registry, prefix, resource);
         }
     }
+
+    // An operator who already named one of the later registries for this organization decides which part of it is open, also when
+    // there is a mistake in the rest. Docker Hub stays complete, because databases come from there.
+    private static bool Limits(IConfigurationSection grant, OciSource source, Guid organization) => source.Id != "docker-hub" &&
+        source.Registry.Equals(grant["Registry"], StringComparison.OrdinalIgnoreCase) &&
+        (!Guid.TryParse(grant["OrganizationId"], out var owner) || owner == organization);
 
     /// <summary>Whether a repository lies in a namespace that <see cref="For"/> gives to a different organization.</summary>
     public static bool BelongsToAnother(Guid organization, string repository) =>
