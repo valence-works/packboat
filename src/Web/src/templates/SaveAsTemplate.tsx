@@ -5,7 +5,7 @@ import { explained, versionRoute, type SavedDefinition } from '../runtime/defini
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import { useSaving, withTitle } from './saving'
 import { Heading, type TemplatePage } from './Templates'
-import { byService, questionKey, text, type Question, type Template } from './templates'
+import { byService, questionKey, text, type Question, type Template } from './templateApi'
 
 const local = (registry: string) => /^(127\.|localhost(:|$)|\[?::1)/.test(registry)
 

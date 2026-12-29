@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Difference } from '../runtime/CodeFile'
 import type { TemplatePage } from './Templates'
-import { code, text, useOpen, type Template } from './templates'
+import { code, text, useOpen, type Template } from './templateApi'
 
 // The API explains these to programs. Here somebody changes the name on the page or in the file.
 const explained: Record<string, string> = {
