@@ -86,7 +86,7 @@ services:
 
 An AI can write one too. **Copy instructions for an AI** on that page copies [everything it has to know](../src/Web/src/templates/instructions.md). Read what it made before you use it, because Packboat checks the file and not the program.
 
-Packboat comes with a template for Orchard Core, and one of your own with the same short name replaces it for your organization.
+Packboat comes with templates for Orchard Core and for Elsa. The one for Elsa is for local Docker, because the official Elsa image only contains SQLite. A template of your own with the same short name replaces it for your organization.
 
 ## The file of an environment
 
