@@ -13,7 +13,7 @@ type Version = VersionRef & { name: string; shortName: string }
 // What a check through the public API says, for what somebody chose.
 type Review = {
   plan: string; version: number; currentVersion?: number; publicService?: string; publicServices: string[]; address?: string
-  secrets: { service: string; name: string; saved: boolean; about?: string | null }[]; settings: { service: string; name: string; value: string | null; fromEnvironment: boolean }[]
+  secrets: { service: string; name: string; saved: boolean; about?: string | null }[]; settings: { service: string; name: string; value: string | null; fromEnvironment: boolean; publicAddress: boolean }[]
   services: { name: string; image: string; new: boolean; changes: string[]; copies: number; cpu: number; memory: number; folder?: string; database?: string }[]
   stops: string[]; changedOutside: string[]; place: AzurePlace; asked: { version: number; publicService?: string; private: boolean; replace: boolean }
 }
@@ -113,6 +113,7 @@ export default function AzureDeployment({ organization, token, route, navigate }
             <option value="">None, only reachable inside this environment</option>
           </select></label>}
           {review.address && <p>{review.address}</p>}
+          {review.settings.filter(value => value.publicAddress).map(value => <p key={secretKey(value)}><code>{value.name}</code> gets this address.</p>)}
           <ul className="pa-services">{review.services.map(service => <li key={service.name} className="pa-row">
             <div><strong>{service.name}</strong> <small>{service.image.split('@')[0]}</small>
               <p>{copiesText(service.copies)} · {sizeText(service)}{service.copies > 1 && ' each'}</p>

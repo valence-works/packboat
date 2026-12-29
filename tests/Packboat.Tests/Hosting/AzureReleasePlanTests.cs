@@ -181,6 +181,18 @@ public sealed class AzureReleasePlanTests
         }
     }
 
+    [Theory]
+    [InlineData("web", "", "https://{0}.calm-sea.example")]
+    [InlineData("web", "https://shop.example", "https://shop.example")]
+    [InlineData("api", "", "")]
+    [InlineData(null, "", "")]
+    public void A_program_gets_its_own_address_when_it_is_public_and_nobody_filled_one_in(string? site, string value, string expected)
+    {
+        var web = Web with { Settings = [new("SITE_URL", false, value, Address: true), new("NOTE", false, "")] };
+        var service = Build(Shop with { Services = [web, Api, Cache] }, site: site).Services[2];
+        Assert.Equal([new("SITE_URL", string.Format(expected, service.App)), new("NOTE", "")], service.Variables.Take(2));
+    }
+
     private static AzureRelease Build(ApplicationDefinition definition, AzureRelease? known = null, string? site = "web", AzureRelease? current = null, ServiceScale[]? scales = null) =>
         AzureReleasePlan.Build(new(new(Definition, 1), definition), null, site, known, Place, Domain, definition.Services.ToDictionary(service => service.Name, service => service.Name + "@sha256:0"), "db.example", current, scales);
     private static ImageIdentity Image(string name) => new("docker.io", "library/" + name, "sha256:" + new string('0', 64));

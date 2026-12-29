@@ -33,6 +33,7 @@ needs:
 | `port` | The port the container listens on. Leave it out for a worker. |
 | `path` | The first page of an HTTP service. A service with a port and without `path` or `health` uses plain TCP. |
 | `health` | The path that answers when the service is ready. It makes the service HTTP, with `/` as its path. |
+| `address` | The setting that receives the [public address](#a-program-that-has-to-know-its-own-address) of this service. |
 | `folder` | A folder whose files are kept. |
 | `user` | The user in the container, if it isn’t the one of the image. |
 | `command` | What the container [starts with](#another-start-command), if it isn’t what the image says. A list, such as `[n8n, worker]`. |
@@ -70,6 +71,28 @@ needs:
 - **`url` gets everything in one address**: `postgresql://user:password@host:5432/name`. Some programs, such as Grafana, only know `postgres://`. Give those the separate names. In Azure it ends in `?sslmode=require`, because the server there only accepts an encrypted connection. PostgreSQL only.
 - **An application that already had a database in Azure before this existed can’t get a `url`.** Nobody can read its password back. The four separate names do work.
 - **Kubernetes only offers a `prefix`.**
+
+## A program that has to know its own address
+
+Programs that send mails, redirect people or show webhooks need the address where visitors find them. Name the setting that they read, and leave its value empty.
+
+```yaml
+packboat: 1
+name: Accounts
+services:
+  accounts:
+    image: ghcr.io/acme/accounts:3.0
+    port: 8080
+    path: /
+    address: PUBLIC_URL
+    settings:
+      PUBLIC_URL: ""
+```
+
+- **In Azure, Packboat fills in the address when the service is the public one**, such as `https://accounts-web-1a2b3c.example.azurecontainerapps.io`, without a slash at the end. The review shows it before you deploy.
+- **A value of your own wins.** Fill it in under **Environment values** when visitors use a domain of your own or another proxy.
+- **Everywhere else, and for a service that isn’t public, it stays empty.** Local Docker, Kubernetes and a web server of your own don’t fill it in.
+- **It has to be an ordinary setting with a default** of a service that speaks HTTP, and each service can have one.
 
 ## Another start command
 
@@ -165,7 +188,7 @@ An AI can write one too. **Copy instructions for an AI** on that page copies [ev
 Packboat comes with templates for Orchard Core, Elsa, n8n, Grafana, Keycloak, Redis and RabbitMQ. A template of your own with the same short name replaces one for your organization. Good to know:
 
 - **Elsa** is for local Docker, because its official image only contains SQLite.
-- **n8n, Grafana and Keycloak should know their public address.** The review of a deployment to Azure shows it. Fill it in under **Environment values** as `N8N_WEBHOOK_URL`, `GF_SERVER_ROOT_URL` or `KC_HOSTNAME`, starting with `https://`, and review again. Without it, webhooks and alerts link to the wrong place. For Keycloak it is about safety: without it, a visitor in Azure can choose the address in the links that it mails. So fill it in before the first deployment.
+- **n8n, Grafana and Keycloak get their public address in Azure from Packboat.** With a domain of your own or on another server, fill it in under **Environment values** as `N8N_WEBHOOK_URL`, `GF_SERVER_ROOT_URL` or `KC_HOSTNAME`, starting with `https://`. Without it, webhooks and alerts link to the wrong place. For Keycloak it is about safety: without it, a visitor can choose the address in the links that it mails. An application that you made from one of these templates before 29 December 2026 lacks this. Fill the address in there, or add `address` to its file.
 - **n8n** lets the first visitor make the owner account, so open it right after deploying. To close that gap, [let n8n make the owner](https://docs.n8n.io/deploy/host-n8n/configure-n8n/manage-settings-using-environment-variables) with `N8N_INSTANCE_OWNER_MANAGED_BY_ENV`, `N8N_INSTANCE_OWNER_EMAIL` and the secret `N8N_INSTANCE_OWNER_PASSWORD_HASH`, a bcrypt hash. It installs community nodes again at every start, which makes starting slower. In local Docker, open it with Chrome or Firefox, because n8n refuses Safari without HTTPS.
 - **Grafana** loses plugins that you install in the browser at the next restart or update. List them in `GF_PLUGINS_PREINSTALL` instead.
 - **Keycloak** needs 1 core and 2 GB to start in time. Choose that under **Environment values** before you deploy to Azure.

@@ -27,6 +27,8 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
   const info = draft.info
   const scope = designOnly ? '' : cluster ? 'Internal ' : 'Local '
   const declared = metadata?.settings ?? []
+  const addressed = draft.variables.findIndex(v => v.address)
+  const receivers = draft.variables.map((v,i) => ({v,i})).filter(({v}) => v.name && !v.secret)
   const suggestions = info?.variables.filter(name => !declared.some(s=>s.name===name) && !draft.variables.some(v => v.name === name)) ?? []
   function imageChanged(image:string, sourceId = draft.sourceId) {
     setError('')
@@ -86,14 +88,14 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
         : v?.password ? made(v,index) : <>
           {v && secretSource(v,index)}
           {!s.secret && (savable || v?.perEnvironment) && <label className="pa-check"><input type="checkbox" aria-label={'Set '+s.title+' per environment'} checked={!!v?.perEnvironment} onChange={e=>
-            !e.target.checked ? reset() : v ? edit(index,{value:'',perEnvironment:true}) :
+            !e.target.checked ? reset() : v ? edit(index,{value:'',perEnvironment:true,address:undefined}) :
               change({variables:[...draft.variables,{name:s.name,secret:false,value:'',perEnvironment:true}]})}/>Set per environment</label>}
           {v?.perEnvironment ? null : designOnly && s.secret ? v && <small>Supply this value when you deploy.</small> : !v?.grant && (s.type==='boolean' ? <select className="field" aria-label={s.title} value={v?.value??''}
             onChange={e=>e.target.value?set(e.target.value):reset()}>
             <option value="">{s.required?'Choose a value':fallback}</option>
             <option value="true">True</option><option value="false">False</option>
           </select> : <input className="field" type={s.secret?'password':s.type==='integer'?'number':'text'}
-            autoComplete="new-password" aria-label={s.title} placeholder={s.required ? 'Required' : fallback}
+            autoComplete="new-password" aria-label={s.title} placeholder={v?.address ? 'Public address in Azure' : s.required ? 'Required' : fallback}
             value={v?.value??''} onChange={e=>set(e.target.value)}/>)}
           {s.secret && !v && <button type="button" className="pc-text" onClick={()=>set('')}>Supply {s.title} at deployment</button>}
           {v && !s.secret && !v.perEnvironment && v.value==='' && <small>Empty override. Reset to omit this variable.</small>}
@@ -159,6 +161,11 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
           <label>Open path<input className="field" value={draft.path} onChange={e => change({path:e.target.value})}/></label>
           <label>Readiness path<input className="field" placeholder="Optional" value={draft.check} onChange={e => change({check:e.target.value})}/></label>
         </div>}
+        {(addressed >= 0 || draft.endpoint === 'http' && savable && receivers.length > 0) && <label>Setting that gets the public address
+          <select className="field" value={addressed < 0 ? '' : addressed} onChange={e => change({variables:draft.variables.map((v,i) =>
+            String(i) === e.target.value ? {...v,address:true,perEnvironment:undefined} : {...v,address:undefined})})}>
+            <option value="">None</option>{receivers.map(({v,i}) => <option key={i} value={i}>{v.name}</option>)}</select></label>}
+        {addressed >= 0 && <small>Packboat fills it in when you deploy to Azure, as long as its value is empty.</small>}
         <small>{cluster ? 'Kubernetes uses internal addresses. This does not open a public port.' :
           designOnly ? draft.endpoint === 'none' ? 'Only other services in this application can reach this container.' :
             'The deployment target assigns the public address.' :
@@ -176,17 +183,17 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
           <textarea className="field" rows={1} aria-label={'Variable name '+(i+1)} placeholder="NAME" spellCheck={false} value={v.name} onChange={e => {
             const name=e.target.value.replace(/\s/g,'')
             if (declared.some(s=>s.name===name)) {setNameError('Use the declared setting for '+name+'.');return}
-            setNameError(''); edit(i,{name,...(!v.secret && sensitive(name) ? {secret:true,perEnvironment:undefined} : {})})
+            setNameError(''); edit(i,{name,...(!v.secret && sensitive(name) ? {secret:true,perEnvironment:undefined,address:undefined} : {})})
           }}/>
           <div className="pc-variable-value">
             {v.password ? made(v,i) : v.perEnvironment ? <small>Each environment supplies a value</small> : designOnly && v.secret ? <small>Supply at deployment</small> : v.grant ? <small>Uses a shared secret</small> :
-              <input className="field" aria-label={'Variable value '+(i+1)} placeholder={v.secret ? 'Secret' : 'Value'} autoComplete="new-password" type={v.secret ? 'password' : 'text'}
+              <input className="field" aria-label={'Variable value '+(i+1)} placeholder={v.secret ? 'Secret' : v.address ? 'Public address in Azure' : 'Value'} autoComplete="new-password" type={v.secret ? 'password' : 'text'}
                 title={v.secret ? undefined : v.value} value={v.value} onChange={e => edit(i,{value:e.target.value})}/>}
           </div>
           <div className="pc-variable-kind">
             {!v.secret && (savable || v.perEnvironment) && <label className="pb-tool" title="Set per environment"><input type="checkbox" checked={!!v.perEnvironment}
-              onChange={e => edit(i,{value:'',perEnvironment:e.target.checked || undefined})}/><Icon name="environments"/><span className="sr-only">Set per environment</span></label>}
-            <label className="pb-tool" title="Secret"><input type="checkbox" checked={v.secret} onChange={e => edit(i,{secret:e.target.checked,perEnvironment:undefined,password:undefined})}/><Icon name="secret"/><span className="sr-only">Secret</span></label>
+              onChange={e => edit(i,{value:'',perEnvironment:e.target.checked || undefined,address:undefined})}/><Icon name="environments"/><span className="sr-only">Set per environment</span></label>}
+            <label className="pb-tool" title="Secret"><input type="checkbox" checked={v.secret} onChange={e => edit(i,{secret:e.target.checked,perEnvironment:undefined,password:undefined,address:undefined})}/><Icon name="secret"/><span className="sr-only">Secret</span></label>
             <button type="button" className="pb-tool" aria-label={'Remove variable '+(i+1)} title="Remove variable" onClick={() => {setNameError('');change({variables:draft.variables.filter((_,idx) => i !== idx)})}}><Icon name="close" size={15}/></button>
           </div>
           {secretSource(v,i)}

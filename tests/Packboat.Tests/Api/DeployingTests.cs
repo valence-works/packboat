@@ -53,6 +53,29 @@ public sealed class DeployingTests(PortalHost portal) : ApiTests(portal)
     }
 
     [Fact]
+    public async Task A_program_learns_its_public_address_before_it_starts()
+    {
+        await EnvironmentAsync("Demo");
+        // Whoever may deploy sees the address, also without the right to see values.
+        using var http = await KeyAsync("editor", [Permission.ApplicationsRead, Permission.ApplicationsEdit, Permission.ApplicationsDeploy, Permission.SettingsEdit]);
+        using var limited = await KeyAsync("limited", [Permission.ApplicationsRead, Permission.ApplicationsDeploy]);
+        await SaveAsync(http, Shop.Replace("    path: /", "    path: /\n    address: Site").Replace("Color: blue", "Color: blue\n      Site: \"\""));
+        async Task<PlannedSetting> SiteAsync(DeployApplication input, HttpClient? caller = null) => (await CheckAsync(caller ?? http, input)).Settings.Single(setting => setting.Name == "Site");
+        var plan = await CheckAsync(http, new());
+        Assert.Equal(new("web", "Site", plan.Address!.TrimEnd('/'), false, true), plan.Settings.Single(setting => setting.Name == "Site"));
+        Assert.Equal([null, plan.Address.TrimEnd('/')], (await CheckAsync(limited, new())).Settings.Select(setting => setting.Value));
+        Assert.Equal(new("web", "Site", "", false), await SiteAsync(new(Private: true)));
+
+        await FinishAsync(await DeployAsync(http, new(Secrets: Key("one"))));
+        Assert.Contains(new AzureVariable("Site", plan.Address.TrimEnd('/')), (await LastAsync()).Release!.Services.Single(service => service.Name == "web").Variables);
+        // The address is the same in every version, so the next deployment changes nothing.
+        Assert.All((await CheckAsync(http, new())).Services, service => Assert.Empty(service.Changes));
+
+        (await http.PutAsJsonAsync(Demo + "/settings", new SaveEnvironmentSettings("packboat: 1\napp: shop\nenvironment: demo\nservices:\n  web:\n    settings: {Site: https://shop.example}\n", 0), Stop)).EnsureSuccessStatusCode();
+        Assert.Equal(new("web", "Site", "https://shop.example", true), await SiteAsync(new()));
+    }
+
+    [Fact]
     public async Task An_operator_who_turns_start_commands_off_also_stops_going_back_to_one()
     {
         var config = Portal.Services.GetRequiredService<IConfiguration>();

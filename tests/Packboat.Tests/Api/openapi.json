@@ -6666,7 +6666,12 @@
           },
           "fromEnvironment": {
             "type": "boolean",
-            "description": "Whether the environment fills it in. If not, it is the default of the version."
+            "description": "Whether the environment fills it in. If not, it is the default of the version, or the public address."
+          },
+          "publicAddress": {
+            "type": "boolean",
+            "description": "Whether Packboat fills in the public address of the service.",
+            "default": false
           }
         },
         "description": "A setting that a service would get."

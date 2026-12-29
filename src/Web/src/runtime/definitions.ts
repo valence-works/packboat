@@ -5,7 +5,7 @@ import type { Template } from '../templates/templateApi'
 export type VersionRef = {id:string; version:number}
 export type ImagePin = {registry:string; repository:string; digest:string}
 type ServiceSpec = {
-  name:string; image:ImagePin; settings:{name:string;secret:boolean;value:string|null;password?:string|null}[]
+  name:string; image:ImagePin; settings:{name:string;secret:boolean;value:string|null;password?:string|null;address?:boolean}[]
   port:number|null; path:string|null; readiness:string|null; mount:string|null; user:string|null; restart:string; tag?:string|null; command?:string[]|null
 }
 export type Definition = {name:string; services:ServiceSpec[]; resources:{name:string;kind:string}[]; connections:Edge[]}
@@ -50,7 +50,7 @@ export function describe(name:string, rows:Draft[], edges:Edge[]):Definition {
     names.set(d.key,d.service)
     // Inspecting a pinned image again reads its digest. The tag it came from still holds.
     const tag = source && !source.reference.startsWith('sha256:') ? source.reference : !source || source.sourceDigest === d.pin?.digest ? d.tag ?? null : null
-    return {name:d.service,image,tag,settings:d.variables.map(v => ({name:v.name,secret:v.secret,value:v.secret || v.perEnvironment ? null : v.value,password:v.password ?? null})),
+    return {name:d.service,image,tag,settings:d.variables.map(v => ({name:v.name,secret:v.secret,value:v.secret || v.perEnvironment ? null : v.value,password:v.password ?? null,address:v.address || undefined})),
       port:d.endpoint === 'none' ? null : Number(d.port),path:d.endpoint === 'http' ? d.path.trim() : null,
       readiness:d.endpoint === 'http' && d.check.trim() || null,mount:d.mount.trim() || null,user:d.user.trim() || null,command:d.command ?? null,
       restart:d.restart === 'no' ? 'never' : d.restart === 'unless-stopped' ? 'always' : d.restart}
@@ -76,7 +76,7 @@ export function restore(definition:Definition, sources:RuntimeSources) {
     return {...blank(source?.id ?? ''), service:s.name, pin:s.image, tag:s.tag, image:display+'@'+s.image.digest,
       endpoint:s.path ? 'http' : s.port ? 'tcp' : 'none',port:String(s.port ?? ''),path:s.path ?? '/',check:s.readiness ?? '',
       mount:s.mount ?? '',user:s.user ?? '',command:s.command,restart:s.restart === 'never' ? 'no' : s.restart === 'always' ? 'unless-stopped' : s.restart,
-      variables:s.settings.map(v => ({name:v.name,secret:v.secret,value:v.value ?? '',password:v.password ?? undefined,perEnvironment:!v.secret && v.value===null || undefined}))}
+      variables:s.settings.map(v => ({name:v.name,secret:v.secret,value:v.value ?? '',password:v.password ?? undefined,address:v.address,perEnvironment:!v.secret && v.value===null || undefined}))}
   })
   for (const r of definition.resources)
     rows.push({...blank(''), service:r.name,requirement:r.name,resourceKind:r.kind,

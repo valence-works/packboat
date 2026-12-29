@@ -24,8 +24,8 @@ public sealed class ClientTests(PortalHost portal) : ApiTests(portal)
         {
             Services =
             {
-                ["web"] = new("acme/web:1") { Port = 8080, Path = "/shop", Health = "/health", Folder = "/data", User = "1000", Command = ["web", "--fast"], Restart = Restart.OnFailure,
-                    Settings = { ["Currency"] = "EUR", ["Region"] = null, ["Text"] = "null" }, Secrets = { "ApiKey" }, Passwords = { ["QUEUE_PASSWORD"] = new("queue") },
+                ["web"] = new("acme/web:1") { Port = 8080, Path = "/shop", Health = "/health", Address = "Site", Folder = "/data", User = "1000", Command = ["web", "--fast"], Restart = Restart.OnFailure,
+                    Settings = { ["Currency"] = "EUR", ["Region"] = null, ["Text"] = "null", ["Site"] = "" }, Secrets = { "ApiKey" }, Passwords = { ["QUEUE_PASSWORD"] = new("queue") },
                     Connections = { ["Services__Api"] = Connect.Http("api"), ["QUEUE_HOST"] = Connect.Host("queue"), ["QUEUE"] = Connect.HostAndPort("queue", 5672) } },
                 ["api"] = new("acme/api:1") { Port = 8080, Database = new("orders-db", "orders", prefix: "ORDERS_", connection: "ConnectionStrings__Orders") },
                 ["queue"] = new("acme/queue:1") { Restart = Restart.Never, Database = new("content", "pages", prefix: "CONTENT_") },
@@ -43,11 +43,12 @@ public sealed class ClientTests(PortalHost portal) : ApiTests(portal)
                 port: 8080
                 path: /shop
                 health: /health
+                address: Site
                 folder: /data
                 user: "1000"
                 command: [web, --fast]
                 restart: on-failure
-                settings: {Currency: EUR, Region: , Text: "null"}
+                settings: {Currency: EUR, Region: , Text: "null", Site: ""}
                 secrets: {ApiKey: , QUEUE_PASSWORD: queue}
                 connections:
                   Services__Api: {to: api, as: http}

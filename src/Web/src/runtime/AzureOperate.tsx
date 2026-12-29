@@ -9,7 +9,7 @@ import type { Edge } from './application'
 import { azureBadge, ChangeDetails, ChangeState, changeAzure, ConfirmChange, earlier, names, text, time, type Change } from './AzureChange'
 import { AzureMail } from './AzureMail'
 import { azurePlace, azureVersion, type Application } from './azurePlaces'
-import { azureRoute, copiesText, versionRoute, type VersionSummary } from './definitions'
+import { operateRoute, azureRoute, copiesText, versionRoute, type VersionSummary } from './definitions'
 import { ServiceGraph, type Layout, type Node } from './ServiceGraph'
 import { imageKind, resourceKind } from './serviceKind'
 
@@ -107,6 +107,8 @@ export function AzureOperate({ row, root, organization, token, canManage, histor
     try {
       await changeAzure({ token, organization }, row.shortName, row.environmentShortName!, asked!.action, { from: asked!.from, replace })
       setAsked(undefined)
+      // Stay with this environment, also when the page picked it. Afterwards it tells what is still there.
+      if (asked!.action === 'remove') navigate(location(operateRoute(row.definitionId, row.environmentId)))
       refresh()
     } catch (reason) { setError(text(reason)) }
     finally { setPending(false) }

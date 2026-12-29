@@ -54,6 +54,7 @@ needs:
 - **`port`** is the port in the container. Leave it out for a program that nobody connects to.
 - **`path`** is the first page. Leave out `path` and `health` for a program that doesn't speak HTTP.
 - **`health`** is a path that answers 200 when the service is ready. It has no `?` or `#`.
+- **`address`** names one of the `settings` for the complete public address of the service, such as `https://web.example`, without a slash at the end. Use it when the program puts its own address in links, redirects or mails. Give that setting `""` as its value: Packboat fills it in when it knows the address.
 - **`folder`** is one folder whose files are kept, such as `/app/data`. No part of it starts with a dot. Don't put the files of SQLite or another database in it when the program can use PostgreSQL, because an update runs the old and the new version at the same time.
 - **`user`** and **`restart`** (`always`, `on-failure` or `never`) are seldom needed.
 - **`command`** replaces what the image starts with, but not its entrypoint. Write a list with one part per item, such as `[n8n, worker]`. Leave it out when the image already does the right thing. Only a shell fills in a setting: `[sh, -c, 'exec server --key "$KEY"']`. Never write a secret in it.

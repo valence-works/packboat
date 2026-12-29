@@ -33,9 +33,11 @@ public sealed record DeployableDefinition(SavedDefinition Saved, ResolvedSetting
 public sealed record ImageIdentity(string Registry, string Repository, string Digest);
 // An ordinary setting without a value has no default. Each environment must supply one.
 /// <param name="Password">The name of a password that Packboat makes for this secret. Settings with the same name here get the same password.</param>
+/// <param name="Address">Whether an environment with public addresses puts the one of the service here, for as long as the value is empty.</param>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SettingSpec(string Name, bool Secret, string? Value = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Password = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Password = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Address = false)
 {
     /// <summary>Whether somebody has to give the value when they deploy.</summary>
     [JsonIgnore] public bool Asked => Secret && Password is null;
@@ -105,6 +107,11 @@ public sealed record ApplicationDefinition(string Name, WorkloadSpec[] Services,
                     return Wrong($"Check the settings for {service.Name}. Use each name once, and save only the names of secrets.", setting?.Name is { } key ? DefinitionProblem.Setting(key) : "settings");
                 else if (setting.Password is { } password && (!setting.Secret || !ContainerSettings.ValidService(password)))
                     return Wrong($"Use lowercase letters, digits and hyphens for the name of the password that {setting.Name} gets.", DefinitionProblem.Setting(setting.Name));
+                else if (setting.Address && (setting.Secret || setting.Value is null))
+                    return Wrong($"{setting.Name} gets the public address, so it can’t be a secret and needs a default. Leave that empty to let Packboat fill it in.", DefinitionProblem.Setting(setting.Name));
+            if (service.Settings.Count(setting => setting.Address) is var addressed && addressed > 0 && service.Path is null)
+                return Wrong($"Only an HTTP service gets a public address. Give {service.Name} a path, or don’t name a setting for its address.", "address");
+            if (addressed > 1) return Wrong($"Only one setting of {service.Name} can get its public address.", "address");
         }
         foreach (var resource in Resources)
             if (resource is null || !ContainerSettings.ValidService(resource.Name) || !names.Add(resource.Name) ||

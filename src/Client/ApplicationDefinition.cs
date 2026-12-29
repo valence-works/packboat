@@ -38,6 +38,9 @@ public sealed class Service(string image)
     /// <summary>The path that answers when the service is ready. It makes the service HTTP.</summary>
     public string? Health { get; init; }
 
+    /// <summary>The setting under <see cref="Settings"/> that gets the public address of this service in Azure, such as https://shop.example, for as long as its value is empty.</summary>
+    public string? Address { get; init; }
+
     /// <summary>A folder in the container whose files are kept.</summary>
     public string? Folder { get; init; }
 
@@ -70,7 +73,7 @@ public sealed class Service(string image)
         ? throw new InvalidOperationException($"{twice} is under Secrets and under Passwords. Name it once.") : Passwords.Count == 0 ? Secrets.Count == 0 ? null : new JsonArray([.. Secrets.Select(name => JsonValue.Create(name))])
         : new JsonObject(Secrets.Select(name => KeyValuePair.Create(name, (JsonNode?)null)).Concat(Passwords.Select(row => KeyValuePair.Create(row.Key, (JsonNode?)JsonValue.Create(row.Value.Name)))));
 
-    internal FileOfService ToFile() => new(Image, Port, Path, Health, Folder, User, Command,
+    internal FileOfService ToFile() => new(Image, Port, Path, Health, Address, Folder, User, Command,
         Restart switch { Restart.OnFailure => "on-failure", Restart.Never => "never", _ => null },
         Settings.Count == 0 ? null : Settings,
         SecretsInFile(),

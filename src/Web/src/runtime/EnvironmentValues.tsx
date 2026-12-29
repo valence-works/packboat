@@ -181,7 +181,7 @@ export function EnvironmentValues({client,id,organization,navigate,onDraft}:{
           return <tr key={k}>
             <th scope="row"><code>{r.name}</code><small>{r.service}</small>{explained(snapshot.origin,r.service,r.name) && <small>{explained(snapshot.origin,r.service,r.name)}</small>}</th>
             {r.secret ? <td colSpan={environments.length+1}><small>Secret · {r.password ? 'Packboat makes it' : 'Supply it when you deploy'}</small></td> : <>
-              <td>{r.value===null ? <small>None</small> : r.value==='' ? <small>Empty text</small> : r.value}</td>
+              <td>{r.value===null ? <small>None</small> : r.value==='' ? <small>{r.address ? 'Public address in Azure' : 'Empty text'}</small> : r.value}</td>
               {environments.map(e=>{
                 const current = value(e,k)
                 return <td key={e.id}><input className="field" aria-label={e.name+' · '+r.service+' · '+r.name} maxLength={2048}
