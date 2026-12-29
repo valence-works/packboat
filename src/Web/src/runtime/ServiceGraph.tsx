@@ -115,9 +115,9 @@ export function ServiceGraph({nodes, edges, selection, select, chooseEdge,active
   // The middle of everything that a label must stay clear of, and how far. A label may touch the edge of a block, because there is little room between two columns.
   const avoid=positions.map(p=>{const half=(size(p.node)-36)/2;return {x:p.x+nodeWidth/2,y:p.y+half,across:nodeWidth/2+40,down:half+12}})
   for (const {i,at} of [...curves].sort((a,b)=>a.length-b.length)) {
-    const room=(p:Point)=>Math.min(...avoid.map(t=>Math.max(Math.abs(p.x-t.x)/t.across,Math.abs(p.y-t.y)/t.down)))
+    const cover=(p:Point)=>avoid.reduce((sum,t)=>sum+Math.max(0,t.across-Math.abs(p.x-t.x))*Math.max(0,t.down-Math.abs(p.y-t.y)),0)
     // With too many wires for the space, take the spot that covers the least.
-    const spots=slide.map(at), spot=spots.find(p=>room(p)>1) ?? spots.reduce((best,p)=>room(p)>room(best) ? p : best)
+    const spots=slide.map(at), spot=spots.find(p=>!cover(p)) ?? spots.reduce((best,p)=>cover(p)<cover(best) ? p : best)
     labels.set(i,spot);avoid.push({...spot,across:94,down:31})
   }
   const lines=curves.map(curve=>({...curve,...labels.get(curve.i)!}))
