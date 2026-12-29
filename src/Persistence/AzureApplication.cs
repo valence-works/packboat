@@ -8,7 +8,10 @@ namespace Nuplane.Portal.Persistence;
 
 /// <summary>One saved version with everything filled in for one environment. It is immutable, so a rollback starts exactly this again.</summary>
 /// <param name="Id">Azure's revision names contain it, so a repeated run finds what it already started.</param>
-public sealed record AzureRelease(Guid Id, DefinitionReference Version, string Name, int? SettingsVersion, AzureService[] Services)
+/// <param name="Passwords">What Packboat made for this application here, also for an earlier version. A program can have stored such a
+/// password in its files, so it never gets another one.</param>
+public sealed record AzureRelease(Guid Id, DefinitionReference Version, string Name, int? SettingsVersion, AzureService[] Services,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AzureSecret[]? Passwords = null)
 {
     public string Suffix => SuffixOf(Id);
     public static string SuffixOf(Guid release) => Prefix + release.ToString("N")[..12];
@@ -26,7 +29,8 @@ public sealed record AzureRelease(Guid Id, DefinitionReference Version, string N
 public sealed record AzureService(string Name, string App, string Image, int? Port, bool Http, string? Readiness, bool Public,
     AzureVariable[] Variables, AzureSecret[] Secrets, AzureFolder? Folder = null, AzureDatabase? Database = null,
     int Copies = 1, decimal Cpu = 0.5m, decimal Memory = 1m,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? Command = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? Command = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AzurePassword[]? Passwords = null)
 {
     /// <summary>Lets the program sign in to its database, through the settings that it reads.</summary>
     public AzureService SignsInWith(string password, string connection, string? url) => this with
@@ -51,6 +55,8 @@ public sealed record AzureDatabase(string Name, string? PasswordSetting, string?
 }
 /// <summary>A folder whose files outlive the containers. The share belongs to the environment and stays when the application goes.</summary>
 public sealed record AzureFolder(string Path, string Share);
+/// <summary>A setting that gets a password of the application.</summary>
+public sealed record AzurePassword(string Setting, string Password);
 public sealed record AzureVariable(string Name, string Value);
 /// <param name="Id">The Key Vault address of one exact version, never the value.</param>
 public sealed record AzureSecret(string Name, string Id)
@@ -96,6 +102,9 @@ public static class AzureApplication
     /// <summary>The Key Vault name of a secret. It stays the same for every version of the application.</summary>
     public static string SecretName(Guid definition, string service, string name) =>
         $"pb-{definition.ToString("N")[..8]}-{Short(service)}-{Short(name.Replace('_', '-'))}-{Hash($"{definition:N}/{service}/{name}")[..6]}";
+
+    /// <summary>The Key Vault name of a password that services share. A service can't be called this, because its name has no capitals.</summary>
+    public static string PasswordName(Guid definition, string password) => SecretName(definition, "Password", password);
 
     /// <summary>
     /// The address that a consumer gets for another service. Azure publishes HTTP services on its own ports, whatever port the

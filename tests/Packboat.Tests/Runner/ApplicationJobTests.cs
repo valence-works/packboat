@@ -14,8 +14,10 @@ public sealed class ApplicationJobTests : IDisposable
 
     public ApplicationJobTests() => _berths = Berths();
 
-    private LocalBerths Berths(params (string, string?)[] settings) => new(new(_root.FullName), "127.0.0.1:5000", Settings.Of(settings),
-        new ApplicationLifetime(NullLogger<ApplicationLifetime>.Instance), NullLogger<LocalBerths>.Instance, [], null!);
+    private LocalBerths Berths(params (string, string?)[] settings) => Berths(null!, settings);
+
+    private LocalBerths Berths(IEnvironmentSecretStore secrets, params (string, string?)[] settings) => new(new(_root.FullName), "127.0.0.1:5000", Settings.Of(settings),
+        new ApplicationLifetime(NullLogger<ApplicationLifetime>.Instance), NullLogger<LocalBerths>.Instance, [], secrets);
 
     public void Dispose() => _root.Delete(true);
 
@@ -66,5 +68,55 @@ public sealed class ApplicationJobTests : IDisposable
         var limited = Berths(("Oci:Sources:docker-hub:OrganizationId", _org.ToString()), ("Oci:Sources:docker-hub:Registry", "docker.io"), ("Oci:Sources:docker-hub:Namespace", "acme"));
         Assert.False(limited.Accepts(_org, Guid.Empty, Request(command)));
         Assert.True(limited.Accepts(_org, Guid.Empty, Request(null)));
+    }
+
+    [Fact]
+    public void Passwords_come_from_one_key_that_is_never_replaced()
+    {
+        var (shop, place) = (Guid.NewGuid(), _root.CreateSubdirectory("secrets"));
+        ApplicationRequest Request()
+        {
+            var digest = "sha256:" + new string('1', 64);
+            var launch = new BerthLaunch(Guid.NewGuid(), null, 8080, "/", new OciArtifact("docker-hub", "docker.io", "acme/web", digest, digest, digest, "linux/amd64", "Unknown"), "web");
+            return new(new(Guid.NewGuid(), "Shop", []) { Definition = new(shop, 1) }, [new(launch, "acme/web", Variables: [new("Color", "blue"), new("KEY", "", true) { Password = "cache" }])]);
+        }
+        string Make(IEnvironmentSecretStore store)
+        {
+            var request = Request();
+            Assert.True(Berths(store).MakePasswords(_org, request));
+            Assert.Equal([new("Color", "blue"), new("KEY", request.Starts[0].Variables![1].Value, true)], request.Starts[0].Variables!);
+            return request.Starts[0].Variables![1].Value;
+        }
+        var first = Make(new Files(place));
+        Assert.Matches("^[0-9a-f]{48}$", first);
+        Assert.Equal(first, Make(new Files(place)));
+
+        var file = Assert.Single(place.GetFiles());
+        Assert.Throws<PasswordKeyException>(() => Berths(new Files(place, readable: false)).MakePasswords(_org, Request()));
+        Assert.Equal(file.Length, Assert.Single(place.GetFiles()).Length);
+        Assert.Equal(first, Make(new Files(place)));
+    }
+
+    /// <summary>Keeps secrets in plain files, and can lose what it needs to read them.</summary>
+    private sealed class Files(DirectoryInfo folder, bool readable = true) : IEnvironmentSecretStore
+    {
+        private string Path(SecretRevision revision) => System.IO.Path.Combine(folder.FullName, revision.Reference.ToString("N"));
+        public void Save(Guid org, Guid environment, Guid source, SecretRevision revision, string value)
+        {
+            using var file = new StreamWriter(new FileStream(Path(revision), FileMode.CreateNew));
+            file.Write(value);
+        }
+        public string? Resolve(Guid org, Guid environment, Guid source, SecretRevision revision) => readable && File.Exists(Path(revision)) ? File.ReadAllText(Path(revision)) : null;
+    }
+
+    [Fact]
+    public async Task A_password_that_nobody_made_stops_the_container()
+    {
+        var digest = "sha256:" + new string('1', 64);
+        var image = new OciArtifact("docker-hub", "docker.io", "acme/web", digest, digest, digest, "linux/amd64", "Unknown") { Container = new("unless-stopped", null, "", "KEY", null, "web") };
+        var request = new BerthRequest(new(Guid.NewGuid(), null, 8080, "/", image, "web"), image.Image + "@" + digest, Variables: [new("KEY", "", true) { Password = "cache" }]);
+        Assert.True(_berths.Accepts(_org, Guid.Empty, request));
+        Assert.Null(await _berths.LaunchAsync(_org, Guid.Empty, request, TestContext.Current.CancellationToken));
+        Assert.False(_berths.Accepts(_org, Guid.Empty, request with { Variables = [new("KEY", "", true)] }));
     }
 }

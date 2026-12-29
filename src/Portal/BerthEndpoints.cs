@@ -94,6 +94,7 @@ internal sealed class LocalBerthClient(HttpClient http, IWebHostEnvironment envi
                 HttpStatusCode.Conflict when path.StartsWith("services/", StringComparison.Ordinal) && path.EndsWith("/remove", StringComparison.Ordinal) =>
                     Results.Conflict(new { error = "Check Applications and Resources for active connections and ownership before removal." }),
                 HttpStatusCode.Conflict => Results.Conflict(new { error = "This berth changed. Check its current container before trying again." }),
+                HttpStatusCode.FailedDependency => Results.Conflict(new { error = "The runner can’t read or write its key for the passwords that Packboat makes. Restore the runner’s files from before, or read “A password that Packboat makes” in the documentation." }),
                 HttpStatusCode.NotFound => Results.NotFound(),
                 _ when response.IsSuccessStatusCode && await response.Content.ReadFromJsonAsync<T>(cancellationToken: ct) is { } value => success(value),
                 _ => Unavailable(unavailable)

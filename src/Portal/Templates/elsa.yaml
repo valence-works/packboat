@@ -8,7 +8,6 @@ template:
     elsa:
       DefaultAdminUser__AdminUserName: The name that you sign in with as the first administrator, such as admin.
       DefaultAdminUser__AdminPassword: The password of the first administrator.
-      Identity__Tokens__SigningKey: A long random text that signs the sessions of Elsa. Use at least 64 characters, and keep it the same.
 services:
   elsa:
     image: docker.io/elsaworkflows/elsa-server-and-studio-v3:3.11.1@sha256:5bdd04c1401768675b0f7ee0753d5bf2e8f85965e4576b48180541e1459e70c6
@@ -23,4 +22,6 @@ services:
       DefaultAdminUser__AdminRoleName: admin
       DefaultAdminUser__AdminUserName:
       Scripting__Python__AllowHostCodeExecution: false
-    secrets: [DefaultAdminUser__AdminPassword, Identity__Tokens__SigningKey]
+    # Elsa signs its sessions with this key.
+    secrets: {DefaultAdminUser__AdminPassword: , Identity__Tokens__SigningKey: signing-key}
+passwords: [signing-key]

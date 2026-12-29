@@ -77,8 +77,13 @@ internal static class ApplicationFile
                 foreach (var setting in service.Settings.Where(setting => !setting.Secret))
                     settings.Add(setting.Name, setting.Value is { } value ? Text(value) : new YamlScalarNode((string?)null));
             }
-            if (service.Settings.Any(setting => setting.Secret))
-                node.Add("secrets", new YamlSequenceNode(service.Settings.Where(setting => setting.Secret).Select(setting => Text(setting.Name))) { Style = SequenceStyle.Flow });
+            var secrets = service.Settings.Where(setting => setting.Secret).ToArray();
+            if (secrets.Any(setting => setting.Password is not null))
+            {
+                var rows = Add(node, "secrets");
+                foreach (var secret in secrets) rows.Add(secret.Name, secret.Password is { } password ? Text(password) : new YamlScalarNode((string?)null));
+            }
+            else if (secrets.Length > 0) node.Add("secrets", new YamlSequenceNode(secrets.Select(setting => Text(setting.Name))) { Style = SequenceStyle.Flow });
             var links = definition.Connections.Where(link => link.Consumer == service.Name).ToArray();
             if (links.Any(link => link.Binding is null))
             {
@@ -99,6 +104,8 @@ internal static class ApplicationFile
                 node.Add("database", stored);
             }
         }
+        var passwords = definition.Services.SelectMany(service => service.Settings).Select(setting => setting.Password).OfType<string>().Distinct().ToArray();
+        if (passwords.Length > 0) file.Add("passwords", new YamlSequenceNode(passwords.Select(Text)) { Style = SequenceStyle.Flow });
         if (definition.Resources.Length > 0)
         {
             var needs = Add(file, "needs");
@@ -124,7 +131,7 @@ internal static class ApplicationFile
     /// <summary>Checks the shape. <see cref="ReadApplication.Problem"/> has the last word.</summary>
     public static ReadApplication Read(string? text)
     {
-        var file = Open(text, "name", "template", "services", "needs");
+        var file = Open(text, "name", "template", "services", "passwords", "needs");
         var name = file.Required("name").Value();
         var needs = file.Optional("needs")?.Map().All().Select(need => (need.Key, Kind: need.Value.Value(), need.Line)).ToArray() ?? [];
         var lines = new Dictionary<string, long>();
@@ -133,6 +140,12 @@ internal static class ApplicationFile
             lines[need.Key] = need.Line;
             if (DatabaseProviders.Find(need.Kind) is null)
                 throw new ApplicationFileException($"Packboat doesn’t know “{need.Kind}”. Use {string.Join(" or ", DatabaseProviders.All.Select(kind => kind.Id))}.", need.Line);
+        }
+        var passwords = file.Optional("passwords")?.List().Select(password => (Name: password.Value(), password.Line)).ToArray() ?? [];
+        foreach (var (password, index) in passwords.Select((password, index) => (password, index)))
+        {
+            if (!ContainerSettings.ValidService(password.Name)) throw new ApplicationFileException("This is no name for a password. Use up to 48 lowercase letters, digits and hyphens, and start with a letter. Never write a password in this file.", password.Line);
+            if (passwords.Take(index).Any(other => other.Name == password.Name)) throw new ApplicationFileException("This name appears twice.", password.Line);
         }
         var rows = file.Required("services").Map().All().ToArray();
         // Everything after this costs time for each service, and later a call to its registry.
@@ -155,16 +168,27 @@ internal static class ApplicationFile
             var (path, health) = (node.Optional("path"), node.Optional("health"));
             if (port is null && (path ?? health) is { } http) throw new ApplicationFileException($"Add the port of {row.Key}, so Packboat can reach this path.", http.Line);
             var settings = node.Optional("settings")?.Map().All().Select(setting => Setting(setting)).ToArray() ?? [];
-            var secrets = node.Optional("secrets")?.List().Select(secret => (Setting: new SettingSpec(Key(secret.Value(), secret.Line), true), secret.Line)).ToArray() ?? [];
+            var secrets = node.Optional("secrets") is { } hidden ? Secrets(hidden, passwords.Select(password => password.Name)).ToArray() : [];
             foreach (var (secret, line) in secrets) lines[ReadApplication.Key(row.Key, DefinitionProblem.Setting(secret.Name))] = line;
             services.Add(new(row.Key, identity, [.. settings, .. secrets.Select(secret => secret.Setting)], port, path?.Value() ?? (health is null ? null : "/"), health?.Value(),
                 node.Optional("folder")?.Value(), node.Optional("user")?.Value(), node.Optional("restart")?.OneOf(Restarts) ?? Always, tag,
                 node.Optional("command")?.List().Select(Part).ToArray()));
             connections.Add((node, row.Key));
         }
+        if (passwords.FirstOrDefault(password => services.All(service => service.Settings.All(setting => setting.Password != password.Name))) is { Name: not null } spare)
+            throw new ApplicationFileException("No service uses this password. Give it to a setting under “secrets”, or remove it here.", spare.Line);
         var servers = needs.Select(need => need.Key).ToHashSet();
         var links = connections.SelectMany(row => Links(row.Service, row.Consumer, services, servers)).ToArray();
         return new(new(name, [.. services], [.. needs.Select(need => new ResourceSpec(need.Key, need.Kind))], links), lines, file.Optional("template") is { } template ? Details(template, services) : null);
+    }
+
+    /// <summary>A list of names, or names with the password of Packboat that each gets. Without one, somebody supplies the value.</summary>
+    private static IEnumerable<(SettingSpec Setting, long Line)> Secrets(Field field, IEnumerable<string> passwords)
+    {
+        if (field.IsList) return field.List().Select(secret => (new SettingSpec(Key(secret.Value(), secret.Line), true), secret.Line));
+        return field.Rows().Select(row => row.Value.Scalar(out var plain) is { Length: 0 } && plain ? (new SettingSpec(Key(row.Key, row.Line), true), row.Line)
+            : passwords.Contains(row.Value.Value()) ? (new SettingSpec(Key(row.Key, row.Line), true, Password: row.Value.Value()), row.Line)
+            : throw new ApplicationFileException("There is no password with this name. List it under “passwords” to let Packboat make it. Never write a password in this file.", row.Line));
     }
 
     public const int MaxAbout = 300;
@@ -181,6 +205,7 @@ internal static class ApplicationFile
             {
                 var known = settings[setting.Key].FirstOrDefault() ??
                     throw new ApplicationFileException($"{row.Key} has no setting or secret named {setting.Key}.", setting.Line);
+                if (known.Password is not null) throw new ApplicationFileException($"Packboat makes the password for {setting.Key}, so it doesn’t ask for it. Remove this line.", setting.Line);
                 if (known.Value is not null) throw new ApplicationFileException($"{setting.Key} has a default, so Packboat doesn’t ask for it. Remove the default or this line.", setting.Line);
                 about[setting.Key] = Sentence(setting.Value, MaxAbout);
             }
@@ -247,6 +272,7 @@ internal static class ApplicationFile
             foreach (var setting in node.Optional("settings")?.Map().All() ?? [])
             {
                 var known = service?.Settings.FirstOrDefault(known => known.Name == setting.Key);
+                if (known?.Password is not null) throw new ApplicationFileException($"Packboat makes the password for {setting.Key}. Leave it out.", setting.Line);
                 if (known?.Secret == true) throw new ApplicationFileException($"{setting.Key} is a secret. Leave it out and supply it when you deploy.", setting.Line);
                 if (known is null && previous.Values.All(value => (value.Service, value.Name) != (row.Key, setting.Key)))
                     throw new ApplicationFileException($"{row.Key} has no setting named {setting.Key}. Add it to the application first.", setting.Line);
@@ -465,6 +491,7 @@ internal static class ApplicationFile
             return section;
         }
         public IEnumerable<Row> Rows() => Map().All();
+        public bool IsList => Node is YamlSequenceNode;
         public IEnumerable<Field> List() => Node is YamlSequenceNode list ? list.Children.Select(item => new Field(item, item.Start.Line)) :
             throw new ApplicationFileException("Write a list here, such as [First, Second].", Line);
     }

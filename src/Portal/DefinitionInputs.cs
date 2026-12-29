@@ -12,7 +12,7 @@ internal static class DefinitionInputs
         if (error is not null) return null;
         error = "Provide exactly the requested secrets, volumes and resources.";
         if (input.Secrets is null || input.Storage is null || input.Resources is null ||
-            input.Secrets.Length != definition.Services.Sum(s => s.Settings.Count(v => v.Secret)) ||
+            input.Secrets.Length != definition.Services.Sum(s => s.Settings.Count(v => v.Asked)) ||
             input.Storage.Length != definition.Services.Count(s => s.Mount is not null) ||
             input.Resources.Length != definition.Resources.Length ||
             input.Secrets.Any(s => s is null || s.Grant is not null || s.Pin is not null) || input.Resources.Any(r => r is null) || input.Storage.Any(s => s is null))
@@ -30,6 +30,11 @@ internal static class DefinitionInputs
             var settings = new List<ContainerVariable>();
             foreach (var variable in service.Settings)
             {
+                if (variable.Password is { } password)
+                {
+                    settings.Add(new(variable.Name, "", true) { Password = password });
+                    continue;
+                }
                 var value = variable.Secret
                     ? input.Secrets.FirstOrDefault(v => v.Service == service.Name && v.Name == variable.Name)?.Value
                     : variable.Value;

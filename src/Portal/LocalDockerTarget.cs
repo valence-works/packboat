@@ -46,6 +46,7 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
             draft.Services.Any(s => s is null || !ContainerSettings.ValidService(s.Service) || (s.Image is null ? 0 : 1) + (s.LaunchId is null ? 0 : 1) + (s.Resource is null ? 0 : 1) != 1) ||
             draft.Services.DistinctBy(s => s.Service).Count() != draft.Services.Length)
             return Invalid("Use 1–32 different service names with lowercase letters, digits and hyphens.");
+        if (version is null && draft.Services.Any(s => Asks(s.Image))) return Invalid(MadeForVersions);
         var services = draft.Services.ToDictionary(s => s.Service);
         if (draft.ResourceOnly && (draft.Services.Length != 1 || draft.Services[0].Resource is null || draft.ApplicationId is not null))
             return Invalid("Create a shared database server on its own.");

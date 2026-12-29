@@ -38,7 +38,8 @@ needs:
 | `command` | What the container [starts with](#another-start-command), if it isn’t what the image says. A list, such as `[n8n, worker]`. |
 | `restart` | `always`, `on-failure` or `never`. The default is `always`. |
 | `settings` | Names with their default. Nothing after the colon means no default. Write `""` for empty text. |
-| `secrets` | Names only. You supply the values when you deploy. |
+| `secrets` | Names only. You supply the values when you deploy, unless [Packboat makes one](#a-password-that-packboat-makes). |
+| `passwords` | Names of the [passwords that Packboat makes](#a-password-that-packboat-makes). |
 | `connections` | The setting that receives the address, the service it points `to`, and the form it is written `as`: `http`, `https`, `tcp`, `host`, `port` or `host-port`. `port` is only needed when it isn’t the port of that service. |
 | `database` | The `server` under `needs`, the `name` of the database, and the `prefix` of the four settings that receive it: `HOST`, `DATABASE`, `USER` and `PASSWORD`. With PostgreSQL, `connection` names a setting that receives the complete .NET connection string. A program with other names uses [`into`](#a-program-with-its-own-database-settings) instead of `prefix`. |
 | `needs` | The databases that the application needs: `postgresql` or `mongodb`. |
@@ -66,7 +67,7 @@ needs:
 ```
 
 - **`host`, `name`, `user` and `password`** each get one part. Leave out what the program doesn’t read, but it needs the `password`, the `url` or `connection`.
-- **`url` gets everything in one address**: `postgresql://user:password@host:5432/name`. In Azure it ends in `?sslmode=require`, because the server there only accepts an encrypted connection. PostgreSQL only.
+- **`url` gets everything in one address**: `postgresql://user:password@host:5432/name`. Some programs, such as Grafana, only know `postgres://`. Give those the separate names. In Azure it ends in `?sslmode=require`, because the server there only accepts an encrypted connection. PostgreSQL only.
 - **An application that already had a database in Azure before this existed can’t get a `url`.** Nobody can read its password back. The four separate names do work.
 - **Kubernetes only offers a `prefix`.**
 
@@ -88,6 +89,34 @@ services:
 - **Never write a password in it.** Everybody who may see the application can read the command. Put the password under `secrets` and let a shell read it, as above.
 - **Unless your organization can use all of Docker Hub, quay.io or ghcr.io, it is off** until the operator [allows it](guide.md#deploy-an-existing-registry-image), because a command can run anything that an image holds.
 - **Kubernetes and a [web server of your own](guide.md#bring-your-own-web-server) refuse it.**
+
+## A password that Packboat makes
+
+Programs often need a password only for each other. Name it under `passwords`, and give each service the setting that it reads.
+
+```yaml
+packboat: 1
+name: Shop with a cache
+services:
+  cache:
+    image: redis:8.2
+    port: 6379
+    command: [sh, -c, 'docker-entrypoint.sh redis-server --requirepass "$REDIS_PASSWORD"']
+    secrets: {REDIS_PASSWORD: cache}
+  web:
+    image: ghcr.io/acme/shop:1.4
+    port: 8080
+    path: /
+    connections: {Cache__Host: {to: cache, as: host}}
+    secrets: {Cache__Password: cache, Payments__ApiKey: }
+passwords: [cache]
+```
+
+- **`secrets` is a list, or names with the password that each gets.** Nothing after the colon, as for `Payments__ApiKey`, means that you supply it when you deploy.
+- **Every environment has its own password**, of 48 letters and digits. It stays the same in every later version, also after the application was removed, because a program can have stored it in its files.
+- **Nobody sees it.** In Azure it is in the Key Vault of the environment. On a local server Packboat derives it from a key that only its runner can read. So use it between programs, and ask for the password of a person as a secret.
+- **It works for a saved version**, in Azure and in local Docker. Kubernetes and a web server of your own refuse it.
+- **On a local server, keep the runner’s files and its keys together.** When the key of these passwords can’t be read any more, Packboat makes no new one by itself, because a program can still use the old password. Bring the files back. If that isn’t possible, delete the file that the log of the runner names. Every application in that environment that uses such a password then gets a new one. So remove all of them first, and give each one that keeps files a new volume name when you deploy it again. Their old data stays in the old volumes.
 
 ## A file as a template
 
@@ -131,7 +160,15 @@ services:
 
 An AI can write one too. **Copy instructions for an AI** on that page copies [everything it has to know](../src/Web/src/templates/instructions.md). Read what it made before you use it, because Packboat checks the file and not the program.
 
-Packboat comes with templates for Orchard Core and for Elsa. The one for Elsa is for local Docker, because the official Elsa image only contains SQLite. A template of your own with the same short name replaces it for your organization.
+Packboat comes with templates for Orchard Core, Elsa, n8n, Grafana, Keycloak, Redis and RabbitMQ. A template of your own with the same short name replaces one for your organization. Good to know:
+
+- **Elsa** is for local Docker, because its official image only contains SQLite.
+- **n8n, Grafana and Keycloak should know their public address.** The review of a deployment to Azure shows it. Fill it in under **Environment values** as `N8N_WEBHOOK_URL`, `GF_SERVER_ROOT_URL` or `KC_HOSTNAME`, starting with `https://`, and review again. Without it, webhooks and alerts link to the wrong place. For Keycloak it is about safety: a visitor could choose the address in the links that it mails.
+- **n8n** lets the first visitor make the owner account, so open it right after deploying. To close that gap, [let n8n make the owner](https://docs.n8n.io/deploy/host-n8n/configure-n8n/manage-settings-using-environment-variables) with `N8N_INSTANCE_OWNER_MANAGED_BY_ENV`, `N8N_INSTANCE_OWNER_EMAIL` and the secret `N8N_INSTANCE_OWNER_PASSWORD_HASH`, a bcrypt hash. It installs community nodes again at every start, which makes starting slower. In local Docker, open it with Chrome or Firefox, because n8n refuses Safari without HTTPS.
+- **Grafana** loses plugins that you install in the browser at the next restart or update. List them in `GF_PLUGINS_PREINSTALL` instead.
+- **Keycloak** needs 1 core and 2 GB to start in time. Choose that under **Environment values** before you deploy to Azure.
+- **Redis and RabbitMQ keep nothing on a disk.** What is in them is gone after a restart or an update. To let another service sign in, add it to the application and give one of its secrets the same password: `redis` or `rabbitmq`. The user in RabbitMQ is `app`. When you use Redis as a cache, add `--maxmemory 700mb --maxmemory-policy allkeys-lru` to its start command, with a limit below the memory of the service. It then removes old entries instead of running out of memory.
+- **Keep all five at one copy.** More copies don't know about each other, so Grafana would send every alert twice.
 
 ## The file of an environment
 

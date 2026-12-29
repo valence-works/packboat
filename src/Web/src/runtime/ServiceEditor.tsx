@@ -65,6 +65,10 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
                 <option disabled value={v.grant+':'+(v.pin ?? 'follow')}>Unavailable · choose again</option>}
             </select></label>
   }
+  function made(v:Variable,i:number) {
+    return <div className="pc-inline"><small>Packboat makes it · {v.password}</small>
+      <button type="button" className="pc-text" aria-label={'Enter '+v.name+' yourself'} onClick={()=>edit(i,{password:undefined,value:''})}>Enter it yourself</button></div>
+  }
   function settingInput(s:Setting) {
     const index=draft.variables.findIndex(v=>v.name===s.name)
     const v=draft.variables[index]
@@ -79,7 +83,7 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
       {s.description && <span>{s.description}</span>}
       <small>{[s.name,s.secret?'Secret':s.type,s.required?'Required':'Optional',v && 'Override'].filter(Boolean).join(' · ')}</small>
       {conflict ? <p role="alert">This input’s protection changed. Reset it and enter a new value.</p>
-        : <>
+        : v?.password ? made(v,index) : <>
           {v && secretSource(v,index)}
           {!s.secret && (savable || v?.perEnvironment) && <label className="pa-check"><input type="checkbox" aria-label={'Set '+s.title+' per environment'} checked={!!v?.perEnvironment} onChange={e=>
             !e.target.checked ? reset() : v ? edit(index,{value:'',perEnvironment:true}) :
@@ -115,7 +119,7 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
   if (deploymentOnly) return <section className="pc-fields pa-input-group">
     <h3>{draft.service}</h3>
     {draft.variables.map((v,i)=>{
-      if (!v.secret) return null
+      if (!v.secret || v.password) return null
       const setting=declared.find(s=>s.name===v.name && s.secret)
       return <div key={v.name} className="pc-fields">
         {secretSource(v,i)}
@@ -175,14 +179,14 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
             setNameError(''); edit(i,{name,...(!v.secret && sensitive(name) ? {secret:true,perEnvironment:undefined} : {})})
           }}/>
           <div className="pc-variable-value">
-            {v.perEnvironment ? <small>Each environment supplies a value</small> : designOnly && v.secret ? <small>Supply at deployment</small> : v.grant ? <small>Uses a shared secret</small> :
+            {v.password ? made(v,i) : v.perEnvironment ? <small>Each environment supplies a value</small> : designOnly && v.secret ? <small>Supply at deployment</small> : v.grant ? <small>Uses a shared secret</small> :
               <input className="field" aria-label={'Variable value '+(i+1)} placeholder={v.secret ? 'Secret' : 'Value'} autoComplete="new-password" type={v.secret ? 'password' : 'text'}
                 title={v.secret ? undefined : v.value} value={v.value} onChange={e => edit(i,{value:e.target.value})}/>}
           </div>
           <div className="pc-variable-kind">
             {!v.secret && (savable || v.perEnvironment) && <label className="pb-tool" title="Set per environment"><input type="checkbox" checked={!!v.perEnvironment}
               onChange={e => edit(i,{value:'',perEnvironment:e.target.checked || undefined})}/><Icon name="environments"/><span className="sr-only">Set per environment</span></label>}
-            <label className="pb-tool" title="Secret"><input type="checkbox" checked={v.secret} onChange={e => edit(i,{secret:e.target.checked,perEnvironment:undefined})}/><Icon name="secret"/><span className="sr-only">Secret</span></label>
+            <label className="pb-tool" title="Secret"><input type="checkbox" checked={v.secret} onChange={e => edit(i,{secret:e.target.checked,perEnvironment:undefined,password:undefined})}/><Icon name="secret"/><span className="sr-only">Secret</span></label>
             <button type="button" className="pb-tool" aria-label={'Remove variable '+(i+1)} title="Remove variable" onClick={() => {setNameError('');change({variables:draft.variables.filter((_,idx) => i !== idx)})}}><Icon name="close" size={15}/></button>
           </div>
           {secretSource(v,i)}

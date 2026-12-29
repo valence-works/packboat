@@ -1,0 +1,17 @@
+packboat: 1
+name: RabbitMQ
+template:
+  summary: Passes messages from one program to another. It loses waiting messages after a restart or an update.
+  category: Messaging
+  website: https://www.rabbitmq.com/docs
+services:
+  rabbitmq:
+    image: docker.io/library/rabbitmq:4.4.2@sha256:af3a0072cf55bac9745554d5655efd2fe88ee796757977040f09b85f5f2bbf62
+    port: 5672
+    # The entrypoint of the image switches to another user, which needs rights that a service doesn't get.
+    command: [sh, -c, exec rabbitmq-server]
+    settings:
+      RABBITMQ_DEFAULT_USER: app
+    # Give a program that uses it the same password under a name of its own.
+    secrets: {RABBITMQ_DEFAULT_PASS: rabbitmq}
+passwords: [rabbitmq]

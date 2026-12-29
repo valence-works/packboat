@@ -1,0 +1,34 @@
+packboat: 1
+name: Keycloak
+template:
+  summary: Accounts and signing in for your own applications, with a PostgreSQL database. Give it 1 core and 2 GB, and fill in KC_HOSTNAME when it is public.
+  category: Identity
+  website: https://www.keycloak.org/documentation
+  ask:
+    keycloak:
+      KC_BOOTSTRAP_ADMIN_USERNAME: The name of the first administrator. Keycloak calls this account temporary, so make your own after signing in.
+      KC_BOOTSTRAP_ADMIN_PASSWORD: The password of the first administrator. It only counts at the first start.
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
+    port: 8080
+    path: /
+    health: /health/ready
+    command: [start]
+    settings:
+      KC_DB: postgres
+      # Fill in the public address, such as https://keycloak.example. Without it, a visitor can choose the address in the links that Keycloak mails.
+      KC_HOSTNAME: ""
+      # Azure and Packboat handle HTTPS in front of it.
+      KC_HTTP_ENABLED: true
+      KC_PROXY_HEADERS: xforwarded
+      KC_HOSTNAME_STRICT: false
+      KC_HEALTH_ENABLED: true
+      KC_HTTP_MANAGEMENT_HEALTH_ENABLED: false
+      # One copy only. More copies would have to find each other.
+      KC_CACHE: local
+      KC_BOOTSTRAP_ADMIN_USERNAME:
+    secrets: [KC_BOOTSTRAP_ADMIN_PASSWORD]
+    database: {server: database, name: keycloak, into: {host: KC_DB_URL_HOST, name: KC_DB_URL_DATABASE, user: KC_DB_USERNAME, password: KC_DB_PASSWORD}}
+needs:
+  database: postgresql

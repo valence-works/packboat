@@ -1,0 +1,15 @@
+packboat: 1
+name: Redis
+template:
+  summary: A fast store in memory for caching and messages. It keeps nothing after a restart.
+  category: Caches
+  website: https://redis.io/docs/latest/
+services:
+  redis:
+    image: docker.io/library/redis:8.12.2@sha256:1a83f8503a70bf0197c8a1dbf96a12ade5954714e9170955cc6e9159431b7a71
+    port: 6379
+    # The entrypoint of the image also loads the modules, such as JSON and search.
+    command: [sh, -c, 'exec docker-entrypoint.sh redis-server --requirepass "$REDIS_PASSWORD" --save ""']
+    # Give a program that uses it the same password under a name of its own.
+    secrets: {REDIS_PASSWORD: redis}
+passwords: [redis]

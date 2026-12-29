@@ -146,8 +146,12 @@ internal static partial class OciRuntimeEndpoints
 
     private static Task<IResult> ReviewAsync(Guid org, SelectImage draft, HttpContext http, LocalBerthClient runner, OciRegistry registries,
         PortalDb db, IConfiguration config, IDataProtectionProvider protection, CancellationToken ct) =>
-        ResolveImageAsync(org, draft, http, runner, registries, db, config, ct, null,
+        Asks(draft) ? Task.FromResult(Results.BadRequest(new { error = MadeForVersions })) : ResolveImageAsync(org, draft, http, runner, registries, db, config, ct, null,
             launch => ProtectReview(org, draft.Id, draft.Name, draft.ContainerPort, draft.AppPath, launch.Source!, http, protection, draft.Container?.Variables));
+
+    /// <summary>Whether a sender asks for a password of an application. Only a saved version can say who gets one.</summary>
+    internal static bool Asks(SelectImage? draft) => draft?.Container?.Variables?.Any(variable => variable?.Password is not null) == true;
+    internal const string MadeForVersions = "Packboat only makes a password for a saved version.";
 
     internal static async Task<IResult> ResolveImageAsync(Guid org, SelectImage draft, HttpContext http, LocalBerthClient runner, OciRegistry registries,
         PortalDb db, IConfiguration config, CancellationToken ct, ContainerDependency? planned, Func<BerthLaunch, IResult> resolved,

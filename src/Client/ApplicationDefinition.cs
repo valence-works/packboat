@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Packboat.Client;
 
@@ -17,6 +18,7 @@ public sealed class ApplicationDefinition(string title)
 
     /// <summary>The application file, in JSON.</summary>
     public string ToFile() => JsonSerializer.Serialize(new(1, Title, Services.ToDictionary(row => row.Key, row => row.Value.ToFile()),
+        Services.Values.SelectMany(service => service.Passwords.Values).Select(password => password.Name).Distinct().ToArray() is { Length: > 0 } passwords ? passwords : null,
         Needs.Count == 0 ? null : Needs.ToDictionary(row => row.Key, row => row.Value.ToString().ToLowerInvariant())), FileTypes.Default.FileOfApplication);
 }
 
@@ -55,18 +57,33 @@ public sealed class Service(string image)
     /// <summary>The names of secrets. You give their values when you deploy.</summary>
     public ICollection<string> Secrets { get; } = [];
 
+    /// <summary>Settings that get a password that Packboat makes. Give two services the same one to let them sign in to each other.</summary>
+    public IDictionary<string, MadePassword> Passwords { get; } = new Dictionary<string, MadePassword>();
+
     /// <summary>Other services that this one calls, by the setting that gets the address.</summary>
     public IDictionary<string, Connect> Connections { get; } = new Dictionary<string, Connect>();
 
     /// <summary>The database that this service uses.</summary>
     public ServiceDatabase? Database { get; init; }
 
+    private JsonNode? SecretsInFile() => Passwords.Keys.FirstOrDefault(Secrets.Contains) is { } twice
+        ? throw new InvalidOperationException($"{twice} is under Secrets and under Passwords. Name it once.") : Passwords.Count == 0 ? Secrets.Count == 0 ? null : new JsonArray([.. Secrets.Select(name => JsonValue.Create(name))])
+        : new JsonObject(Secrets.Select(name => KeyValuePair.Create(name, (JsonNode?)null)).Concat(Passwords.Select(row => KeyValuePair.Create(row.Key, (JsonNode?)JsonValue.Create(row.Value.Name)))));
+
     internal FileOfService ToFile() => new(Image, Port, Path, Health, Folder, User, Command,
         Restart switch { Restart.OnFailure => "on-failure", Restart.Never => "never", _ => null },
         Settings.Count == 0 ? null : Settings,
-        Secrets.Count == 0 ? null : Secrets,
+        SecretsInFile(),
         Connections.Count == 0 ? null : Connections.ToDictionary(row => row.Key, row => new FileOfConnection(row.Value.To, row.Value.As, row.Value.Port)),
         Database is null ? null : new(Database.Server, Database.Name, Database.Into is null ? Database.Prefix : null, Database.Into, Database.Connection));
+}
+
+/// <summary>A password that Packboat makes in every environment. Nobody types or sees it, so use it between programs and not for people who sign in.</summary>
+/// <param name="name">What you call it, such as cache. This is not the password: everybody who may see the application can read the name.</param>
+public sealed class MadePassword(string name)
+{
+    /// <summary>What you call it.</summary>
+    public string Name { get; } = name;
 }
 
 /// <summary>The address of another service, in the form in which a setting should get it.</summary>

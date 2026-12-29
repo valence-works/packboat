@@ -32,9 +32,13 @@ public sealed record DeployableDefinition(SavedDefinition Saved, ResolvedSetting
 // Pin the source manifest (possibly multi-platform). Each target resolves its platform at review.
 public sealed record ImageIdentity(string Registry, string Repository, string Digest);
 // An ordinary setting without a value has no default. Each environment must supply one.
+/// <param name="Password">The name of a password that Packboat makes for this secret. Settings with the same name here get the same password.</param>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record SettingSpec(string Name, bool Secret, string? Value = null)
+public sealed record SettingSpec(string Name, bool Secret, string? Value = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Password = null)
 {
+    /// <summary>Whether somebody has to give the value when they deploy.</summary>
+    [JsonIgnore] public bool Asked => Secret && Password is null;
     public static bool Accepts(string? value) => value is { Length: <= 2048 } && !value.Any(char.IsControl);
 }
 /// <param name="Command">What the container starts with, if it isn't what the image says. See <see cref="StartCommand"/>.</param>
@@ -99,6 +103,8 @@ public sealed record ApplicationDefinition(string Name, WorkloadSpec[] Services,
                 if (setting is null || !ContainerSettings.ValidKey(setting.Name) || !variables.Add(setting.Name) ||
                     setting.Value is not null && (setting.Secret || !SettingSpec.Accepts(setting.Value)))
                     return Wrong($"Check the settings for {service.Name}. Use each name once, and save only the names of secrets.", setting?.Name is { } key ? DefinitionProblem.Setting(key) : "settings");
+                else if (setting.Password is { } password && (!setting.Secret || !ContainerSettings.ValidService(password)))
+                    return Wrong($"Use lowercase letters, digits and hyphens for the name of the password that {setting.Name} gets.", DefinitionProblem.Setting(setting.Name));
         }
         foreach (var resource in Resources)
             if (resource is null || !ContainerSettings.ValidService(resource.Name) || !names.Add(resource.Name) ||

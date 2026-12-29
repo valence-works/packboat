@@ -200,7 +200,7 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
     settled.current = true
   },[deploymentOnly,changed])
   const missing = services.flatMap(d => [
-    ...d.variables.filter(v => v.secret && !v.value && !v.grant).map(v => ({key:d.key,label:d.service+' · '+v.name})),
+    ...d.variables.filter(v => v.secret && !v.password && !v.value && !v.grant).map(v => ({key:d.key,label:d.service+' · '+v.name})),
     ...(d.mount && !d.volume ? [{key:d.key,label:d.service+' · volume'}] : []),
     ...(d.resourceKind && !d.launchId && (remote || !d.resource || !d.service.trim() || d.resource.password.length < 12) ?
       [{key:d.key,label:(d.requirement ?? d.service)+' · server'}] : [])
@@ -575,6 +575,12 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
         select(receipt.application.id)
         return
       }
+      const made = !saved && services.find(d=>d.variables.some(v=>v.password))
+      if (made) {
+        choose(made.key)
+        throw Error(reusable ? 'Save a version first. Packboat makes a password for '+made.service+'.' :
+          'Choose “Enter it yourself” at the password for '+made.service+'. Packboat only makes one for a saved version.')
+      }
       const open = !saved && services.find(d=>d.variables.some(v=>v.perEnvironment))
       if (open) {
         choose(open.key)
@@ -663,7 +669,7 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
       <p>A deployment starts from a saved version. Version {saved.reference.version} doesn't include your latest edits.</p>
       {error && <p role="alert" className="notice">{error}</p>}
       <button type="button" className="primary" disabled={saving} onClick={()=>void deploy()}>{saving ? 'Saving…' : 'Save and continue'}</button></Panel>
-    const inputs=services.filter(d=>d.resourceKind || d.mount || d.variables.some(v=>v.secret))
+    const inputs=services.filter(d=>d.resourceKind || d.mount || d.variables.some(v=>v.secret && !v.password))
     return <fieldset className="pa-setup" disabled={busy} ref={setup} tabIndex={-1} aria-label="Deployment">
       <div className="pc-fields">
         <DestinationPicker targets={targets} azure={azure} local={!designOnly} fallback={sources.target} target={azurePlace ? 'azure' : target} environment={azurePlace?.id ?? environmentId} owner={owner}

@@ -35,8 +35,11 @@ internal sealed class LocalEnvironmentSecretStore(ArtifactPaths paths, IDataProt
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
         if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        using var stream = new FileStream(file, options);
-        stream.Write(bytes);
+        // A crash halfway must not leave a file that can never be read.
+        var unfinished = $"{file}.{Guid.NewGuid():N}.tmp";
+        using (var stream = new FileStream(unfinished, options)) stream.Write(bytes);
+        try { File.Move(unfinished, file, overwrite: false); }
+        finally { File.Delete(unfinished); }
     }
 
     public string? Resolve(Guid org, Guid environment, Guid source, SecretRevision revision)
@@ -116,9 +119,39 @@ internal sealed partial class LocalBerths
         finally { gate.Release(); }
     }
 
+    // One random key for each place, and every password follows from it. So a container that is made again gets the same one,
+    // also after its application was removed and its volume stayed.
+    private static readonly Guid PasswordSource = new("6f0c5a52-3f5e-4c1b-9a38-0d5a7c1e2b94");
+    private static readonly SecretRevision PasswordKey = new(1, new("b1d7c6de-8e0f-4b52-8a57-3c9f64a0e7d1"));
+
+    internal bool MakePasswords(Guid org, ApplicationRequest request)
+    {
+        var starts = request.Starts.Where(start => start.Variables?.Any(variable => variable.Password is not null) == true).ToArray();
+        if (starts.Length == 0) return true;
+        if (request.Application.Definition is not { } definition) return false;
+        var place = environmentId ?? Guid.Empty;
+        var key = secrets.Resolve(org, place, PasswordSource, PasswordKey);
+        if (key is null)
+        {
+            key = RandomNumberGenerator.GetHexString(64);
+            // One that is there but can't be read never gets a successor, because programs keep the passwords that it made.
+            try { secrets.Save(org, place, PasswordSource, PasswordKey, key); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { throw new PasswordKeyException(error); }
+        }
+        foreach (var variables in starts.Select(start => start.Variables!))
+            for (var index = 0; index < variables.Length; index++)
+                if (variables[index] is { Password: { } password })
+                    variables[index] = new(variables[index].Name, Password(key, definition.Id, password), true);
+        return true;
+    }
+
+    internal static string Password(string key, Guid definition, string name) =>
+        Convert.ToHexStringLower(HMACSHA256.HashData(Convert.FromHexString(key), System.Text.Encoding.UTF8.GetBytes($"{definition:N}/{name}")))[..48];
+
     private bool ResolveProtectedInputs(Guid org, ApplicationRequest request)
     {
         var app = request.Application;
+        if (!MakePasswords(org, request)) return false;
         if (app.SecretLinks is null) return true;
         if (environmentId is not { } env || app.Definition is null || app.SecretLinks.Length == 0) return false;
         var sources = Store(org).Sources ?? [];
@@ -158,3 +191,6 @@ internal sealed partial class LocalBerths
         return values;
     }
 }
+
+/// <summary>The key of the passwords that this runner makes can't be read or written.</summary>
+internal sealed class PasswordKeyException(Exception cause) : Exception("The key of the passwords that Packboat makes can't be read or written.", cause);

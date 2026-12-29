@@ -53,7 +53,7 @@ internal sealed partial class LocalDockerTarget
             .OrderBy(v => v.Name).ThenByDescending(v => v.Version).ToArrayAsync(ct);
         var recipients = from v in versions
             from service in PortalJson.Decode<ApplicationDefinition>(v.Document).Services
-            from setting in service.Settings where setting.Secret
+            from setting in service.Settings where setting.Asked
             select new { v.Name, recipient = new SecretRecipient(new(v.DefinitionId, v.Version), service.Name, setting.Name) };
         var uses = from entry in snapshot.Settings.Deployments
             from link in entry.Application.SecretLinks ?? []
@@ -70,7 +70,7 @@ internal sealed partial class LocalDockerTarget
         {
             if (cmd.Recipient is not { Definition: { } version } recipient ||
                 await LoadDefinition(org, version.Id, version.Version, db, ct) is not { } saved ||
-                !saved.Definition.Services.Any(s => s.Name == recipient.Service && s.Settings.Any(v => v.Secret && v.Name == recipient.Variable)))
+                !saved.Definition.Services.Any(s => s.Name == recipient.Service && s.Settings.Any(v => v.Asked && v.Name == recipient.Variable)))
                 return Invalid("Select an exact saved application version and declared secret input.");
         }
         return await AdmitAsync(org, http, () => runner.ForwardAsync<SharedSecret>(org, Slot, HttpMethod.Post,

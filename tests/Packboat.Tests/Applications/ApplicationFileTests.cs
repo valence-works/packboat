@@ -68,6 +68,37 @@ public sealed class ApplicationFileTests
     }
 
     [Fact]
+    public void Services_can_share_a_password_that_Packboat_makes()
+    {
+        var file = Shop.Replace("      Services__Api: {to: api, as: http}\n", "      Services__Api: {to: api, as: http}\n    secrets: {QUEUE_PASSWORD: queue}\n")
+            .Replace("secrets: [Payments__ApiKey]", "secrets: {Payments__ApiKey: , QUEUE_PASS: queue, SIGNING_KEY: \"null\"}").Replace("needs:", "passwords: [\"null\", queue]\nneeds:");
+        var definition = Read(file);
+        Assert.Null(definition.Validate());
+        Assert.Equal(new("QUEUE_PASSWORD", true, Password: "queue"), definition.Services[0].Settings[^1]);
+        Assert.Equal([new("Payments__MerchantId", false), new("Payments__ApiKey", true), new("QUEUE_PASS", true, Password: "queue"), new("SIGNING_KEY", true, Password: "null")], definition.Services[1].Settings);
+        Assert.Equal(["Payments__ApiKey"], definition.Services.SelectMany(service => service.Settings).Where(setting => setting.Asked).Select(setting => setting.Name));
+        var written = ApplicationFile.Write(definition);
+        Assert.Contains("passwords: [queue, \"null\"]", written);
+        Assert.Equal(definition.Services[1].Settings, Read(written).Services[1].Settings);
+        Assert.Equal(written, ApplicationFile.Write(Read(written)));
+    }
+
+    [Theory]
+    [InlineData("[queue]", "{API: queue, KEY: other}", "Line 23: There is no password with this name.")]
+    [InlineData("[queue]", "{API: Hunter2!}", "Line 23: There is no password with this name.")]
+    [InlineData("[queue, spare]", "{API: queue}", "Line 25: No service uses this password.")]
+    [InlineData("[Hunter2!]", "{API: queue}", "Line 25: This is no name for a password.")]
+    [InlineData("[queue, queue]", "{API: queue}", "Line 25: This name appears twice.")]
+    [InlineData("[Queue]", "{API: Queue}", "Line 25: This is no name for a password.")]
+    [InlineData("queue", "{API: queue}", "Line 25: Write a list here")]
+    public void A_password_that_does_not_work_is_explained(string passwords, string secrets, string message)
+    {
+        var error = Assert.Throws<ApplicationFileException>(() => ApplicationFile.Read(Shop.Replace("[Payments__ApiKey]", secrets).Replace("needs:", $"passwords: {passwords}\nneeds:")));
+        Assert.StartsWith(message, error.Message);
+        Assert.DoesNotContain("Hunter2", error.Message);
+    }
+
+    [Fact]
     public void A_start_command_keeps_every_part()
     {
         string[] command = ["sh", "-c", "exec server --password \"$PASSWORD\" --name 'a, b'", "null", "", "8080", "--on"];
@@ -248,10 +279,11 @@ public sealed class ApplicationFileTests
         Assert.Null(definition.Validate());
         Assert.Null(ApplicationFile.Read(examples[1]).Problem());
         Assert.Null(ApplicationFile.Read(examples[2]).Problem());
-        var template = ApplicationFile.Read(examples[3]);
+        Assert.Null(ApplicationFile.Read(examples[3]).Problem());
+        var template = ApplicationFile.Read(examples[4]);
         Assert.Null(template.Problem());
         Assert.NotNull(template.Template!.Ask.About("web", "AdminPassword"));
-        Assert.Null(ApplicationFile.ReadSettings(examples[4], definition, "Production", ApplicationSettings.Empty).Validate(definition, ApplicationSettings.Empty));
+        Assert.Null(ApplicationFile.ReadSettings(examples[5], definition, "Production", ApplicationSettings.Empty).Validate(definition, ApplicationSettings.Empty));
     }
 
     // Loading YAML is recursive. Without a limit this would end the whole portal.

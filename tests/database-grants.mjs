@@ -28,6 +28,7 @@ export async function proveGrants({page,root,resource,directory,read,post,curren
     definition.services[0].name=consumer
     definition.connections[0].consumer=consumer
     definition.services[0].command=['node','server.mjs','--called-by-packboat']
+    definition.services[0].settings.push({name:'SESSION_KEY',secret:true,value:null,password:'session'},{name:'SESSION_KEY_AGAIN',secret:true,value:null,password:'session'})
     // The same names as with the prefix, but written out one by one.
     Object.assign(definition.connections[0].binding,{prefix:'',into:{host:'MONGO_HOST',name:'MONGO_DATABASE',user:'MONGO_USER',password:'MONGO_PASSWORD'}})
     return request('/definitions',{definition})
@@ -60,6 +61,10 @@ export async function proveGrants({page,root,resource,directory,read,post,curren
   const starts = run => JSON.parse(docker('container','inspect','--format','{{json .Config}}',run.containerId))
   assert.deepEqual(starts(portalRun).Cmd,['node','server.mjs','--called-by-packboat'])
   assert.deepEqual(starts(portalRun).Entrypoint,['docker-entrypoint.sh'])
+  const made = run => ['SESSION_KEY','SESSION_KEY_AGAIN'].map(name=>starts(run).Env.find(row=>row.startsWith(name+'=')).split('=')[1])
+  const [password,again] = made(portalRun)
+  assert.match(password,/^[0-9a-f]{48}$/)
+  assert.equal(again,password)
   assert.notEqual(binding(portal).allocation.id,issue.allocation)
   assert.deepEqual(await notes(portalRun,'private'),['private'])
   assert.deepEqual(await notes(before),[note])
@@ -109,6 +114,7 @@ export async function proveGrants({page,root,resource,directory,read,post,curren
   assert.notEqual(binding(reader).username,binding(writer).username)
   assert.equal(binding(reader).grantId,active.id)
   assert.deepEqual(await notes(reportRun),[note])
+  assert.notEqual(made(reportRun)[0],password)
   await notes(reportRun,'write must fail',503)
   assert.deepEqual(await notes(before),[note])
   assert.deepEqual(await notes(portalRun),['private'])
@@ -166,6 +172,10 @@ export async function proveGrants({page,root,resource,directory,read,post,curren
   assert.equal((await post('/applications/'+resource.id+'/remove')).status(),409)
   await restartRunner()
   assert.equal((await post('/applications/'+resource.id+'/remove')).status(),409)
+  // The same password after a removal and a restart, because a program can have kept it in its files.
+  const returned = await apply(await request(path(customer)+'/review',inputs()))
+  assert.deepEqual(made(await current('customer-web')),[password,password])
+  await remove(returned.id)
   await request('/grants/revoke',{id:reusable.id,bindings:[]})
   const shared=await current('shared')
   const retained=JSON.parse(docker('exec',shared.containerId,'mongosh','--quiet','--norc','--eval',`

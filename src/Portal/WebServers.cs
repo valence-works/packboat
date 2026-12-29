@@ -163,7 +163,9 @@ internal sealed class WebServers(IConfiguration config, IWebHostEnvironment envi
 
     /// <summary>What the program on that server would leave out without a word.</summary>
     internal static string? Unsupported(WorkloadSpec service) =>
-        service.Command is not null ? $"{service.Name} has its own start command. A web server of your own only starts what the image says." : null;
+        service.Command is not null ? $"{service.Name} has its own start command. A web server of your own only starts what the image says."
+        : service.Settings.Any(setting => setting.Password is not null) ? $"{service.Name} uses a password that Packboat makes. A web server of your own can’t get one. Ask for it as an ordinary secret."
+        : null;
 
     internal IResult Review(Guid org, Edit request, SavedDefinition? version, IDataProtector protector, string? ticket)
     {

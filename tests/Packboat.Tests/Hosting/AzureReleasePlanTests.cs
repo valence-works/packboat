@@ -113,6 +113,29 @@ public sealed class AzureReleasePlanTests
     }
 
     [Fact]
+    public void Services_share_a_password_that_never_changes()
+    {
+        WorkloadSpec With(WorkloadSpec service, string setting, string? password) => service with { Settings = [.. service.Settings, new(setting, true, Password: password)] };
+        var definition = Shop with { Services = [Web, With(Api, "CACHE_PASSWORD", "cache"), With(Cache, "REDIS_PASSWORD", "cache")] };
+        var release = Build(definition);
+        // It still has to be made, and nobody is asked for it.
+        Assert.Equal([new("CACHE_PASSWORD", "cache")], release.Services[1].Passwords);
+        Assert.Empty(release.Services[1].Secrets);
+        Assert.Equal(["API_KEY"], AzureReleasePlan.Secrets(definition, release).Select(slot => slot.Name));
+        Assert.Equal(["secrets"], AzureReleasePlan.Differences(Build(Shop).Services[0], release.Services[0]));
+
+        const string made = "https://vault.example/secrets/password/1";
+        release = release with { Passwords = [new("cache", made)] };
+        var next = Build(definition, release);
+        Assert.Equal([new("REDIS_PASSWORD", made)], next.Services[0].Secrets);
+        Assert.Equal([new("CACHE_PASSWORD", made)], next.Services[1].Secrets);
+        // Somebody's own secret of the same name starts empty.
+        Assert.Empty(Build(Shop with { Services = [Web, Api, With(Cache, "REDIS_PASSWORD", null)] }, next).Services[0].Secrets);
+        // A version without it doesn't forget it, because the program can have kept it in its files.
+        Assert.Equal([new("cache", made)], Build(definition, Build(Shop, next)).Passwords);
+    }
+
+    [Fact]
     public void Every_service_gets_a_database_of_its_own_and_a_new_name_keeps_the_data()
     {
         var stored = Shop with { Resources = [new("store", "postgresql")], Connections = [.. Shop.Connections,
