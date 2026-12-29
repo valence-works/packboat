@@ -6,7 +6,7 @@ export type Template = {
   name: string; title: string; summary?: string | null; category?: string | null; website?: string | null; source: 'organization' | 'packboat'; savedAt?: string | null; problem?: string | null
 }
 export type Question = { service: string; name: string; about?: string | null }
-export type TemplateContent = Pick<Template, 'name' | 'title' | 'source' | 'problem'> & { version: number; file: string; questions: Question[]; secrets: Question[] }
+export type TemplateContent = Pick<Template, 'name' | 'title' | 'source' | 'problem'> & { version: number; file: string; questions: Question[]; secrets: Question[]; databases: { name: string; kind: string }[] }
 export type TemplateImage = { service: string; image: string; problem?: string | null }
 export type SavedTemplate = { name: string; title: string; version: number; changed: boolean }
 

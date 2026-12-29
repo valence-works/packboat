@@ -108,6 +108,70 @@ export async function proveTemplates({page,owner,other,org,portalUrl,root,post,i
   await screen('made-password')
   await button('Enter REDIS_PASSWORD yourself').click()
   assert.equal(await page.getByText('Packboat makes it',{exact:false}).count(),0)
+  // A design that is open takes in the services of a template. Two of them can share a database server.
+  await page.setViewportSize({width:1366,height:844})
+  await page.goto(portalUrl+'/?view=applications&organization='+org+'&application=compose')
+  const add=async(name,answers=async()=>{})=>{
+    await button('+ Add template').click()
+    assert.equal(await page.evaluate(()=>document.activeElement.textContent),'Add a template')
+    await page.getByRole('list',{name:'Templates',exact:true}).getByRole('button',{name}).click()
+    await button('Add to design').waitFor()
+    await answers()
+    await button('Add to design').click()
+    await button('+ Add template').waitFor()
+    // Continue with what was added.
+    await page.waitForFunction(()=>document.activeElement?.closest('.pc-node'))
+  }
+  await add(/^Grafana/)
+  await add(/^LIGHTHOUSE/,()=>page.getByLabel('The name of the harbor.').fill('Pier 3'))
+  await add(/^Grafana/,async()=>{
+    const servers=page.getByLabel('PostgreSQL server')
+    assert.deepEqual(await servers.locator('option').allInnerTexts(),['database, already in your design','Add another server'])
+    await screen('template-add')
+  })
+  await add(/^Grafana/,()=>page.getByLabel('PostgreSQL server').selectOption(''))
+  await screen('template-added')
+  // Somebody who changes their mind finds the design as it was.
+  await button('+ Add template').click()
+  await page.getByRole('list',{name:'Templates',exact:true}).waitFor()
+  await screen('template-choices')
+  await button('Back to design').click()
+  const saving=page.waitForResponse(answer=>answer.url().endsWith('/applications/definitions') && answer.request().method()==='POST')
+  await button('Save version').click()
+  const together=await saving
+  assert.equal(together.status(),200,await together.text())
+  const design=(await together.json()).definition
+  assert.equal(design.name,'Grafana')
+  assert.deepEqual(design.services.map(row=>row.name),['grafana','site','constructor','grafana-2','grafana-3'])
+  assert.deepEqual(design.connections.map(row=>[row.consumer,row.provider,row.binding.scope]),
+    [['grafana','database','grafana'],['grafana-2','database','grafana_2'],['grafana-3','database-2','grafana']])
+  assert.equal(design.services[1].settings.find(row=>row.name==='SITE_NAME').value,'Pier 3')
+
+  // Somebody who goes back before the answer works on. The answer then changes nothing, and adding it later keeps their work.
+  const block=name=>page.locator('.pc-node').filter({hasText:name})
+  const rename=async(from,to)=>{await block(from).click();await field('Service name').fill(to)}
+  await page.getByText('Saved version 1',{exact:true}).waitFor()
+  await rename('constructor','queue')
+  let started,resume
+  const begun=new Promise(done=>{started=done}),paused=new Promise(done=>{resume=done})
+  await page.route('**/definitions/template',async route=>{started();await paused;await route.continue()})
+  await button('+ Add template').click()
+  await page.getByRole('list',{name:'Templates',exact:true}).getByRole('button',{name:/^Redis/}).click()
+  await button('Add to design').click()
+  await begun
+  await button('Back to design').click()
+  await rename('queue','mail')
+  const late=page.waitForResponse('**/definitions/template')
+  resume()
+  assert.equal((await late).status(),200)
+  await page.unroute('**/definitions/template')
+  await page.waitForTimeout(200)
+  assert.equal(await field('Service name').inputValue(),'mail')
+  assert.equal(await block('redis').count(),0)
+  await add(/^Redis/)
+  assert.equal(await block('mail').count(),1)
+  await block('redis').waitFor()
+  await page.getByText('Editing version 1',{exact:true}).waitFor()
   const made=(await (await page.request.get(root+'/applications/definitions')).json()).find(row=>row.name==='North pier')
   const {definition,origin}=await (await page.request.get(root+'/applications/definitions/'+made.id+'/1')).json()
   assert.deepEqual(definition.services.map(row=>row.settings.map(setting=>setting.value)),[[' Pier 12','dark',null],[null]])
@@ -119,6 +183,8 @@ export async function proveTemplates({page,owner,other,org,portalUrl,root,post,i
   await page.goto(portalUrl+'/?view=marketplace&organization='+org+'&task=save&version='+made.id+'-1')
   assert.ok(await field('Ask for SITE_NAME').isChecked())
   assert.ok(!await field('Ask for THEME').isChecked())
+  // The name is new, and the words of the template that it came from are still there.
+  assert.equal(await field('What it is, in one sentence').inputValue(),'A site for a harbor.')
   await field('Ask for SITE_NAME').uncheck()
   await field('Name').fill('LIGHTHOUSE')
   await button('Save template').click()

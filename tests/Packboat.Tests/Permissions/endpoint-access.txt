@@ -68,6 +68,7 @@ POST   /api/orgs/{org:guid}/runtime/applications/definitions/{id:guid}/settings/
 POST   /api/orgs/{org:guid}/runtime/applications/definitions/{id:guid}/settings/{environment:guid}/file/write [settings:edit] administrator, owner, developer, builder
 POST   /api/orgs/{org:guid}/runtime/applications/definitions/file/read [applications:edit] administrator, owner, developer, builder
 POST   /api/orgs/{org:guid}/runtime/applications/definitions/file/write [applications:edit] administrator, owner, developer, builder
+POST   /api/orgs/{org:guid}/runtime/applications/definitions/template [applications:edit] administrator, owner, developer, builder
 POST   /api/orgs/{org:guid}/runtime/applications/descriptors [infrastructure:manage] administrator, owner
 GET    /api/orgs/{org:guid}/runtime/applications/grants [applications:deploy] administrator, owner, developer, builder
 POST   /api/orgs/{org:guid}/runtime/applications/grants [infrastructure:manage] administrator, owner

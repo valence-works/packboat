@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Nuplane.Portal.Persistence;
 using Packboat.Client;
@@ -109,6 +110,32 @@ public sealed class TemplateTests(PortalHost portal) : ApiTests(portal)
         await RefusedAsync(await UseAsync(http, "our-blog", new(" ")), HttpStatusCode.BadRequest, "invalid-application");
         await RefusedAsync(await UseAsync(http, "our-blog", new(Name: "Not good")), HttpStatusCode.BadRequest, "invalid-name");
         await RefusedAsync(await UseAsync(http, "nothing", new()), HttpStatusCode.NotFound, "unknown-template");
+        Assert.Empty((await http.GetFromJsonAsync<Application[]>("/api/v1/applications", Stop))!);
+    }
+
+    [Fact]
+    public async Task What_goes_into_an_open_design_saves_nothing_and_has_free_names()
+    {
+        using var http = await EditorAsync();
+        await SaveAsync(http, Blog + "\n    database: {server: data, name: blog, prefix: PG_}\nneeds:\n  data: postgresql");
+        await Portal.SaveAsync(new ApplicationTemplate { OrganizationId = Acme.Id, Name = "newer", File = Blog.Replace("packboat: 1", "packboat: 2"), Version = 1, SavedUtc = Noon });
+        Assert.Equal([new("data", "postgresql")], (await http.GetFromJsonAsync<TemplateContent>($"{Address}/our-blog", Stop))!.Databases);
+        using var person = await PersonAsync((await MemberAsync("Ada", "developer")).Subject);
+        Task<HttpResponseMessage> AddAsync(object input) => person.PostAsJsonAsync($"/api/orgs/{Acme.Id}/runtime/applications/definitions/template", input, Stop);
+        var design = new { names = new[] { "web", "store" }, databases = new Dictionary<string, string[]> { ["store"] = ["blog"] } };
+
+        var answer = await AddAsync(new { template = "our-blog", answers = new { web = new Dictionary<string, string> { ["Title"] = "Ada writes" } }, servers = new { data = "store" }, design });
+        Assert.True(answer.IsSuccessStatusCode, await answer.Content.ReadAsStringAsync(Stop));
+        var definition = PortalJson.Decode<JsonElement>(await answer.Content.ReadAsStringAsync(Stop)).GetProperty("definition").Deserialize<Nuplane.Portal.Persistence.ApplicationDefinition>(JsonSerializerOptions.Web)!;
+        Assert.Null(definition.Validate());
+        Assert.Equal(("web-2", "Ada writes"), (definition.Services.Single().Name, definition.Services[0].Settings.Single(setting => setting.Name == "Title").Value));
+        Assert.Equal(("store", "blog_2"), (definition.Resources.Single().Name, definition.Connections.Single().Binding!.Scope));
+
+        foreach (var servers in new[] { new Dictionary<string, string?> { ["data"] = null }, new() { ["data"] = "other" } })
+            Assert.Equal(HttpStatusCode.BadRequest, (await AddAsync(new { template = "our-blog", servers, design })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await AddAsync(new { template = "newer" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await AddAsync(new { template = "our-blog", answers = new { web = new Dictionary<string, string> { ["Color"] = "x" } } })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await AddAsync(new { template = "nothing" })).StatusCode);
         Assert.Empty((await http.GetFromJsonAsync<Application[]>("/api/v1/applications", Stop))!);
     }
 

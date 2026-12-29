@@ -9,6 +9,9 @@ export type RuntimeSources = {
   enabled: boolean; azure?: boolean; canManage: boolean; localExample?: string; connections?: { id: string; application: string; environment: string }[]; target: string; berth: string; sources: RegistrySource[]
 }
 
+/** The name of a kind of database without its version. */
+export const providerLabel = (kind:string, {databaseProviders}:Pick<RuntimeSources,'databaseProviders'>) => databaseProviders.find(p=>p.id===kind)?.name.split(' ')[0] ?? kind
+
 /** Why this service can't use that kind of database. Only public images that Packboat knows are checked. The server repeats this when saving. */
 export function unusable(service:Draft | undefined, kind:string | undefined, {sources,databaseProviders,knownImages=[]}:RuntimeSources) {
   if (!service || !kind) return
@@ -16,7 +19,7 @@ export function unusable(service:Draft | undefined, kind:string | undefined, {so
   const {registry,repository} = service.info?.source ?? service.pin ?? {registry:source?.registry,repository:service.image.split(/[:@]/)[0]}
   const known = knownImages.find(image=>image.registry===registry && image.repositories.includes(repository))
   if (!known || known.databases.includes(kind)) return
-  const label = (id:string) => databaseProviders.find(p=>p.id===id)?.name.split(' ')[0] ?? id
+  const label = (id:string) => providerLabel(id,{databaseProviders})
   return service.service+' runs '+known.name+', which can\'t use '+label(kind)+'. Connect it to '+known.databases.map(label).join(' or ')+' instead.'
 }
 

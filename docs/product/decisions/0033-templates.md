@@ -13,9 +13,15 @@
 ## What people get
 
 - **The digest in a template counts, even when its tag has moved.** When somebody edits an application, Packboat refuses that difference, because it can't know which of the two they mean. A template gets old, and then the image that it was tried with is the safe one.
-- **A template always makes a new application.** It refuses a name that is in use, unlike saving a file, which adds a version. A mistake can't change an application that runs.
+- **Using a template from the list always makes a new application.** It refuses a name that is in use, unlike saving a file, which adds a version. A mistake can't change an application that runs.
 - **An application remembers its template**: the name, and what it says about settings and secrets. That is a copy, so removing the template takes no help away. Later versions keep it.
 - **An image that this Packboat can't reach doesn't stop somebody from saving a template.** It may be meant for another one. Using it says which image is the problem, and lets you choose another.
+
+## In a design that is open
+
+- **What comes along gets free names.** A second Redis becomes `redis-2`, and gets its own password. The names are ordinary ones, so somebody can change them.
+- **A template can share a database server of the design, and that is the first choice.** A server costs money in Azure. Each program still gets its own database and account on it, as `grafana_2` when the name is taken.
+- **An application doesn't remember which templates were added to it.** The words about secrets show while you add it, and not again when you deploy.
 
 ## Rights
 

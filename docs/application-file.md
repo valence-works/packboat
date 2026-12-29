@@ -116,7 +116,7 @@ passwords: [cache]
 - **Every environment has its own password**, of 48 letters and digits. It stays the same in every later version, also after the application was removed, because a program can have stored it in its files.
 - **Nobody sees it.** In Azure it is in the Key Vault of the environment. On a local server Packboat derives it from a key that only its runner can read. So use it between programs, and ask for the password of a person as a secret.
 - **It works for a saved version**, in Azure and in local Docker. Kubernetes and a web server of your own refuse it.
-- **On a local server, keep the runner’s files and its keys together.** When the key of these passwords can’t be read any more, Packboat makes no new one by itself, because a program can still use the old password. Bring the files back. If that isn’t possible, delete the file that the log of the runner names. Every application in that environment that uses such a password then gets a new one. So remove all of them first, and give each one that keeps files a new volume name when you deploy it again. Their old data stays in the old volumes.
+- **On a local server, keep the runner’s files and its keys together.** When the key of these passwords can’t be read any more, Packboat makes no new one by itself, because a program can still use the old password. Bring the files back, and check that the runner may read and write them. If that isn’t possible, delete the file that the log of the runner names. Every application in that environment that uses such a password then gets a new one. So remove all of them first, and give each one that keeps files a new volume name when you deploy it again. Their old data stays in the old volumes.
 
 ## A file as a template
 
@@ -157,6 +157,8 @@ services:
 - **An application doesn’t keep this part.** Its own file is an ordinary one.
 
 **Save as template** on the page of an application writes this file for you. You choose which settings it asks for and what it says about them. The other values go into the file. **Applications → Templates** takes a file from another Packboat, and so does [the API](public-api.md#use-a-template).
+
+**+ Add template** next to the canvas puts one in the design that you have open. Packboat gives the new services free names, such as `redis-2`. When both need PostgreSQL, they can share the server in your design. Each program still gets its own database and account.
 
 An AI can write one too. **Copy instructions for an AI** on that page copies [everything it has to know](../src/Web/src/templates/instructions.md). Read what it made before you use it, because Packboat checks the file and not the program.
 

@@ -348,7 +348,8 @@ public sealed class AzureEnvironmentStackTests : IAsyncLifetime
             runs++;
             // The whole other command runs before this one uses its engine.
             await stacks.PreviewAsync(other.Stack with { Name = "other" }, ct);
-            await new Part("one").Registered;
+            // Without a limit this never ends when the registration fails.
+            await new Part("one").Registered.WaitAsync(TimeSpan.FromMinutes(1), ct);
         });
         await stacks.ApplyAsync(new Unconnected(0).Stack with { Program = program }, Guid.NewGuid(), plan, ct);
         Assert.Equal((1, 1), (runs, other.Runs));
@@ -375,7 +376,7 @@ public sealed class AzureEnvironmentStackTests : IAsyncLifetime
             var fails = ++Runs <= failures;
             var resource = !fails || reached ? new Part(part) : null;
             // Without a failure Pulumi waits for the resource itself. This wait would never end for a refused one.
-            if (fails && reached) await resource!.Registered;
+            if (fails && reached) await resource!.Registered.WaitAsync(TimeSpan.FromMinutes(1));
             if (fails) throw new RpcException(new Status(StatusCode.Unavailable, "Error connecting to subchannel.", new SocketException()));
         }), new() { ["PULUMI_SKIP_UPDATE_CHECK"] = "true" }) { Resources = new Dictionary<string, PulumiResource> { [part] = new("Part", part, part) } };
     }

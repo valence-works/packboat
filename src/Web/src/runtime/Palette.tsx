@@ -21,8 +21,9 @@ export function paletteItems(catalog:Description[], providers:DatabaseProvider[]
     }),
     // A described database already has an entry of its own.
     ...providers.filter(p=>!catalog.some(d=>d.image.resource===p.id)).map(provider=>{
-      const kind=resourceKind(provider.id)
-      return {key:'provider-'+provider.id,name:provider.name,note:'Database',kind,group:groupOf(kind),provider}
+      // The version doesn't fit next to the name.
+      const kind=resourceKind(provider.id), [name,...version]=provider.name.split(' ')
+      return {key:'provider-'+provider.id,name,note:['Database',...version].join(' '),kind,group:groupOf(kind),provider}
     })
   ]
 }

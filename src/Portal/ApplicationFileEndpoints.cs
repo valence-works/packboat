@@ -12,6 +12,17 @@ internal sealed record ReadFile(string Text, DefinitionReference? Parent = null)
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record WriteTemplate(string? Name = null, string? Summary = null, string? Category = null, string? Website = null, Dictionary<string, Dictionary<string, string?>>? Ask = null);
 
+/// <summary>A template to put in the design that somebody has open.</summary>
+/// <param name="Servers">The server of the design to use for a database server of the template, by the name in the template.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record AddTemplate(string? Template, Dictionary<string, Dictionary<string, string>>? Answers = null, Dictionary<string, string>? Images = null,
+    Dictionary<string, string>? Servers = null, OpenDesign? Design = null);
+/// <summary>The names that a design already uses. It can be unfinished, so this isn't the design itself.</summary>
+/// <param name="Names">Its services and database servers.</param>
+/// <param name="Databases">The databases on each server, by the name of the server.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record OpenDesign(string[]? Names = null, string[]? Passwords = null, Dictionary<string, string[]>? Databases = null);
+
 internal static partial class OciRuntimeEndpoints
 {
     /// <summary>Turns what the screens edit into a file and back. Nothing is saved here, so the usual checks still follow.</summary>
@@ -20,6 +31,7 @@ internal static partial class OciRuntimeEndpoints
         library.MapPost("/file/write", (WriteFile input) => input.Definition is not { } definition ? Results.BadRequest() :
             definition.Validate() is { } error ? Results.BadRequest(new { error }) : Results.Ok(new { text = ApplicationFile.Write(definition) }));
         library.MapPost("/file/read", ReadFileAsync);
+        library.MapPost("/template", AddTemplateAsync);
         library.MapPost("/{id:guid}/{version:int}/template", async (Guid org, Guid id, int version, WriteTemplate input, PortalDb db, CancellationToken ct) =>
         {
             if (await LoadDefinition(org, id, version, db, ct) is not { } saved) return Results.NotFound();
@@ -50,6 +62,18 @@ internal static partial class OciRuntimeEndpoints
         await LatestDefinition(org, id, db, ct) is { } saved &&
         await db.ServiceEnvironments.Where(row => row.OrganizationId == org && row.Id == environment).Select(row => row.Name).SingleOrDefaultAsync(ct) is { } name
             ? new(saved.Reference, saved.Definition, name, (await LoadSettings(org, id, environment, null, db, ct))?.Settings ?? ApplicationSettings.Empty) : null;
+
+    private static async Task<IResult> AddTemplateAsync(Guid org, AddTemplate input, LocalBerthClient runner, PortalDb db, IConfiguration config, OciRegistry registries, CancellationToken ct)
+    {
+        if (await ApplicationTemplates.FindAsync(db, org, input.Template ?? "", ct) is not { } found) return Results.NotFound(new { error = "This template is gone. Choose another one." });
+        if (found.Content is null) return Results.BadRequest(new { error = "This Packboat can’t read the template. " + found.Problem });
+        var design = input.Design ?? new();
+        if (input.Servers?.Values.Any(server => server is null || design.Names?.Contains(server) != true) == true) return Results.BadRequest(new { error = "Choose a database server that is in the design." });
+        var (application, wrong) = ApplicationTemplates.Fill(found.Content, new(Answers: input.Answers, Images: input.Images));
+        if (application is null) return wrong!.AsError();
+        var (definition, refusal) = await LookUpAsync(org, application, null, runner, db, config, registries, ct, template: true);
+        return definition is null ? refusal!.AsError() : Results.Ok(new { definition = ApplicationTemplates.Fit(definition, input.Servers ?? [], design) });
+    }
 
     private static async Task<IResult> ReadFileAsync(Guid org, ReadFile input, LocalBerthClient runner, PortalDb db, IConfiguration config, OciRegistry registries, CancellationToken ct)
     {

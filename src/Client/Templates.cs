@@ -33,8 +33,14 @@ public enum TemplateSource
 /// <param name="File">The template itself, as somebody sent it. Another Packboat can use the same file.</param>
 /// <param name="Questions">The settings without a default. What you don't answer, each environment has to fill in.</param>
 /// <param name="Secrets">The secrets, which you send when you deploy.</param>
+/// <param name="Databases">The database servers that it needs.</param>
 /// <param name="Problem">Why Packboat can't read the file. Empty when all is well.</param>
-public sealed record TemplateContent(string Name, string Title, TemplateSource Source, int Version, string File, TemplateQuestion[] Questions, TemplateQuestion[] Secrets, string? Problem);
+public sealed record TemplateContent(string Name, string Title, TemplateSource Source, int Version, string File, TemplateQuestion[] Questions, TemplateQuestion[] Secrets, TemplateDatabase[] Databases, string? Problem);
+
+/// <summary>A database server that a template needs.</summary>
+/// <param name="Name">The name of the server in the template.</param>
+/// <param name="Kind">What it is, such as <c>postgresql</c>.</param>
+public sealed record TemplateDatabase(string Name, string Kind);
 
 /// <summary>Something that a template needs from you.</summary>
 /// <param name="Service">The service that gets it.</param>
