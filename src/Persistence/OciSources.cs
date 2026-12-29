@@ -29,8 +29,7 @@ public static partial class OciSources
         // The local Docker pilot can pull anonymously. An operator can disable
         // these sources and use only explicit organization/namespace grants.
         var grants = config.GetSection("Oci:Sources").GetChildren().ToArray();
-        // The setting is older than the other three registries, so it has the name of the first one.
-        if (config.GetValue<bool?>("Oci:PublicDockerHub") ?? (Local(localRegistry) && grants.Length == 0))
+        if (Open(localRegistry, config))
             foreach (var source in Public.Where(source => !grants.Any(section => section.Key == source.Id || Limits(section, source, organization))))
                 yield return source;
         if (Local(localRegistry))
@@ -56,6 +55,11 @@ public static partial class OciSources
             yield return new(section.Key, section["Name"] ?? registry, registry, prefix, resource);
         }
     }
+
+    /// <summary>Whether everybody can use public images here.</summary>
+    // The setting is older than three of the four registries, so it has the name of the first one.
+    internal static bool Open(string? localRegistry, IConfiguration config) =>
+        config.GetValue<bool?>("Oci:PublicDockerHub") ?? (Local(localRegistry) && !config.GetSection("Oci:Sources").GetChildren().Any());
 
     // An operator who already named one of the later registries for this organization decides which part of it is open, also when
     // there is a mistake in the rest. Docker Hub stays complete, because databases come from there.

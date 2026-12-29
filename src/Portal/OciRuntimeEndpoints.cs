@@ -15,7 +15,7 @@ internal static partial class OciRuntimeEndpoints
     internal sealed record SelectImage(string SourceId, string Repository, string Reference, Guid Id, string Name, int? ContainerPort, string? AppPath,
         ContainerInput? Container = null);
     internal sealed record ContainerInput(string Restart, string? User, string? Volume, string? MountPath, ContainerVariable[]? Variables,
-        string? ServiceName = null, ContainerDependency? Dependency = null);
+        string? ServiceName = null, ContainerDependency? Dependency = null, string[]? Command = null);
     private sealed record ReviewedLaunch(BerthLaunch Launch, ContainerVariable[]? Variables);
     private sealed record Confirm(Guid Id, string Name, int? ContainerPort, string? AppPath, OciArtifact? Review);
 
@@ -165,7 +165,9 @@ internal static partial class OciRuntimeEndpoints
             if (variables.Length > 24 || variables.Any(v => v is null) || PortalJson.Encode(variables).Length > 6000)
                 return Results.BadRequest(new { error = "Use up to 24 short environment variables." });
             settings = new(input.Restart, input.User, ContainerSettings.Names(variables, false), ContainerSettings.Names(variables, true), null,
-                input.ServiceName, input.Dependency);
+                input.ServiceName, input.Dependency) { Command = StartCommand.Encode(input.Command) };
+            if (input.Command is not null && !StartCommand.Allowed(config["Workspace:DevelopmentRegistry"], config)) return Results.BadRequest(new { error = StartCommand.Off });
+            if (StartCommand.Problem(input.Command) is { } start) return Results.BadRequest(new { error = "Check the start command. " + start });
             if (input.ServiceName is not null && !ContainerSettings.ValidService(input.ServiceName))
                 return Results.BadRequest(new { error = "Use a service name of up to 48 lowercase letters, digits or hyphens, starting with a letter and ending with a letter or digit. Localhost is reserved." });
             if (!settings.IsValid() || !settings.Matches(variables))

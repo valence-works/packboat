@@ -5,7 +5,7 @@ export type VersionRef = {id:string; version:number}
 export type ImagePin = {registry:string; repository:string; digest:string}
 type ServiceSpec = {
   name:string; image:ImagePin; settings:{name:string;secret:boolean;value:string|null}[]
-  port:number|null; path:string|null; readiness:string|null; mount:string|null; user:string|null; restart:string; tag?:string|null
+  port:number|null; path:string|null; readiness:string|null; mount:string|null; user:string|null; restart:string; tag?:string|null; command?:string[]|null
 }
 export type Definition = {name:string; services:ServiceSpec[]; resources:{name:string;kind:string}[]; connections:Edge[]}
 export type SavedDefinition = {reference:VersionRef; definition:Definition; layout?:Record<string,{x:number;y:number}> | null; origin?:TemplateOrigin | null}
@@ -36,6 +36,13 @@ export const copiesText = (copies:number) => copies+(copies === 1 ? ' copy' : ' 
 export const sizeText = ({cpu,memory}:Size) => cpu+(cpu === 1 ? ' core' : ' cores')+' · '+memory+' GB'
 export const versionPath = (v:VersionRef) => '/definitions/'+v.id+'/'+v.version
 
+// An empty line at the end is only where somebody stopped typing. One in between is a part.
+export function startCommand(parts:string[] | null | undefined) {
+  const command = [...parts ?? []]
+  while (command.length && !command[command.length-1]) command.pop()
+  return command.length ? command : null
+}
+
 // Build the request from an allowlist. Secrets, volume names and existing launches stay in this tab.
 export function describe(name:string, rows:Draft[], edges:Edge[]):Definition {
   const names = new Map<string,string>()
@@ -51,7 +58,7 @@ export function describe(name:string, rows:Draft[], edges:Edge[]):Definition {
     const tag = source && !source.reference.startsWith('sha256:') ? source.reference : !source || source.sourceDigest === d.pin?.digest ? d.tag ?? null : null
     return {name:d.service,image,tag,settings:d.variables.map(v => ({name:v.name,secret:v.secret,value:v.secret || v.perEnvironment ? null : v.value})),
       port:d.endpoint === 'none' ? null : Number(d.port),path:d.endpoint === 'http' ? d.path.trim() : null,
-      readiness:d.endpoint === 'http' && d.check.trim() || null,mount:d.mount.trim() || null,user:d.user.trim() || null,
+      readiness:d.endpoint === 'http' && d.check.trim() || null,mount:d.mount.trim() || null,user:d.user.trim() || null,command:startCommand(d.command),
       restart:d.restart === 'no' ? 'never' : d.restart === 'unless-stopped' ? 'always' : d.restart}
   })
   const resources = rows.filter(r => r.resourceKind).map((d,i) => {
@@ -74,7 +81,7 @@ export function restore(definition:Definition, sources:RuntimeSources) {
       ? s.image.repository.slice(source.namespace.length+1) : s.image.repository
     return {...blank(source?.id ?? ''), service:s.name, pin:s.image, tag:s.tag, image:display+'@'+s.image.digest,
       endpoint:s.path ? 'http' : s.port ? 'tcp' : 'none',port:String(s.port ?? ''),path:s.path ?? '/',check:s.readiness ?? '',
-      mount:s.mount ?? '',user:s.user ?? '',restart:s.restart === 'never' ? 'no' : s.restart === 'always' ? 'unless-stopped' : s.restart,
+      mount:s.mount ?? '',user:s.user ?? '',command:s.command,restart:s.restart === 'never' ? 'no' : s.restart === 'always' ? 'unless-stopped' : s.restart,
       variables:s.settings.map(v => ({name:v.name,secret:v.secret,value:v.value ?? '',perEnvironment:!v.secret && v.value===null || undefined}))}
   })
   for (const r of definition.resources)

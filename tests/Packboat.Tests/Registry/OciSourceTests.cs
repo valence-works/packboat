@@ -49,6 +49,20 @@ public sealed class OciSourceTests
     }
 
     [Fact]
+    public void A_start_command_is_off_where_an_operator_chose_the_images()
+    {
+        Assert.True(Allowed("127.0.0.1:5000"));
+        Assert.True(Allowed(null, ("Oci:PublicDockerHub", "true")));
+        Assert.False(Allowed(null));
+        Assert.False(Allowed("127.0.0.1:5000", ("Oci:PublicDockerHub", "false")));
+        Assert.False(StartCommand.Allowed("127.0.0.1:5000", PrivateRegistry()));
+        Assert.True(Allowed(null, ("Oci:Commands", "true")));
+        Assert.False(Allowed(null, ("Oci:PublicDockerHub", "true"), ("Oci:Commands", "false")));
+
+        static bool Allowed(string? local, params (string, string?)[] settings) => StartCommand.Allowed(local, Settings.Of(settings));
+    }
+
+    [Fact]
     public void Local_namespaces_belong_to_one_organization()
     {
         var other = Guid.NewGuid();

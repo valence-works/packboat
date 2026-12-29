@@ -37,9 +37,10 @@ public sealed record SettingSpec(string Name, bool Secret, string? Value = null)
 {
     public static bool Accepts(string? value) => value is { Length: <= 2048 } && !value.Any(char.IsControl);
 }
+/// <param name="Command">What the container starts with, if it isn't what the image says. See <see cref="StartCommand"/>.</param>
 /// <param name="Tag">The tag that pointed at <paramref name="Image"/> when somebody chose it. Only the digest decides what runs.</param>
 public sealed record WorkloadSpec(string Name, ImageIdentity Image, SettingSpec[] Settings, int? Port = null,
-    string? Path = null, string? Readiness = null, string? Mount = null, string? User = null, string Restart = "never", string? Tag = null);
+    string? Path = null, string? Readiness = null, string? Mount = null, string? User = null, string Restart = "never", string? Tag = null, string[]? Command = null);
 public sealed record ResourceSpec(string Name, string Kind);
 /// <param name="ConnectionString">A setting that gets the complete .NET connection string, for a program that can't put one together itself.</param>
 /// <param name="Into">The settings that the program reads, if their names don't share a prefix. Then the prefix is empty.</param>
@@ -90,6 +91,7 @@ public sealed record ApplicationDefinition(string Name, WorkloadSpec[] Services,
                 return Wrong($"Use a complete folder for {service.Name}, such as /app/data. The names in it start with a letter, a digit or _, so not with a dot.", "folder");
             if (service.Restart is not ("never" or "on-failure" or "always")) return Wrong($"Check the restart setting of {service.Name}.", "restart");
             if (!ContainerSettings.ValidUser(service.User)) return Wrong($"Use a name or a number for the user of {service.Name}.", "user");
+            if (StartCommand.Problem(service.Command) is { } start) return Wrong($"Check the command of {service.Name}. {start}", "command");
             var variables = keys[service.Name] = [];
             if (service.Settings is not { Length: <= MaxSettings }) return Wrong($"Use at most {MaxSettings} settings for {service.Name}.", "settings");
             foreach (var setting in service.Settings)

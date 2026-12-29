@@ -24,7 +24,7 @@ public sealed class ClientTests(PortalHost portal) : ApiTests(portal)
         {
             Services =
             {
-                ["web"] = new("acme/web:1") { Port = 8080, Path = "/shop", Health = "/health", Folder = "/data", User = "1000", Restart = Restart.OnFailure,
+                ["web"] = new("acme/web:1") { Port = 8080, Path = "/shop", Health = "/health", Folder = "/data", User = "1000", Command = ["web", "--fast"], Restart = Restart.OnFailure,
                     Settings = { ["Currency"] = "EUR", ["Region"] = null, ["Text"] = "null" }, Secrets = { "ApiKey" },
                     Connections = { ["Services__Api"] = Connect.Http("api"), ["QUEUE_HOST"] = Connect.Host("queue"), ["QUEUE"] = Connect.HostAndPort("queue", 5672) } },
                 ["api"] = new("acme/api:1") { Port = 8080, Database = new("orders-db", "orders", prefix: "ORDERS_", connection: "ConnectionStrings__Orders") },
@@ -45,6 +45,7 @@ public sealed class ClientTests(PortalHost portal) : ApiTests(portal)
                 health: /health
                 folder: /data
                 user: "1000"
+                command: [web, --fast]
                 restart: on-failure
                 settings: {Currency: EUR, Region: , Text: "null"}
                 secrets: [ApiKey]

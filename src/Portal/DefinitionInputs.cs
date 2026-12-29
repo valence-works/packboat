@@ -48,7 +48,7 @@ internal static class DefinitionInputs
             }
             var restart = service.Restart switch { "always" => "unless-stopped", "on-failure" => "on-failure", _ => "no" };
             members.Add(new(service.Name, new(source.Id, image.Repository, image.Digest, Guid.NewGuid(), service.Name,
-                service.Port, service.Path, new(restart, service.User, volume, service.Mount, settings.ToArray())),
+                service.Port, service.Path, new(restart, service.User, volume, service.Mount, settings.ToArray(), Command: service.Command)),
                 ReadinessPath:service.Readiness));
         }
         var resources = new Dictionary<string, (string Service, int Port)>();

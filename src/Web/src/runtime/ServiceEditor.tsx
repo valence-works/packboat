@@ -199,7 +199,10 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
           {!!info?.volumes.length && <div className="pc-tags">{info.volumes.map(path => <button type="button" key={path} onClick={() => change({mount:path,volume:designOnly ? '' : draft.volume || draft.service+'-data'})}>{path}</button>)}</div>}
         </div>
       </details>
-      <details><summary>Restart policy and user</summary>
+      <details><summary>Start command, restart policy and user</summary>
+        <label>Start command<textarea className="field" rows={3} spellCheck={false} placeholder="Image default" value={draft.command?.join('\n') ?? ''}
+          onChange={e => change({command:e.target.value ? e.target.value.split('\n') : null})}/>
+          <small>One part per line, such as “sh”, “-c” and the script. It replaces what the image starts with, but not its entrypoint. Everybody here can read it, so only name secrets.</small></label>
         <div className="pc-two"><label>Restart<select className="field" value={draft.restart} onChange={e => change({restart:e.target.value})}>
           <option value="no">Never</option><option value="on-failure">On failure</option><option value="unless-stopped">Unless stopped</option></select></label>
           <label>Container user<input className="field" placeholder="Image default" value={draft.user} onChange={e => change({user:e.target.value})}/></label></div>

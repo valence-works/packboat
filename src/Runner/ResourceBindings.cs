@@ -172,7 +172,7 @@ internal sealed partial class LocalBerths
         {
             if (reviewedRevision.HasValue && Store(org).Catalog.Revision != reviewedRevision) throw new InvalidOperationException();
             if (authorize is not null) await authorize();
-            var created = await DockerCli.CreateWithEnvironmentAsync(create, next.Image, null, values.Select(v => $"{v.Key}={v.Value}"), ct);
+            var created = await DockerCli.CreateWithEnvironmentAsync(create, next.Image, null, values.Select(v => $"{v.Key}={v.Value}"), ct, StartCommand.Decode(settings.Command));
             next = next with { ContainerId = created.Out.Trim() };
             if (before.Status == "Running")
                 await DockerCli.RequireAsync(["container", "stop", before.ContainerId!], "Could not stop the consumer.", ct);

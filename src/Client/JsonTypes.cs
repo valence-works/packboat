@@ -79,7 +79,7 @@ internal sealed partial class FileTypes : JsonSerializerContext;
 
 internal sealed record FileOfApplication(int Packboat, string Name, Dictionary<string, FileOfService> Services, Dictionary<string, string>? Needs);
 
-internal sealed record FileOfService(string Image, int? Port, string? Path, string? Health, string? Folder, string? User, string? Restart,
+internal sealed record FileOfService(string Image, int? Port, string? Path, string? Health, string? Folder, string? User, ICollection<string>? Command, string? Restart,
     IDictionary<string, string?>? Settings, ICollection<string>? Secrets, Dictionary<string, FileOfConnection>? Connections, FileOfDatabase? Database);
 
 internal sealed record FileOfConnection(string To, string As, int? Port);

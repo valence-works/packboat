@@ -47,11 +47,19 @@ public sealed class ApplicationReviewTests : IAsyncLifetime
         Assert.Equal("changed", await DeployAsync(Review(), ("Oci:Sources:shop:OrganizationId", workspace.Organization.ToString()),
             ("Oci:Sources:shop:Registry", "acmeteam.azurecr.io"), ("Oci:Sources:shop:RegistryId", registry.ToString()), ("Oci:Sources:shop:Namespace", "blog")));
 
-    private ReviewedApplication Review()
+    [Fact]
+    public async Task A_start_command_needs_a_server_that_allows_it()
+    {
+        Assert.Equal("changed", await DeployAsync(Review(["sh", "-c", "exec web"])));
+        Assert.Null(await DeployAsync(Review(["sh", "-c", "exec web"]), ("Oci:Commands", "true")));
+        Assert.Equal(1, await QueuedAsync());
+    }
+
+    private ReviewedApplication Review(string[]? command = null)
     {
         var definition = Guid.NewGuid();
         var release = new AzureRelease(Guid.NewGuid(), new(definition, 1), "Orders", null,
-            [AzureApplicationTests.Service("web") with { Image = "acmeteam.azurecr.io/shop/web@sha256:" + new string('0', 64) }]);
+            [AzureApplicationTests.Service("web") with { Image = "acmeteam.azurecr.io/shop/web@sha256:" + new string('0', 64), Command = command }]);
         return new(new(definition, workspace.Environment, "Orders", AzureApplicationAction.Deploy, release, null), [], null);
     }
 

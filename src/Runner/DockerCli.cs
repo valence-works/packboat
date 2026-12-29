@@ -26,7 +26,7 @@ internal static class DockerCli
     }
 
     internal static async Task<DockerOutput> CreateWithEnvironmentAsync(List<string> create, string image, string? networkId,
-        IEnumerable<string> environment, CancellationToken ct)
+        IEnumerable<string> environment, CancellationToken ct, string[]? command = null)
     {
         var temporary = Directory.CreateTempSubdirectory("packboat-env-");
         try
@@ -40,7 +40,7 @@ internal static class DockerCli
                     await writer.WriteLineAsync(entry.AsMemory(), ct);
 
             if (networkId is not null) create.AddRange(["--network", networkId]);
-            create.AddRange(["--env-file", environmentPath, image]);
+            create.AddRange(["--env-file", environmentPath, image, .. command ?? []]);
             var created = await RunAsync(create.ToArray(), ct);
             if (!created.Success) throw new InvalidOperationException("Could not create the reviewed container.");
             return created;

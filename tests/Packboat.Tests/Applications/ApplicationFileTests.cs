@@ -67,6 +67,30 @@ public sealed class ApplicationFileTests
         Assert.Equal(Shop, ApplicationFile.Write(definition));
     }
 
+    [Fact]
+    public void A_start_command_keeps_every_part()
+    {
+        string[] command = ["sh", "-c", "exec server --password \"$PASSWORD\" --name 'a, b'", "null", "", "8080", "--on"];
+        var shop = Read(Shop);
+        var written = ApplicationFile.Write(shop with { Services = [shop.Services[0] with { Command = command }, shop.Services[1]] });
+        Assert.Equal(command, Read(written).Services[0].Command);
+        Assert.Null(Read(written).Services[1].Command);
+        Assert.Equal(["server", "--port", "80"], Read(Shop.Replace("    port: 8080", "    port: 8080\n    command:\n      - server\n      - --port\n      - 80")).Services[0].Command);
+    }
+
+    [Theory]
+    [InlineData("server", "Line 6: Write a list here")]
+    [InlineData("[]", "Line 6: Check the command of web. Use 1 to 32 parts.")]
+    [InlineData("[\"\"]", "Line 6: Check the command of web. Start with")]
+    [InlineData("[sh, \"a\\nb\"]", "Line 6: Check the command of web. Write each part on one line")]
+    [InlineData("[sh, null]", "Line 6: Put this part of the command in quotes.")]
+    [InlineData("[sh, {a: b}]", "Line 6: Write one value here.")]
+    public void A_start_command_that_does_not_work_is_explained(string command, string message) =>
+        Assert.StartsWith(message, Assert.Throws<ApplicationFileException>(() =>
+        {
+            if (ApplicationFile.Read(Shop.Replace("    port: 8080", "    command: " + command + "\n    port: 8080")).Problem() is { } problem) throw problem;
+        }).Message);
+
     [Theory]
     [InlineData("plain")]
     [InlineData("")]
@@ -223,10 +247,11 @@ public sealed class ApplicationFileTests
         definition = definition with { Services = [.. definition.Services.Select(service => service with { Image = service.Image with { Digest = Digest } })] };
         Assert.Null(definition.Validate());
         Assert.Null(ApplicationFile.Read(examples[1]).Problem());
-        var template = ApplicationFile.Read(examples[2]);
+        Assert.Null(ApplicationFile.Read(examples[2]).Problem());
+        var template = ApplicationFile.Read(examples[3]);
         Assert.Null(template.Problem());
         Assert.NotNull(template.Template!.Ask.About("web", "AdminPassword"));
-        Assert.Null(ApplicationFile.ReadSettings(examples[3], definition, "Production", ApplicationSettings.Empty).Validate(definition, ApplicationSettings.Empty));
+        Assert.Null(ApplicationFile.ReadSettings(examples[4], definition, "Production", ApplicationSettings.Empty).Validate(definition, ApplicationSettings.Empty));
     }
 
     // Loading YAML is recursive. Without a limit this would end the whole portal.

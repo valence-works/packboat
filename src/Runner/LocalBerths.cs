@@ -23,7 +23,7 @@ internal sealed partial class LocalBerths(ArtifactPaths paths, string registry, 
     public bool Accepts(Guid organization, Guid project, BerthRequest request)
     {
         if (request.Launch.Source?.Container is { } settings
-            ? !settings.IsValid() || !settings.Matches(request.Variables)
+            ? !settings.IsValid() || !settings.Matches(request.Variables) || settings.Command is not null && !StartCommand.Allowed(registry, configuration)
             : request.Variables is not null) return false;
         if (request.Launch.Source is { } source)
             return project == (source.Template?.Placement?.SlotId ?? Guid.Empty) && request.Image == source.Image + "@" + source.Digest &&
@@ -165,11 +165,12 @@ internal sealed partial class LocalBerths(ArtifactPaths paths, string registry, 
                 using var delivery = app?.SecretLinks is { Length: >0 } ? await DeliveryAsync(org, deadline) : null;
                 if (delivery is not null && Invalidated(Store(org), app!.SecretLinks, serviceName!))
                     throw new InvalidOperationException("A credential was revoked. Review a replacement in Shared secrets.");
+                var command = StartCommand.Decode(settings?.Command);
                 var created = request.Variables is { Length: > 0 } variables
-                    ? await DockerCli.CreateWithEnvironmentAsync(create, run.Image, null, variables.Select(v => $"{v.Name}={v.Value}"), deadline)
+                    ? await DockerCli.CreateWithEnvironmentAsync(create, run.Image, null, variables.Select(v => $"{v.Name}={v.Value}"), deadline, command)
                     : binding?.EnvironmentProjection is not null
                     ? await CreateWorkbenchAsync(org, project, run, template!, binding, create, deadline)
-                    : await DockerCli.RequireAsync([..create, run.Image], "Could not create the container.", deadline);
+                    : await DockerCli.RequireAsync([..create, run.Image, ..command], "Could not create the container.", deadline);
                 var starting = run with { Status = "Starting", ContainerId = created.Out.Trim() };
                 berth.Save(starting);
                 if (data is not null && volume is not null) await data.RequireRetainedAsync(org, volume.Id, deadline);

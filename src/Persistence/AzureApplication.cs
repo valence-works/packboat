@@ -24,7 +24,7 @@ public sealed record AzureRelease(Guid Id, DefinitionReference Version, string N
 /// <param name="Readiness">The path that must answer before this service gets traffic. Without one, an open port is enough.</param>
 public sealed record AzureService(string Name, string App, string Image, int? Port, bool Http, string? Readiness, bool Public,
     AzureVariable[] Variables, AzureSecret[] Secrets, AzureFolder? Folder = null, AzureDatabase? Database = null,
-    int Copies = 1, decimal Cpu = 0.5m, decimal Memory = 1m)
+    int Copies = 1, decimal Cpu = 0.5m, decimal Memory = 1m, string[]? Command = null)
 {
     /// <summary>Lets the program sign in to its database, through the settings that it reads.</summary>
     public AzureService SignsInWith(string password, string connection, string? url) => this with

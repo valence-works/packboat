@@ -96,6 +96,7 @@ internal sealed class AzureDeployments(PortalDb db, CloudConnections connections
         var state = await StateAsync(org, place.Id, version.Id, ct);
         if (state.Busy) return (null, StillBusy);
         if (AzureReleasePlan.Problem(saved.Definition) is { } problem) return Invalid(problem);
+        if (saved.Definition.Services.Any(service => service.Command is not null) && !StartCommand.Allowed(config["Workspace:DevelopmentRegistry"], config)) return Invalid(StartCommand.Off);
         if (place.Azure.StorageAccount is null && saved.Definition.Services.FirstOrDefault(service => service.Mount is not null) is { } keeper)
             return Invalid($"{keeper.Name} keeps files, and {place.Name} was created before Packboat had file storage in Azure. Create a new environment.");
         if (place.Azure.Databases is null && saved.Definition.Resources.Length > 0)
@@ -172,6 +173,7 @@ internal sealed class AzureDeployments(PortalDb db, CloudConnections connections
         if (release.Services.FirstOrDefault(service => service.Image.Split('@')[0].Split('/', 2) is not [var registry, var repository] ||
             !sources.Any(source => source.Supplies(registry, repository))) is { } closed)
             return Refused(Refusal.Conflict("changed", $"This workspace may no longer use the image source of {closed.Name}. Look at the application again before you deploy."));
+        if (release.Services.Any(service => service.Command is not null) && !StartCommand.Allowed(config["Workspace:DevelopmentRegistry"], config)) return Refused(Refusal.Conflict("changed", StartCommand.Off));
         Task<string> WriteAsync(string service, string name, string value) =>
             azure.WriteSecretAsync(place.Connection, place.Azure, AzureApplication.SecretName(input.DefinitionId, service, name), value, ct);
         try

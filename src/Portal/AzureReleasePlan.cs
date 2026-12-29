@@ -70,7 +70,7 @@ internal static class AzureReleasePlan
                 [.. spec.Settings.Where(setting => !setting.Secret).Select(setting => new AzureVariable(setting.Name, setting.Value!)), .. links],
                 [.. secrets.Select(name => typed?.FirstOrDefault(secret => secret.Name == name)).OfType<AzureSecret>()],
                 spec.Mount is { } path ? new(path, before?.Folder?.Share ?? app) : null, database,
-                scale?.Copies ?? 1, size.Cpu, size.Memory);
+                scale?.Copies ?? 1, size.Cpu, size.Memory, spec.Command);
             services.Add(spec.Name, database is not null && stored?.Database is { Password: { } password, Connection: { } connection, Url: var url }
                 ? service.SignsInWith(password, connection, url) : service);
         }
@@ -81,7 +81,7 @@ internal static class AzureReleasePlan
         [.. from service in definition.Services from setting in service.Settings where setting.Secret
             select new AzureSecretSlot(service.Name, setting.Name, release.Services.Single(planned => planned.Name == service.Name).Secrets.Any(secret => secret.Name == setting.Name))];
 
-    /// <summary>The names of what differs, never a value: "image", "settings", "secrets", "public address", "database", "kept folder", "copies", "size" or "port".</summary>
+    /// <summary>The names of what differs, never a value: "image", "settings", "secrets", "public address", "database", "kept folder", "start command", "copies", "size" or "port".</summary>
     public static string[] Differences(AzureService before, AzureService after)
     {
         var changes = new List<string>();
@@ -92,6 +92,7 @@ internal static class AzureReleasePlan
         if (before.Public != after.Public) changes.Add("public address");
         if (before.Database != after.Database) changes.Add("database");
         if (before.Folder != after.Folder) changes.Add("kept folder");
+        if (!(before.Command ?? []).SequenceEqual(after.Command ?? [])) changes.Add("start command");
         if (before.Copies != after.Copies) changes.Add("copies");
         if (before.Cpu != after.Cpu || before.Memory != after.Memory) changes.Add("size");
         return [.. changes];

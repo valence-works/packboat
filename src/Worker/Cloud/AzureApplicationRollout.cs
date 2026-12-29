@@ -287,6 +287,8 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
                 .. service.Variables.Select(variable => new JsonObject { ["name"] = variable.Name, ["value"] = variable.Value }),
                 .. service.Secrets.Select(secret => new JsonObject { ["name"] = secret.Name, ["secretRef"] = secret.Key })])
         };
+        // Only the arguments, so the entrypoint of the image still prepares the container, as it does with Docker.
+        if (service.Command is { } command) container["args"] = new JsonArray([.. command.Select(part => JsonValue.Create(part))]);
         if (service.Port is { } port)
         {
             JsonObject Open(string type, int period, int failures) => new()

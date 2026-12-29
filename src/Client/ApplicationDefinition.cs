@@ -42,6 +42,10 @@ public sealed class Service(string image)
     /// <summary>The user in the container, if it isn't the one of the image.</summary>
     public string? User { get; init; }
 
+    /// <summary>What the container starts with instead of what its image says, in parts, such as <c>["n8n", "worker"]</c>. The entrypoint of the image stays.</summary>
+    /// <remarks>Everybody who may see the application can read it. Name a secret here, but never write its value.</remarks>
+    public ICollection<string>? Command { get; init; }
+
     /// <summary>When the container starts again after it stopped.</summary>
     public Restart Restart { get; init; }
 
@@ -57,7 +61,7 @@ public sealed class Service(string image)
     /// <summary>The database that this service uses.</summary>
     public ServiceDatabase? Database { get; init; }
 
-    internal FileOfService ToFile() => new(Image, Port, Path, Health, Folder, User,
+    internal FileOfService ToFile() => new(Image, Port, Path, Health, Folder, User, Command,
         Restart switch { Restart.OnFailure => "on-failure", Restart.Never => "never", _ => null },
         Settings.Count == 0 ? null : Settings,
         Secrets.Count == 0 ? null : Secrets,

@@ -38,7 +38,7 @@ public sealed record KubernetesPlan(KubernetesPlacement Target, ApplicationReque
                 source.Platform != Target.Platform || Target.Managed is not null && settings.Restart != "unless-stopped" ||
                 !sources.Any(s => source.Matches(s) && (Target.Managed?.Permits(s) ?? s.RegistryId is null)) ||
                 source.Reference != source.SourceDigest || start.Image != source.Image + "@" + source.Digest ||
-                !settings.Matches(variables) || settings.User is { } uid && (!int.TryParse(uid, out var u) || u < 0))
+                !settings.Matches(variables) || settings.Command is not null || settings.User is { } uid && (!int.TryParse(uid, out var u) || u < 0))
                 return false;
             if (member.DatabaseGrant is { } grant && (!grant.Valid() || grant.Definition != version ||
                 member.Service != grant.Consumer || grant.Image != new ImageIdentity(source.Registry, source.Repository, source.SourceDigest) ||

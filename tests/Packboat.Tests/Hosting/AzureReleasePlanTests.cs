@@ -85,6 +85,18 @@ public sealed class AzureReleasePlanTests
     }
 
     [Fact]
+    public void Another_start_command_is_a_change_of_that_service_only()
+    {
+        var before = Build(Shop);
+        var after = Build(Shop with { Services = [Web, Api, Cache with { Command = ["redis-server", "--appendonly", "yes"] }] });
+        Assert.Equal(["redis-server", "--appendonly", "yes"], after.Services[0].Command);
+        Assert.Equal(["start command"], AzureReleasePlan.Differences(before.Services[0], after.Services[0]));
+        Assert.Empty(AzureReleasePlan.Differences(before.Services[1], after.Services[1]));
+        // What Packboat stored comes back as another array with the same parts.
+        Assert.Empty(AzureReleasePlan.Differences(after.Services[0], PortalJson.Decode<AzureService>(PortalJson.Encode(after.Services[0]))));
+    }
+
+    [Fact]
     public void It_says_what_Azure_can_not_run_yet()
     {
         Assert.Null(AzureReleasePlan.Problem(Shop));

@@ -69,6 +69,7 @@ internal static class ApplicationFile
             if (service.Readiness is { } health) node.Add("health", Text(health));
             if (service.Mount is { } folder) node.Add("folder", Text(folder));
             if (service.User is { } user) node.Add("user", Text(user));
+            if (service.Command is { } command) node.Add("command", new YamlSequenceNode(command.Select(Text)) { Style = SequenceStyle.Flow });
             if (service.Restart != Always) node.Add("restart", service.Restart);
             if (service.Settings.Any(setting => !setting.Secret))
             {
@@ -142,7 +143,7 @@ internal static class ApplicationFile
         foreach (var row in rows)
         {
             if (!ContainerSettings.ValidService(row.Key)) throw new ApplicationFileException($"Use lowercase letters, digits and hyphens in the name “{row.Key}”.", row.Line);
-            var node = row.Value.Map("image", "port", "path", "health", "folder", "user", "restart", "settings", "secrets", "connections", "database");
+            var node = row.Value.Map("image", "port", "path", "health", "folder", "user", "command", "restart", "settings", "secrets", "connections", "database");
             var image = node.Required("image");
             lines[row.Key] = row.Line;
             foreach (var part in node.All()) lines[ReadApplication.Key(row.Key, part.Key)] = part.Line;
@@ -157,7 +158,8 @@ internal static class ApplicationFile
             var secrets = node.Optional("secrets")?.List().Select(secret => (Setting: new SettingSpec(Key(secret.Value(), secret.Line), true), secret.Line)).ToArray() ?? [];
             foreach (var (secret, line) in secrets) lines[ReadApplication.Key(row.Key, DefinitionProblem.Setting(secret.Name))] = line;
             services.Add(new(row.Key, identity, [.. settings, .. secrets.Select(secret => secret.Setting)], port, path?.Value() ?? (health is null ? null : "/"), health?.Value(),
-                node.Optional("folder")?.Value(), node.Optional("user")?.Value(), node.Optional("restart")?.OneOf(Restarts) ?? Always, tag));
+                node.Optional("folder")?.Value(), node.Optional("user")?.Value(), node.Optional("restart")?.OneOf(Restarts) ?? Always, tag,
+                node.Optional("command")?.List().Select(Part).ToArray()));
             connections.Add((node, row.Key));
         }
         var servers = needs.Select(need => need.Key).ToHashSet();
@@ -330,6 +332,9 @@ internal static class ApplicationFile
         if (!SettingSpec.Accepts(value)) throw new ApplicationFileException($"Use up to 2048 characters on one line for {row.Key}.", row.Line);
         return new(Key(row.Key, row.Line), false, plain && value.Length == 0 ? null : value);
     }
+
+    private static string Part(Field field) => field.Scalar(out var plain) is var part && plain && (part.Length == 0 || IsNothing(part))
+        ? throw new ApplicationFileException("Put this part of the command in quotes.", field.Line) : part;
 
     private static bool IsNothing(string value) => value is "~" or "null" or "Null" or "NULL";
     private static string Key(string name, long line) => ContainerSettings.ValidKey(name) ? name :

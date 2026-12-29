@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace Nuplane.Portal.Persistence;
@@ -28,6 +29,9 @@ public sealed record ContainerDependency(string Name, Guid LaunchId, ContainerDe
 public sealed partial record ContainerSettings(string Restart, string? User, string Variables, string Secrets, ContainerVolume? Volume,
     string? ServiceName = null, ContainerDependency? Dependency = null)
 {
+    /// <summary>What <see cref="StartCommand.Encode"/> made of the start command. Text, because reviewed settings are compared by value.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Command { get; init; }
+
     public static bool ValidService(string? name) => name is not null && name != "localhost" && ServicePattern().IsMatch(name);
     [GeneratedRegex(@"\A[a-z](?:[a-z0-9-]{0,46}[a-z0-9])?\z")] private static partial Regex ServicePattern();
 
@@ -42,7 +46,7 @@ public sealed partial record ContainerSettings(string Restart, string? User, str
     public bool IsValid() => Restart is "no" or "unless-stopped" or "on-failure" &&
         (ServiceName is null || ValidService(ServiceName)) &&
         (Dependency is null || ServiceName is not null && Dependency.All().All(d => ValidService(d.Name) && d.Name != ServiceName && d.LaunchId != Guid.Empty)) &&
-        ValidUser(User) &&
+        ValidUser(User) && (Command is null || StartCommand.Decode(Command) is { Length: > 0 } parts && StartCommand.Problem(parts) is null) &&
         (Volume is null || ValidVolumeName(Volume.Name) && ValidMount(Volume.MountPath) &&
             Volume.Id != Guid.Empty && Volume.State is "New" or "Retained");
 
