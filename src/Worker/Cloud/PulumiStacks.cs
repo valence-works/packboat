@@ -1,5 +1,7 @@
+using System.Collections;
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using System.Reflection;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Grpc.Core;
@@ -179,10 +181,18 @@ internal sealed class PulumiStacks(IConfiguration configuration)
         definition.Resources?.GetValueOrDefault(urn[(urn.LastIndexOf("::", StringComparison.Ordinal) + 2)..]);
 
     /// <summary>
+    /// The connections that Pulumi keeps to the engine and its monitor, by port. A test fails when a newer Pulumi has them somewhere else.
+    /// </summary>
+    internal static readonly IDictionary[] Connections = [.. new[] { ("Pulumi.GrpcEngine", "_engineChannels"), ("Pulumi.GrpcMonitor", "_monitorChannels") }
+        .Select(field => typeof(Pulumi.Deployment).Assembly.GetType(field.Item1)?.GetField(field.Item2, BindingFlags.Static | BindingFlags.NonPublic)?.GetValue(null))
+        .OfType<IDictionary>()];
+
+    /// <summary>
     /// Runs a Pulumi command and turns the first error about a resource into a reason that an owner can act on.
     /// Every command starts an engine on random local ports, and Pulumi keeps its connection to each port it ever used. When the port of
-    /// a stopped engine comes back, that connection still counts as broken. Another try gets other ports. A command that changes the
-    /// cloud is only tried again when it didn't get to any resource.
+    /// a stopped engine comes back, that connection still counts as broken, so forget them all first. A command that runs at the same time
+    /// keeps the ones it has. When a connection breaks anyway, try once more. A command that changes the cloud is only tried again when
+    /// it didn't get to any resource.
     /// </summary>
     private static async Task<T> RunAsync<T>(PulumiStack definition, Func<Action<EngineEvent>, Task<T>> run, bool changesCloud = true)
     {
@@ -190,6 +200,7 @@ internal sealed class PulumiStacks(IConfiguration configuration)
         {
             var errors = new ConcurrentQueue<DiagnosticEvent>();
             var reached = false;
+            foreach (var known in Connections) known.Clear();
             try
             {
                 return await run(change =>

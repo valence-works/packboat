@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Azure.Core;
 using Grpc.Core;
+using Grpc.Net.Client;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Nuplane.Portal.Persistence;
@@ -317,6 +318,23 @@ public sealed class AzureEnvironmentStackTests : IAsyncLifetime
         if (reached) await Assert.ThrowsAnyAsync<Exception>(() => apply);
         else await apply;
         Assert.Equal(reached ? 1 : 2, program.Runs);
+    }
+
+    [Fact]
+    public async Task An_engine_can_get_the_port_of_a_stopped_one()
+    {
+        // As if a stopped engine had used each port. Nothing answers on the port of this connection.
+        using var broken = GrpcChannel.ForAddress("http://127.0.0.1:1");
+        await Assert.ThrowsAnyAsync<Exception>(() => broken.ConnectAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(1)));
+        Assert.Equal(2, PulumiStacks.Connections.Length);
+        foreach (var port in Enumerable.Range(1024, 65536 - 1024))
+        {
+            PulumiStacks.Connections[0]["127.0.0.1:" + port] = broken;
+            PulumiStacks.Connections[1]["127.0.0.1:" + port] = new Lazy<GrpcChannel>(() => broken);
+        }
+        var program = new Unconnected(0);
+        await stacks.PreviewAsync(program.Stack, TestContext.Current.CancellationToken);
+        Assert.Equal(1, program.Runs);
     }
 
     [Fact]
