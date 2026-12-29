@@ -18,8 +18,8 @@ internal static class AzureReleasePlan
             if (service.Path is null && service.Port is 80 or 443 or 36985)
                 return $"{service.Name} listens on port {service.Port}, which Azure only offers to HTTP services. Set it to HTTP or use another port.";
             if (service.User is not null) return $"{service.Name} sets a user. Container Apps always uses the user of the image, so clear it in a new version.";
-            if (KnownImages.KeepsDatabaseFile(definition, service))
-                return $"{service.Name} keeps its data in a SQLite file. In Azure an update runs two versions on that file at the same time, which can damage it. Use local Docker, or connect it to PostgreSQL if its image supports that.";
+            if (KnownImages.KeepsDatabaseFile(service))
+                return $"{service.Name} keeps its data in a SQLite file, and its image has no other database. In Azure an update runs two versions on that file at the same time, which can damage it. Use local Docker.";
         }
         return null;
     }
