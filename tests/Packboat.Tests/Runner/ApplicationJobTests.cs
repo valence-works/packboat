@@ -1,8 +1,8 @@
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nuplane.Portal.Persistence;
 using Nuplane.Portal.Runner;
+using Packboat.Tests.Support;
 
 namespace Packboat.Tests.Runner;
 
@@ -12,7 +12,9 @@ public sealed class ApplicationJobTests : IDisposable
     private readonly Guid _org = Guid.NewGuid();
     private readonly LocalBerths _berths;
 
-    public ApplicationJobTests() => _berths = new(new(_root.FullName), "127.0.0.1:5000", new ConfigurationBuilder().Build(),
+    public ApplicationJobTests() => _berths = Berths();
+
+    private LocalBerths Berths(params (string, string?)[] settings) => new(new(_root.FullName), "127.0.0.1:5000", Settings.Of(settings),
         new ApplicationLifetime(NullLogger<ApplicationLifetime>.Instance), NullLogger<LocalBerths>.Instance, [], null!);
 
     public void Dispose() => _root.Delete(true);
@@ -41,5 +43,24 @@ public sealed class ApplicationJobTests : IDisposable
         await visible.Task.WaitAsync(ct);
 
         Check(await _berths.RemoveGroupAsync(_org, app.Id, true, ct) is { Phase: "Removed" });
+    }
+
+    [Fact]
+    public void The_runner_checks_itself_whether_a_start_command_is_allowed()
+    {
+        var digest = "sha256:" + new string('1', 64);
+        BerthRequest Request(string? command)
+        {
+            var image = new OciArtifact("docker-hub", "docker.io", "acme/web", digest, digest, digest, "linux/amd64", "Unknown")
+            {
+                Container = new("unless-stopped", null, "", "", null, "web") { Command = command }
+            };
+            return new(new(Guid.NewGuid(), null, 8080, "/", image, "web"), image.Image + "@" + digest, Variables: []);
+        }
+        var command = StartCommand.Encode(["sh", "-c", "exec web"]);
+        Assert.True(Berths().Accepts(_org, Guid.Empty, Request(command)));
+        var closed = Berths(("Oci:Commands", "false"));
+        Assert.False(closed.Accepts(_org, Guid.Empty, Request(command)));
+        Assert.True(closed.Accepts(_org, Guid.Empty, Request(null)));
     }
 }

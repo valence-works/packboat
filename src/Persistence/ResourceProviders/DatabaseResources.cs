@@ -12,7 +12,7 @@ public sealed record DatabaseProvider(string Id, string Name, string Repository,
     public bool Matches(BerthLaunch launch) => launch.ContainerPort is null && launch.Source is { } source &&
         source.Registry == "docker.io" && source.SourceId == "docker-hub" && source.Repository == Repository &&
         source.Reference == Digest && source.SourceDigest == Digest && source.Container is { } settings &&
-        settings.Volume?.MountPath == Mount && settings.User == RunAs && settings.Dependency is null &&
+        settings.Volume?.MountPath == Mount && settings.User == RunAs && settings.Dependency is null && settings.Command is null &&
         settings.Secrets == PasswordKey && settings.Variables == AdminKey;
 }
 

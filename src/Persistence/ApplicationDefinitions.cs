@@ -40,7 +40,8 @@ public sealed record SettingSpec(string Name, bool Secret, string? Value = null)
 /// <param name="Command">What the container starts with, if it isn't what the image says. See <see cref="StartCommand"/>.</param>
 /// <param name="Tag">The tag that pointed at <paramref name="Image"/> when somebody chose it. Only the digest decides what runs.</param>
 public sealed record WorkloadSpec(string Name, ImageIdentity Image, SettingSpec[] Settings, int? Port = null,
-    string? Path = null, string? Readiness = null, string? Mount = null, string? User = null, string Restart = "never", string? Tag = null, string[]? Command = null);
+    string? Path = null, string? Readiness = null, string? Mount = null, string? User = null, string Restart = "never", string? Tag = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? Command = null);
 public sealed record ResourceSpec(string Name, string Kind);
 /// <param name="ConnectionString">A setting that gets the complete .NET connection string, for a program that can't put one together itself.</param>
 /// <param name="Into">The settings that the program reads, if their names don't share a prefix. Then the prefix is empty.</param>

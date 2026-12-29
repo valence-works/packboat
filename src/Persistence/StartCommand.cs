@@ -10,7 +10,7 @@ public static class StartCommand
 {
     private const int MaxParts = 32, MaxLength = 2048, MaxTotal = 4096;
 
-    public const string Off = "This server limits which images it uses, so a service can’t have its own start command. The operator can allow it with Oci:Commands.";
+    public const string Off = "A service can’t have its own start command on this server. The operator can allow it with Oci:Commands.";
 
     /// <summary>
     /// A command can run anything that an image holds. That adds nothing where every public image may run, but it does where an

@@ -84,10 +84,10 @@ services:
     command: [redis-server, --maxmemory, 200mb]
 ```
 
-- **Nothing fills in a setting for you.** The container gets the parts as they are. A program such as `sh` can read one: `[sh, -c, 'exec server --name "$NAME"']`.
+- **Nothing fills in a setting for you.** The container gets the parts as they are. A program such as `sh` can read one: `[sh, -c, 'exec server --name "$NAME"']`. Don’t write `$(NAME)` with the name of a setting: Azure can put its value there, and local Docker doesn’t. For the same reason, don’t write `$$`.
 - **Never write a password in it.** Everybody who may see the application can read the command. Put the password under `secrets` and let a shell read it, as above.
 - **On a server that limits which images it uses, it is off** until the operator [allows it](guide.md#deploy-an-existing-registry-image), because a command can run anything that an image holds.
-- **Kubernetes refuses it.**
+- **Kubernetes and a [web server of your own](guide.md#bring-your-own-web-server) refuse it.**
 
 ## A file as a template
 

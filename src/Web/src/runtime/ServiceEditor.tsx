@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Icon } from '../design/Icon'
 import { ServiceInputs, type ServiceMetadata, type Setting } from './ServiceInputs'
 import { imageInput, message, post, suggestedName, type Client, type Draft, type ImageInfo, type SecretOption, type Variable } from './application'
@@ -20,6 +20,7 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
   const [error,setError] = useState('')
   const [nameError,setNameError] = useState('')
   const [cleared,setCleared] = useState(false)
+  const before = useRef('')
   // Ask for an image only when there is none yet. Afterwards it is a detail.
   const [manual] = useState(!draft.info && !draft.pin)
   const source = sources.find(s => s.id === draft.sourceId)
@@ -200,8 +201,9 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
         </div>
       </details>
       <details><summary>Start command, restart policy and user</summary>
-        <label>Start command<textarea className="field" rows={3} spellCheck={false} placeholder="Image default" value={draft.command?.join('\n') ?? ''}
-          onChange={e => change({command:e.target.value ? e.target.value.split('\n') : null})}/>
+        <label>Start command<textarea className="field" rows={3} spellCheck={false} placeholder="Image default" onFocus={e => { before.current = e.target.value }} value={draft.command?.join('\n') ?? ''}
+          onChange={e => change({command:e.target.value ? e.target.value.split('\n') : null})}
+          onBlur={e => { if (e.target.value.endsWith('\n') && e.target.value !== before.current) change({command:e.target.value.trimEnd() ? e.target.value.replace(/\n+$/,'').split('\n') : null}) }}/>
           <small>One part per line, such as “sh”, “-c” and the script. It replaces what the image starts with, but not its entrypoint. Everybody here can read it, so only name secrets.</small></label>
         <div className="pc-two"><label>Restart<select className="field" value={draft.restart} onChange={e => change({restart:e.target.value})}>
           <option value="no">Never</option><option value="on-failure">On failure</option><option value="unless-stopped">Unless stopped</option></select></label>

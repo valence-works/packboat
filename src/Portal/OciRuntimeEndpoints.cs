@@ -199,6 +199,7 @@ internal static partial class OciRuntimeEndpoints
         var target = await runner.ReadAsync<BerthPlatform>(org, Slot, "platform", ct);
         if (target is null || !target.Sources.Any(s => s.Id == source.Id && s.Registry == source.Registry && s.Contains(draft.Repository)))
             return Results.Conflict(new { error = "The local runner does not trust this registry namespace." });
+        if (settings?.Command is not null && !target.Commands) return Results.Conflict(new { error = StartCommand.Off });
         var platform = target.Platform;
         if (platform is not ("linux/amd64" or "linux/arm64")) return Results.Conflict(new { error = "A supported local Linux Docker target is required." });
         var artifact = await registries.ReviewAsync(org, source, draft.Repository, draft.Reference, platform, ct, inspect);
@@ -235,6 +236,7 @@ internal static partial class OciRuntimeEndpoints
         if (scope is not null && config.GetValue<bool>("Berth:RequirementsPilot") &&
             (await runner.ReadAsync<Guid[]>(org, Slot, "connection-placements", ct))?.Contains(scope.Placement.Id) == true)
             return Results.Conflict(new { error = "This placement is managed through Deployment connections." });
+        if (artifact.Container?.Command is not null && !StartCommand.Allowed(config["Workspace:DevelopmentRegistry"], config)) return Results.Conflict(new { error = StartCommand.Off });
         var reviewed = artifact.Template?.Placement;
         if (scope?.Placement.Id != reviewed?.Id)
             return Results.Conflict(new { error = "The review belongs to a different placement." });

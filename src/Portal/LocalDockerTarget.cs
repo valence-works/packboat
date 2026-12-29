@@ -186,6 +186,8 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
                 .Any(edge => !grants.Any(grant => grant.Matches(org, request.Application, edge))))
                 return Results.Conflict(new { error = "Read-only access has changed. Check Resources and review the deployment again." });
         }
+        if (request.Starts.Any(start => start.Launch.Source?.Container?.Command is not null) && !StartCommand.Allowed(config["Workspace:DevelopmentRegistry"], config))
+            return Results.Conflict(new { error = StartCommand.Off });
         var sources = await SourcesAsync(org, runner, db, config, ct);
         for (var i = 0; i < request.Starts.Length; i++)
         {

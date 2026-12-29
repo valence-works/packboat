@@ -161,6 +161,10 @@ internal sealed class WebServers(IConfiguration config, IWebHostEnvironment envi
         }
     }
 
+    /// <summary>What the program on that server would leave out without a word.</summary>
+    internal static string? Unsupported(WorkloadSpec service) =>
+        service.Command is not null ? $"{service.Name} has its own start command. A web server of your own only starts what the image says." : null;
+
     internal IResult Review(Guid org, Edit request, SavedDefinition? version, IDataProtector protector, string? ticket)
     {
         lock (Gate)
@@ -178,6 +182,7 @@ internal sealed class WebServers(IConfiguration config, IWebHostEnvironment envi
                     service.Path is null || service.Port is null || service.Mount != null || service.Restart != "always" ||
                     app.Validate() != null)
                     return Conflict("Save one HTTP service with restart set to Unless stopped, without storage, resources or connections.");
+                if (Unsupported(service) is { } problem) return Conflict(problem);
                 if (ApplicationSettings.Empty.Resolve(app).Missing is { Length: > 0 } missing)
                     return Conflict($"A web server uses the defaults of a version. Give {string.Join(", ", missing)} a default and save a new version.");
                 var repository = service.Image.Registry + "/" + service.Image.Repository;

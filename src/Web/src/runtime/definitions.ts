@@ -36,13 +36,6 @@ export const copiesText = (copies:number) => copies+(copies === 1 ? ' copy' : ' 
 export const sizeText = ({cpu,memory}:Size) => cpu+(cpu === 1 ? ' core' : ' cores')+' · '+memory+' GB'
 export const versionPath = (v:VersionRef) => '/definitions/'+v.id+'/'+v.version
 
-// An empty line at the end is only where somebody stopped typing. One in between is a part.
-export function startCommand(parts:string[] | null | undefined) {
-  const command = [...parts ?? []]
-  while (command.length && !command[command.length-1]) command.pop()
-  return command.length ? command : null
-}
-
 // Build the request from an allowlist. Secrets, volume names and existing launches stay in this tab.
 export function describe(name:string, rows:Draft[], edges:Edge[]):Definition {
   const names = new Map<string,string>()
@@ -58,7 +51,7 @@ export function describe(name:string, rows:Draft[], edges:Edge[]):Definition {
     const tag = source && !source.reference.startsWith('sha256:') ? source.reference : !source || source.sourceDigest === d.pin?.digest ? d.tag ?? null : null
     return {name:d.service,image,tag,settings:d.variables.map(v => ({name:v.name,secret:v.secret,value:v.secret || v.perEnvironment ? null : v.value})),
       port:d.endpoint === 'none' ? null : Number(d.port),path:d.endpoint === 'http' ? d.path.trim() : null,
-      readiness:d.endpoint === 'http' && d.check.trim() || null,mount:d.mount.trim() || null,user:d.user.trim() || null,command:startCommand(d.command),
+      readiness:d.endpoint === 'http' && d.check.trim() || null,mount:d.mount.trim() || null,user:d.user.trim() || null,command:d.command ?? null,
       restart:d.restart === 'no' ? 'never' : d.restart === 'unless-stopped' ? 'always' : d.restart}
   })
   const resources = rows.filter(r => r.resourceKind).map((d,i) => {

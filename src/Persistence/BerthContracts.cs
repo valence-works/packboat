@@ -17,7 +17,8 @@ public sealed record BerthLaunch(Guid Id, Guid? PublicationId, int? ContainerPor
 }
 
 public sealed record BerthRequest(BerthLaunch Launch, string Image, string? PullToken = null, ContainerVariable[]? Variables = null);
-public sealed record BerthPlatform(string Platform, OciSource[] Sources);
+/// <param name="Commands">Whether the runner allows a <see cref="StartCommand"/>.</param>
+public sealed record BerthPlatform(string Platform, OciSource[] Sources, bool Commands);
 public sealed record BerthRun(BerthLaunch Launch, string Image, string Status, int? HostPort = null, int? ExitCode = null, string? Error = null, string? ContainerId = null, string? Health = null, string? FinishedAt = null, string? ContainerName = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Readiness = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AuxiliarySqliteReceipt? AuxiliarySqlite = null);

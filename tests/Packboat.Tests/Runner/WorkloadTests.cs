@@ -27,4 +27,24 @@ public sealed class WorkloadTests
         Assert.Equal(["DB_HOST", "DB_USER", "DB_PASSWORD", "DB_DATABASE", "Site__Connection"], env.Select(item => (string)item["name"]!));
         Assert.Equal("Host=$(DB_HOST);Database=$(DB_DATABASE);Username=$(DB_USER);Password=$(DB_PASSWORD)", (string?)env[^1]["value"]);
     }
+
+    [Fact]
+    public void Kubernetes_refuses_a_start_command()
+    {
+        var digest = "sha256:" + new string('1', 64);
+        var id = Guid.NewGuid();
+        KubernetesPlan Plan(string? command)
+        {
+            var image = new OciArtifact("docker-hub", "docker.io", "acme/web", digest, digest, digest, "linux/amd64", "Unknown")
+            {
+                Container = new("unless-stopped", null, "", "", null, "web") { Command = command }
+            };
+            var launch = new BerthLaunch(id, null, 8080, "/", image, "web");
+            var app = new ContainerApplication(id, "Shop", [new(launch, true, true) { NetworkName = KubernetesPlan.NetworkName(id, "web") }], Connections: [], Revision: id) { Definition = new(id, 1) };
+            return new(new("team", "linux/amd64", "cluster"), new(app, [new(launch, image.Image + "@" + digest, Variables: [])]));
+        }
+        var sources = OciSources.For(Guid.NewGuid(), null, Support.Settings.Of(("Oci:PublicDockerHub", "true"))).ToArray();
+        Assert.True(Plan(null).Valid(sources));
+        Assert.False(Plan(StartCommand.Encode(["web"])).Valid(sources));
+    }
 }
