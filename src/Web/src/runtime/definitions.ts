@@ -1,5 +1,6 @@
 import { blank, type Draft, type Edge } from './application'
 import type { RuntimeSources } from './registryImage'
+import type { Template } from '../templates/templateApi'
 
 export type VersionRef = {id:string; version:number}
 export type ImagePin = {registry:string; repository:string; digest:string}
@@ -10,7 +11,7 @@ type ServiceSpec = {
 export type Definition = {name:string; services:ServiceSpec[]; resources:{name:string;kind:string}[]; connections:Edge[]}
 export type SavedDefinition = {reference:VersionRef; definition:Definition; layout?:Record<string,{x:number;y:number}> | null; origin?:TemplateOrigin | null}
 // The template that an application was made from, with what it says about settings and secrets by service.
-export type TemplateOrigin = {name:string; title:string; ask:Record<string,Record<string,string>>; questions?:Record<string,string[]> | null}
+export type TemplateOrigin = {name:string; title:string; source:Template['source']; ask:Record<string,Record<string,string>>; questions?:Record<string,string[]> | null}
 /** What the template says about a setting or a secret. A service can be called constructor, so only what the template itself holds counts. */
 export function explained(origin:TemplateOrigin | null | undefined,service:string,name:string) {
   const own = <T>(from:Record<string,T> | undefined,key:string) => from && Object.hasOwn(from,key) ? from[key] : undefined

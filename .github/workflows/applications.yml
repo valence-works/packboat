@@ -23,8 +23,9 @@ jobs:
             flags: --guided-composer
           - name: Image catalog
             flags: --catalog-composer
+          # The required check still has the name of what this replaced.
           - name: Service gallery
-            flags: --service-gallery
+            flags: --orders-template
           - name: Versions, environments, settings and secrets
             flags: --application-definitions --docker-environments --shared-settings --protected-secrets
           - name: Design without a runner

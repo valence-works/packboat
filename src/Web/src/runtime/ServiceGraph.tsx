@@ -22,6 +22,8 @@ function freeSpot(at:Point,height:number,taken:(Point&{height:number})[]):Point 
   while (y<limit && taken.some(t=>Math.abs(t.x-at.x)<nodeWidth+24 && y<t.y+t.height && t.y<y+height)) y+=grid
   return {x:at.x,y}
 }
+// From the middle of a curve outwards.
+const slide=Array.from({length:31},(_,n)=>.5+(n%2 ? 1 : -1)*Math.ceil(n/2)*.02)
 const snap=(value:number)=>Math.min(limit,Math.max(0,Math.round(value/grid)*grid))
 
 export function ServiceGraph({nodes, edges, selection, select, chooseEdge,active,add,layout={},move,link,connectFrom,empty}: {
@@ -93,8 +95,7 @@ export function ServiceGraph({nodes, edges, selection, select, chooseEdge,active
     const rect=layer.current!.getBoundingClientRect()
     return {x:e.clientX-rect.left,y:e.clientY-rect.top}
   }
-  const labels:{x:number;y:number}[]=[]
-  const lines=wires.flatMap(({edge,i})=>{
+  const curves=wires.flatMap(({edge,i})=>{
     const a=positions.find(n=>n.node.name===edge.consumer), b=positions.find(n=>n.node.name===edge.provider)
     if (!a || !b) return []
     const input=a.node.sockets?.findIndex(s=>s.variable===edge.variable)??-1
@@ -104,15 +105,20 @@ export function ServiceGraph({nodes, edges, selection, select, chooseEdge,active
     const focus=selection==='link-'+i || selection===a.node.id || selection===b.node.id
     const bend=Math.max(58,Math.min(220,(x-b.x)/2+80))
     const d='M'+x+' '+y+' C'+(x+bend)+' '+y+' '+(b.x-bend)+' '+t+' '+(b.x-2)+' '+t
-    // A crossing can put two port buttons on the same spot. Slide along the curve.
-    const options=[.5,.3,.7].map(u=>{
+    return [{edge,i,d,focus,broken:!!b.node.down,text:linkLabel(b.node.kind),length:Math.abs(t-y),at:(u:number)=>{
       const v=1-u
       return {x:x+3*v*v*u*bend+3*v*u*u*(b.x-bend-x)+u*u*u*(b.x-2-x),y:y+(t-y)*u*u*(3-2*u)}
-    })
-    const label=options.find(p=>labels.every(l=>Math.abs(p.x-l.x)>94 || Math.abs(p.y-l.y)>34)) ?? options[0]
-    labels.push(label)
-    return [{edge,i,d,focus,broken:!!b.node.down,text:linkLabel(b.node.kind),...label}]
+    }}]
   })
+  // A crossing can put two port buttons on the same spot. Slide along the curve, and let the short ones, with the least room, choose first.
+  const labels=new Map<number,Point>()
+  for (const {i,at} of [...curves].sort((a,b)=>a.length-b.length)) {
+    const spots=slide.map(at), taken=[...labels.values()]
+    const room=(p:Point)=>Math.min(...taken.map(l=>Math.max(Math.abs(p.x-l.x)/94,Math.abs(p.y-l.y)/31)))
+    // With too many wires for the space, take the spot that covers the least.
+    labels.set(i,spots.find(p=>room(p)>1) ?? spots.reduce((best,p)=>room(p)>room(best) ? p : best))
+  }
+  const lines=curves.map(curve=>({...curve,...labels.get(curve.i)!}))
   const links=<div className="pc-links">{edges.map((edge,i) => <button type="button" key={i}
       aria-pressed={selection === 'link-'+i} onClick={() => chooseEdge(i)}>{edge.consumer} → {edge.provider}{edge.variable && ' · '+edge.variable}</button>)}</div>
   return <div className={'pc-graph'+(over?' pc-over':'')} role="group" aria-label="Application diagram" tabIndex={-1}

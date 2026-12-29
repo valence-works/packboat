@@ -84,7 +84,6 @@ export type WorkspaceLocation = {
   publicationReview?: boolean
   runtimePlacement?: string
   runtimeApplication?: string
-  resourceProvider?: string
   runtimeService?: string
   registryImage?: boolean
   mapLayer?: MapLayer
@@ -118,7 +117,6 @@ export function readWorkspaceLocation(): WorkspaceLocation {
     registryResource: view === 'registries' ? query.get('registry') ?? undefined : undefined,
     publicationReview: (view === 'builds' || view === 'workshop') && query.get('review') === 'publication',
     runtimePlacement: view === 'deployments' ? query.get('placement') ?? undefined : undefined,
-    resourceProvider: view === 'resources' ? query.get('provider') ?? undefined : undefined,
     runtimeApplication: view === 'applications' ? query.get('application') ?? undefined : undefined,
     runtimeService: view === 'deployments' && !query.has('placement') && !template && !query.has('source') &&
       /^[a-z](?:[a-z0-9-]{0,46}[a-z0-9])?$/.test(query.get('container') ?? '') ? query.get('container')! : undefined,
@@ -209,7 +207,6 @@ export function workspaceHref(route: WorkspaceLocation) {
     if (route.templates.task) query.set('task', route.templates.task)
     if (route.templates.version) query.set('version', route.templates.version)
   }
-  if (route.view === 'resources' && route.resourceProvider) query.set('provider', route.resourceProvider)
   if (route.view === 'applications' && route.runtimeApplication) query.set('application', route.runtimeApplication)
   if (route.view === 'deployments' && route.template) query.set('template', route.template)
   if (route.view === 'deployments' && route.runtimeService && !route.runtimePlacement && !route.registryImage && !route.template)

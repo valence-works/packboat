@@ -49,8 +49,9 @@ const designPilot = process.argv.includes('--design-only')
 if (designPilot) assert.ok(!process.env.NUPLANE_AZURE_PROOF && !serverPilot && !hostingPilot && !process.argv.includes('--local-kubernetes'))
 const azurePilot = process.argv.includes('--azure-environment')
 if (azurePilot) assert.ok(!process.env.NUPLANE_AZURE_PROOF && !designPilot && !process.argv.includes('--local-kubernetes'))
-const galleryPilot = process.argv.includes('--service-gallery')
-const guidedPilot = galleryPilot || process.argv.includes('--guided-composer') || process.argv.includes('--catalog-composer')
+const ordersPilot = process.argv.includes('--orders-template')
+if (ordersPilot) assert.ok(!process.env.NUPLANE_AZURE_PROOF && !process.argv.includes('--local-kubernetes'))
+const guidedPilot = ordersPilot || process.argv.includes('--guided-composer') || process.argv.includes('--catalog-composer')
 const profileSettings = process.argv.includes('--profile-settings')
 const projectOnboarding = process.argv.includes('--project-onboarding')
 const requirementsImport = process.argv.includes('--requirements-import')
@@ -381,7 +382,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await checkHttp(`http://127.0.0.1:${workerPort}/health`)
 
   // Let the interactive preview return through the fixture cleanup on shutdown.
-  const interactivePreview = (galleryPilot || hostingPilot || serverPilot) && process.argv.includes('--keep-preview')
+  const interactivePreview = (ordersPilot || hostingPilot || serverPilot) && process.argv.includes('--keep-preview')
   browser = await launchBrowser({ handleSIGINT: !interactivePreview, handleSIGTERM: !interactivePreview })
   const invitationContext = await browser.newContext()
   try {
@@ -1815,7 +1816,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await browser?.close()
   for (const child of services) await stop(child, 'SIGKILL')
   if (kubernetes) await kubernetes.cleanup()
-  for (const containerId of containers) run(['docker', 'rm', '-f', ...(managedPilot || galleryPilot || hostingPilot || serverPilot ? ['-v'] : []), containerId], false)
+  for (const containerId of containers) run(['docker', 'rm', '-f', ...(managedPilot || ordersPilot || hostingPilot || serverPilot ? ['-v'] : []), containerId], false)
   for (const org of serviceNetworks) {
     const name = 'packboat-services-' + org.replaceAll('-','')
     const label = run(['docker','network','inspect','--format','{{index .Labels "io.packboat.services"}}',name], false)

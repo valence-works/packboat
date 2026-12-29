@@ -45,8 +45,8 @@ export default function Applications({ organization, route, token, navigate, web
   const [versionsError,setVersionsError] = useState('')
   const [coverage,setCoverage] = useState<Coverage>()
   const [draft,setDraft] = useState(false)
-  // Older links name a list for each task. They all open the one list.
-  const id = ['design','deploy','operate','azure'].includes(route.runtimeApplication ?? '') ? undefined : route.runtimeApplication
+  // Older links name a list for each task, or a gallery. They open the one list, and the canvas.
+  const id = ['design','deploy','operate','azure'].includes(route.runtimeApplication ?? '') ? undefined : route.runtimeApplication === 'gallery' ? 'compose' : route.runtimeApplication
   const library = route.view === 'applications' && !id
   const opened = /^(version|deploy)-([a-f0-9-]{36})-([1-9][0-9]*)$/.exec(id ?? '')
   const reference:VersionRef|undefined = opened ? {id:opened[2],version:Number(opened[3])} : undefined
@@ -58,9 +58,9 @@ export default function Applications({ organization, route, token, navigate, web
   const version = deploying || !!id?.startsWith('version-')
   const secrets = id?.startsWith('secrets-')
   const settings = id?.startsWith('settings-')
-  const creating = id === 'gallery' || id === 'requirements' || secrets || settings || !!values || version || id === 'new' || id === 'image' || id === 'compose' || !!editing
+  const creating = id === 'requirements' || secrets || settings || !!values || version || id === 'new' || id === 'image' || id === 'compose' || !!editing
   // Composing and saving need only a registry. Everything else on this page needs a deployment target.
-  const designing = id === 'gallery' || id === 'compose' || !!values || version || !!operating
+  const designing = id === 'compose' || !!values || version || !!operating
   const location = (runtimeApplication?: string): WorkspaceLocation => ({ view:'applications', organization:organization.id, runtimeApplication })
   const {leave,question:leaveQuestion} = useLeaving(draft,route.view+' '+id,navigate)
   const loaded = useRef(false)
@@ -177,7 +177,7 @@ export default function Applications({ organization, route, token, navigate, web
   const missing = version && !reference || (!!operating && !!items && !selected || !!values) && !!versions && !history.length
   const environments = targets.find(t=>t.id==='local-docker')?.environments?.filter(e=>e.assigned && e.compatible) ?? []
   const destination = selected?.receipt.application.environment?.id ?? environments[0]?.id
-  if (route.view === 'resources') return <Resources initialProvider={route.resourceProvider} organization={organization.id} navigate={navigate} client={{root,token}}
+  if (route.view === 'resources') return <Resources organization={organization.id} navigate={navigate} client={{root,token}}
     environments={targets.find(t=>t.id==='local-docker')?.environments ?? []} owner={organization.role==='Owner'}
     sources={sources} items={all} error={error || targetError} refresh={() => setRefresh(x => x+1)}/>
   return <section className="pb-applications" aria-label="Applications">
@@ -236,7 +236,7 @@ export default function Applications({ organization, route, token, navigate, web
         <VersionEditor azure={azure.environments} openAzure={(ref,environment)=>navigate(location(azureRoute(ref,environment)))} onDraft={setDraft} added={(row,here)=>{
           setVersions(rows=>rows && [...rows.filter(v=>v.id!==row.id || v.version!==row.version),row])
           if (!here) setRefresh(x=>x+1)
-        }} owner={organization.role==='Owner'} route={deploying ? id.replace(/^deploy-/,'version-') : id} deploymentOnly={deploying} location={location} navigate={navigate} targets={targets} items={all!} client={{root,token}} templates={templates} sources={sources} gallery={id==='gallery'} openResource={provider=>navigate({view:'resources',organization:organization.id,resourceProvider:provider})} quick={id === 'image'} base={editing ? selected?.receipt.application : undefined} select={select}/></>
+        }} owner={organization.role==='Owner'} route={deploying ? id.replace(/^deploy-/,'version-') : id} deploymentOnly={deploying} location={location} navigate={navigate} targets={targets} items={all!} client={{root,token}} templates={templates} sources={sources} quick={id === 'image'} base={editing ? selected?.receipt.application : undefined} select={select}/></>
       : <>
         {siblings.length + inAzure.length > (selected || operated ? 1 : 0) && <nav aria-label="Deployments of this application" className="pa-actions">
           {siblings.map(({receipt:{application:app},status,target}) =>

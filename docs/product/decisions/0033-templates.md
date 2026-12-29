@@ -23,6 +23,12 @@
 - **A template can share a database server of the design, and that is the first choice.** A server costs money in Azure. Each program still gets its own database and account on it, as `grafana_2` when the name is taken.
 - **An application doesn't remember which templates were added to it.** The words about secrets show while you add it, and not again when you deploy.
 
+## Instead of the service gallery
+
+- **The gallery is gone, because it did the same with its own format.** It read descriptions that only an operator could install, and it could add services but not ask for a setting. Its sample is now a [template](../../../samples/orders/README.md).
+- **The image catalog stays.** It says what an image needs and offers, and helps with every image that somebody adds.
+- **Packboat still reads an operator's catalog file with gallery parts in it**, and ignores those. An update must not stop a server because of them. Such an entry in the catalog no longer fills in its first profile: whoever adds it sees the settings and chooses the values, and whether it restarts by itself.
+
 ## Rights
 
 - **`applications:read` shows the list, and `applications:edit` everything else.** A template holds the settings of an application, and those have the same limit everywhere.
