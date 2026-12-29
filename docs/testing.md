@@ -16,7 +16,7 @@ One test creates an environment in a real subscription, stops the worker halfway
 
 `Packboat.Tests.Hosting.AzureMailProof` switches on the e-mail for a small site, takes the site away and brings it back. It takes up to two hours, because Azure tests every 15 minutes. Set `Environment:Email` to get the e-mails. A new address first gets a code from Azure. Enter it within 30 minutes, or no other e-mail comes.
 
-Another test runs only on request because it reads the published Orchard Core image from Docker Hub: `dotnet test --project tests/Packboat.Tests --explicit only --filter-class Packboat.Tests.Registry.OciRegistryTests`.
+Two other tests run only on request, because they read published images from Docker Hub, quay.io, ghcr.io and mcr.microsoft.com: `dotnet test --project tests/Packboat.Tests --explicit only --filter-class Packboat.Tests.Registry.OciRegistryTests`.
 
 ## End-to-end check
 

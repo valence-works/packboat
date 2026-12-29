@@ -77,7 +77,7 @@ services:
       Identity__GroupsClaim: ${PACKBOAT_GROUPS_CLAIM:-groups}
       Identity__GroupsScope: ${PACKBOAT_GROUPS_SCOPE:-}
       Portal__BackupStatus: /data/backup/status.json
-      # Images for an application come from Docker Hub and from the registries under Settings.
+      # Images for an application come from Docker Hub, quay.io, ghcr.io and mcr.microsoft.com, and from the registries under Settings.
       Oci__PublicDockerHub: "true"
       Workspace__AzureRegistries: "true"
     volumes:

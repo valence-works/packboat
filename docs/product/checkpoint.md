@@ -6,6 +6,12 @@ The [roadmap](roadmap.md) decides what comes next. A next step named in a sectio
 
 Keep only the current work here. When a delivery is no longer current, move its section to the top of the [delivery history](history.md).
 
+## Programs that other people made · step 2 of 3
+
+Two of the four parts are ready. Packboat reads public images from quay.io, ghcr.io and Microsoft wherever it may read Docker Hub. A service can name its own database settings with `into`, or get one `url`, in Azure and in local Docker. A start command, passwords that Packboat makes and five new templates come next. [The format](../application-file.md#a-program-with-its-own-database-settings) · [Decision 0034](decisions/0034-programs-from-others.md)
+
+`--database-grants` runs a private and a shared database under such names in Docker. The `url` has only been checked by the .NET tests, so no program has used one yet.
+
 ## Templates as files · step 1 of 3
 
 A template is an application file that also says what to ask. The API saves, lists, checks and removes templates, and makes an application from one with somebody's answers. The application remembers what the template said, so a deployment still explains each secret. Packboat comes with a template for Orchard Core with PostgreSQL, and one for Elsa with SQLite in local Docker. [The format](../application-file.md#a-file-as-a-template) · [Decision 0033](decisions/0033-templates.md)

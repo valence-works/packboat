@@ -29,6 +29,26 @@ public sealed class OciSourceTests
     }
 
     [Fact]
+    public void Other_public_registries_come_with_Docker_Hub_unless_an_operator_limits_them()
+    {
+        Assert.Equal(["docker.io", "quay.io", "ghcr.io", "mcr.microsoft.com"], Registries(("Oci:PublicDockerHub", "true")));
+        Assert.Empty(Registries(("Oci:PublicDockerHub", "false")));
+
+        (string, string?)[] limit = [("Oci:PublicDockerHub", "true"), ("Oci:Sources:ours:OrganizationId", Org.ToString()), ("Oci:Sources:ours:Registry", "GHCR.io"), ("Oci:Sources:ours:Namespace", "acme")];
+        // The mistake in the name closes the registry, and doesn't open all of it.
+        Assert.Equal(["docker.io", "quay.io", "mcr.microsoft.com"], Registries(limit));
+        limit[2] = ("Oci:Sources:ours:Registry", "ghcr.io");
+        Assert.Equal("acme", OciSources.For(Org, null, Settings.Of(limit)).Single(source => source.Registry == "ghcr.io").Namespace);
+        // What another organization may use says nothing about this one.
+        limit[1] = ("Oci:Sources:ours:OrganizationId", Guid.NewGuid().ToString());
+        Assert.Contains("ghcr.io", Registries(limit));
+        // Also when its key is the name of the registry.
+        Assert.Contains("ghcr.io", Registries([.. limit.Select(setting => (setting.Item1.Replace("ours", "github"), setting.Item2))]));
+
+        static string[] Registries(params (string, string?)[] settings) => [.. OciSources.For(Org, null, Settings.Of(settings)).Select(source => source.Registry)];
+    }
+
+    [Fact]
     public void Local_namespaces_belong_to_one_organization()
     {
         var other = Guid.NewGuid();

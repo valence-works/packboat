@@ -73,6 +73,8 @@ internal sealed class KubernetesTarget(LocalBerthClient runner, OciRegistry regi
             return Results.BadRequest(new { error = "Confirm continuous operation for this deployment. Saved restart settings stay unchanged." });
         if (definition.Validate() is not null || definition.Services.Any(s => s.Mount is not null))
             return Results.BadRequest(new { error = "Choose a saved version without storage mounts for Kubernetes." });
+        if (definition.Connections.FirstOrDefault(e => e.Binding is { Into: not null }) is { } renamed)
+            return Results.BadRequest(new { error = $"{renamed.Consumer} gives its database settings names of its own. Kubernetes only offers names with a prefix." });
         if (input.Resources is null || input.Resources.Length != definition.Resources.Length) return Changed();
         var available = definition.Resources.Length == 0 ? [] : await GrantsAsync(org, saved, ct);
         var selected = new Dictionary<string, KubernetesGrant>();

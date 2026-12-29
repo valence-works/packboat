@@ -27,6 +27,8 @@ export async function proveGrants({page,root,resource,directory,read,post,curren
     definition.name=name
     definition.services[0].name=consumer
     definition.connections[0].consumer=consumer
+    // The same names as with the prefix, but written out one by one.
+    Object.assign(definition.connections[0].binding,{prefix:'',into:{host:'MONGO_HOST',name:'MONGO_DATABASE',user:'MONGO_USER',password:'MONGO_PASSWORD'}})
     return request('/definitions',{definition})
   }
   const reports = await save('Reporting','report-web')

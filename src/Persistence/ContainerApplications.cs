@@ -99,8 +99,8 @@ public sealed record ContainerApplication(Guid Id, string Name, ApplicationMembe
             var consumer = Members.SingleOrDefault(m => m.Service == edge.Consumer);
             if (b.Resolve(provider) is null ||
                 DatabaseProviders.Find(provider.ResourceKind) is not { } definition || definition.Port != edge.Port || edge.Format != "host" ||
-                edge.Variable != b.Prefix + "HOST" || consumer is not { Owned: true, ResourceKind: null } ||
-                !consumer.Launch.Source!.Container!.Secrets.Split(", ").Contains(b.Prefix + "PASSWORD")) return false;
+                edge.Variable != b.Names.First || consumer is not { Owned: true, ResourceKind: null } ||
+                b.Variables("", "").Any(v => v.Secret && !consumer.Launch.Source!.Container!.Secrets.Split(", ").Contains(v.Name))) return false;
         }
         return true;
     }

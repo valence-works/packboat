@@ -4,7 +4,7 @@ import { HttpError, request } from '../api'
 import { Icon } from '../design/Icon'
 import { EntityIcon, Panel } from '../design/Primitives'
 import { unusable, type ContainerService, type RuntimeSources } from './registryImage'
-import { address, blank, compositionSize, connections, imageInput, message, post, suggestedName, type Application, type ImageInfo, type Client, type Draft,
+import { address, blank, compositionSize, connections, imageInput, message, post, received, suggestedName, type Application, type ImageInfo, type Client, type Draft,
   type DatabaseGrant, type Edge, type Observation, type Member, type SecretOption, type Receipt, type Review, type Target } from './application'
 import { CodeFile, Difference, fileName } from './CodeFile'
 import { assignments, describe, explained, replaceDesign, restore, signature, valuesRoute, versionPath, type Definition, type SavedDefinition, type VersionRef } from './definitions'
@@ -21,9 +21,14 @@ import { draftKind } from './serviceKind'
 
 export const accessLabel = (grant:DatabaseGrant) => grant.access === 'read' ? 'Read only' : 'Read and write'
 
-function ClusterDatabase({row,choices,requirement,change}:{row:Draft;choices?:DatabaseGrant[];requirement?:Requirement;change:(patch:Partial<Draft>)=>void}) {
+function ClusterDatabase({row,named,choices,requirement,change}:{row:Draft;named?:string;choices?:DatabaseGrant[];requirement?:Requirement;change:(patch:Partial<Draft>)=>void}) {
   const available = choices?.filter(g=>g.requirement === row.requirement)
   const grant = available?.find(g=>g.id === row.launchId)
+  // No operator can offer such names, so don't send people to one.
+  if (named) return <>
+    <h3>{row.requirement} · {row.image}</h3>
+    <p role="status">{named} gives its database settings names of its own. Kubernetes only offers names with a prefix, so choose another place or change the application.</p>
+  </>
   return <>
     <h3>{row.requirement} · {row.image}</h3>
     {requirement && <small>{requirement.row.service} needs {requirement.need.protocol} · {requirement.need.role}</small>}
@@ -96,7 +101,7 @@ export function ReviewPlan({app, target, readiness, settings}: {app: Application
       {app.secretLinks?.filter(l=>l.service===member.service).map(l=>
         <small key={l.variable}>{l.variable} · {l.pinned?'Pin':'Follow'} · {l.sourceName} v{l.version}</small>)}
       {connections(app).filter(e => e.consumer === member.service).map(e => <code className="pc-binding" key={e.variable}>
-        {e.variable ? e.variable+'='+address(e,app) : 'Depends on '+e.provider}
+        {e.variable ? received(e,address(e,app)) : 'Depends on '+e.provider}
         {e.binding && <><br/>{e.binding.grantId ? 'Existing database · read only · '+e.binding.requirement : 'Private database · read and write'}
           <br/>Database · {e.binding.database}<br/>Scoped user · {e.binding.username}</>}</code>)}
     </section>)}
@@ -670,7 +675,7 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
           {inputs.map(row=>{
             const update=(patch:Partial<Draft>)=>change(patch,row.key)
             return row.resourceKind ? <section key={row.key} className="pc-fields pa-input-group">
-              {cluster ? <ClusterDatabase row={row} choices={databases} requirement={needs.find(r=>r.provider===row)} change={update}/>
+              {cluster ? <ClusterDatabase row={row} named={edges.filter(e=>e.provider===row.key && e.binding?.into).map(e=>label(e.consumer))[0]} choices={databases} requirement={needs.find(r=>r.provider===row)} change={update}/>
                 : <AssignResource row={row} environmentId={environmentId} root={client.root} saved={saved} items={scopedItems} change={update}/>}
             </section> : <ServiceEditor key={row.key} deploymentOnly about={name=>explained(saved.origin,row.service,name)} grants={grants} sources={sources.sources} client={client}
               draft={row} metadata={match(row,catalog)?.metadata} change={update}/>
@@ -812,7 +817,7 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
         </div> : index>=0 && graph[index]?.binding ? <div className="pc-fields">
           <h3>{graph[index].consumer} → {graph[index].provider}</h3>
           <span>Database · {graph[index].binding?.scope}</span><small>Scoped account · Credentials generated on deployment</small>
-          <code>Variable prefix · {graph[index].binding?.prefix}</code>
+          <code>{graph[index].binding?.into ? 'Settings · '+Object.values(graph[index].binding!.into!).filter(Boolean).join(', ') : 'Variable prefix · '+graph[index].binding?.prefix}</code>
           {index<old.length ? graph[index].binding?.connectionString && <code>Connection string · {graph[index].binding?.connectionString}</code> :
             ids.get(edges[index-old.length].provider)?.resourceKind === 'postgresql' && <><label>Connection string setting
               <input className="field" placeholder="Optional" value={edges[index-old.length].binding?.connectionString ?? ''} onChange={e => {

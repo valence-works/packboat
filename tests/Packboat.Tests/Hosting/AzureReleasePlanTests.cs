@@ -114,8 +114,8 @@ public sealed class AzureReleasePlanTests
         // Nobody is asked for a password.
         Assert.DoesNotContain(AzureReleasePlan.Secrets(stored, release), secret => secret.Name.EndsWith("PASSWORD"));
 
-        const string password = "https://vault.example/secrets/password/1", connection = "https://vault.example/secrets/connection/1";
-        web = release.Services[2] = web.SignsInWith(password, connection);
+        const string password = "https://vault.example/secrets/password/1", connection = "https://vault.example/secrets/connection/1", url = "https://vault.example/secrets/url/1";
+        web = release.Services[2] = web.SignsInWith(password, connection, url);
         Assert.Equal([new("DB_PASSWORD", password)], web.Secrets);
         var renamed = Build(stored with { Name = "Webshop" }, release).Services[2];
         Assert.Equal((web.Database, web.Secrets.Single()), (renamed.Database, renamed.Secrets.Single()));
@@ -123,6 +123,16 @@ public sealed class AzureReleasePlanTests
         var moved = Build(stored with { Connections = [new("web", "store", "SQL_HOST", "host", null, new("SQL_", "main", "Site__Connection"))] }, release).Services.Single(service => service.Name == "web");
         Assert.Equal(web.Database!.Name, moved.Database!.Name);
         Assert.Equal([new("SQL_PASSWORD", password), new("Site__Connection", connection)], moved.Secrets);
+        // A program that chose its own names gets those and nothing else.
+        var named = stored with { Connections = [new("web", "store", "DB_ADDR", "host", null, new("", "main", Into: new(Host: "DB_ADDR", Url: "DATABASE_URL")))] };
+        var program = Build(named, release).Services.Single(service => service.Name == "web");
+        Assert.Contains(new AzureVariable("DB_ADDR", "db.example"), program.Variables);
+        Assert.Equal([new("DATABASE_URL", url)], program.Secrets);
+        Assert.False(program.Database!.LacksUrl);
+        // Packboat can't make a url for a password from before it knew those.
+        release.Services[2] = web with { Database = web.Database with { Url = null } };
+        Assert.True(Build(named, release).Services.Single(service => service.Name == "web").Database!.LacksUrl);
+        Assert.False(Build(stored, release).Services[2].Database!.LacksUrl);
         // An own secret with the name of the old connection string starts empty.
         var own = Shop with { Services = [.. Shop.Services.Select(service => service.Name != "web" ? service : service with { Settings = [new("Site__Connection", true)] })] };
         release.Services[2] = moved;

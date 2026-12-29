@@ -19,12 +19,12 @@ public sealed record ConnectionEndpoint(Guid Server, string Name, SettingCatalog
             foreach (var edge in (app.Connections ?? []).Where(e => e.Provider == owner.Service))
             {
                 if (edge.Binding?.Resolve(owner) is not { Allocation: { } allocation } binding ||
-                    app.Definition is null || edge.Variable != binding.Prefix + "HOST") return null;
+                    app.Definition is null || edge.Variable != binding.Names.First) return null;
                 var member = app.Members.Single(m => m.Service == edge.Consumer);
                 fields.Add(new(new(app.Id, member.Service, edge.Variable), app.Name, owner.Service, member.Launch.Id,
                     member.Launch.Source!.Digest,
-                    // A complete connection string contains the host too, and it can't be written again without the password.
-                    receipt.Phase == "Active" && binding.ConnectionString is null && SettingChanges.Supports(app, member),
+                    // A url and a complete connection string contain the host too, and they can't be written again without the password.
+                    receipt.Phase == "Active" && binding is { ConnectionString: null, Names: { Url: null, Host: not null } } && SettingChanges.Supports(app, member),
                     allocation.Id, binding.GrantId.HasValue ? "Read only" : "Read and write"));
             }
         }

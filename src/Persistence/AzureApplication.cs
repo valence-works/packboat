@@ -27,10 +27,11 @@ public sealed record AzureService(string Name, string App, string Image, int? Po
     int Copies = 1, decimal Cpu = 0.5m, decimal Memory = 1m)
 {
     /// <summary>Lets the program sign in to its database, through the settings that it reads.</summary>
-    public AzureService SignsInWith(string password, string connection) => this with
+    public AzureService SignsInWith(string password, string connection, string? url) => this with
     {
-        Database = Database! with { Password = password, Connection = connection },
-        Secrets = [.. Secrets, new(Database.PasswordSetting, password), .. Database.ConnectionSetting is { } name ? [new AzureSecret(name, connection)] : Array.Empty<AzureSecret>()]
+        Database = Database! with { Password = password, Connection = connection, Url = url },
+        Secrets = [.. Secrets, .. from secret in new (string? Name, string? Id)[] { (Database.PasswordSetting, password), (Database.ConnectionSetting, connection), (Database.UrlSetting, url) }
+            where secret.Name is not null && secret.Id is not null select new AzureSecret(secret.Name, secret.Id)]
     };
 }
 /// <summary>The PostgreSQL database that one service has for itself, like on a local server.</summary>
@@ -39,7 +40,13 @@ public sealed record AzureService(string Name, string App, string Image, int? Po
 /// names, because the version that still serves signs in with it.</param>
 /// <param name="Connection">The Key Vault address of the complete connection string. It always exists, because nobody can read the
 /// password back when a later version asks for one.</param>
-public sealed record AzureDatabase(string Name, string PasswordSetting, string? ConnectionSetting = null, string? Password = null, string? Connection = null);
+/// <param name="Url">The Key Vault address of the same as a url. A database from before Packboat knew those has none.</param>
+public sealed record AzureDatabase(string Name, string? PasswordSetting, string? ConnectionSetting = null, string? Password = null, string? Connection = null,
+    string? UrlSetting = null, string? Url = null)
+{
+    /// <summary>Nobody can read the password back, so a url that was never made can't be made later.</summary>
+    public bool LacksUrl => UrlSetting is not null && Password is not null && Url is null;
+}
 /// <summary>A folder whose files outlive the containers. The share belongs to the environment and stays when the application goes.</summary>
 public sealed record AzureFolder(string Path, string Share);
 public sealed record AzureVariable(string Name, string Value);

@@ -12,7 +12,9 @@ export type Member = {
   resourceKind?: string | null; service: string; owned: boolean; create: boolean; readinessPath?: string | null
   launch: { id: string; name: string; source: ExternalImage; containerPort: number | null; appPath: string | null }
 }
-export type Binding = { id?:string; grantId?:string|null; requirement?:string; scope:string; prefix:string; connectionString?:string | null; database?:string; username?:string; previousScope?:string | null; allocation?:{id:string} }
+// The settings that a program reads to find its database, when their names don't share a prefix.
+export type DatabaseNames = Partial<Record<'host'|'name'|'user'|'password'|'url',string | null>>
+export type Binding = { id?:string; grantId?:string|null; requirement?:string; scope:string; prefix:string; into?:DatabaseNames | null; connectionString?:string | null; database?:string; username?:string; previousScope?:string | null; allocation?:{id:string} }
 export type Edge = { binding?:Binding | null; consumer: string; provider: string; variable: string; format: 'host'|'host-port'|'port'|'http'|'https'|'tcp'; port: number | null }
 export type SecretOption = { id:string; name:string; service:string; variable:string; current:number; following:boolean; versions:number[] }
 export type SecretLink = { service:string; variable:string; grant:string; source:string; sourceName:string; version:number; pinned:boolean }
@@ -65,6 +67,8 @@ export function address(edge: Edge, app?: Application) {
   if (edge.format === 'port') return String(edge.port ?? '')
   return (edge.format === 'host-port' ? '' : edge.format + '://') + provider + ':' + (edge.port ?? '')
 }
+/** What the service gets for this connection. Without a setting for the host of its database, only the name of the setting is known. */
+export const received = (edge:Edge, value:string) => edge.binding?.into && !edge.binding.into.host ? edge.variable : edge.variable+'='+value
 export function connections(app: Application): Edge[] {
   const edges = [...(app.connections ?? [])]
   for (const member of app.members) {

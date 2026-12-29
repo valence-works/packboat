@@ -187,7 +187,7 @@ internal sealed partial class LocalBerths
                     var settings = start.Launch.Source!.Container!;
                     foreach (var edge in (app.Connections ?? []).Where(e => e.Consumer == settings.ServiceName && e.Binding is not null))
                     {
-                        var password = start.Variables!.Single(v => v.Name == edge.Binding!.Prefix + "PASSWORD").Value;
+                        var password = edge.Binding!.PasswordIn(start.Variables!);
                         await ConfigureResourceAsync(org, app, edge.Provider, edge.Binding, password, deadline);
                     }
                     if (!await AvailableAsync(org, settings.Dependency, deadline) ||

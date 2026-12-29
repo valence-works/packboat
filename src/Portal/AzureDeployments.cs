@@ -141,6 +141,8 @@ internal sealed class AzureDeployments(PortalDb db, CloudConnections connections
 
         var open = isPrivate ? null : site ?? AzureReleasePlan.Site(saved.Definition, state.Current);
         var release = AzureReleasePlan.Build(saved with { Definition = resolved.Definition }, settings?.Version, open, state.Known, place.Id, place.Azure.Domain, images, place.Azure.Databases?.Host, state.Current, settings?.Settings.Scales);
+        if (release.Services.FirstOrDefault(service => service.Database is { LacksUrl: true }) is { } older)
+            return Invalid($"The database of {older.Name} is from before Packboat offered a url, and nobody can read its password back. Use host, name, user and password instead.");
         var secrets = AzureReleasePlan.Secrets(saved.Definition, release);
         var input = new AzureApplicationInput(version.Id, place.Id, release.Name, AzureApplicationAction.Deploy, release, state.Current, replace, state.Failed);
         return (new(new(input, secrets, state.Last?.Id), state, resolved.Values, open, sites, place.Azure.Domain), null);
@@ -185,7 +187,8 @@ internal sealed class AzureDeployments(PortalDb db, CloudConnections connections
                 var (name, password) = (service.Database!.Name, RandomNumberGenerator.GetHexString(48, lowercase: true));
                 var saved = await WriteAsync(service.Name, "database-password", password);
                 var connection = await WriteAsync(service.Name, "database-connection", ResourceBinding.PostgresConnection(place.Azure.Databases!.Host, name, name, password));
-                Change(service.Name, planned => planned.SignsInWith(saved, connection));
+                var url = await WriteAsync(service.Name, "database-url", ResourceBinding.PostgresUrl(place.Azure.Databases!.Host, name, name, password, encrypted: true));
+                Change(service.Name, planned => planned.SignsInWith(saved, connection, url));
             }
         }
         catch (HostedTargetException error)

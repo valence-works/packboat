@@ -55,14 +55,15 @@ internal static class AzureReleasePlan
             var size = scale?.Size ?? ServiceSize.Default;
             var app = before?.App ?? AzureApplication.AppName(environment, id, definition.Name, spec.Name);
             // A person's own secret must not get the value that Packboat made for a database under the same name.
-            var typed = before?.Secrets.Where(secret => secret.Id != before.Database?.Password && secret.Id != before.Database?.Connection);
+            var typed = before?.Secrets.Where(secret => secret.Id != before.Database?.Password && secret.Id != before.Database?.Connection && secret.Id != before.Database?.Url);
             var secrets = spec.Settings.Where(setting => setting.Secret).Select(setting => setting.Name);
             AzureDatabase? database = null;
-            if (definition.Connections.FirstOrDefault(link => link.Consumer == spec.Name && link.Binding is not null)?.Binding is { Prefix: var prefix } binding)
+            if (definition.Connections.FirstOrDefault(link => link.Consumer == spec.Name && link.Binding is not null)?.Binding is { Names: var names } binding)
             {
                 // PostgreSQL reads a name with a hyphen only in quotes.
-                database = new(stored?.Database?.Name ?? app.Replace('-', '_'), prefix + "PASSWORD", binding.ConnectionString);
-                links = links.Concat([new(prefix + "HOST", databaseHost!), new(prefix + "DATABASE", database.Name), new(prefix + "USER", database.Name)]);
+                database = new(stored?.Database?.Name ?? app.Replace('-', '_'), names.Password, binding.ConnectionString, UrlSetting: names.Url);
+                links = links.Concat(from setting in new (string? Name, string Value)[] { (names.Host, databaseHost!), (names.Name, database.Name), (names.User, database.Name) }
+                    where setting.Name is not null select new AzureVariable(setting.Name, setting.Value));
             }
             var service = new AzureService(spec.Name, app, images[spec.Name],
                 spec.Port, spec.Path is not null, spec.Readiness, spec.Name == site,
@@ -70,8 +71,8 @@ internal static class AzureReleasePlan
                 [.. secrets.Select(name => typed?.FirstOrDefault(secret => secret.Name == name)).OfType<AzureSecret>()],
                 spec.Mount is { } path ? new(path, before?.Folder?.Share ?? app) : null, database,
                 scale?.Copies ?? 1, size.Cpu, size.Memory);
-            services.Add(spec.Name, database is not null && stored?.Database is { Password: { } password, Connection: { } connection }
-                ? service.SignsInWith(password, connection) : service);
+            services.Add(spec.Name, database is not null && stored?.Database is { Password: { } password, Connection: { } connection, Url: var url }
+                ? service.SignsInWith(password, connection, url) : service);
         }
         return new(Guid.NewGuid(), saved.Reference, definition.Name, settings, [.. services.Values]);
     }

@@ -24,7 +24,7 @@ import { Resources, BindingInspector } from './Resources'
 import { ServiceGraph, type Layout } from './ServiceGraph'
 import { imageKind, resourceKind } from './serviceKind'
 import { CreateApplication } from './examples/Starters'
-import { address, compositionSize, connections, post, message, type Observation, type Client, type Receipt, type Target } from './application'
+import { address, compositionSize, connections, post, message, received, type Observation, type Client, type Receipt, type Target } from './application'
 
 type Navigation = { navigate: (next: WorkspaceLocation) => void; organization: Organization }
 type Action = 'remove' | 'ungroup' | 'recover'
@@ -390,7 +390,7 @@ function ApplicationDetail({item, items, web, history, place, client, organizati
           <small>The namespace operator manages this database and its credentials. Removing this application keeps the database.</small>
         </div> : edge && <div className="pa-facts">
           <h3>{edge.consumer} → {edge.provider}</h3>
-          {edge.variable && <code>{edge.variable}={edge.binding ? item.connectionHosts?.[edge.consumer] ?? address(edge,app) : address(edge,app)}</code>}
+          {edge.variable && <code>{received(edge,edge.binding && item.connectionHosts?.[edge.consumer] || address(edge,app))}</code>}
           <span>{edge.port ? 'Internal port '+edge.port : 'Workspace network'} · <span>{checks[app.members.findIndex(m => m.service === edge.consumer)] === 'Passed' ?
             'HTTP readiness passed' : 'Declared connection'}</span></span>
           {edge.binding && !app.environment && <WorkspaceLink route={{view:'resources',organization:organization.id}} navigate={navigate} className="pc-text">View databases and consumers</WorkspaceLink>}

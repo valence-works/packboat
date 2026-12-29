@@ -72,7 +72,7 @@ Packboat tries the login before it saves it. Then create a container registry un
 - **More resource groups.** Run the command again with another login. You choose between them when you create something.
 - **Without the server.** A program can [connect Azure through the API](public-api.md#connect-azure) instead.
 
-Then build an image under **Build**, publish it to the registry, and put it in an application under **Applications**. An application can use the images in the registries under **Settings**, and public images from Docker Hub.
+Then build an image under **Build**, publish it to the registry, and put it in an application under **Applications**. An application can use the images in the registries under **Settings**, and public images from Docker Hub, quay.io, ghcr.io and mcr.microsoft.com.
 
 An environment gets pull access to the registries in its own resource group. For another Azure registry, [give it that access yourself](../deploy/azure/README.md#create-environments-for-composed-applications).
 

@@ -55,7 +55,7 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
         if (draft.Connections is not { Length: <= 256 } || draft.Connections.Any(e => e is null || !e.IsValid() ||
             !services.TryGetValue(e.Consumer, out var consumer) || consumer.Image is null || !services.ContainsKey(e.Provider)) ||
             draft.Connections.DistinctBy(e => (e.Consumer, e.Variable)).Count() != draft.Connections.Length ||
-            draft.Connections.Any(e => e.Binding is { } b && (!b.ValidInput() || e.Variable != b.Prefix + "HOST" || e.Format != "host")) ||
+            draft.Connections.Any(e => e.Binding is { } b && (!b.ValidInput() || e.Variable != b.Names.First || e.Format != "host")) ||
             draft.Connections.Where(e => e.Binding is not null).GroupBy(e => e.Consumer).Any(g => g.Count() > 1))
             return Invalid("Connect a new service to another member. Use a unique variable name and a valid internal port.");
         var existing = await runner.ReadAsync<ApplicationObservation[]>(org, Slot, Prefix + "applications", ct);
@@ -123,13 +123,13 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
                     if (binding.Allocation is not null || binding.Id != Guid.Empty || binding.Credential != Guid.Empty ||
                         binding.GrantId is not null || binding.Requirement is not null)
                         return Invalid("Choose a private allocation for this connection.");
-                    if (binding.ConnectionString is not null && provider.ResourceKind != DatabaseProviders.Postgres.Id)
-                        return Invalid("Only PostgreSQL offers a complete connection string.");
+                    if ((binding.ConnectionString ?? binding.Names.Url) is not null && provider.ResourceKind != DatabaseProviders.Postgres.Id)
+                        return Invalid("Only PostgreSQL offers a complete connection string or url.");
                     var grant = grants?.GetValueOrDefault(edge.Consumer);
                     if (grant is not null && !grant.Permits(org, definition, edge.Consumer, grant.Recipient.Requirement, provider, placement?.Id))
                         return Changed();
                     connections[i] = edge with { Binding = (grant?.Bind() ?? ResourceBinding.CreatePrivate(binding.Scope, binding.Prefix, provider)) with
-                        { ConnectionString = binding.ConnectionString } };
+                        { ConnectionString = binding.ConnectionString, Into = binding.Into } };
                 }
             }
             var edges = connections.Where(e => e.Consumer == next.Service).ToArray();

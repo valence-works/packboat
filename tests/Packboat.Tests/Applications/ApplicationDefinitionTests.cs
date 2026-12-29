@@ -42,6 +42,9 @@ public sealed class ApplicationDefinitionTests
         Check(Validate("postgresql", "API_KEY") is not null);
         Check(Validate("postgresql", "MONGO_PASSWORD") is not null);
         Check(Validate("postgresql", "NOT VALID") is not null);
+        var url = Definition with { Connections = [Edge with { Variable = "DATABASE_URL", Binding = new("", "notes", Into: new(Url: "DATABASE_URL")) }] };
+        Check(url.Validate() == "Only PostgreSQL offers a complete url.");
+        Check((url with { Resources = [new("store", "postgresql")] }).Validate() is null);
     }
 
     [Fact]
@@ -72,6 +75,8 @@ public sealed class ApplicationDefinitionTests
         Check(a.Connections[0].Provider == "shared" && b.Connections[0].Provider == "dedicated");
         var whole = Definition with { Resources = [new("store", "postgresql")], Connections = [Edge with { Binding = Edge.Binding! with { ConnectionString = "Site__Connection" } }] };
         Check(DefinitionInputs.Bind(whole, DedicatedDatabase, [Source], out _)!.Connections[0].Binding!.ConnectionString == "Site__Connection");
+        var url = whole with { Connections = [Edge with { Variable = "DATABASE_URL", Binding = new("", "notes", Into: new(Url: "DATABASE_URL")) }] };
+        Check(DefinitionInputs.Bind(url, DedicatedDatabase, [Source], out _)!.Connections[0].Binding!.Names.All is ["DATABASE_URL"]);
         Check(a.Connections[0].Binding!.Prefix == "MONGO_" && a.Connections[0].Port == DatabaseProviders.Mongo.Port);
     }
 
@@ -109,6 +114,9 @@ public sealed class ApplicationDefinitionTests
         Check(!(grant with { Consumer = "other" }).Matches(saved));
         Check(!(grant with { Requirement = "another" }).Matches(saved));
         Check(!(grant with { Access = "admin" }).Matches(saved));
+        // Kubernetes doesn't offer names that a program chose itself.
+        var named = Edge.Binding! with { Prefix = "", Into = new(Host: "MONGO_HOST", Password: "MONGO_PASSWORD") };
+        Check(!(grant with { Binding = named }).Matches(saved with { Definition = Definition with { Connections = [Edge with { Binding = named }] } }));
         Check(!(grant with { ServiceUid = Guid.Empty }).Matches(saved));
         Check(!(grant with { Host = "outside.invalid" }).Matches(saved));
         Check(!(grant with { Image = Image with { Repository = "other/notes" } }).Matches(saved));

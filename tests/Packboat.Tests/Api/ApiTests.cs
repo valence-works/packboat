@@ -36,7 +36,7 @@ public abstract class ApiTests(PortalHost portal) : IClassFixture<PortalHost>, I
         return Client(created!.Secret);
     }
 
-    protected async Task<Guid> EnvironmentAsync(string name, bool connected = true, Organization? organization = null)
+    protected async Task<Guid> EnvironmentAsync(string name, bool connected = true, Organization? organization = null, AzureDatabaseServer? databases = null)
     {
         var (id, owner) = (Guid.NewGuid(), (organization ?? Acme).Id);
         await Portal.SaveAsync(new ServiceEnvironment { OrganizationId = owner, Id = id, Name = name, NameKey = name.ToUpperInvariant(), ExecutionTargetId = AzureEnvironment.TargetId(id) });
@@ -52,7 +52,7 @@ public abstract class ApiTests(PortalHost portal) : IClassFixture<PortalHost>, I
         {
             Id = Guid.NewGuid(), OrganizationId = owner, ConnectionId = id, ScopeHash = connection.ScopeHash, Kind = CloudOperationKind.Environment, Status = CloudOperationStatus.Succeeded,
             Target = $"{owner:N}/{AzureEnvironment.TargetId(id)}", Input = PortalJson.Encode(new EnvironmentProvisionInput(name, id)), Actor = "admin", RequestedUtc = Noon,
-            Result = PortalJson.Encode(new AzureEnvironment("/environments/" + name, "calm-sea.example", "/network", "/logs", "https://vault.example", "/identity", Guid.NewGuid()))
+            Result = PortalJson.Encode(new AzureEnvironment("/environments/" + name, "calm-sea.example", "/network", "/logs", "https://vault.example", "/identity", Guid.NewGuid(), Databases: databases))
         });
         return id;
     }

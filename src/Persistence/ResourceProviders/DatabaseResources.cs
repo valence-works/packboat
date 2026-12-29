@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Security.Cryptography;
 using System.Text;
@@ -43,19 +44,39 @@ public sealed record DatabaseAllocation(Guid Id, Guid ServerLaunch, Guid Volume,
         this == Identify(ServerLaunch, Volume, PhysicalName);
 }
 
+/// <summary>The settings in which a program finds its database. It can do without most of them, but not without the password.</summary>
+/// <param name="Name">Gets the name of the database.</param>
+/// <param name="Url">Gets everything in one address. PostgreSQL only.</param>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record DatabaseNames(string? Host = null, string? Name = null, string? User = null, string? Password = null, string? Url = null)
+{
+    public static DatabaseNames WithPrefix(string prefix) => new(prefix + "HOST", prefix + "DATABASE", prefix + "USER", prefix + "PASSWORD");
+    [JsonIgnore] public string[] All => [.. new[] { Host, Url, Name, User, Password }.OfType<string>()];
+    /// <summary>The setting that stands for the whole connection.</summary>
+    [JsonIgnore] public string First => All.FirstOrDefault() ?? "";
+}
+
 public sealed record ResourceBinding(string Scope, string Prefix, Guid Id = default, Guid Credential = default,
     string? PreviousScope = null)
 {
     public static bool ValidScope(string? value) => value is { Length: > 0 and <= 24 } &&
         Regex.IsMatch(value, @"\A[a-z][a-z0-9_]*\z");
-    public bool ValidInput() => ValidScope(Scope) && Prefix is { Length: <= 40 } && ContainerSettings.ValidKey(Prefix + "HOST") &&
-        (ConnectionString is null || ContainerSettings.ValidKey(ConnectionString));
+    public bool ValidInput() => ValidScope(Scope) && Prefix is { Length: <= 40 } && (Into is null || Prefix.Length == 0) && Names.All.All(ContainerSettings.ValidKey) &&
+        (ConnectionString is null || ContainerSettings.ValidKey(ConnectionString)) && (Names.Password ?? Names.Url ?? ConnectionString) is not null;
+
+    /// <summary>The names that the program chose itself. Then there is no prefix.</summary>
+    public DatabaseNames? Into { get; init; }
+    [JsonIgnore] public DatabaseNames Names => Into ?? DatabaseNames.WithPrefix(Prefix);
 
     /// <summary>The setting that also gets the complete connection string, if the program wants one.</summary>
     public string? ConnectionString { get; init; }
     /// <summary>What Npgsql reads. The names and passwords that Packboat makes need no quotes.</summary>
     public static string PostgresConnection(string host, string database, string user, string password) =>
         $"Host={host};Database={database};Username={user};Password={password}";
+    /// <summary>What most other programs read, such as those in Go, Node.js and Python.</summary>
+    /// <param name="encrypted">Azure only accepts an encrypted connection. The server in local Docker can't offer one.</param>
+    public static string PostgresUrl(string host, string database, string user, string password, bool encrypted = false) =>
+        $"postgresql://{user}:{password}@{host}:{DatabaseProviders.Postgres.Port}/{database}{(encrypted ? "?sslmode=require" : "")}";
 
     // Keep the historical name for a receipt written before explicit allocations.
     public string Database { get; init; } = Scope + "_" + Id.ToString("N");
@@ -96,10 +117,21 @@ public sealed record ResourceBinding(string Scope, string Prefix, Guid Id = defa
     public string Username => "pb_" + Credential.ToString("N");
     public ContainerVariable[] Variables(string host, string password) =>
     [
-        new(Prefix + "HOST", host), new(Prefix + "DATABASE", Database),
-        new(Prefix + "USER", Username), new(Prefix + "PASSWORD", password, true),
-        .. ConnectionString is { } name ? [new ContainerVariable(name, PostgresConnection(host, Database, Username, password), true)] : Array.Empty<ContainerVariable>()
+        .. from setting in new (string? Name, string Value, bool Secret)[]
+           {
+               (Names.Host, host, false), (Names.Name, Database, false), (Names.User, Username, false), (Names.Password, password, true),
+               (Names.Url, PostgresUrl(host, Database, Username, password), true),
+               (ConnectionString, PostgresConnection(host, Database, Username, password), true)
+           }
+           where setting.Name is not null select new ContainerVariable(setting.Name, setting.Value, setting.Secret)
     ];
+
+    /// <summary>Finds the password that <see cref="Variables"/> wrote. A program can get it only as a part of something longer.</summary>
+    public string PasswordIn(ContainerVariable[] variables)
+    {
+        string Value(string name) => variables.Single(variable => variable.Name == name).Value;
+        return Names.Password is { } password ? Value(password) : Names.Url is { } url ? new Uri(Value(url)).UserInfo.Split(':')[1] : Value(ConnectionString!).Split("Password=")[1];
+    }
 }
 
 public sealed record BindingChange(Guid AppId, Guid Revision, string Consumer, string Scope,
