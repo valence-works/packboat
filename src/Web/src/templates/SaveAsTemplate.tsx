@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { request } from '../api'
 import { Panel } from '../design/Primitives'
-import { versionRoute, type SavedDefinition } from '../runtime/definitions'
+import { explained, versionRoute, type SavedDefinition } from '../runtime/definitions'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import { useSaving, withTitle } from './saving'
 import { Heading, type TemplatePage } from './Templates'
@@ -86,7 +86,7 @@ export function SaveAsTemplate({ page, version, token }: { page: TemplatePage; v
                 : <label className="pa-check"><input type="checkbox" checked={asks} disabled={pending} aria-label={'Ask for ' + row.name}
                   onChange={event => ask(event.target.checked ? [...asked, key] : asked.filter(other => other !== key))}/>Ask</label>}</div>
             {asks && <input className="field" name={'ask ' + key} maxLength={300} disabled={pending} aria-label={'What to say about ' + row.name} placeholder="What to fill in, for example: The name of the site."
-              defaultValue={said(key) ?? origin?.ask[row.service]?.[row.name] ?? ''}/>}
+              defaultValue={said(key) ?? explained(origin, row.service, row.name) ?? ''}/>}
           </li>
         })}</ul>
       </Panel>}

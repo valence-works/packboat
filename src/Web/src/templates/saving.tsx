@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Difference } from '../runtime/CodeFile'
 import type { TemplatePage } from './Templates'
-import { code, text, type Template } from './templates'
+import { code, text, useOpen, type Template } from './templates'
 
 // The API explains these to programs. Here somebody changes the name on the page or in the file.
 const explained: Record<string, string> = {
@@ -28,7 +28,7 @@ export function useSaving({ calls, navigate, at }: TemplatePage) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [conflict, setConflict] = useState<Conflict>()
-  const button = useRef<HTMLButtonElement>(null)
+  const button = useRef<HTMLButtonElement>(null), open = useOpen()
   const clear = () => { setError(''); setConflict(undefined) }
 
   /** What is there now. Saving after this question replaces only that. */
@@ -43,7 +43,10 @@ export function useSaving({ calls, navigate, at }: TemplatePage) {
   async function attempt(save: Save) {
     setBusy(true)
     clear()
-    try { navigate(at({ name: (await calls.save(save.file, save.name, save.basedOn)).name })) }
+    try {
+      const { name } = await calls.save(save.file, save.name, save.basedOn)
+      if (open.current) navigate(at({ name }))
+    }
     catch (reason) {
       try {
         if (code(reason) === 'newer-version') {

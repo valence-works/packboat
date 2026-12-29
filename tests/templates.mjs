@@ -14,7 +14,8 @@ export async function proveTemplates({page,owner,other,org,portalUrl,root,post,i
   const service=(name,settings)=>({name,image,settings,port:null,path:null,readiness:null,mount:null,user:null,restart:'always'})
   const response=await post('/applications/definitions',{definition:{name:'Lighthouse',resources:[],connections:[],services:[
     service('site',[{name:'SITE_NAME',secret:false,value:'Pier 9'},{name:'THEME',secret:false,value:'dark'},{name:'ADMIN_PASSWORD',secret:true,value:null}]),
-    service('worker',[{name:'QUEUE',secret:false,value:null}])]}})
+    // A name that every JavaScript object already has.
+    service('constructor',[{name:'QUEUE',secret:false,value:null}])]}})
   assert.equal(response.status(),200,await response.text())
   const {id}=(await response.json()).reference
 
@@ -77,13 +78,34 @@ export async function proveTemplates({page,owner,other,org,portalUrl,root,post,i
   await title('LIGHTHOUSE').waitFor()
 
   await field('Application name').fill('North pier')
-  await page.getByLabel('The name of the harbor.').fill('Pier 12')
+  await page.getByLabel('The name of the harbor.').fill(' Pier 12')
+  // Somebody who leaves while it is being made stays where they went.
+  let arrived,release
+  const asked=new Promise(done=>{arrived=done}),held=new Promise(done=>{release=done})
+  await page.route('**/api/v1/templates/lighthouse/applications',async route=>{arrived();await held;await route.continue()})
+  await button('Create application').press('Enter')
+  await asked
+  await link('← Templates').click()
+  await button('Leave').click()
+  await title('Templates').waitFor()
+  const created=page.waitForResponse('**/api/v1/templates/lighthouse/applications')
+  release()
+  assert.equal((await created).status(),201)
+  await page.waitForResponse('**/runtime/applications/definitions')
+  await page.unroute('**/api/v1/templates/lighthouse/applications')
+  await page.waitForTimeout(200)
+  await title('Templates').waitFor()
+  // Somebody who waits sees the design.
+  await own.getByRole('link',{name:'LIGHTHOUSE',exact:true}).click()
+  await field('Application name').fill('South pier')
   await button('Create application').press('Enter')
   await page.locator('.pc-node').filter({hasText:'site'}).waitFor()
   const made=(await (await page.request.get(root+'/applications/definitions')).json()).find(row=>row.name==='North pier')
   const {definition,origin}=await (await page.request.get(root+'/applications/definitions/'+made.id+'/1')).json()
-  assert.deepEqual(definition.services.map(row=>row.settings.map(setting=>setting.value)),[['Pier 12','dark',null],[null]])
+  assert.deepEqual(definition.services.map(row=>row.settings.map(setting=>setting.value)),[[' Pier 12','dark',null],[null]])
   assert.equal(origin.name,'lighthouse')
+  await page.goto(portalUrl+'/?view=applications&organization='+org+'&application=values-'+made.id)
+  await page.getByRole('region',{name:'Values by environment'}).getByText('The name of the harbor.',{exact:true}).waitFor()
 
   // What a template asked for is somebody's own answer now. A template that is made from this application asks for it again.
   await page.goto(portalUrl+'/?view=marketplace&organization='+org+'&task=save&version='+made.id+'-1')
@@ -92,7 +114,7 @@ export async function proveTemplates({page,owner,other,org,portalUrl,root,post,i
   await field('Ask for SITE_NAME').uncheck()
   await field('Name').fill('LIGHTHOUSE')
   await button('Save template').click()
-  assert.match(await difference.innerText(),/\+ .*SITE_NAME: Pier 12/)
+  assert.match(await difference.innerText(),/\+ .*SITE_NAME: .*Pier 12/)
   await button('Keep it').press('Enter')
   assert.equal(await page.evaluate(()=>document.activeElement.textContent),'Save template')
   await link('← Templates').click()

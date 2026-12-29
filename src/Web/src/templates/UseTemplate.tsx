@@ -5,7 +5,7 @@ import { downloadFile } from '../runtime/CodeFile'
 import { versionRoute, type VersionSummary } from '../runtime/definitions'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import { Heading, type TemplatePage } from './Templates'
-import { byService, code, questionKey, text, type Template, type TemplateContent, type TemplateImage } from './templates'
+import { byService, code, questionKey, text, useOpen, type Template, type TemplateContent, type TemplateImage } from './templates'
 
 /** Asks what a template needs and makes an application from it. */
 export function UseTemplate({ page, name }: { page: TemplatePage; name: string }) {
@@ -18,6 +18,7 @@ export function UseTemplate({ page, name }: { page: TemplatePage; name: string }
   const [failed, setFailed] = useState<{ missing: boolean; text: string }>()
   const [busy, setBusy] = useState(false)
   const [removing, confirm] = useState(false)
+  const open = useOpen()
   const alert = useRef<HTMLParagraphElement>(null), remover = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     const abort = new AbortController()
@@ -50,13 +51,13 @@ export function UseTemplate({ page, name }: { page: TemplatePage; name: string }
       const made = await calls.use(name, {
         title: filled('title'),
         // An open question stays open, so each environment can fill it in.
-        answers: byService(template!.questions.map(row => ({ ...row, value: filled('answer ' + questionKey(row)) })).filter(row => row.value)),
+        answers: byService(template!.questions.map(row => ({ ...row, value: String(form.get('answer ' + questionKey(row)) ?? '') })).filter(row => row.value)),
         images: Object.fromEntries(unusable.map(row => [row.service, filled('image ' + row.service)]).filter(([, value]) => value))
       })
       // The application exists now. When this fails, it is still in the list of applications.
       const versions = await request<(VersionSummary & { shortName: string })[]>(`/api/orgs/${organization.id}/runtime/applications/definitions`).catch(() => [])
       const version = versions.find(row => row.shortName === made.name)
-      navigate({ view: 'applications', organization: organization.id, runtimeApplication: version && versionRoute(version) })
+      if (open.current) navigate({ view: 'applications', organization: organization.id, runtimeApplication: version && versionRoute(version) })
     } catch (reason) {
       setError(text(reason))
       setBusy(false)
@@ -67,7 +68,10 @@ export function UseTemplate({ page, name }: { page: TemplatePage; name: string }
   async function remove() {
     setBusy(true)
     setError('')
-    try { await calls.remove(name); navigate(at()) }
+    try {
+      await calls.remove(name)
+      if (open.current) navigate(at())
+    }
     catch (reason) { setError(text(reason)); setBusy(false) }
   }
   return <>

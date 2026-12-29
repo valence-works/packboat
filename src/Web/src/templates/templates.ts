@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { callApi, HttpError, type Organization } from '../api'
 
 /** What the public API says about templates. */
@@ -11,6 +12,12 @@ export type SavedTemplate = { name: string; title: string; version: number; chan
 
 export const text = (reason: unknown) => reason instanceof Error ? reason.message : 'Something went wrong. Try again.'
 export const code = (reason: unknown) => reason instanceof HttpError ? reason.code : undefined
+/** Whether the page is still open when a request ends. Somebody who left must not be brought back. */
+export function useOpen() {
+  const open = useRef(true)
+  useEffect(() => { open.current = true; return () => { open.current = false } }, [])
+  return open
+}
 export const questionKey = (question: Question) => question.service + '/' + question.name
 
 export function templateCalls(organization: Organization, token: string) {
@@ -31,7 +38,8 @@ export type TemplateCalls = ReturnType<typeof templateCalls>
 
 /** Groups values by service and then by name, as the API wants them. */
 export function byService<T>(rows: { service: string; name: string; value: T }[]) {
-  const result: Record<string, Record<string, T>> = {}
-  for (const { service, name, value } of rows) (result[service] ??= {})[name] = value
+  // Names such as constructor are allowed, so these can't inherit anything.
+  const result: Record<string, Record<string, T>> = Object.create(null)
+  for (const { service, name, value } of rows) (result[service] ??= Object.create(null))[name] = value
   return result
 }

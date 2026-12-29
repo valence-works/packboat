@@ -11,6 +11,11 @@ export type Definition = {name:string; services:ServiceSpec[]; resources:{name:s
 export type SavedDefinition = {reference:VersionRef; definition:Definition; layout?:Record<string,{x:number;y:number}> | null; origin?:TemplateOrigin | null}
 // The template that an application was made from, with what it says about settings and secrets by service.
 export type TemplateOrigin = {name:string; title:string; ask:Record<string,Record<string,string>>; questions?:Record<string,string[]> | null}
+/** What the template says about a setting or a secret. A service can be called constructor, so only what the template itself holds counts. */
+export function explained(origin:TemplateOrigin | null | undefined,service:string,name:string) {
+  const own = <T>(from:Record<string,T> | undefined,key:string) => from && Object.hasOwn(from,key) ? from[key] : undefined
+  return own(own(origin?.ask,service),name)
+}
 export const versionRoute = (v:VersionRef) => 'version-'+v.id+'-'+v.version
 export const valuesRoute = (id:string) => 'values-'+id
 export const deployRoute = (v:VersionRef) => 'deploy-'+v.id+'-'+v.version

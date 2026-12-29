@@ -5,7 +5,7 @@ import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
 import { CodeFile, fileName } from './CodeFile'
 import { message, post, type Client } from './application'
-import { copiesText, sizeText, type Definition, type SavedDefinition, type Scale } from './definitions'
+import { copiesText, explained, sizeText, type Definition, type SavedDefinition, type Scale } from './definitions'
 
 type Value = {service:string; name:string; value:string}
 type Environment = {id:string; name:string; version:number; values:Value[]; scales:Scale[]}
@@ -179,7 +179,7 @@ export function EnvironmentValues({client,id,organization,navigate,onDraft}:{
         <tbody>{rows.map(r=>{
           const k = key(r)
           return <tr key={k}>
-            <th scope="row"><code>{r.name}</code><small>{r.service}</small>{snapshot.origin?.ask[r.service]?.[r.name] && <small>{snapshot.origin.ask[r.service][r.name]}</small>}</th>
+            <th scope="row"><code>{r.name}</code><small>{r.service}</small>{explained(snapshot.origin,r.service,r.name) && <small>{explained(snapshot.origin,r.service,r.name)}</small>}</th>
             {r.secret ? <td colSpan={environments.length+1}><small>Secret · Supply it when you deploy</small></td> : <>
               <td>{r.value===null ? <small>None</small> : r.value==='' ? <small>Empty text</small> : r.value}</td>
               {environments.map(e=>{
