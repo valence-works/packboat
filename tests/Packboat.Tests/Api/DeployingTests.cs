@@ -64,7 +64,7 @@ public sealed class DeployingTests(PortalHost portal) : ApiTests(portal)
         var plan = await CheckAsync(http, new());
         Assert.Equal(new("web", "Site", plan.Address!.TrimEnd('/'), false, true), plan.Settings.Single(setting => setting.Name == "Site"));
         Assert.Equal([null, plan.Address.TrimEnd('/')], (await CheckAsync(limited, new())).Settings.Select(setting => setting.Value));
-        Assert.Equal(new("web", "Site", "", false), await SiteAsync(new(Private: true)));
+        Assert.Equal(new("web", "Site", "", false, false), await SiteAsync(new(Private: true)));
 
         await FinishAsync(await DeployAsync(http, new(Secrets: Key("one"))));
         Assert.Contains(new AzureVariable("Site", plan.Address.TrimEnd('/')), (await LastAsync()).Release!.Services.Single(service => service.Name == "web").Variables);
@@ -72,7 +72,7 @@ public sealed class DeployingTests(PortalHost portal) : ApiTests(portal)
         Assert.All((await CheckAsync(http, new())).Services, service => Assert.Empty(service.Changes));
 
         (await http.PutAsJsonAsync(Demo + "/settings", new SaveEnvironmentSettings("packboat: 1\napp: shop\nenvironment: demo\nservices:\n  web:\n    settings: {Site: https://shop.example}\n", 0), Stop)).EnsureSuccessStatusCode();
-        Assert.Equal(new("web", "Site", "https://shop.example", true), await SiteAsync(new()));
+        Assert.Equal(new("web", "Site", "https://shop.example", true, false), await SiteAsync(new()));
     }
 
     [Fact]
@@ -102,9 +102,9 @@ public sealed class DeployingTests(PortalHost portal) : ApiTests(portal)
         using var settings = await KeyAsync("settings", [Permission.SettingsEdit]);
         await SaveAsync(http, Shop);
         var seen = await CheckAsync(http, new());
-        Assert.Equal([new("web", "Color", "blue", false)], seen.Settings);
+        Assert.Equal([new("web", "Color", "blue", false, false)], seen.Settings);
         using var deployer = await KeyAsync("deployer", [Permission.ApplicationsDeploy]);
-        Assert.Equal([new("web", "Color", null, false)], (await CheckAsync(deployer, new())).Settings);
+        Assert.Equal([new("web", "Color", null, false, false)], (await CheckAsync(deployer, new())).Settings);
         Assert.All(seen.Services, service => Assert.Equal((0.5m, 1m, null, null), (service.Cpu, service.Memory, service.Folder, service.Database)));
         Assert.Equal(seen.Plan, (await CheckAsync(http, new(Version: 1))).Plan);
 
@@ -113,9 +113,9 @@ public sealed class DeployingTests(PortalHost portal) : ApiTests(portal)
         await RefusedAsync(await http.PostAsJsonAsync(Demo + "/deploy", new DeployApplication(Secrets: Key("one"), BasedOn: seen.Plan), Stop), HttpStatusCode.Conflict, "changed");
         var next = await CheckAsync(http, new());
         // The value itself takes the permission that it takes everywhere.
-        Assert.Equal([new("web", "Color", null, true)], next.Settings);
+        Assert.Equal([new("web", "Color", null, true, false)], next.Settings);
         using var both = await KeyAsync("both", [Permission.ApplicationsDeploy, Permission.SettingsEdit]);
-        Assert.Equal([new("web", "Color", "green", true)], (await CheckAsync(both, new())).Settings);
+        Assert.Equal([new("web", "Color", "green", true, false)], (await CheckAsync(both, new())).Settings);
         // A plan for one place, version or public address is no plan for another one.
         await RefusedAsync(await http.PostAsJsonAsync(Demo + "/deploy", new DeployApplication(Private: true, Secrets: Key("one"), BasedOn: next.Plan), Stop), HttpStatusCode.Conflict, "changed");
         var change = await DeployAsync(http, new(Secrets: Key("one"), BasedOn: next.Plan));
