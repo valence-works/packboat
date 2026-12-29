@@ -12,7 +12,7 @@ A template is an application file that also says what to ask. The API saves, lis
 
 The new **Templates** page lists the templates of the organization and of Packboat. It asks the questions, takes and gives files, and copies instructions for an AI that writes one. **Save as template** on an application chooses which settings to ask for. The page replaces the earlier one with two fixed examples. Their own pages still work by address, because placements use them.
 
-The official Elsa images from 3.9 to 3.11.1 only contain SQLite and ignore the setting for PostgreSQL, so the Elsa template is not for Azure yet. Its image, settings and folder were tried in Docker: signing in works, also after the container was replaced. The .NET tests cover the file, the rules and the API, and `--design-only` moves a template as a file in the browser. Nobody has deployed the new Orchard Core template to Azure yet.
+The official Elsa images from 3.9 to 3.11.1 only contain SQLite and ignore the setting for PostgreSQL, so Packboat refuses the Elsa template in Azure for now. Its image, settings and folder were tried in Docker: signing in works, also after the container was replaced. The .NET tests cover the file, the rules and the API, and `--design-only` moves a template as a file in the browser. Nobody has deployed the new Orchard Core template to Azure yet.
 
 ## The public API · step 8 of 8
 

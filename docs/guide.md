@@ -151,6 +151,8 @@ Select a node to inspect its deployment, or the arrow to inspect the connection.
 
 **Applications → Templates → Orchard Core** starts an application with a PostgreSQL database. It answers the first questions of Orchard Core, and it runs on Azure or in local Docker. [Run it in Azure](orchard-core-azure.md).
 
+The template for **Elsa** is for local Docker. For the address of an HTTP workflow, use the one that Packboat shows for the application, followed by the path from Studio. Studio itself shows `http://localhost:13000`.
+
 An earlier page runs one container with SQLite in local Docker. Open it with `?view=deployments&organization=<id>&template=orchard-core`. It describes the upstream 3.0.1 image, local execution target, SQLite database and named Docker volume. Use a native Linux amd64 Docker target. On a compatible target, review the pinned digest and volume, then choose **Confirm Orchard deployment**.
 
 Open the application and complete Orchard’s first-run setup. The reviewed template supplies **SQLite** and the **Blog** recipe. Enter administrator credentials directly in Orchard. The inspector reports the HTTP probe separately from Docker’s process state. Restarting keeps the site. Removing the container retains its volume, and the next reviewed launch can reuse the same data. The local volume contains the SQLite database, media and data-protection keys. [Running Orchard Berth](reviews/handcrafted-portal/orchard-berth.jpg) · [Storage, provenance and recovery](orchard-core-template.md) · [Orchard setup guide](https://docs.orchardcore.net/en/stable/getting-started/) · [Upstream release](https://github.com/OrchardCMS/OrchardCore/releases/tag/v3.0.1)

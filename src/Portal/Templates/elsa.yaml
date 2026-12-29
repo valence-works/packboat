@@ -17,6 +17,7 @@ services:
     health: /health/ready
     folder: /data
     settings:
+      # Studio shows http://localhost:13000 in front of the path of an HTTP workflow. Use the address that Packboat shows instead.
       # The official image has no other database than SQLite.
       ConnectionStrings__Sqlite: Data Source=/data/elsa.db
       DefaultAdminUser__AdminRoleName: admin
