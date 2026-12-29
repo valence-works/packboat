@@ -62,7 +62,7 @@ public sealed class Service(string image)
         Settings.Count == 0 ? null : Settings,
         Secrets.Count == 0 ? null : Secrets,
         Connections.Count == 0 ? null : Connections.ToDictionary(row => row.Key, row => new FileOfConnection(row.Value.To, row.Value.As, row.Value.Port)),
-        Database is null ? null : new(Database.Server, Database.Name, Database.Prefix, Database.Connection));
+        Database is null ? null : new(Database.Server, Database.Name, Database.Into is null ? Database.Prefix : null, Database.Into, Database.Connection));
 }
 
 /// <summary>The address of another service, in the form in which a setting should get it.</summary>
@@ -111,6 +111,28 @@ public sealed class ServiceDatabase(string server, string name, string prefix = 
     internal string Name { get; } = name;
     internal string Prefix { get; } = prefix;
     internal string? Connection { get; } = connection;
+
+    /// <summary>The names of the settings, for a program whose names don't share a prefix. They take the place of the prefix.</summary>
+    public DatabaseSettings? Into { get; init; }
+}
+
+/// <summary>The settings that a program reads to find its database. Leave out the ones that it doesn't have, but it needs the password or the url.</summary>
+public sealed class DatabaseSettings
+{
+    /// <summary>Gets the host name of the server.</summary>
+    public string? Host { get; init; }
+
+    /// <summary>Gets the name of the database.</summary>
+    public string? Name { get; init; }
+
+    /// <summary>Gets the name of the login.</summary>
+    public string? User { get; init; }
+
+    /// <summary>Gets the password.</summary>
+    public string? Password { get; init; }
+
+    /// <summary>Gets all of it in one address, as postgresql://user:password@host:5432/name. PostgreSQL only.</summary>
+    public string? Url { get; init; }
 }
 
 /// <summary>A kind of database server.</summary>

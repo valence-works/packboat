@@ -39,10 +39,35 @@ needs:
 | `settings` | Names with their default. Nothing after the colon means no default. Write `""` for empty text. |
 | `secrets` | Names only. You supply the values when you deploy. |
 | `connections` | The setting that receives the address, the service it points `to`, and the form it is written `as`: `http`, `https`, `tcp`, `host`, `port` or `host-port`. `port` is only needed when it isn’t the port of that service. |
-| `database` | The `server` under `needs`, the `name` of the database, and the `prefix` of the four settings that receive it: `HOST`, `DATABASE`, `USER` and `PASSWORD`. With PostgreSQL, `connection` names a setting that receives the complete .NET connection string. |
+| `database` | The `server` under `needs`, the `name` of the database, and the `prefix` of the four settings that receive it: `HOST`, `DATABASE`, `USER` and `PASSWORD`. With PostgreSQL, `connection` names a setting that receives the complete .NET connection string. A program with other names uses [`into`](#a-program-with-its-own-database-settings) instead of `prefix`. |
 | `needs` | The databases that the application needs: `postgresql` or `mongodb`. |
 
 Packboat refuses a name it doesn’t know and says on which line it is. Values stay as you type them, so `1.10` doesn’t become `1.1`. Comments are not kept.
+
+## A program with its own database settings
+
+Use `into` instead of `prefix`, and name the settings that the program reads.
+
+```yaml
+packboat: 1
+name: Statistics
+services:
+  web:
+    image: ghcr.io/acme/statistics:2.1
+    port: 3000
+    path: /
+    database: {server: data, name: stats, into: {url: DATABASE_URL}}
+  worker:
+    image: ghcr.io/acme/statistics-worker:2.1
+    database: {server: data, name: jobs, into: {host: DB_ADDR, name: DB_DATABASE, user: DB_USER, password: DB_PASSWORD}}
+needs:
+  data: postgresql
+```
+
+- **`host`, `name`, `user` and `password`** each get one part. Leave out what the program doesn’t read, but it needs the `password`, the `url` or `connection`.
+- **`url` gets everything in one address**: `postgresql://user:password@host:5432/name`. In Azure it ends in `?sslmode=require`, because the server there only accepts an encrypted connection. PostgreSQL only.
+- **An application that already had a database in Azure before this existed can’t get a `url`.** Nobody can read its password back. The four separate names do work.
+- **Kubernetes only offers a `prefix`.**
 
 ## A file as a template
 

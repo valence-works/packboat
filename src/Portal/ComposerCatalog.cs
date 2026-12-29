@@ -230,7 +230,7 @@ internal sealed record ComposerCatalog(string Revision, ComposerCatalog.Image[] 
             var port = need.Port is null ? host.Port : edges.FirstOrDefault(e => e.Provider == host.Provider &&
                 e.Variable == need.Port && e.Format == "port" && e.Binding is null)?.Port;
             if (provider.Offers.FirstOrDefault(o => o.Port == port) is not { } offer ||
-                host.Port is not null && host.Port != port || host.Binding?.Prefix != need.Prefix ||
+                host.Port is not null && host.Port != port || host.Binding?.Prefix != need.Prefix || host.Binding?.Into is not null ||
                 host.Binding?.GrantId is not null && need.Role == "read-write")
                 return message + "Check the connection inputs and access.";
             if (Mismatch(need, provider, offer) is { } reason) return message + reason;

@@ -91,7 +91,9 @@ internal static class ApplicationFile
             }
             if (links.FirstOrDefault(link => link.Binding is not null) is { Binding: { } binding } database)
             {
-                var stored = Flow(("server", database.Provider), ("name", binding.Scope), ("prefix", binding.Prefix));
+                var stored = Flow(("server", database.Provider), ("name", binding.Scope));
+                if (binding.Into is { } into) stored.Add("into", Flow([.. Names(into)]));
+                else stored.Add("prefix", Text(binding.Prefix));
                 if (binding.ConnectionString is { } whole) stored.Add("connection", whole);
                 node.Add("database", stored);
             }
@@ -269,16 +271,34 @@ internal static class ApplicationFile
         }
         if (service.Optional("database") is { } database)
         {
-            var node = database.Map("server", "name", "prefix", "connection");
+            var node = database.Map("server", "name", "prefix", "into", "connection");
             var server = node.Required("server");
             if (!needs.Contains(server.Value())) throw new ApplicationFileException($"Add {server.Value()} under “needs” with its kind, such as {DatabaseProviders.Postgres.Id}.", server.Line);
-            var (name, prefix) = (node.Required("name"), node.Required("prefix"));
+            var name = node.Required("name");
             if (!ResourceBinding.ValidScope(name.Value())) throw new ApplicationFileException("Use up to 24 lowercase letters, digits and underscores for the database name.", name.Line);
+            var into = node.Optional("into") is { } own ? Into(own) : null;
+            if (into is not null && node.Optional("prefix") is { } both) throw new ApplicationFileException("Use “prefix” or “into”, not both.", both.Line);
+            if (into is null && node.Optional("prefix") is null) throw new ApplicationFileException("Add “prefix” for settings such as DB_HOST, or “into” with the names that the program reads.", database.Line);
             // Without a prefix the settings are called HOST, DATABASE, USER and PASSWORD. The file has to say so with "".
-            var before = prefix.Scalar(out var plain) is { Length: 0 } && !plain ? "" : prefix.Value();
-            links.Add(new(consumer, server.Value(), before + "HOST", "host", null, new(before, name.Value(), node.Optional("connection") is { } whole ? Key(whole.Value(), whole.Line) : null)));
+            var prefix = node.Optional("prefix") is not { } before || before.Scalar(out var plain) is { Length: 0 } && !plain ? "" : before.Value();
+            var binding = new DatabaseIntent(prefix, name.Value(), node.Optional("connection") is { } whole ? Key(whole.Value(), whole.Line) : null, into);
+            links.Add(new(consumer, server.Value(), binding.Names.First, "host", null, binding));
         }
         return links;
+    }
+
+    private static DatabaseNames Into(Field field)
+    {
+        var node = field.Map("host", "name", "user", "password", "url");
+        string? Name(string part) => node.Optional(part) is { } setting ? Key(setting.Value(), setting.Line) : null;
+        var into = new DatabaseNames(Name("host"), Name("name"), Name("user"), Name("password"), Name("url"));
+        return into.All.Length > 0 ? into : throw new ApplicationFileException("Name at least one setting: host, name, user, password or url.", field.Line);
+    }
+
+    private static IEnumerable<(string, string)> Names(DatabaseNames into)
+    {
+        (string, string?)[] parts = [("host", into.Host), ("name", into.Name), ("user", into.User), ("password", into.Password), ("url", into.Url)];
+        foreach (var (part, setting) in parts) if (setting is not null) yield return (part, setting);
     }
 
     /// <summary>Writes an image as people do. In a template it can be without a digest.</summary>

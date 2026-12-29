@@ -115,6 +115,26 @@ public sealed class ApplicationFileTests
     }
 
     [Theory]
+    [InlineData("into: {url: DATABASE_URL}", "DATABASE_URL")]
+    [InlineData("into: {host: DB_ADDR, name: DB_DATABASE, user: DB_USER, password: DB_PASSWORD}", "DB_ADDR")]
+    [InlineData("into: {user: DB_USER}, connection: ConnectionStrings__Orders", "DB_USER")]
+    public void A_program_can_name_its_own_database_settings(string names, string variable)
+    {
+        var text = Shop.Replace("prefix: ORDERS_", names);
+        var definition = Read(text);
+        Assert.Null(definition.Validate());
+        Assert.Equal(variable, definition.Connections.Single(link => link.Binding is not null).Variable);
+        Assert.Contains($"{{server: orders-db, name: orders, {names}}}", ApplicationFile.Write(definition));
+    }
+
+    [Theory]
+    [InlineData("into: {host: DB_HOST, name: DB_NAME}", "can’t sign in without a password")]
+    [InlineData("into: {host: DB, password: DB}", "already has a setting DB.")]
+    [InlineData("into: {password: Payments__ApiKey}", "already has a setting Payments__ApiKey.")]
+    public void Names_that_do_not_work_are_explained(string names, string message) =>
+        Assert.Contains(message, Read(Shop.Replace("prefix: ORDERS_", names)).Validate());
+
+    [Theory]
     [InlineData("nginx", "docker.io", "library/nginx", "latest", "")]
     [InlineData("nginx:1.29", "docker.io", "library/nginx", "1.29", "")]
     [InlineData("acme/shop:v2", "docker.io", "acme/shop", "v2", "")]
@@ -143,7 +163,11 @@ public sealed class ApplicationFileTests
     [InlineData("to: api, as: http", "to: api, as: ftp", "Line 14: “ftp” isn’t possible here.")]
     [InlineData("to: api, as: http", "to: api", "Line 14: Add “as” here.")]
     [InlineData("server: orders-db", "server: orders", "Line 24: Add orders under “needs”")]
-    [InlineData(", prefix: ORDERS_", "", "Line 24: Add “prefix” here.")]
+    [InlineData(", prefix: ORDERS_", "", "Line 24: Add “prefix” for settings such as DB_HOST, or “into”")]
+    [InlineData("prefix: ORDERS_", "prefix: ORDERS_, into: {url: DATABASE_URL}", "Line 24: Use “prefix” or “into”, not both.")]
+    [InlineData("prefix: ORDERS_", "into: {}", "Line 24: Name at least one setting")]
+    [InlineData("prefix: ORDERS_", "into: {port: DB_PORT}", "Line 24: Packboat doesn’t know “port” here.")]
+    [InlineData("prefix: ORDERS_", "into: {url: a b}", "Line 24: “a b” can’t be the name of a setting.")]
     [InlineData("orders-db: postgresql", "orders-db: oracle", "Line 26: Packboat doesn’t know “oracle”.")]
     [InlineData("restart: on-failure", "restart: sometimes", "Line 20: “sometimes” isn’t possible here.")]
     [InlineData("    port: 8080\n", "", "Line 6: Add the port of web")]
@@ -198,10 +222,11 @@ public sealed class ApplicationFileTests
         var definition = Read(examples[0]);
         definition = definition with { Services = [.. definition.Services.Select(service => service with { Image = service.Image with { Digest = Digest } })] };
         Assert.Null(definition.Validate());
-        var template = ApplicationFile.Read(examples[1]);
+        Assert.Null(ApplicationFile.Read(examples[1]).Problem());
+        var template = ApplicationFile.Read(examples[2]);
         Assert.Null(template.Problem());
         Assert.NotNull(template.Template!.Ask.About("web", "AdminPassword"));
-        Assert.Null(ApplicationFile.ReadSettings(examples[2], definition, "Production", ApplicationSettings.Empty).Validate(definition, ApplicationSettings.Empty));
+        Assert.Null(ApplicationFile.ReadSettings(examples[3], definition, "Production", ApplicationSettings.Empty).Validate(definition, ApplicationSettings.Empty));
     }
 
     // Loading YAML is recursive. Without a limit this would end the whole portal.

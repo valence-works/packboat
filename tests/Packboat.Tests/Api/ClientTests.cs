@@ -28,7 +28,8 @@ public sealed class ClientTests(PortalHost portal) : ApiTests(portal)
                     Settings = { ["Currency"] = "EUR", ["Region"] = null, ["Text"] = "null" }, Secrets = { "ApiKey" },
                     Connections = { ["Services__Api"] = Connect.Http("api"), ["QUEUE_HOST"] = Connect.Host("queue"), ["QUEUE"] = Connect.HostAndPort("queue", 5672) } },
                 ["api"] = new("acme/api:1") { Port = 8080, Database = new("orders-db", "orders", prefix: "ORDERS_", connection: "ConnectionStrings__Orders") },
-                ["queue"] = new("acme/queue:1") { Restart = Restart.Never, Database = new("content", "pages", prefix: "CONTENT_") }
+                ["queue"] = new("acme/queue:1") { Restart = Restart.Never, Database = new("content", "pages", prefix: "CONTENT_") },
+                ["stats"] = new("acme/stats:1") { Database = new("orders-db", "stats") { Into = new() { Host = "DB_ADDR", Url = "DATABASE_URL" } } }
             },
             Needs = { ["orders-db"] = Database.PostgreSql, ["content"] = Database.MongoDb }
         };
@@ -59,6 +60,9 @@ public sealed class ClientTests(PortalHost portal) : ApiTests(portal)
                 image: acme/queue:1
                 restart: never
                 database: {server: content, name: pages, prefix: CONTENT_}
+              stats:
+                image: acme/stats:1
+                database: {server: orders-db, name: stats, into: {host: DB_ADDR, url: DATABASE_URL}}
             needs: {orders-db: postgresql, content: mongodb}
             """;
         Assert.False((await packboat.Applications.SaveFileAsync(file, "webshop").OrThrow()).Changed);

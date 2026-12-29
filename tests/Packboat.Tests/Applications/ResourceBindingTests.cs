@@ -15,6 +15,7 @@ public sealed class ResourceBindingTests
         new(new(Guid.NewGuid(), null, null, null, DatabaseImage, "db"), true, true, ResourceKind: Mongo.Id);
     private static readonly ContainerApplication Owner = new(Guid.NewGuid(), "db", [Database], ResourceOnly: true);
     private static readonly ResourceBinding Binding = new("notes", Mongo.Prefix, Guid.NewGuid(), Guid.NewGuid());
+    private static readonly ResourceBinding Named = Binding with { Prefix = "" };
     private static readonly ResourceBinding Allocation = Binding.Resolve(Database)!;
 
     // An application whose client connects to the database that Owner created.
@@ -42,10 +43,13 @@ public sealed class ResourceBindingTests
     {
         Check(CanSwitch(Binding));
         Check(!CanSwitch(Binding with { ConnectionString = "Site__Connection" }));
+        Check(CanSwitch(Named with { Into = new(Host: "DB_ADDR", Password: "DB_PASS") }));
+        Check(!CanSwitch(Named with { Into = new(Url: "DATABASE_URL") }));
+        Check(!CanSwitch(Named with { Into = new(Host: "DB_ADDR", Url: "DATABASE_URL") }));
 
         static bool CanSwitch(ResourceBinding binding)
         {
-            var app = Application with { Definition = new(Guid.NewGuid(), 1), Connections = [Edge with { Binding = binding }] };
+            var app = Application with { Definition = new(Guid.NewGuid(), 1), Connections = [Edge with { Variable = binding.Names.First, Binding = binding }] };
             var snapshot = new SettingSnapshot(new(1, []), [new(Owner, "Active"), new(app, "Active")], null);
             return ConnectionEndpoint.From(snapshot, Database.Launch.Id)!.Fields.Single().Supported;
         }
@@ -72,6 +76,46 @@ public sealed class ResourceBindingTests
     {
         var whole = (Binding with { ConnectionString = "Site__Connection" }).Variables("db", "pass")[^1];
         Check(whole == new ContainerVariable("Site__Connection", $"Host=db;Database={Binding.Database};Username={Binding.Username};Password=pass", true));
+    }
+
+    [Fact]
+    public void A_program_gets_its_database_under_the_names_that_it_reads()
+    {
+        ContainerVariable[] Get(DatabaseNames into) => (Named with { Into = into }).Variables("db", "abc123");
+        var url = new ContainerVariable("DATABASE_URL", $"postgresql://{Named.Username}:abc123@db:5432/{Named.Database}", true);
+        Assert.Equal([url], Get(new(Url: "DATABASE_URL")));
+        Assert.Equal([new("DB_ADDR", "db"), new("DB_NAME", Named.Database), new("DB_USER", Named.Username), new("DB_PASS", "abc123", true)], Get(new("DB_ADDR", "DB_NAME", "DB_USER", "DB_PASS")));
+        Assert.EndsWith("?sslmode=require", ResourceBinding.PostgresUrl("db", "name", "user", "pass", encrypted: true));
+    }
+
+    [Fact]
+    public void The_password_is_found_in_whatever_the_program_gets()
+    {
+        Assert.All([Binding, Named with { Into = new(Password: "DB_PASS") }, Named with { Into = new(Url: "DATABASE_URL") }, Named with { Into = new(User: "DB_USER"), ConnectionString = "Site__Connection" }],
+            binding => Assert.Equal("ABC123", binding.PasswordIn(binding.Variables("db", "ABC123"))));
+    }
+
+    [Fact]
+    public void Its_own_names_replace_the_prefix_and_include_a_password()
+    {
+        Check((Named with { Into = new(Url: "DATABASE_URL") }).ValidInput());
+        Check(!(Binding with { Into = new(Url: "DATABASE_URL") }).ValidInput());
+        Check(!(Named with { Into = new(Host: "DB_HOST") }).ValidInput());
+        Check(!(Named with { Into = new(Url: "BAD=") }).ValidInput());
+        Check(!(Named with { Into = new() }).ValidInput());
+    }
+
+    [Fact]
+    public void An_application_must_receive_every_secret_of_its_database()
+    {
+        ContainerApplication With(ResourceBinding binding, string secrets) => Application with
+        {
+            Members = [Application.Members[0], Client with { Launch = Client.Launch with { Source = ClientImage with { Container = ClientImage.Container! with { Secrets = secrets } } } }],
+            Connections = [Edge with { Variable = binding.Names.First, Binding = binding }]
+        };
+        Check(With(Named with { Into = new(Url: "DATABASE_URL") }, "DATABASE_URL").IsOrdered());
+        Check(!With(Named with { Into = new(Url: "DATABASE_URL") }, "MONGO_PASSWORD").IsOrdered());
+        Check(!With(Named with { Into = new(Url: "DATABASE_URL", Password: "DB_PASS") }, "DATABASE_URL").IsOrdered());
     }
 
     [Fact]

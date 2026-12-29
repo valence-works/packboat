@@ -42,7 +42,12 @@ public sealed record WorkloadSpec(string Name, ImageIdentity Image, SettingSpec[
     string? Path = null, string? Readiness = null, string? Mount = null, string? User = null, string Restart = "never", string? Tag = null);
 public sealed record ResourceSpec(string Name, string Kind);
 /// <param name="ConnectionString">A setting that gets the complete .NET connection string, for a program that can't put one together itself.</param>
-public sealed record DatabaseIntent(string Prefix, string Scope, string? ConnectionString = null);
+/// <param name="Into">The settings that the program reads, if their names don't share a prefix. Then the prefix is empty.</param>
+public sealed record DatabaseIntent(string Prefix, string Scope, string? ConnectionString = null, DatabaseNames? Into = null)
+{
+    [JsonIgnore] public DatabaseNames Names => Binding.Names;
+    [JsonIgnore] public ResourceBinding Binding => new(Scope, Prefix) { ConnectionString = ConnectionString, Into = Into };
+}
 public sealed record LinkSpec(string Consumer, string Provider, string Variable, string Format, int? Port, DatabaseIntent? Binding = null);
 /// <param name="Member">The service or the database it is about, if it is about one.</param>
 /// <param name="Part">What of that service: a word of the application file, or a <see cref="Setting"/>.</param>
@@ -109,12 +114,21 @@ public sealed record ApplicationDefinition(string Name, WorkloadSpec[] Services,
             if (edge.Binding is { } binding)
             {
                 if (keys.ContainsKey(edge.Provider) || !bound.Add(edge.Consumer) || edge.Format != "host" || edge.Port is not null ||
-                    edge.Variable != binding.Prefix + "HOST" || !new ResourceBinding(binding.Scope, binding.Prefix).ValidInput() ||
-                    new[] { "HOST", "DATABASE", "USER", "PASSWORD" }.Any(s => !variables.Add(binding.Prefix + s)))
+                    !(binding with { ConnectionString = null, Into = null }).Binding.ValidInput() || binding.Into is not null && binding.Prefix != "")
                     return Wrong("Use one scoped database per service with an unused variable prefix.");
+                var postgres = Resources.First(r => r.Name == edge.Provider).Kind == DatabaseProviders.Postgres.Id;
+                if (binding.Into is { } into)
+                {
+                    if (into.All.FirstOrDefault(name => !ContainerSettings.ValidKey(name)) is { } odd) return Wrong($"“{odd}” can’t be the name of a setting. Use letters, digits and underscores.");
+                    if ((into.Password ?? into.Url ?? binding.ConnectionString) is null) return Wrong($"{edge.Consumer} can’t sign in without a password. Name the setting for the password or the url.");
+                    if (into.Url is not null && !postgres) return Wrong("Only PostgreSQL offers a complete url.");
+                }
+                if (edge.Variable != binding.Names.First) return Wrong("Use one scoped database per service with an unused variable prefix.");
+                if (binding.Names.All.FirstOrDefault(name => !variables.Add(name)) is { } taken)
+                    return Wrong($"{edge.Consumer} already has a setting {taken}. Remove it, or use another one for the database.");
                 if (binding.ConnectionString is { } whole)
                 {
-                    if (Resources.First(r => r.Name == edge.Provider).Kind != DatabaseProviders.Postgres.Id) return Wrong("Only PostgreSQL offers a complete connection string.");
+                    if (!postgres) return Wrong("Only PostgreSQL offers a complete connection string.");
                     if (!ContainerSettings.ValidKey(whole)) return Wrong("The setting for the connection string needs a name with only letters, digits and underscores, up to 128 characters.");
                     if (!variables.Add(whole)) return Wrong($"{edge.Consumer} already has a setting {whole}. Remove it, or use another one for the connection string.");
                 }

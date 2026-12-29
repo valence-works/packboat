@@ -84,4 +84,4 @@ internal sealed record FileOfService(string Image, int? Port, string? Path, stri
 
 internal sealed record FileOfConnection(string To, string As, int? Port);
 
-internal sealed record FileOfDatabase(string Server, string Name, string Prefix, string? Connection);
+internal sealed record FileOfDatabase(string Server, string Name, string? Prefix, DatabaseSettings? Into, string? Connection);
