@@ -268,8 +268,11 @@ public sealed class DeployingTests(PortalHost portal) : ApiTests(portal)
         await SaveAsync(http, plain);
         await FinishAsync(await DeployAsync(http, new()));
         await SaveAsync(http, file);
-        await FinishAsync(await DeployAsync(http, new()));
+        // It fails, and a program can already have stored the password by then.
+        await FinishAsync(await DeployAsync(http, new()), error: "It stopped.");
         var made = Assert.Single((await LastAsync()).Release!.Passwords!);
+        await FinishAsync(await DeployAsync(http, new()));
+        Assert.Equal([made], (await LastAsync()).Release!.Passwords);
         Assert.Matches("^[0-9a-f]{48}$", Portal.Vault.Values[made.Id]);
         Assert.All((await LastAsync()).Release!.Services, service => Assert.Equal(made.Id, service.Secrets.Single().Id));
 

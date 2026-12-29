@@ -12,6 +12,7 @@ public sealed class WebServerTests
     {
         Assert.Null(WebServers.Unsupported(Web));
         Assert.StartsWith("web has its own start command", WebServers.Unsupported(Web with { Command = ["web", "--fast"] }));
+        Assert.StartsWith("web uses a password that Packboat makes", WebServers.Unsupported(Web with { Settings = [new("KEY", true, Password: "cache")] }));
     }
 
     // The program on that server compares the text of a website with what it stored, and changes nothing when they differ.

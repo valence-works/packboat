@@ -99,7 +99,7 @@ public sealed class TemplateFileTests
         {
             // Without a digest, somebody could change what everybody gets.
             Assert.NotEqual("", service.Image.Digest);
-            Assert.All(service.Settings.Where(setting => setting.Value is null), setting => Assert.NotNull(template.Details.Ask.About(service.Name, setting.Name)));
+            Assert.All(service.Settings.Where(setting => setting is { Value: null, Password: null }), setting => Assert.NotNull(template.Details.Ask.About(service.Name, setting.Name)));
         }
     }
 

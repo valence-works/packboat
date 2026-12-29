@@ -65,6 +65,10 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
                 <option disabled value={v.grant+':'+(v.pin ?? 'follow')}>Unavailable · choose again</option>}
             </select></label>
   }
+  function made(v:Variable,i:number) {
+    return <div className="pc-inline"><small>Packboat makes it · {v.password}</small>
+      <button type="button" className="pc-text" aria-label={'Enter '+v.name+' yourself'} onClick={()=>edit(i,{password:undefined,value:''})}>Enter it yourself</button></div>
+  }
   function settingInput(s:Setting) {
     const index=draft.variables.findIndex(v=>v.name===s.name)
     const v=draft.variables[index]
@@ -79,7 +83,7 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
       {s.description && <span>{s.description}</span>}
       <small>{[s.name,s.secret?'Secret':s.type,s.required?'Required':'Optional',v && 'Override'].filter(Boolean).join(' · ')}</small>
       {conflict ? <p role="alert">This input’s protection changed. Reset it and enter a new value.</p>
-        : <>
+        : v?.password ? made(v,index) : <>
           {v && secretSource(v,index)}
           {!s.secret && (savable || v?.perEnvironment) && <label className="pa-check"><input type="checkbox" aria-label={'Set '+s.title+' per environment'} checked={!!v?.perEnvironment} onChange={e=>
             !e.target.checked ? reset() : v ? edit(index,{value:'',perEnvironment:true}) :
@@ -175,7 +179,7 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
             setNameError(''); edit(i,{name,...(!v.secret && sensitive(name) ? {secret:true,perEnvironment:undefined} : {})})
           }}/>
           <div className="pc-variable-value">
-            {v.password ? <small>Packboat makes it · {v.password}</small> : v.perEnvironment ? <small>Each environment supplies a value</small> : designOnly && v.secret ? <small>Supply at deployment</small> : v.grant ? <small>Uses a shared secret</small> :
+            {v.password ? made(v,i) : v.perEnvironment ? <small>Each environment supplies a value</small> : designOnly && v.secret ? <small>Supply at deployment</small> : v.grant ? <small>Uses a shared secret</small> :
               <input className="field" aria-label={'Variable value '+(i+1)} placeholder={v.secret ? 'Secret' : 'Value'} autoComplete="new-password" type={v.secret ? 'password' : 'text'}
                 title={v.secret ? undefined : v.value} value={v.value} onChange={e => edit(i,{value:e.target.value})}/>}
           </div>

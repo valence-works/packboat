@@ -579,7 +579,7 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
       if (made) {
         choose(made.key)
         throw Error(reusable ? 'Save a version first. Packboat makes a password for '+made.service+'.' :
-          'Enter the password for '+made.service+' here. Packboat only makes one for a saved version.')
+          'Choose “Enter it yourself” at the password for '+made.service+'. Packboat only makes one for a saved version.')
       }
       const open = !saved && services.find(d=>d.variables.some(v=>v.perEnvironment))
       if (open) {

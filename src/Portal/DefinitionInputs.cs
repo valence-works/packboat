@@ -32,7 +32,7 @@ internal static class DefinitionInputs
             {
                 if (variable.Password is { } password)
                 {
-                    settings.Add(new(variable.Name, password, true) { Password = password });
+                    settings.Add(new(variable.Name, "", true) { Password = password });
                     continue;
                 }
                 var value = variable.Secret

@@ -83,6 +83,8 @@ internal sealed partial class LocalBerths(ArtifactPaths paths, string registry, 
 
     private async Task<BerthRun?> AdmitAsync(Guid org, Guid project, BerthRequest request, string? serviceName, CancellationToken ct, ContainerApplication? app = null)
     {
+        // A password that nobody made yet must never become an empty one.
+        if (request.Variables?.Any(variable => variable.Password is not null) == true) return null;
         var berth = Get(org, project, serviceName);
         await berth.Gate.WaitAsync(ct);
         try

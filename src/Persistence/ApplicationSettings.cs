@@ -49,6 +49,7 @@ public sealed record ApplicationSettings(SettingValue[] Values, ServiceScale[]? 
             var known = definition.Services.FirstOrDefault(s => s.Name == value.Service)?.Settings.FirstOrDefault(s => s.Name == value.Name);
             var kept = previous.Values.Contains(value);
             if (known is null && !kept) return $"{value.Service} has no setting named {value.Name}.";
+            if (known?.Password is not null && !kept) return $"Packboat makes the password for {value.Name}. Leave it out.";
             if (known?.Secret == true && !kept) return $"{value.Name} is a secret. Supply it when you deploy.";
             if (!SettingSpec.Accepts(value.Value)) return $"Enter up to 2048 characters on one line for {value.Service} · {value.Name}.";
         }

@@ -71,14 +71,14 @@ public sealed class ApplicationFileTests
     public void Services_can_share_a_password_that_Packboat_makes()
     {
         var file = Shop.Replace("      Services__Api: {to: api, as: http}\n", "      Services__Api: {to: api, as: http}\n    secrets: {QUEUE_PASSWORD: queue}\n")
-            .Replace("secrets: [Payments__ApiKey]", "secrets: {Payments__ApiKey: , QUEUE_PASS: queue, SIGNING_KEY: signing}").Replace("needs:", "passwords: [signing, queue]\nneeds:");
+            .Replace("secrets: [Payments__ApiKey]", "secrets: {Payments__ApiKey: , QUEUE_PASS: queue, SIGNING_KEY: \"null\"}").Replace("needs:", "passwords: [\"null\", queue]\nneeds:");
         var definition = Read(file);
         Assert.Null(definition.Validate());
         Assert.Equal(new("QUEUE_PASSWORD", true, Password: "queue"), definition.Services[0].Settings[^1]);
-        Assert.Equal([new("Payments__MerchantId", false), new("Payments__ApiKey", true), new("QUEUE_PASS", true, Password: "queue"), new("SIGNING_KEY", true, Password: "signing")], definition.Services[1].Settings);
+        Assert.Equal([new("Payments__MerchantId", false), new("Payments__ApiKey", true), new("QUEUE_PASS", true, Password: "queue"), new("SIGNING_KEY", true, Password: "null")], definition.Services[1].Settings);
         Assert.Equal(["Payments__ApiKey"], definition.Services.SelectMany(service => service.Settings).Where(setting => setting.Asked).Select(setting => setting.Name));
         var written = ApplicationFile.Write(definition);
-        Assert.Contains("passwords: [queue, signing]", written);
+        Assert.Contains("passwords: [queue, \"null\"]", written);
         Assert.Equal(definition.Services[1].Settings, Read(written).Services[1].Settings);
         Assert.Equal(written, ApplicationFile.Write(Read(written)));
     }
@@ -86,9 +86,10 @@ public sealed class ApplicationFileTests
     [Theory]
     [InlineData("[queue]", "{API: queue, KEY: other}", "Line 23: There is no password with this name.")]
     [InlineData("[queue]", "{API: Hunter2!}", "Line 23: There is no password with this name.")]
-    [InlineData("[queue, spare]", "{API: queue}", "Line 25: No service uses the password spare.")]
+    [InlineData("[queue, spare]", "{API: queue}", "Line 25: No service uses this password.")]
+    [InlineData("[Hunter2!]", "{API: queue}", "Line 25: This is no name for a password.")]
     [InlineData("[queue, queue]", "{API: queue}", "Line 25: This name appears twice.")]
-    [InlineData("[Queue]", "{API: Queue}", "Line 25: Use lowercase letters")]
+    [InlineData("[Queue]", "{API: Queue}", "Line 25: This is no name for a password.")]
     [InlineData("queue", "{API: queue}", "Line 25: Write a list here")]
     public void A_password_that_does_not_work_is_explained(string passwords, string secrets, string message)
     {

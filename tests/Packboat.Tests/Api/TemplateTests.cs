@@ -100,6 +100,10 @@ public sealed class TemplateTests(PortalHost portal) : ApiTests(portal)
         await SaveAsync(http, Blog);
         foreach (var (service, name, value) in new[] { ("api", "Title", "x"), ("web", "Titel", "x"), ("web", "Password", "x"), ("web", "Color", "x"), ("web", "Title", "a\nb"), ("web", "Title", null!) })
             await RefusedAsync(await UseAsync(http, "our-blog", new(Answers: new() { [service] = new() { [name] = value } })), HttpStatusCode.BadRequest, "invalid-answer");
+        await SaveAsync(http, Blog.Replace("Our blog", "Made").Replace("[Password, Token]", "{Password: , Token: signing}\npasswords: [signing]"));
+        var made = await UseAsync(http, "made", new(Answers: new() { ["web"] = new() { ["Token"] = "x" } }));
+        Assert.Contains("Packboat makes the password for Token", await made.Content.ReadAsStringAsync(Stop));
+        Assert.Equal(["Password"], (await http.GetFromJsonAsync<TemplateContent>($"{Address}/made", Stop))!.Secrets.Select(secret => secret.Name));
         await RefusedAsync(await UseAsync(http, "our-blog", new(Images: new() { ["api"] = "acme/blog:1" })), HttpStatusCode.BadRequest, "invalid-answer");
         await RefusedAsync(await UseAsync(http, "our-blog", new(Images: new() { ["web"] = "acme/blog@" })), HttpStatusCode.BadRequest, "invalid-image");
         await RefusedAsync(await UseAsync(http, "our-blog", new(" ")), HttpStatusCode.BadRequest, "invalid-application");

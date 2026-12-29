@@ -81,6 +81,7 @@ internal static class ApplicationTemplates
                 switch (Array.Find(service.Settings, setting => setting.Name == name))
                 {
                     case null: return Wrong($"{service.Name} has no setting {name}.");
+                    case { Password: not null }: return Wrong($"Packboat makes the password for {name}. Leave it out.");
                     case { Secret: true }: return Wrong($"{name} is a secret. Leave it out and send it when you deploy.");
                     case { Value: not null }: return Wrong($"{name} has a value in the template. Change it in the application afterwards.");
                     case var _ when !SettingSpec.Accepts(value): return Wrong($"Use up to 2048 characters on one line for {name}.");

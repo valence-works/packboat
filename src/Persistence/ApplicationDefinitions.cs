@@ -32,9 +32,10 @@ public sealed record DeployableDefinition(SavedDefinition Saved, ResolvedSetting
 // Pin the source manifest (possibly multi-platform). Each target resolves its platform at review.
 public sealed record ImageIdentity(string Registry, string Repository, string Digest);
 // An ordinary setting without a value has no default. Each environment must supply one.
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 /// <param name="Password">The name of a password that Packboat makes for this secret. Settings with the same name here get the same password.</param>
-public sealed record SettingSpec(string Name, bool Secret, string? Value = null, string? Password = null)
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SettingSpec(string Name, bool Secret, string? Value = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Password = null)
 {
     /// <summary>Whether somebody has to give the value when they deploy.</summary>
     [JsonIgnore] public bool Asked => Secret && Password is null;

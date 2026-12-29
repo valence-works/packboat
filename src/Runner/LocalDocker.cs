@@ -33,6 +33,11 @@ internal static class LocalDocker
             .AddEndpointFilter(async (context, next) =>
             {
                 try { return await next(context); }
+                catch (PasswordKeyException error)
+                {
+                    app.Logger.LogError(error, "Applications with a password that Packboat makes can't be deployed.");
+                    return Results.StatusCode(StatusCodes.Status424FailedDependency);
+                }
                 catch (Exception error) when (error is InvalidOperationException or IOException or System.ComponentModel.Win32Exception)
                 {
                     app.Logger.LogWarning(error, "Unable to observe the local Docker berth");

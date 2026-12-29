@@ -124,7 +124,7 @@ internal sealed partial class LocalBerths
     private static readonly Guid PasswordSource = new("6f0c5a52-3f5e-4c1b-9a38-0d5a7c1e2b94");
     private static readonly SecretRevision PasswordKey = new(1, new("b1d7c6de-8e0f-4b52-8a57-3c9f64a0e7d1"));
 
-    private bool MakePasswords(Guid org, ApplicationRequest request)
+    internal bool MakePasswords(Guid org, ApplicationRequest request)
     {
         var starts = request.Starts.Where(start => start.Variables?.Any(variable => variable.Password is not null) == true).ToArray();
         if (starts.Length == 0) return true;
@@ -136,11 +136,7 @@ internal sealed partial class LocalBerths
             key = RandomNumberGenerator.GetHexString(64);
             // One that is there but can't be read never gets a successor, because programs keep the passwords that it made.
             try { secrets.Save(org, place, PasswordSource, PasswordKey, key); }
-            catch (IOException error)
-            {
-                logger.LogError(error, "The key for the passwords of applications can't be read or written. The applications that use one can't be deployed.");
-                return false;
-            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { throw new PasswordKeyException(error); }
         }
         foreach (var variables in starts.Select(start => start.Variables!))
             for (var index = 0; index < variables.Length; index++)
@@ -195,3 +191,6 @@ internal sealed partial class LocalBerths
         return values;
     }
 }
+
+/// <summary>The key of the passwords that this runner makes can't be read or written.</summary>
+internal sealed class PasswordKeyException(Exception cause) : Exception("The key of the passwords that Packboat makes can't be read or written.", cause);

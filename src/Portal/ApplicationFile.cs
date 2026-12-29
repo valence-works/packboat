@@ -81,7 +81,7 @@ internal static class ApplicationFile
             if (secrets.Any(setting => setting.Password is not null))
             {
                 var rows = Add(node, "secrets");
-                foreach (var secret in secrets) rows.Add(secret.Name, new YamlScalarNode(secret.Password));
+                foreach (var secret in secrets) rows.Add(secret.Name, secret.Password is { } password ? Text(password) : new YamlScalarNode((string?)null));
             }
             else if (secrets.Length > 0) node.Add("secrets", new YamlSequenceNode(secrets.Select(setting => Text(setting.Name))) { Style = SequenceStyle.Flow });
             var links = definition.Connections.Where(link => link.Consumer == service.Name).ToArray();
@@ -144,7 +144,7 @@ internal static class ApplicationFile
         var passwords = file.Optional("passwords")?.List().Select(password => (Name: password.Value(), password.Line)).ToArray() ?? [];
         foreach (var (password, index) in passwords.Select((password, index) => (password, index)))
         {
-            if (!ContainerSettings.ValidService(password.Name)) throw new ApplicationFileException($"Use lowercase letters, digits and hyphens in the name “{password.Name}”.", password.Line);
+            if (!ContainerSettings.ValidService(password.Name)) throw new ApplicationFileException("This is no name for a password. Use up to 48 lowercase letters, digits and hyphens, and start with a letter. Never write a password in this file.", password.Line);
             if (passwords.Take(index).Any(other => other.Name == password.Name)) throw new ApplicationFileException("This name appears twice.", password.Line);
         }
         var rows = file.Required("services").Map().All().ToArray();
@@ -175,8 +175,8 @@ internal static class ApplicationFile
                 node.Optional("command")?.List().Select(Part).ToArray()));
             connections.Add((node, row.Key));
         }
-        if (passwords.FirstOrDefault(password => services.All(service => service.Settings.All(setting => setting.Password != password.Name))) is { Name: { } unused } spare)
-            throw new ApplicationFileException($"No service uses the password {unused}. Name it under “secrets”, such as REDIS_PASSWORD: {unused}, or remove it here.", spare.Line);
+        if (passwords.FirstOrDefault(password => services.All(service => service.Settings.All(setting => setting.Password != password.Name))) is { Name: not null } spare)
+            throw new ApplicationFileException("No service uses this password. Give it to a setting under “secrets”, or remove it here.", spare.Line);
         var servers = needs.Select(need => need.Key).ToHashSet();
         var links = connections.SelectMany(row => Links(row.Service, row.Consumer, services, servers)).ToArray();
         return new(new(name, [.. services], [.. needs.Select(need => new ResourceSpec(need.Key, need.Kind))], links), lines, file.Optional("template") is { } template ? Details(template, services) : null);

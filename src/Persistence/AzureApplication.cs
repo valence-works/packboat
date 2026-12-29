@@ -10,7 +10,8 @@ namespace Nuplane.Portal.Persistence;
 /// <param name="Id">Azure's revision names contain it, so a repeated run finds what it already started.</param>
 /// <param name="Passwords">What Packboat made for this application here, also for an earlier version. A program can have stored such a
 /// password in its files, so it never gets another one.</param>
-public sealed record AzureRelease(Guid Id, DefinitionReference Version, string Name, int? SettingsVersion, AzureService[] Services, AzureSecret[]? Passwords = null)
+public sealed record AzureRelease(Guid Id, DefinitionReference Version, string Name, int? SettingsVersion, AzureService[] Services,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AzureSecret[]? Passwords = null)
 {
     public string Suffix => SuffixOf(Id);
     public static string SuffixOf(Guid release) => Prefix + release.ToString("N")[..12];

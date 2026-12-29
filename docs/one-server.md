@@ -136,6 +136,7 @@ Everyone signs in like before. What happened after the backup is not in it:
 
 - A deployment that was going on is marked as failed. Check it, and start it again.
 - An application that was updated after the backup asks for a new review, and you choose **Replace** there. Packboat doesn't overwrite it by itself.
+- A password that [Packboat made](application-file.md#a-password-that-packboat-makes) in Azure after the backup is unknown. The next deployment makes a new one. A program that keeps the old one in its files or database then stops signing in. The old value is still an earlier version of that secret in the Key Vault.
 - A key for the API that was revoked after the backup works again. The command lists all keys that work, so you can revoke it again.
 - What was made in Azure after the backup keeps running, and costs money, but Packboat doesn't know about it. The command shows a list, for the resource groups that Packboat was connected to when the backup was made. Delete in Azure what you don't need.
 
