@@ -173,6 +173,8 @@ internal static class ApplicationFile
             if (node.Optional("address") is { } address)
             {
                 var index = Array.FindIndex(settings, setting => setting.Name == address.Value());
+                if (!ContainerSettings.ValidKey(address.Value())) throw new ApplicationFileException("Write the name of a setting here, not the address itself.", address.Line);
+                if (secrets.Any(secret => secret.Setting.Name == address.Value())) throw new ApplicationFileException($"{address.Value()} is a secret. Put it under “settings” to let it get the public address.", address.Line);
                 if (index < 0) throw new ApplicationFileException($"Add {address.Value()} under “settings” of {row.Key} too, with \"\" as its value.", address.Line);
                 settings[index] = settings[index] with { Address = true };
             }

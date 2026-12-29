@@ -104,11 +104,11 @@ export function AzureOperate({ row, root, organization, token, canManage, histor
   async function change(replace: boolean) {
     setPending(true)
     setError('')
+    // Stay with this environment, also when the page picked it. Afterwards it tells what is still there.
+    if (asked!.action === 'remove') navigate(location(operateRoute(row.definitionId, row.environmentId)))
     try {
       await changeAzure({ token, organization }, row.shortName, row.environmentShortName!, asked!.action, { from: asked!.from, replace })
       setAsked(undefined)
-      // Stay with this environment, also when the page picked it. Afterwards it tells what is still there.
-      if (asked!.action === 'remove') navigate(location(operateRoute(row.definitionId, row.environmentId)))
       refresh()
     } catch (reason) { setError(text(reason)) }
     finally { setPending(false) }

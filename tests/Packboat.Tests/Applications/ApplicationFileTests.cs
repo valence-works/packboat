@@ -112,6 +112,8 @@ public sealed class ApplicationFileTests
 
     [Theory]
     [InlineData("Missing", "Note: \"\"", "Line 6: Add Missing under “settings” of web too")]
+    [InlineData("https://shop.example", "Note: \"\"", "Line 6: Write the name of a setting here")]
+    [InlineData("KEY", "Note: \"\"\n    secrets: [KEY]", "Line 6: KEY is a secret.")]
     [InlineData("Note", "Note:", "Line 13: Note gets the public address, so it can’t be a secret and needs a default.")]
     [InlineData("[Note]", "Note: \"\"", "Line 6: Write one value here.")]
     public void A_setting_that_cannot_get_the_public_address_is_explained(string address, string settings, string message) =>

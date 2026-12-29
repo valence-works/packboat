@@ -98,7 +98,7 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
             autoComplete="new-password" aria-label={s.title} placeholder={v?.address ? 'Public address in Azure' : s.required ? 'Required' : fallback}
             value={v?.value??''} onChange={e=>set(e.target.value)}/>)}
           {s.secret && !v && <button type="button" className="pc-text" onClick={()=>set('')}>Supply {s.title} at deployment</button>}
-          {v && !s.secret && !v.perEnvironment && v.value==='' && <small>Empty override. Reset to omit this variable.</small>}
+          {v && !s.secret && !v.perEnvironment && !v.address && v.value==='' && <small>Empty override. Reset to omit this variable.</small>}
         </>}
     </div>
   }

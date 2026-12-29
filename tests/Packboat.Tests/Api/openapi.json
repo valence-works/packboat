@@ -6662,7 +6662,7 @@
               "null",
               "string"
             ],
-            "description": "The value. Empty when you don't have applications:edit, or settings:edit for one that the environment fills in."
+            "description": "The value. Empty when you don't have applications:edit, or settings:edit for one that the environment fills in. You always see the public address."
           },
           "fromEnvironment": {
             "type": "boolean",

@@ -861,7 +861,8 @@ public sealed class AzureApplicationRolloutTests
         azure.JobResult = "Failed";
         var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, WithDatabase(Release()), null));
         Assert.Contains("The database could not be prepared.", error.Message);
-        Assert.DoesNotContain(reports[^1].Services, service => service.Detail is not null);
+        // Only the first says it: the second comes before going back, which can take minutes, and the third after it.
+        Assert.Equal([true, false, false], reports.Select(report => report.Services.Any(service => service.Detail is not null)));
         Assert.Equal(["databases"], azure.Log);
         Assert.Empty(azure.Jobs);
     }
