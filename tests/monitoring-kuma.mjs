@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { setTimeout } from 'node:timers/promises'
 import { openKumaDashboard } from '../tools/kuma-dashboard.mjs'
 
 const DashboardUser = 'packboat'
@@ -125,6 +126,12 @@ export async function proveKumaRecovery({owner,developer,portalUrl,externalDraft
     dashboard = await openKumaDashboard(monitor)
     await until(async () => (await fetch(dashboard.url,{signal:AbortSignal.timeout(6000)})).ok,'Kuma dashboard did not start')
     assert.equal((await fetch(dashboard.url,{headers:{Origin:'https://another-origin.invalid'}})).status,403)
+    // Kuma closes a quiet connection after five seconds. The next page stays empty when it is asked for on a connection that is just being closed.
+    const connections = () => docker('top',monitor).split('\n').filter(line => line.includes("require('node:net')")).length
+    await (await fetch(dashboard.url)).text()
+    assert.ok(connections() > 0,'The dashboard should use its connection again')
+    await setTimeout(4000)
+    assert.equal(connections(),0,'The dashboard kept a connection that Kuma is about to close')
     const password = randomBytes(32).toString('hex')
     setupSession = await dashboardBrowser.newContext()
     const kumaPage = await setupSession.newPage()
