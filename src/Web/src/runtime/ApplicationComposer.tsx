@@ -352,10 +352,13 @@ export function ApplicationComposer({templates, azure=[], openAzure, onDraft, cl
     })
   }
   // The pressed button disappears, so hand the focus to the block it was about.
-  function focusBlock(key?:string) {
-    requestAnimationFrame(()=>(board.current?.querySelector<HTMLElement>('[data-block="'+key+'"]') ??
-      board.current?.querySelector<HTMLElement>('.pc-graph'))?.focus())
-  }
+  // An effect, because the block of an answer from the server can appear later than the next frame.
+  const [focused,setFocused] = useState<{key?:string}>()
+  useEffect(()=>{
+    if (focused) (board.current?.querySelector<HTMLElement>('[data-block="'+focused.key+'"]') ??
+      board.current?.querySelector<HTMLElement>('.pc-graph'))?.focus()
+  },[focused])
+  function focusBlock(key?:string) {setFocused({key})}
   function change(patch:Partial<Draft>, key=selected) {
     setServices(all => all.map(d => d.key === key ? {...d,...patch} : d))
     setError('')

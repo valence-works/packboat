@@ -14,6 +14,9 @@ export function AzureMail({ row, root, token }: { row: Application; root: string
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const said = useRef<HTMLParagraphElement>(null)
+  const [closed, setClosed] = useState<object>()
+  // The button that had the focus is gone. An effect, because this can show later than the next frame.
+  useEffect(() => { if (closed) said.current?.focus() }, [closed])
   const soon = !mail || !!unread || mail.state === 'TurningOff' || mail.state === 'TurningOn' && !!row.address && !row.busy
   useEffect(() => {
     const abort = new AbortController()
@@ -29,8 +32,7 @@ export function AzureMail({ row, root, token }: { row: Application; root: string
   function ask(open: boolean) {
     setError('')
     setAsking(open)
-    // The button that had the focus is gone.
-    if (!open) requestAnimationFrame(() => said.current?.focus())
+    if (!open) setClosed({})
   }
   async function change(email: string | null, again = false) {
     setPending(true)
