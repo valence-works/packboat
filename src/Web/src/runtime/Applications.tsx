@@ -220,7 +220,7 @@ export default function Applications({ organization, route, token, navigate, web
           destination={organization.role==='Owner' && sources.canManage ? destination : undefined} location={location} navigate={navigate}/>
       : (deploying && !deployable || operating && !selected) && azure.loading ? <p role="status">Checking Azure…</p>
       : deploying && !deployable && azure.failed ? <EmptyState title="Azure is unavailable" icon="environment">You can choose where to deploy once Azure answers.</EmptyState>
-      : (operating && !selected && !inAzure.length && !siblings.length) || (deploying && !deployable) ? <NotRunning version={history[0]} removed={removed} enabled={deploying ? deployable : connected} known={known} webServers={webServers} location={location} navigate={navigate}/>
+      : (operating && !selected && !inAzure.length && (!siblings.length || azure.failed)) || (deploying && !deployable) ? <NotRunning version={history[0]} removed={removed} enabled={deploying ? deployable : connected} known={known} webServers={webServers} location={location} navigate={navigate}/>
       : id === 'requirements' ? <ApplicationImport owner={organization.role==='Owner'} client={{root,token}} sources={sources}
           status={placement=>navigate({view:'deployments',organization:organization.id,runtimePlacement:placement})}/>
       : secrets ? organization.role === 'Owner' && environments.some(e=>e.id===id!.slice(8))

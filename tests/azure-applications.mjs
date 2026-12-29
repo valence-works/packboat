@@ -447,6 +447,17 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   await page.getByRole('link', { name: /^Acceptance · Azure/ }).waitFor()
   await screen('removed-here')
   await page.unroute('**/runtime/azure-applications')
+  // Or on this computer. While Azure can't be read, that says nothing about Azure.
+  await page.route('**/runtime/applications', route => route.fulfill({ json: [{ status: 'Ready', states: [],
+    receipt: { application: { id: crypto.randomUUID(), revision: 1, name: 'Shop', definition: { id: v1.id, version: 1 }, members: [] } } }] }))
+  await page.reload()
+  await page.getByText('Not running in this environment', { exact: true }).waitFor()
+  await page.getByRole('navigation', { name: 'Deployments of this application' }).getByRole('link', { name: /v1\s*Ready/ }).waitFor()
+  await intercept(owner, '/azure-applications')
+  await page.reload()
+  await page.getByText('Status unknown', { exact: true }).waitFor()
+  await page.unroute('**/runtime/azure-applications')
+  await page.unroute('**/runtime/applications')
   const { secrets } = await body(await review(v1))
   assert.deepEqual(secrets, [{ service: 'web', name: 'API_KEY', saved: true, about: null }], 'The secrets survive a removal')
   console.log('An application was deployed, updated, rolled back and removed in Azure; a failed or refused change kept the old version')
