@@ -6645,7 +6645,8 @@
           "service",
           "name",
           "value",
-          "fromEnvironment"
+          "fromEnvironment",
+          "publicAddress"
         ],
         "type": "object",
         "properties": {
@@ -6670,8 +6671,7 @@
           },
           "publicAddress": {
             "type": "boolean",
-            "description": "Whether Packboat fills in the public address of the service.",
-            "default": false
+            "description": "Whether Packboat fills in the public address of the service."
           }
         },
         "description": "A setting that a service would get."

@@ -218,7 +218,7 @@ public sealed record PlannedService(string Name, string Image, int Copies, bool 
 /// <param name="Value">The value. Empty when you don't have applications:edit, or settings:edit for one that the environment fills in. You always see the public address.</param>
 /// <param name="FromEnvironment">Whether the environment fills it in. If not, it is the default of the version, or the public address.</param>
 /// <param name="PublicAddress">Whether Packboat fills in the public address of the service.</param>
-public sealed record PlannedSetting(string Service, string Name, string? Value, bool FromEnvironment, bool PublicAddress = false);
+public sealed record PlannedSetting(string Service, string Name, string? Value, bool FromEnvironment, bool PublicAddress);
 
 /// <summary>A secret that a version needs.</summary>
 /// <param name="Service">The service that gets it.</param>
