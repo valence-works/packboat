@@ -8,7 +8,7 @@ import type { TemplatesLocation, WorkspaceLocation } from '../workspace/navigati
 import instructions from './instructions.md?raw'
 import { SaveAsTemplate } from './SaveAsTemplate'
 import { TemplateFile } from './TemplateFile'
-import { templateCalls, text, type Template, type TemplateCalls } from './templates'
+import { templateCalls, text, type Template, type TemplateCalls } from './templateApi'
 import { UseTemplate } from './UseTemplate'
 import '../runtime/applications.css'
 import '../runtime/webServer.css'

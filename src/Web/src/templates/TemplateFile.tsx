@@ -4,7 +4,7 @@ import { CodeFile } from '../runtime/CodeFile'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import { useSaving } from './saving'
 import { CopyInstructions, Heading, type TemplatePage } from './Templates'
-import { text, type TemplateContent } from './templates'
+import { text, type TemplateContent } from './templateApi'
 
 /** Adds a template from a file, or edits the file of one. */
 export function TemplateFile({ page, name }: { page: TemplatePage; name?: string }) {

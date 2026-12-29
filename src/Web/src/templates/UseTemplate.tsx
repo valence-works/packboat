@@ -5,7 +5,7 @@ import { downloadFile } from '../runtime/CodeFile'
 import { versionRoute, type VersionSummary } from '../runtime/definitions'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import { Heading, type TemplatePage } from './Templates'
-import { byService, code, questionKey, text, useOpen, type Template, type TemplateContent, type TemplateImage } from './templates'
+import { byService, code, questionKey, text, useOpen, type Template, type TemplateContent, type TemplateImage } from './templateApi'
 
 /** Asks what a template needs and makes an application from it. */
 export function UseTemplate({ page, name }: { page: TemplatePage; name: string }) {
