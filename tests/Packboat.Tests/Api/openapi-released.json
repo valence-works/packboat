@@ -3136,6 +3136,457 @@
         }
       }
     },
+    "/api/v1/templates": {
+      "get": {
+        "tags": [
+          "Templates"
+        ],
+        "summary": "Lists the templates of the organization and those of Packboat",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Template"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Templates"
+        ],
+        "summary": "Saves a template for the organization, or replaces it",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveTemplate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedTemplate"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedTemplate"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/templates/{template}": {
+      "get": {
+        "tags": [
+          "Templates"
+        ],
+        "summary": "Shows a template and what it needs from you",
+        "parameters": [
+          {
+            "name": "template",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateContent"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Templates"
+        ],
+        "summary": "Removes a template of the organization",
+        "parameters": [
+          {
+            "name": "template",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/templates/{template}/images": {
+      "get": {
+        "tags": [
+          "Templates"
+        ],
+        "summary": "Checks which images of a template the organization can use",
+        "parameters": [
+          {
+            "name": "template",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TemplateImage"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/templates/{template}/applications": {
+      "post": {
+        "tags": [
+          "Templates"
+        ],
+        "summary": "Makes a new application from a template",
+        "parameters": [
+          {
+            "name": "template",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/UseTemplate"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedApplication"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/applications/{application}/environments/{environment}": {
       "get": {
         "tags": [
@@ -4626,7 +5077,8 @@
           "title",
           "version",
           "savedAt",
-          "deployments"
+          "deployments",
+          "template"
         ],
         "type": "object",
         "properties": {
@@ -4654,6 +5106,13 @@
               "$ref": "#/components/schemas/Deployment"
             },
             "description": "Where it runs, or where a change of it failed."
+          },
+          "template": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The short name of the template that it was made from, if it was."
           }
         },
         "description": "An application and where it is deployed."
@@ -5942,7 +6401,8 @@
         "required": [
           "service",
           "name",
-          "saved"
+          "saved",
+          "about"
         ],
         "type": "object",
         "properties": {
@@ -5957,6 +6417,13 @@
           "saved": {
             "type": "boolean",
             "description": "Whether the environment already has a value. If not, send one with the deployment."
+          },
+          "about": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "What to fill in, in words, if the template of the application says so."
           }
         },
         "description": "A secret that a version needs."
@@ -6195,11 +6662,16 @@
               "null",
               "string"
             ],
-            "description": "The value. Empty when you don't have applications:edit, or settings:edit for one that the environment fills in."
+            "description": "The value. Empty when you don't have applications:edit, or settings:edit for one that the environment fills in. You always see the public address."
           },
           "fromEnvironment": {
             "type": "boolean",
-            "description": "Whether the environment fills it in. If not, it is the default of the version."
+            "description": "Whether the environment fills it in. If not, it is the default of the version, or the public address."
+          },
+          "publicAddress": {
+            "type": "boolean",
+            "description": "Whether Packboat fills in the public address of the service.",
+            "default": false
           }
         },
         "description": "A setting that a service would get."
@@ -6733,6 +7205,35 @@
         },
         "description": "What saving settings did."
       },
+      "SavedTemplate": {
+        "required": [
+          "name",
+          "title",
+          "version",
+          "changed"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The short name."
+          },
+          "title": {
+            "type": "string",
+            "description": "The name as people read it."
+          },
+          "version": {
+            "type": "integer",
+            "description": "Its version now.",
+            "format": "int32"
+          },
+          "changed": {
+            "type": "boolean",
+            "description": "False when it already was the same."
+          }
+        },
+        "description": "What saving a template did."
+      },
       "SaveEnvironmentSettings": {
         "required": [
           "file"
@@ -6989,6 +7490,35 @@
         "additionalProperties": false,
         "description": "A role to make, or to change when it exists."
       },
+      "SaveTemplate": {
+        "required": [
+          "file"
+        ],
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "An application file, in YAML or in JSON. Its part \"template\" says what it is and what to ask."
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The short name. Without one, Packboat looks for the template with the name in the file, and otherwise makes a short name from it."
+          },
+          "basedOn": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The version that you edited. Packboat then refuses when somebody saved a newer one. 0 means that your organization must not have it yet.",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false,
+        "description": "A template to save for your organization."
+      },
       "ServiceProgress": {
         "required": [
           "name",
@@ -7100,6 +7630,210 @@
         "type": "string",
         "format": "binary"
       },
+      "Template": {
+        "required": [
+          "name",
+          "title",
+          "summary",
+          "category",
+          "website",
+          "source",
+          "savedAt",
+          "problem"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The short name, such as orchard-core."
+          },
+          "title": {
+            "type": "string",
+            "description": "The name as people read it, such as Orchard Core."
+          },
+          "summary": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "What it is, in one sentence."
+          },
+          "category": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "What kind of thing it is, such as Websites."
+          },
+          "website": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Where to read more."
+          },
+          "source": {
+            "description": "Who offers it. A template of your organization replaces one of Packboat with the same name.",
+            "$ref": "#/components/schemas/TemplateSource"
+          },
+          "savedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When your organization saved it.",
+            "format": "date-time"
+          },
+          "problem": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Set when Packboat can't read the file, for example because a newer Packboat saved it. The template itself says why."
+          }
+        },
+        "description": "A template, which is an application file that you can start an application with."
+      },
+      "TemplateContent": {
+        "required": [
+          "name",
+          "title",
+          "source",
+          "version",
+          "file",
+          "questions",
+          "secrets",
+          "databases",
+          "problem"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The short name."
+          },
+          "title": {
+            "type": "string",
+            "description": "The name as people read it."
+          },
+          "source": {
+            "description": "Who offers it.",
+            "$ref": "#/components/schemas/TemplateSource"
+          },
+          "version": {
+            "type": "integer",
+            "description": "Goes up when somebody saves it. It is 0 for a template of Packboat.",
+            "format": "int32"
+          },
+          "file": {
+            "type": "string",
+            "description": "The template itself, as somebody sent it. Another Packboat can use the same file."
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateQuestion"
+            },
+            "description": "The settings without a default. What you don't answer, each environment has to fill in."
+          },
+          "secrets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateQuestion"
+            },
+            "description": "The secrets, which you send when you deploy."
+          },
+          "databases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateDatabase"
+            },
+            "description": "The database servers that it needs."
+          },
+          "problem": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Why Packboat can't read the file. Empty when all is well."
+          }
+        },
+        "description": "What a template contains."
+      },
+      "TemplateDatabase": {
+        "required": [
+          "name",
+          "kind"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The name of the server in the template."
+          },
+          "kind": {
+            "type": "string",
+            "description": "What it is, such as `postgresql`."
+          }
+        },
+        "description": "A database server that a template needs."
+      },
+      "TemplateImage": {
+        "required": [
+          "service",
+          "image",
+          "problem"
+        ],
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string",
+            "description": "The service that runs it."
+          },
+          "image": {
+            "type": "string",
+            "description": "The image."
+          },
+          "problem": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Why you can't use it, such as a registry that Packboat doesn't know. Empty when all is well."
+          }
+        },
+        "description": "An image of a template, and whether your organization can use it."
+      },
+      "TemplateQuestion": {
+        "required": [
+          "service",
+          "name",
+          "about"
+        ],
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string",
+            "description": "The service that gets it."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name of the setting."
+          },
+          "about": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "What to fill in, in words, if the template says so."
+          }
+        },
+        "description": "Something that a template needs from you."
+      },
+      "TemplateSource": {
+        "type": "string",
+        "description": "One of unknown, organization, packboat. A newer version can add words."
+      },
       "UseImages": {
         "required": [
           "images"
@@ -7116,6 +7850,50 @@
         },
         "additionalProperties": false,
         "description": "Other images for services of an application."
+      },
+      "UseTemplate": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "What the application is called. Without it, it gets the name in the template."
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The short name. Without one, Packboat takes it from the title."
+          },
+          "answers": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "description": "Values by service and then by name, for the questions of the template."
+          },
+          "images": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Other images by service, for those that you can't use."
+          }
+        },
+        "additionalProperties": false,
+        "description": "An application to make from a template."
       }
     },
     "securitySchemes": {
@@ -7173,6 +7951,9 @@
     },
     {
       "name": "Base images"
+    },
+    {
+      "name": "Templates"
     },
     {
       "name": "Deployments"
