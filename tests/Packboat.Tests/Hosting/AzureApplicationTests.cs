@@ -812,6 +812,9 @@ public sealed class AzureApplicationRolloutTests
         var first = WithDatabase(Release());
         await RunAsync(AzureApplicationAction.Deploy, first, null);
         Assert.Equal("databases", azure.Log[0]);
+        // Nothing else moves for about a minute, so the page has to say why.
+        Assert.Equal([new("api", AzureServiceState.Waiting), new("web", AzureServiceState.Waiting, "Preparing its database.")], reports[0].Services);
+        Assert.DoesNotContain(reports[1].Services, service => service.Detail is not null);
         Assert.Empty(azure.Jobs);
         var container = azure.Job!["properties"]!["template"]!["containers"]![0]!;
         var variables = container["env"]!.AsArray().ToDictionary(row => (string)row!["name"]!, row => row!);
@@ -858,6 +861,7 @@ public sealed class AzureApplicationRolloutTests
         azure.JobResult = "Failed";
         var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, WithDatabase(Release()), null));
         Assert.Contains("The database could not be prepared.", error.Message);
+        Assert.DoesNotContain(reports[^1].Services, service => service.Detail is not null);
         Assert.Equal(["databases"], azure.Log);
         Assert.Empty(azure.Jobs);
     }

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { EmptyState, EntityIcon, Panel, StatusBadge } from '../design/Primitives'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
-import { azurePlace, azureStatus, azureVersion, type AzurePlaces } from './azurePlaces'
+import { azurePlace, azureStatus, azureVersion, leftBehind, type AzurePlaces, type Removed } from './azurePlaces'
 import { compositionSize, type Observation } from './application'
 import { deployRoute, operateRoute, versionRoute, type VersionSummary } from './definitions'
 import type { RuntimeSources } from './registryImage'
@@ -87,8 +87,8 @@ export function ApplicationList({azure,websites,webServers,sources,items,complet
 }
 
 // A saved application without a deployment, or a workspace that has nowhere to run one.
-export function NotRunning({version,enabled,known,webServers,location,navigate}:{
-  version?:VersionSummary;enabled:boolean;known:boolean;webServers?:boolean;location:Props['location'];navigate:Props['navigate']
+export function NotRunning({version,removed=[],enabled,known,webServers,location,navigate}:{
+  version?:VersionSummary;removed?:Removed[];enabled:boolean;known:boolean;webServers?:boolean;location:Props['location'];navigate:Props['navigate']
 }) {
   if (!enabled && webServers) return <EmptyState title="Runs on your web server" icon="target"
     action={<WorkspaceLink className="primary" route={location('server')} navigate={navigate}>Open web server</WorkspaceLink>}>
@@ -98,7 +98,7 @@ export function NotRunning({version,enabled,known,webServers,location,navigate}:
   if (!known) return <EmptyState title="Status unknown" icon="target"
     action={webServers && <WorkspaceLink className="secondary" route={location('server')} navigate={navigate}>Open web server</WorkspaceLink>}>
     Not every place could be checked. This application may still be running there.</EmptyState>
-  return <EmptyState title="Not running yet" icon="target"
+  return <EmptyState title={removed.length ? 'Not running any more' : 'Not running yet'} icon="target"
     action={version && <WorkspaceLink className="primary" route={location(deployRoute(version))} navigate={navigate}>Deploy</WorkspaceLink>}>
-    Deploy it to see its health, open it or inspect its services.</EmptyState>
+    {removed.length ? removed.map(leftBehind).join(' ') : 'Deploy it to see its health, open it or inspect its services.'}</EmptyState>
 }

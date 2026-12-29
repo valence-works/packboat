@@ -21,14 +21,14 @@ internal static partial class CloudEndpoints
     private static async Task<IResult> ReadApplicationsAsync(Guid org, HttpContext http, PortalDb db, AzureDeployments deployments, CancellationToken ct)
     {
         var places = await deployments.PlacesAsync(org, ct);
-        var deployed = await deployments.ReadAsync(org, ct);
+        var deployed = (await deployments.ReadAllAsync(org, ct)).ToLookup(row => row.Removed);
         var applications = await Names.ReadPlannedAsync(db, org, NamedKind.Application, ct);
         var environments = await Names.ReadPlannedAsync(db, org, NamedKind.Environment, ct);
         return Results.Ok(new
         {
             CanManage = http.Can(Permission.ApplicationsDeploy),
             Environments = places.Select(place => new { place.Id, place.Name, ShortName = environments[place.Id], place.Azure.Domain }),
-            Applications = deployed.Select(row => new
+            Applications = deployed[false].Select(row => new
             {
                 row.Input.DefinitionId, row.Input.EnvironmentId, row.Input.Name,
                 Environment = places.Find(place => place.Id == row.Input.EnvironmentId)?.Name,
@@ -37,7 +37,12 @@ internal static partial class CloudEndpoints
                 BroughtBy = row.State.BroughtBy ?? row.State.Last!.Id,
                 Release = (row.State.Current ?? row.State.Known)?.Id, Current = Summary(row.State.Current), Previous = Summary(row.State.Previous), row.State.Address, row.State.Busy,
                 Operation = Describe(row.State.Last!), Health = Health(row.Check)
-            }).OrderBy(row => row.Name).ThenBy(row => row.Environment)
+            }).OrderBy(row => row.Name).ThenBy(row => row.Environment),
+            // An environment that is still there keeps their files, databases and secrets.
+            Removed = from row in deployed[true]
+                join place in places on row.Input.EnvironmentId equals place.Id
+                orderby place.Name
+                select new { row.Input.DefinitionId, row.Input.EnvironmentId, Environment = place.Name }
         });
 
         static object? Health(DeploymentCheck? check) => check is null ? null : new

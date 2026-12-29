@@ -432,9 +432,32 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   await mail.getByRole('button', { name: 'Turn off' }).click()
   await mail.waitFor({ state: 'detached' })
 
+  const [before] = (await read()).applications
   await button('Remove from Azure…').click()
   await button('Remove from Azure').click()
-  await page.getByText('Not running yet', { exact: true }).waitFor()
+  await page.getByText('Not running any more', { exact: true }).waitFor()
+  const left = 'Removed from Production. What it kept there, such as files, databases and secrets, is still in Azure.'
+  await page.getByText(left, { exact: true }).waitFor()
+  await screen('removed')
+  // The same, while the application still runs somewhere else.
+  await intercept(owner, '/azure-applications', { applications: [{ ...before, environmentId: older, environment: 'Acceptance' }] })
+  await open(`operate-${v1.id}-in-${production}`)
+  await page.getByText('Not running in this environment', { exact: true }).waitFor()
+  await page.getByText(left, { exact: false }).waitFor()
+  await page.getByRole('link', { name: /^Acceptance · Azure/ }).waitFor()
+  await screen('removed-here')
+  await page.unroute('**/runtime/azure-applications')
+  // Or on this computer. While Azure can't be read, that says nothing about Azure.
+  await page.route('**/runtime/applications', route => route.fulfill({ json: [{ status: 'Ready', states: [],
+    receipt: { application: { id: crypto.randomUUID(), revision: 1, name: 'Shop', definition: { id: v1.id, version: 1 }, members: [] } } }] }))
+  await page.reload()
+  await page.getByText('Not running in this environment', { exact: true }).waitFor()
+  await page.getByRole('navigation', { name: 'Deployments of this application' }).getByRole('link', { name: /v1\s*Ready/ }).waitFor()
+  await intercept(owner, '/azure-applications')
+  await page.reload()
+  await page.getByText('Status unknown', { exact: true }).waitFor()
+  await page.unroute('**/runtime/azure-applications')
+  await page.unroute('**/runtime/applications')
   const { secrets } = await body(await review(v1))
   assert.deepEqual(secrets, [{ service: 'web', name: 'API_KEY', saved: true, about: null }], 'The secrets survive a removal')
   console.log('An application was deployed, updated, rolled back and removed in Azure; a failed or refused change kept the old version')

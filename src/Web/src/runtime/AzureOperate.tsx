@@ -66,7 +66,7 @@ export function AzureOperate({ row, root, organization, token, canManage, histor
   const troubles = new Map(canvas?.troubles.map(trouble => [trouble.service, trouble]))
   function meta(service: string) {
     const known = healths.get(service)
-    if (!known) return steps.get(service) ?? health?.state ?? 'Not running'
+    if (!known) return steps.get(service) ?? health?.state ?? (busy ? 'Waiting' : 'Not running')
     return known.state + (known.state === 'Ready' ? ' · ' + copiesText(copies.get(service) ?? 1) : '')
   }
   const server = healths.get(databaseServer)

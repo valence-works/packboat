@@ -35,7 +35,12 @@ internal sealed record Place(Guid Id, string Name, AzureEnvironment Azure, Cloud
 
 /// <param name="Input">What the last change asked for.</param>
 /// <param name="Check">Null when nothing should run, or while a change is going on. A change says itself how far it is.</param>
-internal sealed record DeployedApplication(AzureApplicationInput Input, AzureApplicationState State, DeploymentCheck? Check);
+internal sealed record DeployedApplication(AzureApplicationInput Input, AzureApplicationState State, DeploymentCheck? Check)
+{
+    /// <summary>Somebody removed it, and that worked. Its files, databases and secrets are still in Azure.</summary>
+    public bool Removed => State is { Current: null, Last.Status: CloudOperationStatus.Succeeded };
+}
+
 internal sealed record DeploymentCheck(HealthReading State, DateTime? CheckedUtc, ServiceHealth[] Services);
 
 /// <summary>Plans and starts changes of applications in Azure, for the portal and for the API. The worker carries them out.</summary>
@@ -68,14 +73,16 @@ internal sealed class AzureDeployments(PortalDb db, CloudConnections connections
 
     /// <summary>Every application in every environment of this organization. One that was removed is gone, unless its removal still needs attention.</summary>
     /// <param name="targets">Only these applications in these environments, if given.</param>
-    public async Task<List<DeployedApplication>> ReadAsync(Guid org, CancellationToken ct, string[]? targets = null)
+    public async Task<List<DeployedApplication>> ReadAsync(Guid org, CancellationToken ct, string[]? targets = null) => [.. (await ReadAllAsync(org, ct, targets)).Where(row => !row.Removed)];
+
+    /// <summary>The same, with the ones that were removed.</summary>
+    public async Task<List<DeployedApplication>> ReadAllAsync(Guid org, CancellationToken ct, string[]? targets = null)
     {
         var (telling, health) = (AzureApplicationState.Telling(db, org), db.ApplicationHealth.AsNoTracking().Where(row => row.OrganizationId == org));
         if (targets is not null) (telling, health) = (telling.Where(row => targets.Contains(row.Target)), health.Where(row => targets.Contains(row.Target)));
         var operations = (await telling.ToListAsync(ct)).ToLookup(row => row.Target);
         var checks = await health.ToDictionaryAsync(row => row.Target, ct);
         return [.. operations.Select(group => (Input: PortalJson.Decode<AzureApplicationInput>(group.First().Input), State: AzureApplicationState.From(group)))
-            .Where(row => row.State.Current is not null || row.State.Last is { Status: not CloudOperationStatus.Succeeded })
             .Select(row => new DeployedApplication(row.Input, row.State, Check(row.State)))];
 
         DeploymentCheck? Check(AzureApplicationState state)

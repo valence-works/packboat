@@ -18,9 +18,21 @@ The service gallery is gone, because templates do its work without a format of t
 
 The four parts of the format are ready. Packboat reads public images from quay.io, ghcr.io and Microsoft wherever it may read Docker Hub. A service can name its own database settings with `into`, or get one `url`, in Azure and in local Docker. It can also have a start command of its own, and share a password that Packboat makes with other services. [The format](../application-file.md#a-program-with-its-own-database-settings) · [Decision 0034](decisions/0034-programs-from-others.md)
 
-`--database-grants` runs a private and a shared database under such names in Docker, for services with their own start command. The same test shows that a made password stays the same after a removal and a restart. None of this has run in Azure yet. That run must also show what Azure does with `$(NAME)` and `$$` in a start command. The `url` has only been checked by the .NET tests, so no program has used one yet.
+`--database-grants` runs a private and a shared database under such names in Docker, for services with their own start command. The same test shows that a made password stays the same after a removal and a restart. Own names, start commands and made passwords also ran in Azure, with the templates below. Nobody tried `$(NAME)` or `$$` in a start command there, so the advice not to write them stays. The `url` has only been checked by the .NET tests, so no program has used one yet.
 
-Packboat now comes with templates for n8n, Grafana, Keycloak, Redis and RabbitMQ too. `--built-in-templates` deploys the ones for a single program to local Docker with their real images, and signs in to each. It pulls gigabytes, so it doesn't run in CI. Run it after changing a version: `PACKBOAT_TEMPLATES=redis,n8n` picks some. Keycloak ran with the same image from Docker Hub instead of quay.io. Each still has to run once in Azure.
+Packboat now comes with templates for n8n, Grafana, Keycloak, Redis and RabbitMQ too. `--built-in-templates` deploys the ones for a single program to local Docker with their real images, and signs in to each. It pulls gigabytes, so it doesn't run in CI. Run it after changing a version: `PACKBOAT_TEMPLATES=redis,n8n` picks some. Keycloak ran with the same image from Docker Hub instead of quay.io.
+
+On 29 December 2026 all five ran in a real subscription, in one temporary environment that was deleted afterwards:
+
+| Template | First deployment | What was seen |
+| --- | --- | --- |
+| Redis | 1 minute | Accepts connections with all its modules. No public address. |
+| RabbitMQ | 1 minute | Started completely. No public address. |
+| Grafana | 3 min 15 s | Uses its database, knows its public address and refuses visitors who aren't signed in. |
+| n8n | 3 min 15 s | Uses its database and offers to make the owner account. |
+| Keycloak | 3 min 20 s | Its sign-in page and admin console open. The image came from quay.io. |
+
+None of them restarted. Nobody signed in there, and no other application used Redis or RabbitMQ. Azure passes on an `X-Forwarded-Host` that a visitor makes up, and Keycloak believes it until `KC_HOSTNAME` is filled in.
 
 ## Templates as files · step 1 of 3
 
@@ -28,7 +40,9 @@ A template is an application file that also says what to ask. The API saves, lis
 
 The new **Templates** page lists the templates of the organization and of Packboat. It asks the questions, takes and gives files, and copies instructions for an AI that writes one. **Save as template** on an application chooses which settings to ask for. The page replaces the earlier one with two fixed examples. Their own pages still work by address, because placements use them.
 
-The official Elsa images from 3.9 to 3.11.1 only contain SQLite and ignore the setting for PostgreSQL, so Packboat refuses the Elsa template in Azure for now. Its image, settings and folder were tried in Docker: signing in works, also after the container was replaced. The .NET tests cover the file, the rules and the API, and `--design-only` moves a template as a file in the browser. Nobody has deployed the new Orchard Core template to Azure yet.
+The official Elsa images from 3.9 to 3.11.1 only contain SQLite and ignore the setting for PostgreSQL, so Packboat refuses the Elsa template in Azure for now. Its image, settings and folder were tried in Docker: signing in works, also after the container was replaced. The .NET tests cover the file, the rules and the API, and `--design-only` moves a template as a file in the browser.
+
+On 29 December 2026 a blog with Orchard Core 3.0.1 went to a real subscription from an uploaded template file. The deployment took 2 minutes and 17 seconds, and the site had the name that was answered. The run also showed two things that the pages left out, and now say: that a database is being prepared during the first minute, and that files, databases and secrets stay in Azure after a removal.
 
 ## The public API · step 8 of 8
 
