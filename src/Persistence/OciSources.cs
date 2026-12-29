@@ -58,8 +58,12 @@ public static partial class OciSources
 
     /// <summary>Whether everybody can use public images here.</summary>
     // The setting is older than three of the four registries, so it has the name of the first one.
-    internal static bool Open(string? localRegistry, IConfiguration config) =>
+    private static bool Open(string? localRegistry, IConfiguration config) =>
         config.GetValue<bool?>("Oci:PublicDockerHub") ?? (Local(localRegistry) && !config.GetSection("Oci:Sources").GetChildren().Any());
+
+    /// <summary>Whether an organization can use every image of a public registry. Grants of an operator can have replaced all of these.</summary>
+    internal static bool RunsAnything(Guid organization, string? localRegistry, IConfiguration config) =>
+        Open(localRegistry, config) && For(organization, localRegistry, config).Any(Public.Contains);
 
     // An operator who already named one of the later registries for this organization decides which part of it is open, also when
     // there is a mistake in the rest. Docker Hub stays complete, because databases come from there.

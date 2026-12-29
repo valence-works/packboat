@@ -36,6 +36,7 @@ public sealed class ContainerSettingsTests
         Check(started.IsValid() && started == PortalJson.Decode<ContainerSettings>(PortalJson.Encode(started)) && started != Settings);
         Assert.Equal(["sh", "-c", "exec server"], StartCommand.Decode(started.Command));
         Check(!(Settings with { Command = "[]" }).IsValid() && !(Settings with { Command = StartCommand.Encode(["sh", "a\nb"]) }).IsValid());
+        Assert.All(["{", "null", "{}", "\"sh\"", "[1]", ""], text => Assert.False((Settings with { Command = text }).IsValid()));
         Assert.DoesNotContain("command", PortalJson.Encode(Settings), StringComparison.OrdinalIgnoreCase);
     }
 

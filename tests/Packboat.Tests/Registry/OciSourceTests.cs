@@ -55,11 +55,19 @@ public sealed class OciSourceTests
         Assert.True(Allowed(null, ("Oci:PublicDockerHub", "true")));
         Assert.False(Allowed(null));
         Assert.False(Allowed("127.0.0.1:5000", ("Oci:PublicDockerHub", "false")));
-        Assert.False(StartCommand.Allowed("127.0.0.1:5000", PrivateRegistry()));
+        Assert.False(StartCommand.Allowed(Org, "127.0.0.1:5000", PrivateRegistry()));
         Assert.True(Allowed(null, ("Oci:Commands", "true")));
         Assert.False(Allowed(null, ("Oci:PublicDockerHub", "true"), ("Oci:Commands", "false")));
 
-        static bool Allowed(string? local, params (string, string?)[] settings) => StartCommand.Allowed(local, Settings.Of(settings));
+        // Own sources can replace all public registries of an organization. One that stays complete is enough to run anything.
+        string[] keys = ["docker-hub", "public-quay", "public-github", "public-microsoft"];
+        (string, string?)[] Replaced(int count) => [("Oci:PublicDockerHub", "true"), .. keys.Take(count).SelectMany(key => new (string, string?)[]
+            { ($"Oci:Sources:{key}:OrganizationId", Org.ToString()), ($"Oci:Sources:{key}:Registry", "docker.io"), ($"Oci:Sources:{key}:Namespace", "acme") })];
+        Assert.True(Allowed(null, Replaced(3)));
+        Assert.False(Allowed(null, Replaced(4)));
+        Assert.True(Allowed(null, [.. Replaced(4), ("Oci:Commands", "true")]));
+
+        static bool Allowed(string? local, params (string, string?)[] settings) => StartCommand.Allowed(Org, local, Settings.Of(settings));
     }
 
     [Fact]

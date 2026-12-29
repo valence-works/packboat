@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 
 namespace Nuplane.Portal.Persistence;
@@ -13,10 +14,11 @@ public static class StartCommand
     public const string Off = "A service can’t have its own start command on this server. The operator can allow it with Oci:Commands.";
 
     /// <summary>
-    /// A command can run anything that an image holds. That adds nothing where every public image may run, but it does where an
-    /// operator chose the images. There it is off until the operator allows it.
+    /// A command can run anything that an image holds. That adds nothing for an organization that may run every image of a public registry,
+    /// but it does where an operator chose the images. There it is off until the operator allows it.
     /// </summary>
-    public static bool Allowed(string? localRegistry, IConfiguration config) => config.GetValue<bool?>("Oci:Commands") ?? OciSources.Open(localRegistry, config);
+    public static bool Allowed(Guid organization, string? localRegistry, IConfiguration config) =>
+        config.GetValue<bool?>("Oci:Commands") ?? OciSources.RunsAnything(organization, localRegistry, config);
 
     public static string? Problem(string[]? command) => command switch
     {
@@ -30,4 +32,11 @@ public static class StartCommand
 
     public static string? Encode(string[]? command) => command is null ? null : PortalJson.Encode(command);
     public static string[] Decode(string? command) => command is null ? [] : PortalJson.Decode<string[]>(command);
+
+    /// <summary>Whether a text is what <see cref="Encode"/> makes of a good command.</summary>
+    public static bool IsValid(string command)
+    {
+        try { return Problem(Decode(command)) is null; }
+        catch (Exception error) when (error is JsonException or InvalidDataException) { return false; }
+    }
 }

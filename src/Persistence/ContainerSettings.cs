@@ -46,7 +46,7 @@ public sealed partial record ContainerSettings(string Restart, string? User, str
     public bool IsValid() => Restart is "no" or "unless-stopped" or "on-failure" &&
         (ServiceName is null || ValidService(ServiceName)) &&
         (Dependency is null || ServiceName is not null && Dependency.All().All(d => ValidService(d.Name) && d.Name != ServiceName && d.LaunchId != Guid.Empty)) &&
-        ValidUser(User) && (Command is null || StartCommand.Decode(Command) is { Length: > 0 } parts && StartCommand.Problem(parts) is null) &&
+        ValidUser(User) && (Command is null || StartCommand.IsValid(Command)) &&
         (Volume is null || ValidVolumeName(Volume.Name) && ValidMount(Volume.MountPath) &&
             Volume.Id != Guid.Empty && Volume.State is "New" or "Retained");
 

@@ -23,7 +23,7 @@ internal sealed partial class LocalBerths(ArtifactPaths paths, string registry, 
     public bool Accepts(Guid organization, Guid project, BerthRequest request)
     {
         if (request.Launch.Source?.Container is { } settings
-            ? !settings.IsValid() || !settings.Matches(request.Variables) || settings.Command is not null && !StartCommand.Allowed(registry, configuration)
+            ? !settings.IsValid() || !settings.Matches(request.Variables) || settings.Command is not null && !StartCommand.Allowed(organization, registry, configuration)
             : request.Variables is not null) return false;
         if (request.Launch.Source is { } source)
             return project == (source.Template?.Placement?.SlotId ?? Guid.Empty) && request.Image == source.Image + "@" + source.Digest &&
