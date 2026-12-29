@@ -67,7 +67,7 @@ internal static class ApplicationFile
             // A health check already says that a service speaks HTTP.
             if (service.Path is { } path && (path != "/" || service.Readiness is null)) node.Add("path", Text(path));
             if (service.Readiness is { } health) node.Add("health", Text(health));
-            if (service.Settings.FirstOrDefault(setting => setting.Address) is { } address) node.Add("address", address.Name);
+            if (service.Settings.FirstOrDefault(setting => setting.Address) is { } address) node.Add("address", Text(address.Name));
             if (service.Mount is { } folder) node.Add("folder", Text(folder));
             if (service.User is { } user) node.Add("user", Text(user));
             if (service.Command is { } command) node.Add("command", new YamlSequenceNode(command.Select(Text)) { Style = SequenceStyle.Flow });
