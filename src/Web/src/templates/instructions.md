@@ -56,6 +56,7 @@ needs:
 - **`health`** is a path that answers 200 when the service is ready. It has no `?` or `#`.
 - **`folder`** is one folder whose files are kept, such as `/app/data`. No part of it starts with a dot. Don't put the files of SQLite or another database in it when the program can use PostgreSQL, because an update runs the old and the new version at the same time.
 - **`user`** and **`restart`** (`always`, `on-failure` or `never`) are seldom needed.
+- **`command`** replaces what the image starts with, but not its entrypoint. Write a list with one part per item, such as `[n8n, worker]`. Leave it out when the image already does the right thing. Only a shell fills in a setting: `[sh, -c, 'exec server --key "$KEY"']`. Never write a secret in it.
 - **`settings`** are environment variables with letters, digits and underscores in their names. A name doesn't start with a digit. A value is one line of up to 2048 characters. Nothing after the colon means that somebody has to fill it in. Write `""` for an empty text.
 - **`secrets`** is a list of names, without values.
 - **`connections`**: the setting that gets an address, the service it goes `to`, and `as`: `http` for a complete address, or `host`, `port`, `host-port`, `https` or `tcp`. Services can't refer to each other in a circle.
@@ -65,4 +66,4 @@ needs:
 
 ## What Packboat can't do yet
 
-Say so, and don't work around it, when the program needs another command than the one in its image, more than one kept folder in a service, a file that has to exist before it starts, extra rights on the server, or a secret that two services share.
+Say so, and don't work around it, when the program needs another entrypoint than the one in its image, more than one kept folder in a service, a file that has to exist before it starts, extra rights on the server, or a secret that two services share.

@@ -57,6 +57,7 @@ export function MemberFacts({member}: {member:Member}) {
     {volume && <span>Volume {volume.name} at <code>{volume.mountPath}</code>{member.create && ' · ' + volume.state + ' at review'}</span>}
     {settings?.variables && <span>Variables · {settings.variables}</span>}
     {settings?.secrets && <span>Secrets · {settings.secrets} (hidden)</span>}
+    {settings?.command && <span>Starts with · <code>{(JSON.parse(settings.command) as string[]).map(part => JSON.stringify(part)).join(' ')}</code></span>}
     {member.descriptor && <details><summary>{member.descriptor.origin} · {member.descriptor.name}</summary>
       <code>{member.descriptor.digest}</code></details>}
     <details><summary>Image digest and runtime</summary><code>{source.digest}</code>
@@ -248,7 +249,7 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
   const needs = requirements(services,edges,catalog)
   const activeNeed = needs.find(r=>needKey(r)===selected)
   const pristine = (d:Draft) => !d.image && !d.service && !d.variables.length && !d.mount && !d.volume &&
-    !d.user && !d.port && d.endpoint==='none' && d.path==='/' && !d.check && d.restart==='no' &&
+    !d.user && !d.command?.length && !d.port && d.endpoint==='none' && d.path==='/' && !d.check && d.restart==='no' &&
     !edges.some(e=>e.provider===d.key || e.consumer===d.key)
   const chosen = services.filter(s=>!pristine(s))
   const draft = (saved ? changed : base ? services.length>base.members.length || edges.length>0 : services.some(d=>!pristine(d))) ||
@@ -613,7 +614,7 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
       const body = services.map(d => d.resource ? {service:d.service,resource:d.resource} : d.launchId ? {service:d.service,launchId:d.launchId} : {
         service:d.service, inspectedDigest:d.info?.source.digest, readinessPath:d.endpoint === 'http' && d.check.trim() || null,
         image:{...imageInput(d,sources.sources), containerPort:d.endpoint === 'none' ? null : Number(d.port),
-          appPath:d.endpoint === 'http' ? d.path.trim() : null, container:{restart:d.restart,user:d.user.trim() || null,
+          appPath:d.endpoint === 'http' ? d.path.trim() : null, container:{restart:d.restart,user:d.user.trim() || null,command:d.command,
             volume:d.volume.trim() || null, mountPath:d.mount.trim() || null, variables:d.variables}}
       })
       setReview(await post<Review>(client,'/review',{name:name.trim() || services[0].service, applicationId:base?.id,

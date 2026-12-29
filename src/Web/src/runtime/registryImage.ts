@@ -54,7 +54,7 @@ export type ContainerDependency = { name:string; launchId:string; next?:Containe
 
 export type ContainerSettings = {
   serviceName?: string | null; dependency?: ContainerDependency | null
-  restart: string; user: string | null; variables: string; secrets: string
+  restart: string; user: string | null; variables: string; secrets: string; command?: string | null
   volume: { name: string; mountPath: string; state: 'New' | 'Retained'; id: string } | null
 }
 

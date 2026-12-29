@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Nuplane.Portal.Persistence;
 using Packboat.Client;
 using Packboat.Tests.Support;
@@ -48,6 +50,26 @@ public sealed class DeployingTests(PortalHost portal) : ApiTests(portal)
         Assert.Equal(["settings"], Assert.Single(second.Services).Changes);
         Assert.Equal(["jobs"], second.Stops);
         Assert.Equal([new("web", "ApiKey", true, null)], second.Secrets);
+    }
+
+    [Fact]
+    public async Task An_operator_who_turns_start_commands_off_also_stops_going_back_to_one()
+    {
+        var config = Portal.Services.GetRequiredService<IConfiguration>();
+        using var http = await PipelineAsync();
+        await SaveAsync(http, Shop.Replace("    port: 80", "    command: [web, --fast]\n    port: 80"));
+        await FinishAsync(await DeployAsync(http, new(Secrets: Key("one"))));
+        await SaveAsync(http, Shop);
+        await FinishAsync(await DeployAsync(http, new()));
+        config["Oci:Commands"] = "false";
+        try
+        {
+            // The version was saved when it was still allowed.
+            await RefusedAsync(await http.PostAsJsonAsync(Demo + "/check", new DeployApplication(Version: 1), Stop), HttpStatusCode.BadRequest, "cannot-deploy");
+            await RefusedAsync(await SendAsync(http, "POST", Demo + "/rollback"), HttpStatusCode.Conflict, "cannot-roll-back");
+            await FinishAsync(await ChangeAsync(http, "remove", null));
+        }
+        finally { config["Oci:Commands"] = null; }
     }
 
     [Fact]

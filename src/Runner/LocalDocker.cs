@@ -55,7 +55,7 @@ internal static class LocalDocker
             project == Guid.Empty && ContainerSettings.ValidVolumeName(name)
                 ? Results.Ok(await ClaimedVolume.ForContainer(storage, name).ObserveAsync(org, ct)) : Results.BadRequest());
         berths.MapGet("/platform", async (Guid org, IConfiguration config, CancellationToken ct) =>
-            Results.Ok(new BerthPlatform(await DockerCli.PlatformAsync(ct), OciSources.For(org, registry, config).ToArray())));
+            Results.Ok(new BerthPlatform(await DockerCli.PlatformAsync(ct), OciSources.For(org, registry, config).ToArray(), StartCommand.Allowed(org, registry, config))));
         berths.MapPost("/", async (Guid org, Guid project, BerthRequest request, LocalBerths service, CancellationToken ct) =>
         {
             if (request.Launch is not { } launch || !launch.IsValid() || !service.Accepts(org, project, request))

@@ -37,7 +37,7 @@ export type Draft = {
   pin?: ImagePin; tag?:string|null; requirement?:string
   resource?: { kind:string; password:string }; resourceKind?:string
   key: string; service: string; image: string; sourceId: string; info?: ImageInfo; launchId?: string
-  endpoint: 'none'|'http'|'tcp'; port: string; path: string; check: string; user: string
+  endpoint: 'none'|'http'|'tcp'; port: string; path: string; check: string; user: string; command?: string[] | null
   volume: string; mount: string; restart: string; variables: Variable[]
 }
 export function compositionSize(rows: {resourceKind?:string | null}[]) {

@@ -35,6 +35,7 @@ needs:
 | `health` | The path that answers when the service is ready. It makes the service HTTP, with `/` as its path. |
 | `folder` | A folder whose files are kept. |
 | `user` | The user in the container, if it isn’t the one of the image. |
+| `command` | What the container [starts with](#another-start-command), if it isn’t what the image says. A list, such as `[n8n, worker]`. |
 | `restart` | `always`, `on-failure` or `never`. The default is `always`. |
 | `settings` | Names with their default. Nothing after the colon means no default. Write `""` for empty text. |
 | `secrets` | Names only. You supply the values when you deploy. |
@@ -68,6 +69,25 @@ needs:
 - **`url` gets everything in one address**: `postgresql://user:password@host:5432/name`. In Azure it ends in `?sslmode=require`, because the server there only accepts an encrypted connection. PostgreSQL only.
 - **An application that already had a database in Azure before this existed can’t get a `url`.** Nobody can read its password back. The four separate names do work.
 - **Kubernetes only offers a `prefix`.**
+
+## Another start command
+
+`command` works as in Docker Compose: it replaces what the image starts with, and the entrypoint of the image stays. Write it as a list with one part per item.
+
+```yaml
+packboat: 1
+name: Cache
+services:
+  cache:
+    image: redis:8.2
+    port: 6379
+    command: [redis-server, --maxmemory, 200mb]
+```
+
+- **Nothing fills in a setting for you.** The container gets the parts as they are. A program such as `sh` can read one: `[sh, -c, 'exec server --name "$NAME"']`. Don’t write `$(NAME)` with the name of a setting: Azure can put its value there, and local Docker doesn’t. For the same reason, don’t write `$$`.
+- **Never write a password in it.** Everybody who may see the application can read the command. Put the password under `secrets` and let a shell read it, as above.
+- **Unless your organization can use all of Docker Hub, quay.io or ghcr.io, it is off** until the operator [allows it](guide.md#deploy-an-existing-registry-image), because a command can run anything that an image holds.
+- **Kubernetes and a [web server of your own](guide.md#bring-your-own-web-server) refuse it.**
 
 ## A file as a template
 

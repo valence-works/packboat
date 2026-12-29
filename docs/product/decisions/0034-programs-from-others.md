@@ -14,3 +14,10 @@
 - **Packboat always stores the `url` in Key Vault, also when nobody asks for it.** Nobody can read a password back, so it can't be made later. A database from before this has none, and Packboat says so instead of making a new password, because the version that serves still uses the old one.
 - **The host of a shared server can only be changed for a service that gets the host by itself.** A `url` contains the password too, and Packboat doesn't keep that on a local server.
 - **Kubernetes refuses `into`.** The operator there makes the login, under fixed names.
+
+## Start command
+
+- **`command` replaces the command of an image and never its entrypoint**, as in Docker Compose. The entrypoint of official images prepares folders and users, and a file that worked with Compose keeps working. In Azure these are the `args` of the container.
+- **It is a list, not one line of text.** Compose also splits a text as a shell would, and people get that wrong with quotes.
+- **It is on for an organization that may use all of Docker Hub, quay.io or ghcr.io.** There it adds nothing, because anybody can put a program in an image and publish it. Only Microsoft can do that at mcr.microsoft.com, so that one doesn't count. Where an operator chose the images, also with own sources that replace the public ones, it does add something, so it's off until `Oci:Commands` allows it. The runner checks this too, and it holds for going back to an earlier version. When the operator turns this off, an application that already runs keeps its command. On local Docker it also keeps it with a new setting or password. In Azure those take a new deployment, which is refused.
+- **Kubernetes refuses it** until somebody needs it there.

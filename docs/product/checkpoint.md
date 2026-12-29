@@ -8,9 +8,9 @@ Keep only the current work here. When a delivery is no longer current, move its 
 
 ## Programs that other people made · step 2 of 3
 
-Two of the four parts are ready. Packboat reads public images from quay.io, ghcr.io and Microsoft wherever it may read Docker Hub. A service can name its own database settings with `into`, or get one `url`, in Azure and in local Docker. A start command, passwords that Packboat makes and five new templates come next. [The format](../application-file.md#a-program-with-its-own-database-settings) · [Decision 0034](decisions/0034-programs-from-others.md)
+Three of the four parts are ready. Packboat reads public images from quay.io, ghcr.io and Microsoft wherever it may read Docker Hub. A service can name its own database settings with `into`, or get one `url`, in Azure and in local Docker. It can also have a start command of its own. Passwords that Packboat makes and five new templates come next. [The format](../application-file.md#a-program-with-its-own-database-settings) · [Decision 0034](decisions/0034-programs-from-others.md)
 
-`--database-grants` runs a private and a shared database under such names in Docker. The `url` has only been checked by the .NET tests, so no program has used one yet.
+`--database-grants` runs a private and a shared database under such names in Docker, for services with their own start command. No start command has run in Azure yet. That run must also show what Azure does with `$(NAME)` and `$$` in one. The `url` has only been checked by the .NET tests, so no program has used one yet.
 
 ## Templates as files · step 1 of 3
 

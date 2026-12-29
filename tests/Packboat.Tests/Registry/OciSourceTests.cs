@@ -49,6 +49,33 @@ public sealed class OciSourceTests
     }
 
     [Fact]
+    public void A_start_command_is_off_where_an_operator_chose_the_images()
+    {
+        Assert.True(Allowed("127.0.0.1:5000"));
+        Assert.True(Allowed(null, ("Oci:PublicDockerHub", "true")));
+        Assert.False(Allowed(null));
+        Assert.False(Allowed("127.0.0.1:5000", ("Oci:PublicDockerHub", "false")));
+        Assert.False(StartCommand.Allowed(Org, "127.0.0.1:5000", PrivateRegistry()));
+        Assert.True(Allowed(null, ("Oci:Commands", "true")));
+        Assert.False(Allowed(null, ("Oci:PublicDockerHub", "true"), ("Oci:Commands", "false")));
+
+        // One registry where everybody can publish is enough to run anything. Only Microsoft publishes to its own.
+        var limits = new[] { "docker.io", "quay.io", "ghcr.io" }.Select((registry, i) => (Key: registry == "docker.io" ? "docker-hub" : "ours" + i, registry))
+            .SelectMany(grant => new (string, string?)[] { ($"Oci:Sources:{grant.Key}:OrganizationId", Org.ToString()),
+                ($"Oci:Sources:{grant.Key}:Registry", grant.registry), ($"Oci:Sources:{grant.Key}:Namespace", "acme") }).Prepend(("Oci:PublicDockerHub", "true")).ToArray();
+        Assert.True(Allowed(null, limits[..^3]));
+        Assert.False(Allowed(null, limits));
+        Assert.Contains(OciSources.For(Org, null, Settings.Of(limits)), source => source.Id == "public-microsoft");
+        Assert.True(Allowed(null, [.. limits, ("Oci:Commands", "true")]));
+        // The limits of one organization say nothing about another.
+        Assert.True(StartCommand.Allowed(Guid.NewGuid(), null, Settings.Of(limits)));
+        // An operator can also give one organization a whole registry.
+        Assert.True(Allowed(null, ("Oci:Sources:all:OrganizationId", Org.ToString()), ("Oci:Sources:all:Registry", "quay.io"), ("Oci:Sources:all:Namespace", "")));
+
+        static bool Allowed(string? local, params (string, string?)[] settings) => StartCommand.Allowed(Org, local, Settings.Of(settings));
+    }
+
+    [Fact]
     public void Local_namespaces_belong_to_one_organization()
     {
         var other = Guid.NewGuid();

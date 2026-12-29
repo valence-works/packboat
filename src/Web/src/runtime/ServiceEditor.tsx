@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Icon } from '../design/Icon'
 import { ServiceInputs, type ServiceMetadata, type Setting } from './ServiceInputs'
 import { imageInput, message, post, suggestedName, type Client, type Draft, type ImageInfo, type SecretOption, type Variable } from './application'
@@ -20,6 +20,7 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
   const [error,setError] = useState('')
   const [nameError,setNameError] = useState('')
   const [cleared,setCleared] = useState(false)
+  const before = useRef('')
   // Ask for an image only when there is none yet. Afterwards it is a detail.
   const [manual] = useState(!draft.info && !draft.pin)
   const source = sources.find(s => s.id === draft.sourceId)
@@ -199,7 +200,16 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
           {!!info?.volumes.length && <div className="pc-tags">{info.volumes.map(path => <button type="button" key={path} onClick={() => change({mount:path,volume:designOnly ? '' : draft.volume || draft.service+'-data'})}>{path}</button>)}</div>}
         </div>
       </details>
-      <details><summary>Restart policy and user</summary>
+      <details><summary>Start command, restart policy and user</summary>
+        <label>Start command<textarea className="field" rows={3} spellCheck={false} placeholder="Image default" onFocus={e => { before.current = e.target.value }} value={draft.command?.join('\n') ?? ''}
+          onChange={e => change({command:e.target.value ? e.target.value.split('\n') : null})}
+          onBlur={e => {
+            // Take away the empty lines somebody left at the end. Empty parts of the same command stay.
+            const text = e.target.value, parts = text.replace(/\n+$/,'').split('\n'), old = before.current.replace(/\n+$/,'').split('\n')
+            const kept = parts.at(-1) === old.at(-1) || parts.length === old.length && parts[0] === old[0] ? before.current.match(/\n*$/)![0].length : 0
+            if (text.endsWith('\n') && text !== before.current) change({command:text.trim() ? [...parts,...text.split('\n').slice(parts.length,parts.length+kept)] : null})
+          }}/>
+          <small>One part per line, such as “sh”, “-c” and the script. It replaces what the image starts with, but not its entrypoint. Everybody here can read it, so only name secrets.</small></label>
         <div className="pc-two"><label>Restart<select className="field" value={draft.restart} onChange={e => change({restart:e.target.value})}>
           <option value="no">Never</option><option value="on-failure">On failure</option><option value="unless-stopped">Unless stopped</option></select></label>
           <label>Container user<input className="field" placeholder="Image default" value={draft.user} onChange={e => change({user:e.target.value})}/></label></div>

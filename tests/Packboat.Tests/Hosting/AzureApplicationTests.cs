@@ -119,6 +119,10 @@ public sealed class AzureApplicationRolloutTests
         var template = azure.Apps["orders-web"]["properties"]!["template"]!;
         Assert.Equal("""{"minReplicas":2,"maxReplicas":2}""", template["scale"]!.ToJsonString());
         Assert.Equal("""{"cpu":1.25,"memory":"2.5Gi"}""", template["containers"]![0]!["resources"]!.ToJsonString());
+        Assert.Equal("""["web","--fast"]""", template["containers"]![0]!["args"]!.ToJsonString());
+        // The entrypoint of the image stays, and a service without a command says nothing about it.
+        Assert.Null(template["containers"]![0]!["command"]);
+        Assert.False(azure.Apps["orders-api"]["properties"]!["template"]!["containers"]![0]!.AsObject().ContainsKey("args"));
 
         var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, Scaled("crowded", 3), first));
         Assert.Equal("web did not become healthy. Only 1 of 3 copies started in time. The previous version keeps serving.", error.Message);
@@ -133,7 +137,7 @@ public sealed class AzureApplicationRolloutTests
         Assert.Equal([first.Revision(first.Services[1])], azure.Active("orders-web"));
 
         AzureRelease Scaled(string image, int copies) => Release(image) is var release
-            ? release with { Services = [release.Services[0], release.Services[1] with { Copies = copies, Cpu = 1.25m, Memory = 2.5m }] } : release;
+            ? release with { Services = [release.Services[0], release.Services[1] with { Copies = copies, Cpu = 1.25m, Memory = 2.5m, Command = ["web", "--fast"] }] } : release;
     }
 
     [Fact]

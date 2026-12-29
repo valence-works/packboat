@@ -30,6 +30,17 @@ public sealed class ContainerSettingsTests
         Check(ContainerVolume.DockerName(Guid.NewGuid(), "data") != ContainerVolume.DockerName(Guid.NewGuid(), "data"));
 
     [Fact]
+    public void Reviewed_settings_with_the_same_command_are_equal()
+    {
+        var started = Settings with { Command = StartCommand.Encode(["sh", "-c", "exec server"]) };
+        Check(started.IsValid() && started == PortalJson.Decode<ContainerSettings>(PortalJson.Encode(started)) && started != Settings);
+        Assert.Equal(["sh", "-c", "exec server"], StartCommand.Decode(started.Command));
+        Check(!(Settings with { Command = "[]" }).IsValid() && !(Settings with { Command = StartCommand.Encode(["sh", "a\nb"]) }).IsValid());
+        Assert.All(["{", "null", "{}", "\"sh\"", "[1]", ""], text => Assert.False((Settings with { Command = text }).IsValid()));
+        Assert.DoesNotContain("command", PortalJson.Encode(Settings), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void Dependent_service_needs_its_own_name_and_a_provider()
     {
         var service = Settings with { ServiceName = "notes-2", Dependency = new("db", Guid.NewGuid()) };

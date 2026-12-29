@@ -27,6 +27,7 @@ export async function proveGrants({page,root,resource,directory,read,post,curren
     definition.name=name
     definition.services[0].name=consumer
     definition.connections[0].consumer=consumer
+    definition.services[0].command=['node','server.mjs','--called-by-packboat']
     // The same names as with the prefix, but written out one by one.
     Object.assign(definition.connections[0].binding,{prefix:'',into:{host:'MONGO_HOST',name:'MONGO_DATABASE',user:'MONGO_USER',password:'MONGO_PASSWORD'}})
     return request('/definitions',{definition})
@@ -56,6 +57,9 @@ export async function proveGrants({page,root,resource,directory,read,post,curren
   const privatePlan = await request(path(customer)+'/review',inputs())
   const portal = await apply(privatePlan)
   const portalRun = await current('customer-web')
+  const starts = run => JSON.parse(docker('container','inspect','--format','{{json .Config}}',run.containerId))
+  assert.deepEqual(starts(portalRun).Cmd,['node','server.mjs','--called-by-packboat'])
+  assert.deepEqual(starts(portalRun).Entrypoint,['docker-entrypoint.sh'])
   assert.notEqual(binding(portal).allocation.id,issue.allocation)
   assert.deepEqual(await notes(portalRun,'private'),['private'])
   assert.deepEqual(await notes(before),[note])

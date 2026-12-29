@@ -96,6 +96,7 @@ internal sealed class AzureDeployments(PortalDb db, CloudConnections connections
         var state = await StateAsync(org, place.Id, version.Id, ct);
         if (state.Busy) return (null, StillBusy);
         if (AzureReleasePlan.Problem(saved.Definition) is { } problem) return Invalid(problem);
+        if (CommandsOff(org, saved.Definition.Services.Select(service => service.Command))) return Invalid(StartCommand.Off);
         if (place.Azure.StorageAccount is null && saved.Definition.Services.FirstOrDefault(service => service.Mount is not null) is { } keeper)
             return Invalid($"{keeper.Name} keeps files, and {place.Name} was created before Packboat had file storage in Azure. Create a new environment.");
         if (place.Azure.Databases is null && saved.Definition.Resources.Length > 0)
@@ -172,6 +173,7 @@ internal sealed class AzureDeployments(PortalDb db, CloudConnections connections
         if (release.Services.FirstOrDefault(service => service.Image.Split('@')[0].Split('/', 2) is not [var registry, var repository] ||
             !sources.Any(source => source.Supplies(registry, repository))) is { } closed)
             return Refused(Refusal.Conflict("changed", $"This workspace may no longer use the image source of {closed.Name}. Look at the application again before you deploy."));
+        if (CommandsOff(org, release.Services.Select(service => service.Command))) return Refused(Refusal.Conflict("changed", StartCommand.Off));
         Task<string> WriteAsync(string service, string name, string value) =>
             azure.WriteSecretAsync(place.Connection, place.Azure, AzureApplication.SecretName(input.DefinitionId, service, name), value, ct);
         try
@@ -215,8 +217,11 @@ internal sealed class AzureDeployments(PortalDb db, CloudConnections connections
         if (state.Busy) return (null, StillBusy);
         if (!expected) return (null, Refusal.Conflict("changed", "This application changed in the meantime. Look at it again before you change it."));
         if (action == AzureApplicationAction.Rollback && state.Previous is null) return (null, Refusal.Conflict("no-previous-version", "There is no previous version to go back to."));
+        if (action == AzureApplicationAction.Rollback && CommandsOff(org, state.Previous!.Services.Select(service => service.Command))) return (null, Refusal.Conflict("cannot-roll-back", StartCommand.Off));
         return await QueueAsync(org, place, new(definition, place.Id, shown.Name, action, action == AzureApplicationAction.Rollback ? state.Previous : null, shown, replace, state.Failed), actor, ct);
     }
+
+    private bool CommandsOff(Guid org, IEnumerable<string[]?> commands) => commands.Any(command => command is not null) && !StartCommand.Allowed(org, config["Workspace:DevelopmentRegistry"], config);
 
     private Task<(Guid? Operation, Refusal? Refusal)> QueueAsync(Guid org, Place place, AzureApplicationInput input, string actor, CancellationToken ct) =>
         CloudEndpoints.QueueOperationAsync(db, place.Connection, CloudOperationKind.Application, CloudOperationStatus.DeployQueued,

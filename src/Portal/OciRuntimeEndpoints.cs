@@ -15,7 +15,7 @@ internal static partial class OciRuntimeEndpoints
     internal sealed record SelectImage(string SourceId, string Repository, string Reference, Guid Id, string Name, int? ContainerPort, string? AppPath,
         ContainerInput? Container = null);
     internal sealed record ContainerInput(string Restart, string? User, string? Volume, string? MountPath, ContainerVariable[]? Variables,
-        string? ServiceName = null, ContainerDependency? Dependency = null);
+        string? ServiceName = null, ContainerDependency? Dependency = null, string[]? Command = null);
     private sealed record ReviewedLaunch(BerthLaunch Launch, ContainerVariable[]? Variables);
     private sealed record Confirm(Guid Id, string Name, int? ContainerPort, string? AppPath, OciArtifact? Review);
 
@@ -165,7 +165,9 @@ internal static partial class OciRuntimeEndpoints
             if (variables.Length > 24 || variables.Any(v => v is null) || PortalJson.Encode(variables).Length > 6000)
                 return Results.BadRequest(new { error = "Use up to 24 short environment variables." });
             settings = new(input.Restart, input.User, ContainerSettings.Names(variables, false), ContainerSettings.Names(variables, true), null,
-                input.ServiceName, input.Dependency);
+                input.ServiceName, input.Dependency) { Command = StartCommand.Encode(input.Command) };
+            if (input.Command is not null && !StartCommand.Allowed(org, config["Workspace:DevelopmentRegistry"], config)) return Results.BadRequest(new { error = StartCommand.Off });
+            if (StartCommand.Problem(input.Command) is { } start) return Results.BadRequest(new { error = "Check the start command. " + start });
             if (input.ServiceName is not null && !ContainerSettings.ValidService(input.ServiceName))
                 return Results.BadRequest(new { error = "Use a service name of up to 48 lowercase letters, digits or hyphens, starting with a letter and ending with a letter or digit. Localhost is reserved." });
             if (!settings.IsValid() || !settings.Matches(variables))
@@ -197,6 +199,7 @@ internal static partial class OciRuntimeEndpoints
         var target = await runner.ReadAsync<BerthPlatform>(org, Slot, "platform", ct);
         if (target is null || !target.Sources.Any(s => s.Id == source.Id && s.Registry == source.Registry && s.Contains(draft.Repository)))
             return Results.Conflict(new { error = "The local runner does not trust this registry namespace." });
+        if (settings?.Command is not null && !target.Commands) return Results.Conflict(new { error = StartCommand.Off });
         var platform = target.Platform;
         if (platform is not ("linux/amd64" or "linux/arm64")) return Results.Conflict(new { error = "A supported local Linux Docker target is required." });
         var artifact = await registries.ReviewAsync(org, source, draft.Repository, draft.Reference, platform, ct, inspect);
@@ -205,20 +208,23 @@ internal static partial class OciRuntimeEndpoints
         return launch.IsValid() ? resolved(launch) : Results.BadRequest(new { error = "Check the deployment name, port and application path." });
     }
 
+    private const int MaxTicket = 24000;
+
     private static IResult ProtectReview(Guid org, Guid id, string name, int? port, string? path, OciArtifact artifact,
         HttpContext http, IDataProtectionProvider protection, ContainerVariable[]? variables = null)
     {
         var launch = new BerthLaunch(id, null, port, path, artifact, name);
         if (!launch.IsValid()) return Results.BadRequest(new { error = "Provide a display name and either no endpoint or a valid port with a root-relative app path." });
         var ticket = Tickets(org, http, protection).Protect(PortalJson.Encode(new ReviewedLaunch(launch, variables)), TimeSpan.FromMinutes(30));
-        return Results.Ok(artifact with { Ticket = ticket });
+        return ticket.Length > MaxTicket ? Results.BadRequest(new { error = "These settings are too long together. Use a shorter start command or fewer variables." })
+            : Results.Ok(artifact with { Ticket = ticket });
     }
 
     private static async Task<IResult> LaunchAsync(Guid org, Confirm input, HttpContext http, PortalDb db, IConfiguration config,
         LocalBerthClient runner, OciRegistry registries, IDataProtectionProvider protection, CancellationToken ct)
     {
         if (!runner.Enabled) return Results.NotFound();
-        if (input.Review?.Ticket is not { Length: > 0 and <= 24000 } ticket) return Results.BadRequest(new { error = "Review the image before launching." });
+        if (input.Review?.Ticket is not { Length: > 0 and <= MaxTicket } ticket) return Results.BadRequest(new { error = "Review the image before launching." });
         var artifact = input.Review with { Ticket = null };
         var launch = new BerthLaunch(input.Id, null, input.ContainerPort, input.AppPath, artifact, input.Name);
         ReviewedLaunch approved;
@@ -233,6 +239,7 @@ internal static partial class OciRuntimeEndpoints
         if (scope is not null && config.GetValue<bool>("Berth:RequirementsPilot") &&
             (await runner.ReadAsync<Guid[]>(org, Slot, "connection-placements", ct))?.Contains(scope.Placement.Id) == true)
             return Results.Conflict(new { error = "This placement is managed through Deployment connections." });
+        if (artifact.Container?.Command is not null && !StartCommand.Allowed(org, config["Workspace:DevelopmentRegistry"], config)) return Results.Conflict(new { error = StartCommand.Off });
         var reviewed = artifact.Template?.Placement;
         if (scope?.Placement.Id != reviewed?.Id)
             return Results.Conflict(new { error = "The review belongs to a different placement." });
