@@ -338,6 +338,23 @@ public sealed class AzureEnvironmentStackTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_command_keeps_its_connections_when_another_one_starts()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (plan, _) = await stacks.PreviewAsync(new Unconnected(0).Stack, ct);
+        var (runs, other) = (0, new Unconnected(0));
+        var program = PulumiFn.Create(async () =>
+        {
+            runs++;
+            // The whole other command runs before this one uses its engine.
+            await stacks.PreviewAsync(other.Stack with { Name = "other" }, ct);
+            await new Part("one").Registered;
+        });
+        await stacks.ApplyAsync(new Unconnected(0).Stack with { Program = program }, Guid.NewGuid(), plan, ct);
+        Assert.Equal((1, 1), (runs, other.Runs));
+    }
+
+    [Fact]
     public async Task A_change_that_the_engine_refuses_runs_once()
     {
         var ct = TestContext.Current.CancellationToken;
