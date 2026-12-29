@@ -111,7 +111,7 @@ public sealed class ApplicationJobTests : IDisposable
     }
 
     [Fact]
-    public void A_key_that_is_there_already_says_which_file()
+    public void A_key_that_cannot_be_written_says_which_file()
     {
         var place = Directory.CreateTempSubdirectory("packboat-key-");
         try
@@ -120,8 +120,15 @@ public sealed class ApplicationJobTests : IDisposable
             var revision = new SecretRevision(1, Guid.NewGuid());
             store.Save(_org, Guid.Empty, Guid.Empty, revision, "first");
             var error = Assert.Throws<IOException>(() => store.Save(_org, Guid.Empty, Guid.Empty, revision, "second"));
-            Assert.Contains(Assert.Single(place.GetFiles("*", SearchOption.AllDirectories)).FullName, error.Message);
+            var file = Assert.Single(place.GetFiles("*", SearchOption.AllDirectories));
+            Assert.Contains(file.FullName, error.Message);
             Assert.Equal("first", store.Resolve(_org, Guid.Empty, Guid.Empty, revision));
+
+            // Here the system only names the folder, because it fails before the file.
+            file.Directory!.Delete(recursive: true);
+            File.WriteAllText(file.Directory.FullName, "");
+            error = Assert.Throws<IOException>(() => store.Save(_org, Guid.Empty, Guid.Empty, revision, "third"));
+            Assert.Contains(file.FullName, error.Message);
         }
         finally { place.Delete(recursive: true); }
     }

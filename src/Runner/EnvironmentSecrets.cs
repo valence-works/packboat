@@ -32,16 +32,22 @@ internal sealed class LocalEnvironmentSecretStore(ArtifactPaths paths, IDataProt
     {
         var file = Location(org, environment, revision.Reference);
         var bytes = Scope(org, environment, source, revision).Protect(System.Text.Encoding.UTF8.GetBytes(value));
-        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
         if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
         // A crash halfway must not leave a file that can never be read.
         var unfinished = $"{file}.{Guid.NewGuid():N}.tmp";
-        using (var stream = new FileStream(unfinished, options)) stream.Write(bytes);
-        try { File.Move(unfinished, file, overwrite: false); }
-        // Windows doesn't say which file, and somebody may have to delete it.
-        catch (IOException error) when (File.Exists(file)) { throw new IOException($"The file '{file}' already exists.", error); }
-        finally { File.Delete(unfinished); }
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            try
+            {
+                using (var stream = new FileStream(unfinished, options)) stream.Write(bytes);
+                File.Move(unfinished, file, overwrite: false);
+            }
+            finally { File.Delete(unfinished); }
+        }
+        // The operator looks for this file, and the system names another one or none.
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { throw new IOException($"The file '{file}' can't be written.", error); }
     }
 
     public string? Resolve(Guid org, Guid environment, Guid source, SecretRevision revision)
