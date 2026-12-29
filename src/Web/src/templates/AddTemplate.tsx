@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { EntityIcon, Panel } from '../design/Primitives'
+import type { Definition } from '../runtime/definitions'
 import { readChoices, TemplateQuestions, useImages, type TemplateChoices } from './TemplateQuestions'
 import { text, useOpen, type Template, type TemplateCalls, type TemplateContent } from './templateApi'
 
 type Server = { name: string; kind: string }
 type Props = {
   calls: TemplateCalls; organization: string; servers: Server[]; label: (kind: string) => string; close: () => void
-  /** Puts it in the design. The servers say which one of the design takes the place of one in the template. */
-  add: (template: string, choices: TemplateChoices, servers: Record<string, string>) => Promise<void>
+  /** Gets what the template adds. The servers say which one of the design takes the place of one in the template. */
+  read: (template: string, choices: TemplateChoices, servers: Record<string, string>) => Promise<Definition>
+  /** Puts it in the design as that is now. */
+  add: (added: Definition) => void
 }
 
 /** Chooses a template and adds its services to the design that is open. */
@@ -44,13 +47,15 @@ export function AddTemplate(props: Props) {
   </section>
 }
 
-function TemplateForm({ calls, organization, servers, label, add, name }: Props & { name: string }) {
+function TemplateForm({ calls, organization, servers, label, read: resolve, add, name }: Props & { name: string }) {
   const [template, setTemplate] = useState<TemplateContent>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [round, read] = useState(0)
   const images = useImages(calls, organization, name)
   const open = useOpen()
+  const latest = useRef(add)
+  latest.current = add
   const alert = useRef<HTMLParagraphElement>(null)
   useEffect(() => {
     const abort = new AbortController()
@@ -66,8 +71,10 @@ function TemplateForm({ calls, organization, servers, label, add, name }: Props 
     setBusy(true)
     setError('')
     try {
-      await add(name, readChoices(form, template!, images.unusable),
+      const added = await resolve(name, readChoices(form, template!, images.unusable),
         Object.fromEntries(template!.databases.map(row => [row.name, String(form.get('server ' + row.name) ?? '')]).filter(([, server]) => server)))
+      // Somebody who went back in the meantime works on the design again, so it must not change under them.
+      if (open.current) latest.current(added)
     } catch (reason) {
       if (!open.current) return
       setError(text(reason))
@@ -82,7 +89,7 @@ function TemplateForm({ calls, organization, servers, label, add, name }: Props 
       <TemplateQuestions template={template} images={images} busy={busy}>
         {template.databases.map(row => {
           const same = servers.filter(server => server.kind === row.kind)
-          return !!same.length && <label key={row.name}>{label(row.kind)} server<select className="field" name={'server ' + row.name} disabled={busy}>
+          return !!same.length && <label key={row.name}>{label(row.kind)} server{template.databases.filter(other => other.kind === row.kind).length > 1 && ' for ' + row.name}<select className="field" name={'server ' + row.name} disabled={busy}>
             {same.map(server => <option key={server.name} value={server.name}>{server.name}, already in your design</option>)}
             <option value="">Add another server</option></select>
             <small>Either way, it gets a database and a password of its own.</small></label>

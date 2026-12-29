@@ -147,7 +147,7 @@ A template is an application file that [says what to ask](application-file.md#a-
 | Address | What it does |
 | --- | --- |
 | `GET /templates` | Lists the templates of your organization and those that come with Packboat |
-| `GET /templates/orchard-core` | Shows the file, its questions and its secrets |
+| `GET /templates/orchard-core` | Shows the file, its questions, its secrets and the database servers it needs |
 | `GET /templates/orchard-core/images` | Checks which images you can use. A `problem` says why not. |
 | `POST /templates` | Saves the `file`, or replaces it. `name` and `basedOn` work as for [an application](#save-an-application), and `basedOn: 0` never replaces one. |
 | `DELETE /templates/blog` | Removes a template of your organization. Applications that were made from it stay. |

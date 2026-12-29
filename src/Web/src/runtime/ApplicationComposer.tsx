@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { HttpError, request } from '../api'
 import { Icon } from '../design/Icon'
 import { EntityIcon, Panel } from '../design/Primitives'
-import { unusable, type ContainerService, type RuntimeSources } from './registryImage'
+import { providerLabel, unusable, type ContainerService, type RuntimeSources } from './registryImage'
 import { address, blank, compositionSize, connections, imageInput, message, post, received, suggestedName, type Application, type ImageInfo, type Client, type Draft,
   type DatabaseGrant, type Edge, type Observation, type Member, type SecretOption, type Receipt, type Review, type Target } from './application'
 import { CodeFile, Difference, fileName } from './CodeFile'
@@ -458,12 +458,14 @@ export function ApplicationComposer({templates, azure=[], openAzure, onDraft, cl
     } catch (reason) {setError(message(reason))}
     finally {setInspecting(false)}
   }
-  async function addTemplate(template:string,choices:TemplateChoices,servers:Record<string,string>) {
+  // The names that a template can't get. A database has the name in the design, and perhaps the one of the server that somebody chose for it.
+  function readTemplate(template:string,choices:TemplateChoices,servers:Record<string,string>) {
     const databases:Record<string,string[]> = Object.create(null)
     for (const e of edges) if (e.binding) (databases[label(e.provider)] ??= []).push(e.binding.scope)
-    const {definition} = await post<{definition:Definition}>(client,'/definitions/template',{template,...choices,servers,
-      design:{names:chosen.map(d=>label(d.key)),passwords:chosen.flatMap(d=>d.variables.flatMap(v=>v.password ?? [])),databases}})
-    if (!alive.current) return
+    return post<{definition:Definition}>(client,'/definitions/template',{template,...choices,servers,
+      design:{names:chosen.flatMap(d=>[d.requirement,d.service].filter(Boolean)),passwords:chosen.flatMap(d=>d.variables.flatMap(v=>v.password ?? [])),databases}}).then(r=>r.definition)
+  }
+  function addTemplate(definition:Definition) {
     const added = restore(definition,sources)
     // Packboat gives everything new a free name, so a server with the same name is the one that is here.
     const here = new Map(added.rows.flatMap(row=>{const old = row.requirement && chosen.find(d=>d.requirement===row.requirement);return old ? [[row.key,old.key] as const] : []}))
@@ -685,7 +687,7 @@ export function ApplicationComposer({templates, azure=[], openAzure, onDraft, cl
   if (browsing && !deploymentOnly) return <Gallery catalog={catalog} busy={inspecting} empty={!saved && services.every(pristine)} deployable={!designOnly} describable={!!sources.composerRevision}
     error={error} close={()=>{browse(false);setError('')}} add={addProfile} resource={openResource}/>
   if (addingTemplate && templates && !deploymentOnly) return <AddTemplate calls={templates} organization={client.root} servers={chosen.flatMap(d=>d.requirement && d.resourceKind ? [{name:d.requirement,kind:d.resourceKind}] : [])}
-    label={kind=>sources.databaseProviders.find(p=>p.id===kind)?.name.split(' ')[0] ?? kind} close={()=>{addTemplates(false);focusBlock()}} add={addTemplate}/>
+    label={kind=>providerLabel(kind,sources)} close={()=>{addTemplates(false);focusBlock()}} read={readTemplate} add={addTemplate}/>
   if (deploymentOnly && saved) {
     if (changed) return <Panel title="Save your changes first">
       <p>A deployment starts from a saved version. Version {saved.reference.version} doesn't include your latest edits.</p>

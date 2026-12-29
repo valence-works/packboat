@@ -146,6 +146,32 @@ export async function proveTemplates({page,owner,other,org,portalUrl,root,post,i
   assert.deepEqual(design.connections.map(row=>[row.consumer,row.provider,row.binding.scope]),
     [['grafana','database','grafana'],['grafana-2','database','grafana_2'],['grafana-3','database-2','grafana']])
   assert.equal(design.services[1].settings.find(row=>row.name==='SITE_NAME').value,'Pier 3')
+
+  // Somebody who goes back before the answer works on. The answer then changes nothing, and adding it later keeps their work.
+  const block=name=>page.locator('.pc-node').filter({hasText:name})
+  const rename=async(from,to)=>{await block(from).click();await field('Service name').fill(to)}
+  await page.getByText('Saved version 1',{exact:true}).waitFor()
+  await rename('constructor','queue')
+  let started,resume
+  const begun=new Promise(done=>{started=done}),paused=new Promise(done=>{resume=done})
+  await page.route('**/definitions/template',async route=>{started();await paused;await route.continue()})
+  await button('+ Add template').click()
+  await page.getByRole('list',{name:'Templates',exact:true}).getByRole('button',{name:/^Redis/}).click()
+  await button('Add to design').click()
+  await begun
+  await button('Back to design').click()
+  await rename('queue','mail')
+  const late=page.waitForResponse('**/definitions/template')
+  resume()
+  assert.equal((await late).status(),200)
+  await page.unroute('**/definitions/template')
+  await page.waitForTimeout(200)
+  assert.equal(await field('Service name').inputValue(),'mail')
+  assert.equal(await block('redis').count(),0)
+  await add(/^Redis/)
+  assert.equal(await block('mail').count(),1)
+  await block('redis').waitFor()
+  await page.getByText('Editing version 1',{exact:true}).waitFor()
   const made=(await (await page.request.get(root+'/applications/definitions')).json()).find(row=>row.name==='North pier')
   const {definition,origin}=await (await page.request.get(root+'/applications/definitions/'+made.id+'/1')).json()
   assert.deepEqual(definition.services.map(row=>row.settings.map(setting=>setting.value)),[[' Pier 12','dark',null],[null]])

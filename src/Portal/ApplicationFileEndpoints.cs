@@ -68,7 +68,7 @@ internal static partial class OciRuntimeEndpoints
         if (await ApplicationTemplates.FindAsync(db, org, input.Template ?? "", ct) is not { } found) return Results.NotFound(new { error = "This template is gone. Choose another one." });
         if (found.Content is null) return Results.BadRequest(new { error = "This Packboat can’t read the template. " + found.Problem });
         var design = input.Design ?? new();
-        if (input.Servers?.Values.FirstOrDefault(server => design.Names?.Contains(server) != true) is { } other) return Results.BadRequest(new { error = $"The design has no database server {other}." });
+        if (input.Servers?.Values.Any(server => server is null || design.Names?.Contains(server) != true) == true) return Results.BadRequest(new { error = "Choose a database server that is in the design." });
         var (application, wrong) = ApplicationTemplates.Fill(found.Content, new(Answers: input.Answers, Images: input.Images));
         if (application is null) return wrong!.AsError();
         var (definition, refusal) = await LookUpAsync(org, application, null, runner, db, config, registries, ct, template: true);

@@ -7698,6 +7698,7 @@
           "file",
           "questions",
           "secrets",
+          "databases",
           "problem"
         ],
         "type": "object",
@@ -7737,6 +7738,13 @@
             },
             "description": "The secrets, which you send when you deploy."
           },
+          "databases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateDatabase"
+            },
+            "description": "The database servers that it needs."
+          },
           "problem": {
             "type": [
               "null",
@@ -7746,6 +7754,24 @@
           }
         },
         "description": "What a template contains."
+      },
+      "TemplateDatabase": {
+        "required": [
+          "name",
+          "kind"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The name of the server in the template."
+          },
+          "kind": {
+            "type": "string",
+            "description": "What it is, such as `postgresql`."
+          }
+        },
+        "description": "A database server that a template needs."
       },
       "TemplateImage": {
         "required": [
