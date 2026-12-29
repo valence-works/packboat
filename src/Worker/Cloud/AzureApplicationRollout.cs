@@ -44,6 +44,8 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
         }
         catch (Exception error) when (!stop.IsCancellationRequested)
         {
+            // Going back can take minutes, and the page must not say all that time that a database is being prepared.
+            await TryAsync(_ => report(Progress), stop);
             // Usually nothing has switched yet, but the worker before this one can have stopped during its switch.
             var outcome = await GoBackAsync(input.Release, stop);
             await TryAsync(_ => report(Progress), stop);
@@ -94,7 +96,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
     }
 
     private string? Address() => input.Release?.Services.FirstOrDefault(service => service.Public) is { } site &&
-        progress.GetValueOrDefault(site.Name)?.State == AzureServiceState.Serving ? $"https://{site.App}.{environment.Domain}/" : null;
+        progress.GetValueOrDefault(site.Name)?.State == AzureServiceState.Serving ? AzureApplication.PublicAddress(site.App, environment.Domain) + "/" : null;
 
     /// <summary>Stops before anything changes when somebody edited an app in Azure, unless the owner chose to replace that.</summary>
     private async Task RequireUnchangedAsync(CancellationToken ct)

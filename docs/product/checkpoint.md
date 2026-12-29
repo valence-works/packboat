@@ -34,6 +34,8 @@ On 29 December 2026 all five ran in a real subscription, in one temporary enviro
 
 None of them restarted. Nobody signed in there, and no other application used Redis or RabbitMQ. Azure passes on an `X-Forwarded-Host` that a visitor makes up, and Keycloak believes it until `KC_HOSTNAME` is filled in.
 
+Since then Packboat fills that in itself. A service can name a setting under `address`, and in Azure it gets the public address before it starts for the first time, unless somebody filled in another one. The three templates that need it use this. It is tested with a simulated Azure, and Grafana was started with such an address. It hasn't run in real Azure yet. [Decision 0034](decisions/0034-programs-from-others.md#public-address)
+
 ## Templates as files · step 1 of 3
 
 A template is an application file that also says what to ask. The API saves, lists, checks and removes templates, and makes an application from one with somebody's answers. The application remembers what the template said, so a deployment still explains each secret. Packboat comes with a template for Orchard Core with PostgreSQL, and one for Elsa with SQLite in local Docker. [The format](../application-file.md#a-file-as-a-template) · [Decision 0033](decisions/0033-templates.md)

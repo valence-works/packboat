@@ -1,7 +1,7 @@
 packboat: 1
 name: Keycloak
 template:
-  summary: Accounts and signing in for your own applications, with a PostgreSQL database. Give it 1 core and 2 GB, and fill in KC_HOSTNAME when it is public.
+  summary: Accounts and signing in for your own applications, with a PostgreSQL database. Give it 1 core and 2 GB.
   category: Identity
   website: https://www.keycloak.org/documentation
   ask:
@@ -14,10 +14,12 @@ services:
     port: 8080
     path: /
     health: /health/ready
+    address: KC_HOSTNAME
     command: [start]
     settings:
       KC_DB: postgres
-      # Fill in the public address, such as https://keycloak.example. Without it, a visitor can choose the address in the links that Keycloak mails.
+      # Packboat fills this in for Azure. For a domain of your own or a proxy, write the address, such as https://keycloak.example.
+      # Without it, a visitor can choose the address in the links that Keycloak mails.
       KC_HOSTNAME: ""
       # Azure and Packboat handle HTTPS in front of it.
       KC_HTTP_ENABLED: true

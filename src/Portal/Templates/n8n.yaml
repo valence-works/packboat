@@ -13,6 +13,7 @@ services:
     port: 5678
     path: /
     health: /healthz/readiness
+    address: N8N_WEBHOOK_URL
     settings:
       DB_TYPE: postgresdb
       DB_POSTGRESDB_SSL_ENABLED:
@@ -21,7 +22,7 @@ services:
       # Files go into the database, so the service keeps no folder. It installs community nodes again when it starts.
       N8N_DEFAULT_BINARY_DATA_MODE: database
       N8N_REINSTALL_MISSING_PACKAGES: true
-      # Fill in the public address, such as https://n8n.example/, or webhooks show the wrong one.
+      # Packboat fills this in for Azure. For a domain of your own or a proxy, write the address, such as https://n8n.example, or webhooks show the wrong one.
       N8N_WEBHOOK_URL: ""
     # n8n encrypts the passwords that you save in it with this key.
     secrets: {N8N_ENCRYPTION_KEY: encryption-key}

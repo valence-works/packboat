@@ -106,6 +106,9 @@ public static class AzureApplication
     /// <summary>The Key Vault name of a password that services share. A service can't be called this, because its name has no capitals.</summary>
     public static string PasswordName(Guid definition, string password) => SecretName(definition, "Password", password);
 
+    /// <summary>Where visitors find a service, without a slash at the end.</summary>
+    public static string PublicAddress(string app, string domain) => $"https://{app}.{domain}";
+
     /// <summary>
     /// The address that a consumer gets for another service. Azure publishes HTTP services on its own ports, whatever port the
     /// container listens on. Other services keep their port.

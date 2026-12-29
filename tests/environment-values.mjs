@@ -13,7 +13,7 @@ export async function proveValues({page,owner,other,org,portalUrl,root,post,imag
     return response.json()
   }
   const response=await post('/applications/definitions',{definition:{name:'Shop',resources:[],connections:[],services:[
-    {name:'api',image,settings:[{name:'CURRENCY',secret:false,value:'EUR'},{name:'API_KEY',secret:true,value:null}],restart:'never'}]}})
+    {name:'api',image,port:8080,path:'/',settings:[{name:'CURRENCY',secret:false,value:'EUR'},{name:'API_KEY',secret:true,value:null}],restart:'never'}]}})
   assert.equal(response.status(),200,await response.text())
   const {id}=(await response.json()).reference
   const path='/applications/definitions/'+id+'/settings'
@@ -28,6 +28,17 @@ export async function proveValues({page,owner,other,org,portalUrl,root,post,imag
   await field('Variable name 3').fill('MERCHANT')
   await field('Set per environment').nth(1).check()
   assert.equal(await field('Variable value 3').count(),0)
+  await button('+ Add variable').click()
+  await field('Variable name 4').fill('SITE_URL')
+  const receiver=page.getByLabel('Setting that gets the public address')
+  assert.deepEqual(await receiver.locator('option').allInnerTexts(),['None','CURRENCY','MERCHANT','SITE_URL'])
+  // A value for each environment and one from Packboat exclude each other.
+  await receiver.selectOption({label:'SITE_URL'})
+  await field('Set per environment').nth(2).check()
+  assert.equal(await receiver.locator('option:checked').innerText(),'None')
+  await receiver.selectOption({label:'SITE_URL'})
+  assert.ok(!await field('Set per environment').nth(2).isChecked())
+  assert.equal(await field('Variable value 4').getAttribute('placeholder'),'Public address in Azure')
   await screen('per-environment')
   await button('Save new version').click()
   await page.getByText('Saved version 2',{exact:true}).waitFor()
@@ -35,12 +46,14 @@ export async function proveValues({page,owner,other,org,portalUrl,root,post,imag
   await page.getByText('Saved version 2',{exact:true}).waitFor()
   await page.locator('.pc-node',{hasText:'api'}).click()
   assert.ok(await field('Set per environment').nth(1).isChecked())
+  assert.equal(await receiver.locator('option:checked').innerText(),'SITE_URL')
 
   await page.getByRole('link',{name:'Environment values',exact:true}).press('Enter')
   const table=page.getByRole('region',{name:'Values by environment'})
   await table.waitFor()
   assert.equal(await table.getByText('1 value needed',{exact:true}).count(),2)
   await table.getByText('Secret · Supply it when you deploy',{exact:true}).waitFor()
+  await table.getByText('Public address in Azure',{exact:true}).waitFor()
   await field('Staging · api · MERCHANT').fill('test-4471')
   await field('Production · api · CURRENCY').fill('USD')
   await button('Save Staging').press('Enter')
@@ -229,6 +242,10 @@ services:
   await table.waitFor()
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
   await screen('values-narrow')
+  await page.goto(portalUrl+'/?view=marketplace&organization='+org+'&task=save&version='+id+'-2')
+  await page.getByText('Gets the public address in Azure',{exact:true}).waitFor()
+  assert.equal(await field('Ask for SITE_URL').count(),0)
+  await screen('template-address')
   console.log('Values per environment: names from the application, own versions, conflicts and missing values passed')
 }
 

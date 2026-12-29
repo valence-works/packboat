@@ -41,7 +41,7 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   const image = pins.amd64
   const shop = (settings = [], extra = {}) => ({ name: 'Shop', resources: [], services: [
     { name: 'web', image, port: 8080, path: '/', readiness: '/ready', restart: 'always', settings: [
-      { name: 'GREETING', secret: false, value: null }, { name: 'API_KEY', secret: true, value: null }, ...settings], ...extra },
+      { name: 'GREETING', secret: false, value: null }, { name: 'API_KEY', secret: true, value: null }, { name: 'SITE_URL', secret: false, value: '', address: true }, ...settings], ...extra },
     { name: 'cache', image, port: 6379, path: null, settings: [], restart: 'always' }],
     connections: [{ consumer: 'web', provider: 'cache', variable: 'CACHE_ADDRESS', format: 'host-port', port: 6379 }] })
   const stored = definition => ({ ...definition, resources: [{ name: 'store', kind: 'postgresql' }], connections: [...definition.connections,
@@ -93,6 +93,7 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   await heading.waitFor()
   assert.ok(await heading.evaluate(item => item === document.activeElement), 'The keyboard position was lost')
   assert.equal(await choice('Public address').inputValue(), 'web')
+  await page.getByText('SITE_URL gets this address.', { exact: true }).waitFor()
   assert.equal(await page.getByText('New', { exact: true }).count(), 2)
   await page.getByText('Values for Production', { exact: true }).click()
   await page.getByText('GREETING=Hello from production', { exact: true }).waitFor()
@@ -303,7 +304,8 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   const [first] = await sent()
   const [cache, web] = first.release.services
   assert.deepEqual([cache.name, web.name], ['cache', 'web'], 'Providers come first')
-  assert.deepEqual(web.variables.map(item => item.name).sort(), ['CACHE_ADDRESS', 'GREETING'])
+  assert.deepEqual(web.variables.map(item => item.name).sort(), ['CACHE_ADDRESS', 'GREETING', 'SITE_URL'])
+  assert.equal(web.variables.find(item => item.name === 'SITE_URL').value + '/', address, 'The program must know its public address')
   assert.ok(web.variables.some(item => item.value === cache.app + ':6379'))
   assert.match(web.secrets[0].id, /\/secrets\/.+\/[0-9a-f]{32}$/)
   assert.ok(!JSON.stringify(await sent()).includes('first-secret-value'))
@@ -422,6 +424,7 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   await card('Production').getByRole('link', { name: 'Deploy v1', exact: true }).click()
   await choice('Public address').selectOption('')
   await page.getByText('Changes: settings, public address', { exact: true }).waitFor()
+  assert.equal(await page.getByText('SITE_URL gets this address.', { exact: true }).count(), 0)
   await page.getByText('No change', { exact: true }).waitFor()
   await button('Deploy').click()
   await card('Production').getByText(/^Version 1 · Checked/).waitFor()
@@ -433,8 +436,11 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   await mail.waitFor({ state: 'detached' })
 
   const [before] = (await read()).applications
+  // The page picked the environment here. It must not move to another one when this one is empty.
+  await open(`operate-${v1.id}`)
   await button('Remove from Azure…').click()
   await button('Remove from Azure').click()
+  await page.waitForURL(url => url.search.includes(`operate-${v1.id}-in-${production}`))
   await page.getByText('Not running any more', { exact: true }).waitFor()
   const left = 'Removed from Production. What it kept there, such as files, databases and secrets, is still in Azure.'
   await page.getByText(left, { exact: true }).waitFor()

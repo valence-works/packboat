@@ -131,6 +131,14 @@ public sealed class TemplateFileTests
     }
 
     [Fact]
+    public void A_template_does_not_take_along_the_address_of_the_application()
+    {
+        var application = ApplicationFile.Read(Blog.Replace("Color: blue", "Color: https://mine.example").Replace("    port: 8080\n", "    port: 8080\n    path: /\n    address: Color\n")).Definition;
+        Assert.Null(application.FindProblem() is { Part: not "image" } problem ? problem.Message : null);
+        Assert.Equal(new("Color", false, "", Address: true), ApplicationFile.Read(ApplicationTemplates.Write(application, new())).Definition.Services[0].Settings[0]);
+    }
+
+    [Fact]
     public void A_mistake_in_the_form_is_explained_without_a_line()
     {
         var application = ApplicationFile.Read(Blog).Definition;

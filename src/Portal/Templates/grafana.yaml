@@ -14,11 +14,12 @@ services:
     port: 3000
     path: /
     health: /api/health
+    address: GF_SERVER_ROOT_URL
     settings:
       GF_DATABASE_TYPE: postgres
       # Azure only accepts an encrypted connection, and local Docker has none.
       GF_DATABASE_SSL_MODE: prefer
-      # Fill in the public address, such as https://grafana.example/, or alerts link to localhost.
+      # Packboat fills this in for Azure. For a domain of your own or a proxy, write the address, such as https://grafana.example, or alerts link to localhost.
       GF_SERVER_ROOT_URL: ""
       GF_SECURITY_ADMIN_USER:
     # Grafana encrypts the passwords of your data sources with the secret key.

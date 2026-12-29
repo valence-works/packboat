@@ -74,7 +74,7 @@ internal sealed class AzureApplicationCheck(ContainerApps apps, AzureDatabases d
         if ((bool?)ingress?["external"] != true) return ("Somebody closed the public address in Azure.", null);
         var elsewhere = ingress["traffic"]?.AsArray().Where(route => (int?)route?["weight"] > 0 && (string?)route["revisionName"] != revision &&
             ((bool?)route["latestRevision"] != true || (string?)properties?["latestRevisionName"] != revision)).Sum(route => (int?)route?["weight"]) ?? 0;
-        return (await VisitAsync($"https://{app}.{environment.Domain}/", ct), elsewhere == 0 ? null : $"Azure sends {elsewhere}% of the visitors to another version.");
+        return (await VisitAsync(AzureApplication.PublicAddress(app, environment.Domain) + "/", ct), elsewhere == 0 ? null : $"Azure sends {elsewhere}% of the visitors to another version.");
     }
 
     /// <returns>What is wrong, or null. An answer such as "not found" or "sign in first" also shows that the program works.</returns>

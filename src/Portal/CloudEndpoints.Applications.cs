@@ -21,6 +21,8 @@ internal static partial class CloudEndpoints
     private static async Task<IResult> ReadApplicationsAsync(Guid org, HttpContext http, PortalDb db, AzureDeployments deployments, CancellationToken ct)
     {
         var places = await deployments.PlacesAsync(org, ct);
+        // Without its cloud connection an environment takes no deployments, but it still holds what an application left there.
+        var existing = await db.ServiceEnvironments.AsNoTracking().Where(row => row.OrganizationId == org).Select(row => new { row.Id, row.Name }).ToListAsync(ct);
         var deployed = (await deployments.ReadAllAsync(org, ct)).ToLookup(row => row.Removed);
         var applications = await Names.ReadPlannedAsync(db, org, NamedKind.Application, ct);
         var environments = await Names.ReadPlannedAsync(db, org, NamedKind.Environment, ct);
@@ -40,7 +42,7 @@ internal static partial class CloudEndpoints
             }).OrderBy(row => row.Name).ThenBy(row => row.Environment),
             // An environment that is still there keeps their files, databases and secrets.
             Removed = from row in deployed[true]
-                join place in places on row.Input.EnvironmentId equals place.Id
+                join place in existing on row.Input.EnvironmentId equals place.Id
                 orderby place.Name
                 select new { row.Input.DefinitionId, row.Input.EnvironmentId, Environment = place.Name }
         });

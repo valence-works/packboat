@@ -17,7 +17,7 @@ internal sealed record ApplicationSecret(string Service, string Name, string Val
 internal sealed record DeploymentPlan(ReviewedApplication Reviewed, AzureApplicationState State, ResolvedSetting[] Values, string? Site, string[] Sites, string Domain)
 {
     private AzureService[] After => Reviewed.Input.Release!.Services;
-    public string? Address => After.FirstOrDefault(service => service.Public) is { } open ? $"https://{open.App}.{Domain}/" : null;
+    public string? Address => After.FirstOrDefault(service => service.Public) is { } open ? AzureApplication.PublicAddress(open.App, Domain) + "/" : null;
     /// <summary>The services that run now and won't afterwards.</summary>
     public IEnumerable<string> Stops => State.Current?.Services.Where(old => After.All(service => service.Name != old.Name)).Select(old => old.Name) ?? [];
     /// <summary>The last attempt found that somebody changed these services in Azure. Deploying needs an explicit yes to replace that.</summary>
@@ -153,7 +153,10 @@ internal sealed class AzureDeployments(PortalDb db, CloudConnections connections
             return Invalid($"The database of {older.Name} is from before Packboat offered a url, and nobody can read its password back. Use host, name, user and password instead.");
         var secrets = AzureReleasePlan.Secrets(saved.Definition, release);
         var input = new AzureApplicationInput(version.Id, place.Id, release.Name, AzureApplicationAction.Deploy, release, state.Current, replace, state.Failed);
-        return (new(new(input, secrets, state.Last?.Id), state, resolved.Values, open, sites, place.Azure.Domain), null);
+        // Only the release knows the address, because a service keeps the one that it had.
+        ResolvedSetting[] values = [.. resolved.Values.Select(value => value.Value == "" && release.Services.Single(service => service.Name == value.Service)
+            .Variables.First(variable => variable.Name == value.Name).Value is { Length: > 0 } address ? new(value.Service, value.Name, address, FromEnvironment: false, PublicAddress: true) : value)];
+        return (new(new(input, secrets, state.Last?.Id), state, values, open, sites, place.Azure.Domain), null);
     }
 
     /// <summary>What is wrong with these values. One that is still missing is not, because a check may leave them out.</summary>

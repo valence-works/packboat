@@ -46,7 +46,7 @@ export function SaveAsTemplate({ page, version, token }: { page: TemplatePage; v
 
   const { definition, reference, origin } = saved
   const settings = definition.services.flatMap(service => service.settings.map(setting => ({ service: service.name, ...setting })))
-  const open = settings.filter(row => !row.password && (row.secret || row.value === null || asked.includes(questionKey(row))))
+  const open = settings.filter(row => !row.password && !row.address && (row.secret || row.value === null || asked.includes(questionKey(row))))
   const registries = [...new Set(definition.services.map(service => service.image.registry))].filter(registry => !['docker.io', 'mcr.microsoft.com'].includes(registry))
   const here = registries.filter(local), elsewhere = registries.filter(registry => !local(registry))
   const said = (key: string) => [...before?.questions ?? [], ...before?.secrets ?? []].find(row => questionKey(row) === key)?.about
@@ -81,10 +81,10 @@ export function SaveAsTemplate({ page, version, token }: { page: TemplatePage; v
       {!!settings.length && <Panel className="pc-fields" title="Settings">
         <p>Choose what others fill in themselves. The other values go into the file, so check that none of them is private.</p>
         <ul className="pt-settings">{settings.map(row => {
-          const key = questionKey(row), fixed = row.secret || row.value === null, asks = !row.password && (fixed || asked.includes(key))
+          const key = questionKey(row), fixed = row.secret || row.value === null || row.address, asks = !row.password && !row.address && (fixed || asked.includes(key))
           return <li key={key}>
-            <div className="pa-row"><div><code>{row.name}</code><small>{row.service}{!asks && !row.password && ' · ' + (row.value || 'Empty text')}</small></div>
-              {fixed ? <small>{row.password ? 'Secret, made by Packboat' : row.secret ? 'Secret, asked when deploying' : 'Has no value, so it is asked'}</small>
+            <div className="pa-row"><div><code>{row.name}</code><small>{row.service}{!asks && !row.password && !row.address && ' · ' + (row.value || 'Empty text')}</small></div>
+              {fixed ? <small>{row.address ? 'Gets the public address in Azure' : row.password ? 'Secret, made by Packboat' : row.secret ? 'Secret, asked when deploying' : 'Has no value, so it is asked'}</small>
                 : <label className="pa-check"><input type="checkbox" checked={asks} disabled={pending} aria-label={'Ask for ' + row.name}
                   onChange={event => ask(event.target.checked ? [...asked, key] : asked.filter(other => other !== key))}/>Ask</label>}</div>
             {asks && <input className="field" name={'ask ' + key} maxLength={300} disabled={pending} aria-label={'What to say about ' + row.name} placeholder="What to fill in, for example: The name of the site."

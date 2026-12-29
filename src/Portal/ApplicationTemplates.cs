@@ -51,14 +51,14 @@ internal static class ApplicationTemplates
         catch (ApplicationFileException problem) { return saved with { Problem = problem.Message }; }
     }
 
-    /// <summary>Makes the file of a template from an application that exists. What it asks for loses its value.</summary>
+    /// <summary>Makes the file of a template from an application that exists. What it asks for loses its value, and so does a setting for the public address, because everybody has another one.</summary>
     public static string Write(Persistence.ApplicationDefinition definition, WriteTemplate input)
     {
         static string? Filled(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
         var ask = input.Ask ?? [];
         var services = definition.Services.Select(service => service with
         {
-            Settings = [.. service.Settings.Select(setting => ask.GetValueOrDefault(service.Name)?.ContainsKey(setting.Name) == true ? setting with { Value = null } : setting)]
+            Settings = [.. service.Settings.Select(setting => setting.Address ? setting with { Value = "" } : ask.GetValueOrDefault(service.Name)?.ContainsKey(setting.Name) == true ? setting with { Value = null } : setting)]
         });
         var words = ask.ToDictionary(service => service.Key, service => (service.Value ?? []).Where(setting => Filled(setting.Value) is not null).ToDictionary(setting => setting.Key, setting => Filled(setting.Value)!));
         var file = ApplicationFile.Write(definition with { Name = Filled(input.Name) ?? definition.Name, Services = [.. services] },

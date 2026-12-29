@@ -67,6 +67,7 @@ internal static class ApplicationFile
             // A health check already says that a service speaks HTTP.
             if (service.Path is { } path && (path != "/" || service.Readiness is null)) node.Add("path", Text(path));
             if (service.Readiness is { } health) node.Add("health", Text(health));
+            if (service.Settings.FirstOrDefault(setting => setting.Address) is { } address) node.Add("address", address.Name);
             if (service.Mount is { } folder) node.Add("folder", Text(folder));
             if (service.User is { } user) node.Add("user", Text(user));
             if (service.Command is { } command) node.Add("command", new YamlSequenceNode(command.Select(Text)) { Style = SequenceStyle.Flow });
@@ -156,7 +157,7 @@ internal static class ApplicationFile
         foreach (var row in rows)
         {
             if (!ContainerSettings.ValidService(row.Key)) throw new ApplicationFileException($"Use lowercase letters, digits and hyphens in the name “{row.Key}”.", row.Line);
-            var node = row.Value.Map("image", "port", "path", "health", "folder", "user", "command", "restart", "settings", "secrets", "connections", "database");
+            var node = row.Value.Map("image", "port", "path", "health", "address", "folder", "user", "command", "restart", "settings", "secrets", "connections", "database");
             var image = node.Required("image");
             lines[row.Key] = row.Line;
             foreach (var part in node.All()) lines[ReadApplication.Key(row.Key, part.Key)] = part.Line;
@@ -169,6 +170,14 @@ internal static class ApplicationFile
             if (port is null && (path ?? health) is { } http) throw new ApplicationFileException($"Add the port of {row.Key}, so Packboat can reach this path.", http.Line);
             var settings = node.Optional("settings")?.Map().All().Select(setting => Setting(setting)).ToArray() ?? [];
             var secrets = node.Optional("secrets") is { } hidden ? Secrets(hidden, passwords.Select(password => password.Name)).ToArray() : [];
+            if (node.Optional("address") is { } address)
+            {
+                var index = Array.FindIndex(settings, setting => setting.Name == address.Value());
+                if (!ContainerSettings.ValidKey(address.Value())) throw new ApplicationFileException("Write the name of a setting here, not the address itself.", address.Line);
+                if (secrets.Any(secret => secret.Setting.Name == address.Value())) throw new ApplicationFileException($"{address.Value()} is a secret. Put it under “settings” to let it get the public address.", address.Line);
+                if (index < 0) throw new ApplicationFileException($"Add {address.Value()} under “settings” of {row.Key} too, with \"\" as its value.", address.Line);
+                settings[index] = settings[index] with { Address = true };
+            }
             foreach (var (secret, line) in secrets) lines[ReadApplication.Key(row.Key, DefinitionProblem.Setting(secret.Name))] = line;
             services.Add(new(row.Key, identity, [.. settings, .. secrets.Select(secret => secret.Setting)], port, path?.Value() ?? (health is null ? null : "/"), health?.Value(),
                 node.Optional("folder")?.Value(), node.Optional("user")?.Value(), node.Optional("restart")?.OneOf(Restarts) ?? Always, tag,

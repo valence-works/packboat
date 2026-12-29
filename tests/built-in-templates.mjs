@@ -14,8 +14,11 @@ const basic = (user,password) => 'Basic '+Buffer.from(user+':'+password).toStrin
 /** What each program gets as answers, and what shows that it really works. */
 const programs = {
   redis: {
-    check: ({inside}) => {
-      assert.equal(inside('redis','sh','-c','REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping'),'PONG')
+    check: async ({inside}) => {
+      // Packboat only knows that the container runs, and it doesn't listen yet at that moment.
+      const ping = () => { try { return inside('redis','sh','-c','REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping') } catch (reason) { return String(reason) } }
+      for (let left = 30; ping().includes('refused') && left; left--) await delay(1000)
+      assert.equal(ping(),'PONG')
       assert.match(inside('redis','redis-cli','ping'),/NOAUTH/)
       assert.match(inside('redis','sh','-c','REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli JSON.SET tide . 3'),/OK/)
     }

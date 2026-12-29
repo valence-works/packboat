@@ -98,6 +98,42 @@ public sealed class ApplicationFileTests
         Assert.DoesNotContain("Hunter2", error.Message);
     }
 
+    private static string Addressed(string address, string settings = "Note: \"\"") => Shop.Replace("    port: 8080", $"    address: {address}\n    port: 8080").Replace("Note: \"\"", settings);
+
+    [Fact]
+    public void A_setting_can_get_the_public_address()
+    {
+        var read = Read(Addressed("Note"));
+        Assert.Equal(["Note"], read.Services.SelectMany(service => service.Settings).Where(setting => setting.Address).Select(setting => setting.Name));
+        Assert.Equal(PortalJson.Encode(read), PortalJson.Encode(Read(ApplicationFile.Write(read))));
+        // Somebody's own address stays in the file.
+        Assert.Equal("https://shop.example", Read(Addressed("Note", "Note: https://shop.example")).Services[0].Settings.Single(setting => setting.Address).Value);
+    }
+
+    [Theory]
+    [InlineData("Missing", "Note: \"\"", "Line 6: Add Missing under “settings” of web too")]
+    [InlineData("https://shop.example", "Note: \"\"", "Line 6: Write the name of a setting here")]
+    [InlineData("KEY", "Note: \"\"\n    secrets: [KEY]", "Line 6: KEY is a secret.")]
+    [InlineData("Note", "Note:", "Line 13: Note gets the public address, so it can’t be a secret and needs a default.")]
+    [InlineData("[Note]", "Note: \"\"", "Line 6: Write one value here.")]
+    public void A_setting_that_cannot_get_the_public_address_is_explained(string address, string settings, string message) =>
+        Assert.StartsWith(message, Assert.Throws<ApplicationFileException>(() =>
+        {
+            if (ApplicationFile.Read(Addressed(address, settings)).Problem() is { } problem) throw problem;
+        }).Message);
+
+    [Fact]
+    public void Only_one_setting_of_an_http_service_gets_the_public_address()
+    {
+        var shop = Read(Addressed("Note"));
+        var web = shop.Services[0];
+        DefinitionProblem? Problem(WorkloadSpec changed) => (shop with { Services = [changed, shop.Services[1]] }).FindProblem();
+        Assert.Null(Problem(web));
+        Assert.StartsWith("Only an HTTP service gets a public address.", Problem(web with { Path = null, Readiness = null })?.Message);
+        Assert.StartsWith("Only one setting of web", Problem(web with { Settings = [.. web.Settings.Select(setting => setting with { Address = true })] })?.Message);
+        Assert.Contains("can’t be a secret", Problem(web with { Settings = [new("Note", true, Address: true)] })?.Message);
+    }
+
     [Fact]
     public void A_start_command_keeps_every_part()
     {
@@ -277,13 +313,10 @@ public sealed class ApplicationFileTests
         var definition = Read(examples[0]);
         definition = definition with { Services = [.. definition.Services.Select(service => service with { Image = service.Image with { Digest = Digest } })] };
         Assert.Null(definition.Validate());
-        Assert.Null(ApplicationFile.Read(examples[1]).Problem());
-        Assert.Null(ApplicationFile.Read(examples[2]).Problem());
-        Assert.Null(ApplicationFile.Read(examples[3]).Problem());
-        var template = ApplicationFile.Read(examples[4]);
-        Assert.Null(template.Problem());
+        Assert.All(examples[1..^1], example => Assert.Null(ApplicationFile.Read(example).Problem()));
+        var template = ApplicationFile.Read(examples[^2]);
         Assert.NotNull(template.Template!.Ask.About("web", "AdminPassword"));
-        Assert.Null(ApplicationFile.ReadSettings(examples[5], definition, "Production", ApplicationSettings.Empty).Validate(definition, ApplicationSettings.Empty));
+        Assert.Null(ApplicationFile.ReadSettings(examples[^1], definition, "Production", ApplicationSettings.Empty).Validate(definition, ApplicationSettings.Empty));
     }
 
     // Loading YAML is recursive. Without a limit this would end the whole portal.

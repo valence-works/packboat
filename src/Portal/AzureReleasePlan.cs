@@ -69,7 +69,8 @@ internal static class AzureReleasePlan
             }
             var service = new AzureService(spec.Name, app, images[spec.Name],
                 spec.Port, spec.Path is not null, spec.Readiness, spec.Name == site,
-                [.. spec.Settings.Where(setting => !setting.Secret).Select(setting => new AzureVariable(setting.Name, setting.Value!)), .. links],
+                [.. spec.Settings.Where(setting => !setting.Secret).Select(setting => new AzureVariable(setting.Name,
+                    setting is { Address: true, Value: "" } && spec.Name == site ? AzureApplication.PublicAddress(app, domain) : setting.Value!)), .. links],
                 [.. secrets.Select(name => typed?.FirstOrDefault(secret => secret.Name == name)).OfType<AzureSecret>(),
                     .. made.SelectMany(use => passwords.Where(password => password.Name == use.Password).Select(password => new AzureSecret(use.Setting, password.Id)))],
                 spec.Mount is { } path ? new(path, before?.Folder?.Share ?? app) : null, database,

@@ -101,5 +101,7 @@ public sealed record ApplicationSettings(SettingValue[] Values, ServiceScale[]? 
     }
 }
 
-public sealed record ResolvedSetting(string Service, string Name, string Value, bool FromEnvironment);
+/// <param name="PublicAddress">Whether Packboat filled in the public address of the service, because the value was empty.</param>
+public sealed record ResolvedSetting(string Service, string Name, string Value, bool FromEnvironment,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PublicAddress = false);
 public sealed record ResolvedSettings(ApplicationDefinition Definition, ResolvedSetting[] Values, string[] Missing);

@@ -31,7 +31,7 @@ export type ResolvedSetting = {service:string;name:string;value:string;fromEnvir
 export type Review = { settings?:ResolvedSetting[] | null; application: Application; ticket: string; target?:string; readiness?:Readiness }
 export type Client = { root: string; token: string; target?:string; environmentId?:string }
 export type ImageInfo = { source: ExternalImage; ports: number[]; volumes: string[]; variables: string[] }
-export type Variable = { name: string; value: string; secret: boolean; perEnvironment?:boolean; password?:string; grant?:string; pin?:number }
+export type Variable = { name: string; value: string; secret: boolean; perEnvironment?:boolean; password?:string; address?:boolean; grant?:string; pin?:number }
 export type Draft = {
   readOnly?: {consumer:string;grantId:string}[]
   pin?: ImagePin; tag?:string|null; requirement?:string

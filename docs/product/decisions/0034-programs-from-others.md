@@ -29,3 +29,11 @@
 - **In Azure it is one secret in the Key Vault**, and each release remembers its address, like the password of a database.
 - **On a local server nothing is stored for each password.** The runner has one random key for each environment and derives the password from it, the application and the name. The portal never gets it. If that key is there but can't be read, Packboat refuses to deploy instead of making another one.
 - **It isn't for people.** Nobody can look it up, so a first administrator still needs a secret that somebody types.
+
+## Public address
+
+- **`address` names a setting, and Packboat only fills it in when it's empty.** So one rule covers a domain of your own, another proxy and a program that somebody set up earlier: a value that a person wrote never changes.
+- **It has to be one of the `settings`**, unlike the setting of a connection. Otherwise an environment couldn't give it another value.
+- **Only Azure fills it in.** There Packboat knows the address before the first start. Without this, somebody had to deploy, read the address and deploy again, and until then Keycloak believed the address that a visitor made up.
+- **It has no slash at the end**, as Keycloak wants it. Grafana and n8n add one themselves.
+- **A template never takes along the address of the application that it was made from.**
