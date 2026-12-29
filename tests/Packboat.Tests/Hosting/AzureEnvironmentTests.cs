@@ -348,7 +348,8 @@ public sealed class AzureEnvironmentStackTests : IAsyncLifetime
             runs++;
             // The whole other command runs before this one uses its engine.
             await stacks.PreviewAsync(other.Stack with { Name = "other" }, ct);
-            await new Part("one").Registered;
+            // Without a limit this never ends when the registration fails.
+            await new Part("one").Registered.WaitAsync(TimeSpan.FromMinutes(1), ct);
         });
         await stacks.ApplyAsync(new Unconnected(0).Stack with { Program = program }, Guid.NewGuid(), plan, ct);
         Assert.Equal((1, 1), (runs, other.Runs));

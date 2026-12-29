@@ -39,6 +39,8 @@ internal sealed class LocalEnvironmentSecretStore(ArtifactPaths paths, IDataProt
         var unfinished = $"{file}.{Guid.NewGuid():N}.tmp";
         using (var stream = new FileStream(unfinished, options)) stream.Write(bytes);
         try { File.Move(unfinished, file, overwrite: false); }
+        // Windows doesn't say which file, and somebody may have to delete it.
+        catch (IOException error) when (File.Exists(file)) { throw new IOException($"The file '{file}' already exists.", error); }
         finally { File.Delete(unfinished); }
     }
 

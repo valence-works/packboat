@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nuplane.Portal.Persistence;
@@ -107,6 +108,22 @@ public sealed class ApplicationJobTests : IDisposable
             file.Write(value);
         }
         public string? Resolve(Guid org, Guid environment, Guid source, SecretRevision revision) => readable && File.Exists(Path(revision)) ? File.ReadAllText(Path(revision)) : null;
+    }
+
+    [Fact]
+    public void A_key_that_is_there_already_says_which_file()
+    {
+        var place = Directory.CreateTempSubdirectory("packboat-key-");
+        try
+        {
+            var store = new LocalEnvironmentSecretStore(new(place.FullName), new EphemeralDataProtectionProvider());
+            var revision = new SecretRevision(1, Guid.NewGuid());
+            store.Save(_org, Guid.Empty, Guid.Empty, revision, "first");
+            var error = Assert.Throws<IOException>(() => store.Save(_org, Guid.Empty, Guid.Empty, revision, "second"));
+            Assert.Contains(Assert.Single(place.GetFiles("*", SearchOption.AllDirectories)).FullName, error.Message);
+            Assert.Equal("first", store.Resolve(_org, Guid.Empty, Guid.Empty, revision));
+        }
+        finally { place.Delete(recursive: true); }
     }
 
     [Fact]
