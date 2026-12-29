@@ -206,7 +206,7 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
           onBlur={e => {
             // Take away the empty lines somebody left at the end. Empty parts of the same command stay.
             const text = e.target.value, parts = text.replace(/\n+$/,'').split('\n'), old = before.current.replace(/\n+$/,'').split('\n')
-            const kept = parts.length === old.length && parts[0] === old[0] ? before.current.match(/\n*$/)![0].length : 0
+            const kept = parts.at(-1) === old.at(-1) || parts.length === old.length && parts[0] === old[0] ? before.current.match(/\n*$/)![0].length : 0
             if (text.endsWith('\n') && text !== before.current) change({command:text.trim() ? [...parts,...text.split('\n').slice(parts.length,parts.length+kept)] : null})
           }}/>
           <small>One part per line, such as “sh”, “-c” and the script. It replaces what the image starts with, but not its entrypoint. Everybody here can read it, so only name secrets.</small></label>
