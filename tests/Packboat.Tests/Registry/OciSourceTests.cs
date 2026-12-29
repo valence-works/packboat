@@ -59,13 +59,18 @@ public sealed class OciSourceTests
         Assert.True(Allowed(null, ("Oci:Commands", "true")));
         Assert.False(Allowed(null, ("Oci:PublicDockerHub", "true"), ("Oci:Commands", "false")));
 
-        // Own sources can replace all public registries of an organization. One that stays complete is enough to run anything.
-        string[] keys = ["docker-hub", "public-quay", "public-github", "public-microsoft"];
-        (string, string?)[] Replaced(int count) => [("Oci:PublicDockerHub", "true"), .. keys.Take(count).SelectMany(key => new (string, string?)[]
-            { ($"Oci:Sources:{key}:OrganizationId", Org.ToString()), ($"Oci:Sources:{key}:Registry", "docker.io"), ($"Oci:Sources:{key}:Namespace", "acme") })];
-        Assert.True(Allowed(null, Replaced(3)));
-        Assert.False(Allowed(null, Replaced(4)));
-        Assert.True(Allowed(null, [.. Replaced(4), ("Oci:Commands", "true")]));
+        // One registry where everybody can publish is enough to run anything. Only Microsoft publishes to its own.
+        var limits = new[] { "docker.io", "quay.io", "ghcr.io" }.Select((registry, i) => (Key: registry == "docker.io" ? "docker-hub" : "ours" + i, registry))
+            .SelectMany(grant => new (string, string?)[] { ($"Oci:Sources:{grant.Key}:OrganizationId", Org.ToString()),
+                ($"Oci:Sources:{grant.Key}:Registry", grant.registry), ($"Oci:Sources:{grant.Key}:Namespace", "acme") }).Prepend(("Oci:PublicDockerHub", "true")).ToArray();
+        Assert.True(Allowed(null, limits[..^3]));
+        Assert.False(Allowed(null, limits));
+        Assert.Contains(OciSources.For(Org, null, Settings.Of(limits)), source => source.Id == "public-microsoft");
+        Assert.True(Allowed(null, [.. limits, ("Oci:Commands", "true")]));
+        // The limits of one organization say nothing about another.
+        Assert.True(StartCommand.Allowed(Guid.NewGuid(), null, Settings.Of(limits)));
+        // An operator can also give one organization a whole registry.
+        Assert.True(Allowed(null, ("Oci:Sources:all:OrganizationId", Org.ToString()), ("Oci:Sources:all:Registry", "quay.io"), ("Oci:Sources:all:Namespace", "")));
 
         static bool Allowed(string? local, params (string, string?)[] settings) => StartCommand.Allowed(Org, local, Settings.Of(settings));
     }

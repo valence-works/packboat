@@ -61,9 +61,9 @@ public static partial class OciSources
     private static bool Open(string? localRegistry, IConfiguration config) =>
         config.GetValue<bool?>("Oci:PublicDockerHub") ?? (Local(localRegistry) && !config.GetSection("Oci:Sources").GetChildren().Any());
 
-    /// <summary>Whether an organization can use every image of a public registry. Grants of an operator can have replaced all of these.</summary>
+    /// <summary>Whether an organization can run any program, because it can use a whole registry where everybody can publish. Only Microsoft publishes to its own.</summary>
     internal static bool RunsAnything(Guid organization, string? localRegistry, IConfiguration config) =>
-        Open(localRegistry, config) && For(organization, localRegistry, config).Any(Public.Contains);
+        For(organization, localRegistry, config).Any(source => source.Namespace.Length == 0 && source.Registry is ("docker.io" or "quay.io" or "ghcr.io"));
 
     // An operator who already named one of the later registries for this organization decides which part of it is open, also when
     // there is a mistake in the rest. Docker Hub stays complete, because databases come from there.

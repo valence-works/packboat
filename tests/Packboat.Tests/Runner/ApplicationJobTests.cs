@@ -62,5 +62,9 @@ public sealed class ApplicationJobTests : IDisposable
         var closed = Berths(("Oci:Commands", "false"));
         Assert.False(closed.Accepts(_org, Guid.Empty, Request(command)));
         Assert.True(closed.Accepts(_org, Guid.Empty, Request(null)));
+        // The same without that setting, when an operator chose the images.
+        var limited = Berths(("Oci:Sources:docker-hub:OrganizationId", _org.ToString()), ("Oci:Sources:docker-hub:Registry", "docker.io"), ("Oci:Sources:docker-hub:Namespace", "acme"));
+        Assert.False(limited.Accepts(_org, Guid.Empty, Request(command)));
+        Assert.True(limited.Accepts(_org, Guid.Empty, Request(null)));
     }
 }

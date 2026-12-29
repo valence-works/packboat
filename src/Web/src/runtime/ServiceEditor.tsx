@@ -204,9 +204,10 @@ export function ServiceEditor({metadata, client, sources, draft, change, remove,
         <label>Start command<textarea className="field" rows={3} spellCheck={false} placeholder="Image default" onFocus={e => { before.current = e.target.value }} value={draft.command?.join('\n') ?? ''}
           onChange={e => change({command:e.target.value ? e.target.value.split('\n') : null})}
           onBlur={e => {
-            // Take away the empty lines somebody left at the end, but keep empty parts that were already there.
-            const text = e.target.value, kept = before.current.trim() ? before.current.match(/\n*$/)![0] : ''
-            if (text.endsWith('\n') && text !== before.current) change({command:text.trim() ? (text.replace(/\n+$/,'')+text.match(/\n+$/)![0].slice(0,kept.length)).split('\n') : null})
+            // Take away the empty lines somebody left at the end. Empty parts of the same command stay.
+            const text = e.target.value, parts = text.replace(/\n+$/,'').split('\n'), old = before.current.replace(/\n+$/,'').split('\n')
+            const kept = parts.length === old.length && parts[0] === old[0] ? before.current.match(/\n*$/)![0].length : 0
+            if (text.endsWith('\n') && text !== before.current) change({command:text.trim() ? [...parts,...text.split('\n').slice(parts.length,parts.length+kept)] : null})
           }}/>
           <small>One part per line, such as “sh”, “-c” and the script. It replaces what the image starts with, but not its entrypoint. Everybody here can read it, so only name secrets.</small></label>
         <div className="pc-two"><label>Restart<select className="field" value={draft.restart} onChange={e => change({restart:e.target.value})}>

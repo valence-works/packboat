@@ -14,7 +14,7 @@ public static class StartCommand
     public const string Off = "A service can’t have its own start command on this server. The operator can allow it with Oci:Commands.";
 
     /// <summary>
-    /// A command can run anything that an image holds. That adds nothing for an organization that may run every image of a public registry,
+    /// A command can run anything that an image holds. That adds nothing for an organization that may run every image of a registry where everybody can publish,
     /// but it does where an operator chose the images. There it is off until the operator allows it.
     /// </summary>
     public static bool Allowed(Guid organization, string? localRegistry, IConfiguration config) =>
