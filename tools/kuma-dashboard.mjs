@@ -4,6 +4,7 @@ import http from 'node:http'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pipeline } from 'node:stream'
 import { pathToFileURL } from 'node:url'
 
 const manifest = JSON.parse(await readFile(new URL('../src/Persistence/Templates/monitoring/uptime-kuma-v1.json',import.meta.url)))
@@ -27,18 +28,19 @@ export async function openKumaDashboard(container) {
   const socketPath = join(directory,'kuma.sock')
   const sockets = new Set()
   const backhaul = net.createServer(socket => {
+    // It must not exit by itself: what still waits in its output would be lost, and a page would stay empty.
     const child = spawn('docker',['exec','-i',container,'node','-e',
-      "const s=require('node:net').connect(3001,'127.0.0.1');process.stdin.pipe(s);s.pipe(process.stdout);s.on('error',()=>process.exit(1));s.on('close',()=>process.exit())"],
+      "const s=require('node:net').connect(3001,'127.0.0.1');process.stdin.pipe(s);s.pipe(process.stdout);s.on('error',()=>process.exitCode=1);s.on('close',()=>process.stdin.destroy())"],
       {stdio:['pipe','pipe','ignore']})
     child.stdin.on('error', () => socket.destroy())
     child.on('error', () => socket.destroy())
-    child.on('exit', () => socket.destroy())
-    socket.once('close', () => child.kill())
+    socket.once('close', () => { child.stdout.destroy(); child.kill() })
     socket.pipe(child.stdin)
     child.stdout.pipe(socket)
   })
   let address
-  const agent = new http.Agent({keepAlive:true,maxSockets:8,maxFreeSockets:4})
+  // Kuma closes a connection that is quiet for five seconds. A request on it at that moment gets no answer, so let go of it earlier.
+  const agent = new http.Agent({keepAlive:true,maxSockets:8,maxFreeSockets:4,timeout:3000})
   const allowed = request => {
     const { host = [], origin = [] } = request.headersDistinct
     return host.length === 1 && host[0] === address && origin.length <= 1 &&
@@ -57,7 +59,8 @@ export async function openKumaDashboard(container) {
       delete headers.connection
       delete headers['keep-alive']
       response.writeHead(reply.statusCode,headers)
-      reply.pipe(response)
+      // An answer that stops halfway has to fail in the browser too, instead of loading forever.
+      pipeline(reply,response,() => {})
     })
     upstream.setTimeout(45000, () => upstream.destroy(new Error('Kuma dashboard response timed out.')))
     upstream.on('error', () => {

@@ -100,11 +100,13 @@ public sealed class ApplicationFileTests
 
     private static string Addressed(string address, string settings = "Note: \"\"") => Shop.Replace("    port: 8080", $"    address: {address}\n    port: 8080").Replace("Note: \"\"", settings);
 
-    [Fact]
-    public void A_setting_can_get_the_public_address()
+    [Theory]
+    [InlineData("Note")]
+    [InlineData("\"null\"")]
+    public void A_setting_can_get_the_public_address(string name)
     {
-        var read = Read(Addressed("Note"));
-        Assert.Equal(["Note"], read.Services.SelectMany(service => service.Settings).Where(setting => setting.Address).Select(setting => setting.Name));
+        var read = Read(Addressed(name, name + ": \"\""));
+        Assert.Equal([name.Trim('"')], read.Services.SelectMany(service => service.Settings).Where(setting => setting.Address).Select(setting => setting.Name));
         Assert.Equal(PortalJson.Encode(read), PortalJson.Encode(Read(ApplicationFile.Write(read))));
         // Somebody's own address stays in the file.
         Assert.Equal("https://shop.example", Read(Addressed("Note", "Note: https://shop.example")).Services[0].Settings.Single(setting => setting.Address).Value);
@@ -209,6 +211,7 @@ public sealed class ApplicationFileTests
     [InlineData("into: {url: DATABASE_URL}", "DATABASE_URL")]
     [InlineData("into: {host: DB_ADDR, name: DB_DATABASE, user: DB_USER, password: DB_PASSWORD}", "DB_ADDR")]
     [InlineData("into: {user: DB_USER}, connection: ConnectionStrings__Orders", "DB_USER")]
+    [InlineData("into: {user: DB_USER}, connection: \"null\"", "DB_USER")]
     public void A_program_can_name_its_own_database_settings(string names, string variable)
     {
         var text = Shop.Replace("prefix: ORDERS_", names);
