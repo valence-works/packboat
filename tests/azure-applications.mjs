@@ -434,7 +434,9 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
 
   await button('Remove from Azure…').click()
   await button('Remove from Azure').click()
-  await page.getByText('Not running yet', { exact: true }).waitFor()
+  await page.getByText('Not running any more', { exact: true }).waitFor()
+  await page.getByText(/^Removed from Production\. Its .*secrets are still there, so you can deploy it again\.$/).waitFor()
+  await screen('removed')
   const { secrets } = await body(await review(v1))
   assert.deepEqual(secrets, [{ service: 'web', name: 'API_KEY', saved: true, about: null }], 'The secrets survive a removal')
   console.log('An application was deployed, updated, rolled back and removed in Azure; a failed or refused change kept the old version')

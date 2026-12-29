@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { callApi, HttpError } from '../api'
 import { StatusBadge } from '../design/Primitives'
 import { badge } from './ApplicationList'
-import { azureStatus, type Application } from './azurePlaces'
+import { azureStatus, names, type Application } from './azurePlaces'
 
 export type Change = 'rollback' | 'remove'
 const failed = { Deploy: 'The deployment failed', Rollback: 'The rollback failed', Remove: 'The removal failed' } as const
@@ -11,7 +11,6 @@ const tones = { Waiting: 'neutral', Starting: 'neutral', Healthy: 'success', Ser
 export const text = (reason: unknown) => reason instanceof HttpError ? reason.message : 'Could not reach Packboat.'
 export const changeAzure = <T,>(caller: { token: string; organization: string }, application: string, environment: string, what: 'check' | 'deploy' | Change, body: object) =>
   callApi<T>(`/applications/${application}/environments/${environment}/${what}`, { ...caller, method: 'POST', body })
-export const names = (list: string[]) => list.join(', ').replace(/, ([^,]*)$/, ' and $1')
 // A state can last for days, so the day is there when it isn't today.
 export const time = (utc: string) => {
   const at = new Date(utc)

@@ -25,12 +25,16 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
         limit.CancelAfter(pace.Limit);
         var ct = limit.Token;
         if (input.Release is null) return await RemoveAsync(ct);
-        foreach (var service in input.Release.Services) progress[service.Name] = new(service.Name, AzureServiceState.Waiting);
+        WaitFor(database: null);
         await RequireUnchangedAsync(ct);
         try
         {
             await registries.GrantAsync(input.Release, ct);
+            // A new database takes about a minute, in which nothing else moves.
+            WaitFor("Preparing its database.");
+            await report(Progress);
             await databases.PrepareAsync(input, ct);
+            WaitFor(database: null);
             foreach (var service in input.Release.Services)
             {
                 await SayAsync(service, AzureServiceState.Starting);
@@ -77,6 +81,11 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
 
     // Services of both releases. The new release decides about a service that is in both.
     private IEnumerable<AzureService> Services() => [.. input.Release?.Services ?? [], .. input.Current?.Services ?? []];
+
+    private void WaitFor(string? database)
+    {
+        foreach (var service in input.Release!.Services) progress[service.Name] = new(service.Name, AzureServiceState.Waiting, service.Database is null ? null : database);
+    }
 
     private Task SayAsync(AzureService service, AzureServiceState state, string? detail = null)
     {

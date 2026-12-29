@@ -6,9 +6,9 @@ import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
 import { badge } from './ApplicationList'
 import type { Edge } from './application'
-import { azureBadge, ChangeDetails, ChangeState, changeAzure, ConfirmChange, earlier, names, text, time, type Change } from './AzureChange'
+import { azureBadge, ChangeDetails, ChangeState, changeAzure, ConfirmChange, earlier, text, time, type Change } from './AzureChange'
 import { AzureMail } from './AzureMail'
-import { azurePlace, azureVersion, type Application } from './azurePlaces'
+import { azurePlace, azureVersion, names, type Application } from './azurePlaces'
 import { azureRoute, copiesText, versionRoute, type VersionSummary } from './definitions'
 import { ServiceGraph, type Layout, type Node } from './ServiceGraph'
 import { imageKind, resourceKind } from './serviceKind'
@@ -66,7 +66,7 @@ export function AzureOperate({ row, root, organization, token, canManage, histor
   const troubles = new Map(canvas?.troubles.map(trouble => [trouble.service, trouble]))
   function meta(service: string) {
     const known = healths.get(service)
-    if (!known) return steps.get(service) ?? health?.state ?? 'Not running'
+    if (!known) return steps.get(service) ?? health?.state ?? (busy ? 'Waiting' : 'Not running')
     return known.state + (known.state === 'Ready' ? ' · ' + copiesText(copies.get(service) ?? 1) : '')
   }
   const server = healths.get(databaseServer)

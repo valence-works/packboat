@@ -17,7 +17,8 @@ export type Application = {
   shortName: string; environmentShortName?: string; broughtBy: string // what the public API calls it, and the change that brought it
   release: string; current?: Release; previous?: Release; operation: Operation; health?: Health
 }
-export type Directory = { canManage: boolean; environments: { id: string; name: string; shortName: string; domain: string }[]; applications: Application[] }
+export type Removed = { definitionId: string; environment: string; files: boolean; databases: boolean; secrets: boolean }
+export type Directory = { canManage: boolean; environments: { id: string; name: string; shortName: string; domain: string }[]; applications: Application[]; removed: Removed[] }
 
 // A browser slows the timers of a hidden page down to about one a minute.
 const Fresh = 90000
@@ -80,6 +81,7 @@ export function useAzure(root:string, active:boolean, refresh:number) {
   },[root,active,refresh])
   return {
     applications:(directory?.applications ?? []).map(row=>failed ? unread(row) : row),
+    removed:directory?.removed ?? [],
     environments:directory?.canManage ? directory.environments : [],
     canManage:directory?.canManage, loading:active && !directory && !failed, failed:active && failed
   }
@@ -99,3 +101,10 @@ export function azureStatus(row:Application) {
 export const azureVersion = (row:Application) =>
   (row.busy && row.operation.action==='Deploy' ? row.operation.version : row.current?.version ?? row.operation.version)?.version
 export const azurePlace = (row:{environment?:string}) => (row.environment ?? 'Removed environment')+' · Azure'
+export const names = (list: string[]) => list.join(', ').replace(/, ([^,]*)$/, ' and $1')
+
+/** What a removal left in Azure. */
+export const leftBehind = ({ environment, files, databases, secrets }: Removed) => {
+  const kept = [files && 'files', databases && 'databases', secrets && 'secrets'].filter(kind => typeof kind === 'string')
+  return `Removed from ${environment}.` + (kept.length ? ` Its ${names(kept)} are still there, so you can deploy it again.` : '')
+}

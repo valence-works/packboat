@@ -21,14 +21,14 @@ internal static partial class CloudEndpoints
     private static async Task<IResult> ReadApplicationsAsync(Guid org, HttpContext http, PortalDb db, AzureDeployments deployments, CancellationToken ct)
     {
         var places = await deployments.PlacesAsync(org, ct);
-        var deployed = await deployments.ReadAsync(org, ct);
+        var deployed = (await deployments.ReadAllAsync(org, ct)).ToLookup(row => row.Removed);
         var applications = await Names.ReadPlannedAsync(db, org, NamedKind.Application, ct);
         var environments = await Names.ReadPlannedAsync(db, org, NamedKind.Environment, ct);
         return Results.Ok(new
         {
             CanManage = http.Can(Permission.ApplicationsDeploy),
             Environments = places.Select(place => new { place.Id, place.Name, ShortName = environments[place.Id], place.Azure.Domain }),
-            Applications = deployed.Select(row => new
+            Applications = deployed[false].Select(row => new
             {
                 row.Input.DefinitionId, row.Input.EnvironmentId, row.Input.Name,
                 Environment = places.Find(place => place.Id == row.Input.EnvironmentId)?.Name,
@@ -37,7 +37,17 @@ internal static partial class CloudEndpoints
                 BroughtBy = row.State.BroughtBy ?? row.State.Last!.Id,
                 Release = (row.State.Current ?? row.State.Known)?.Id, Current = Summary(row.State.Current), Previous = Summary(row.State.Previous), row.State.Address, row.State.Busy,
                 Operation = Describe(row.State.Last!), Health = Health(row.Check)
-            }).OrderBy(row => row.Name).ThenBy(row => row.Environment)
+            }).OrderBy(row => row.Name).ThenBy(row => row.Environment),
+            // What stayed behind in an environment that is still there.
+            Removed = from row in deployed[true]
+                join place in places on row.Input.EnvironmentId equals place.Id
+                let services = row.State.Known?.Services ?? []
+                orderby place.Name
+                select new
+                {
+                    row.Input.DefinitionId, Environment = place.Name, Files = services.Any(service => service.Folder is not null),
+                    Databases = services.Any(service => service.Database is not null), Secrets = services.Any(service => service.Secrets.Length > 0)
+                }
         });
 
         static object? Health(DeploymentCheck? check) => check is null ? null : new
