@@ -37,7 +37,8 @@ internal static class Templates
         if (await ApplicationTemplates.FindAsync(db, http.Caller().OrganizationId, template, ct) is not { } found) return Unknown(template);
         TemplateQuestion[] Needed(bool secret) => [.. (found.Content?.Definition.Services ?? []).SelectMany(service => service.Settings.Where(setting => (secret ? setting.Asked : !setting.Secret && setting.Value is null))
             .Select(setting => new TemplateQuestion(service.Name, setting.Name, found.Details.Ask.About(service.Name, setting.Name))))];
-        return Results.Ok(new TemplateContent(found.Name, found.Title, found.Source, found.Version, found.File, Needed(secret: false), Needed(secret: true), found.Problem));
+        return Results.Ok(new TemplateContent(found.Name, found.Title, found.Source, found.Version, found.File, Needed(secret: false), Needed(secret: true),
+            [.. (found.Content?.Definition.Resources ?? []).Select(resource => new TemplateDatabase(resource.Name, resource.Kind))], found.Problem));
     }
 
     private static async Task<IResult> ImagesAsync(string template, HttpContext http, PortalDb db, LocalBerthClient runner, IConfiguration config, OciRegistry registries, CancellationToken ct)

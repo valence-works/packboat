@@ -158,6 +158,8 @@ services:
 
 **Save as template** on the page of an application writes this file for you. You choose which settings it asks for and what it says about them. The other values go into the file. **Applications → Templates** takes a file from another Packboat, and so does [the API](public-api.md#use-a-template).
 
+**+ Add template** next to the canvas puts one in the design that you have open. Packboat gives the new services free names, such as `redis-2`. When both need PostgreSQL, they can share the server in your design. Each program still gets its own database and account.
+
 An AI can write one too. **Copy instructions for an AI** on that page copies [everything it has to know](../src/Web/src/templates/instructions.md). Read what it made before you use it, because Packboat checks the file and not the program.
 
 Packboat comes with templates for Orchard Core, Elsa, n8n, Grafana, Keycloak, Redis and RabbitMQ. A template of your own with the same short name replaces one for your organization. Good to know:

@@ -137,4 +137,66 @@ public sealed class TemplateFileTests
         var problem = Assert.Throws<ApplicationFileException>(() => ApplicationTemplates.Write(application, new(Website: "blog.example")));
         Assert.StartsWith("Write a complete address", problem.Reason);
     }
+
+    private static readonly string Shop = $$"""
+        packboat: 1
+        name: Shop
+        services:
+          web:
+            image: ghcr.io/acme/shop:2@{{Digest}}
+            port: 8080
+            secrets:
+              CACHE: cache
+            connections:
+              CACHE_HOST: {to: cache, as: host}
+            database: {server: data, name: shop, prefix: PG_}
+          worker:
+            image: ghcr.io/acme/worker:2@{{Digest}}
+            database: {server: data, name: shop, prefix: PG_}
+          audit:
+            image: ghcr.io/acme/audit:2@{{Digest}}
+            database: {server: archive, name: shop, prefix: PG_}
+          cache:
+            image: ghcr.io/acme/cache:2@{{Digest}}
+            port: 6379
+            secrets:
+              CACHE: cache
+        passwords: [cache]
+        needs:
+          data: postgresql
+          archive: postgresql
+
+        """.ReplaceLineEndings("\n");
+
+    [Fact]
+    public void What_is_added_to_an_empty_design_keeps_its_names()
+    {
+        var added = ApplicationFile.Read(Shop).Definition;
+        Assert.Equal(Shop, ApplicationFile.Write(ApplicationTemplates.Fit(added, new Dictionary<string, string>(), new())));
+    }
+
+    [Fact]
+    public void What_is_added_gets_names_that_are_free_and_can_share_a_server()
+    {
+        var added = ApplicationTemplates.Fit(ApplicationFile.Read(Shop).Definition, new Dictionary<string, string> { ["data"] = "store", ["archive"] = "store" },
+            new(["cache", "cache-2", "store", "data"], ["cache"], new() { ["store"] = ["shop", "shop_2"], ["data"] = ["other"] }));
+        Assert.Null(added.Validate());
+        Assert.Equal(["web", "worker", "audit", "cache-3"], added.Services.Select(service => service.Name));
+        Assert.Equal([new ResourceSpec("store", "postgresql")], added.Resources);
+        Assert.Equal("cache-3", added.Connections.Single(link => link.Variable == "CACHE_HOST").Provider);
+        Assert.Equal(["cache-2", "cache-2"], added.Services.SelectMany(service => service.Settings).Select(setting => setting.Password));
+        // Two programs that had one database still do. The one that had its own server gets its own database.
+        Assert.Equal([("web", "store", "shop_3"), ("worker", "store", "shop_3"), ("audit", "store", "shop_4")],
+            added.Connections.Where(link => link.Binding is not null).Select(link => (link.Consumer, link.Provider, link.Binding!.Scope)));
+    }
+
+    [Fact]
+    public void A_new_name_stays_within_the_limits()
+    {
+        var name = new string('a', 39) + "-bcdefgh";
+        var definition = ApplicationFile.Read(Shop.Replace("archive", name).Replace("name: shop,", "name: " + new string('s', 24) + ",")).Definition;
+        var added = ApplicationTemplates.Fit(definition, new Dictionary<string, string> { ["data"] = "store" }, new([name, "store"], [], new() { ["store"] = [new string('s', 24)] }));
+        Assert.Null(added.Validate());
+        Assert.Equal([new string('a', 39) + "-2", "store"], added.Resources.Select(resource => resource.Name).Order());
+    }
 }

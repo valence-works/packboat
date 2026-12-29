@@ -14,6 +14,9 @@ import { ServiceEditor } from './ServiceEditor'
 import { ImageCatalog, type Catalog } from './ImageCatalog'
 import { bindings, createsCycle, inspectChoice, match, mismatch, needKey, Needs, pending, ProviderPicker, requirements,
   type Description, type Offer, type Requirement } from './Guidance'
+import { AddTemplate } from '../templates/AddTemplate'
+import type { TemplateCalls } from '../templates/templateApi'
+import type { TemplateChoices } from '../templates/TemplateQuestions'
 import { Gallery, PasswordSetup, expandProfile, type Profile } from './Gallery'
 import { ServiceGraph, type Layout, type Point } from './ServiceGraph'
 import { Palette, paletteItems, type Build, type PaletteItem } from './Palette'
@@ -120,8 +123,8 @@ services:
     port: 80
     path: /
 `
-type Props = { azure?:{id:string;name:string}[]; openAzure?:(version:SavedDefinition['reference'],environment:string)=>void; onDraft?:(draft:boolean)=>void; gallery?:boolean; openResource?:(provider:string)=>void; onSetup?:(ref:SavedDefinition['reference'])=>void; deploymentOnly?:boolean; owner?:boolean; saved?:SavedDefinition; onSaved?:(saved:SavedDefinition,here:boolean)=>void; items:Observation[]; client:Client; sources:RuntimeSources; base?:Application; quick:boolean; select:(id?:string) => void }
-export function ApplicationComposer({azure=[], openAzure, onDraft, client, gallery, openResource, deploymentOnly, onSetup, items, owner, sources:access, base, quick, select, saved, onSaved, targets=[]}: Props & {targets?:Target[]}) {
+type Props = { templates?:TemplateCalls; azure?:{id:string;name:string}[]; openAzure?:(version:SavedDefinition['reference'],environment:string)=>void; onDraft?:(draft:boolean)=>void; gallery?:boolean; openResource?:(provider:string)=>void; onSetup?:(ref:SavedDefinition['reference'])=>void; deploymentOnly?:boolean; owner?:boolean; saved?:SavedDefinition; onSaved?:(saved:SavedDefinition,here:boolean)=>void; items:Observation[]; client:Client; sources:RuntimeSources; base?:Application; quick:boolean; select:(id?:string) => void }
+export function ApplicationComposer({templates, azure=[], openAzure, onDraft, client, gallery, openResource, deploymentOnly, onSetup, items, owner, sources:access, base, quick, select, saved, onSaved, targets=[]}: Props & {targets?:Target[]}) {
   const [target,setTarget] = useState('local-docker')
   // Without a target there is nothing to review or assign. The design and its versions still work.
   const designOnly = !access.enabled
@@ -139,6 +142,7 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
   const scopedItems = items.filter(o=>(o.receipt.application.environment?.id ?? '')===environmentId && (!o.target || o.target.id==='local-docker'))
   const destination = {...client,target:target === 'local-docker' ? undefined : target,environmentId}
   const [browsing,browse] = useState(!!gallery)
+  const [addingTemplate,addTemplates] = useState(false)
   const [library,showLibrary] = useState(false)
   const [changes,setCatalog] = useState<Catalog>()
   const sources = changes ? {...access,...changes} : access
@@ -454,6 +458,22 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
     } catch (reason) {setError(message(reason))}
     finally {setInspecting(false)}
   }
+  async function addTemplate(template:string,choices:TemplateChoices,servers:Record<string,string>) {
+    const databases:Record<string,string[]> = Object.create(null)
+    for (const e of edges) if (e.binding) (databases[label(e.provider)] ??= []).push(e.binding.scope)
+    const {definition} = await post<{definition:Definition}>(client,'/definitions/template',{template,...choices,servers,
+      design:{names:chosen.map(d=>label(d.key)),passwords:chosen.flatMap(d=>d.variables.flatMap(v=>v.password ?? [])),databases}})
+    if (!alive.current) return
+    const added = restore(definition,sources)
+    // Packboat gives everything new a free name, so a server with the same name is the one that is here.
+    const here = new Map(added.rows.flatMap(row=>{const old = row.requirement && chosen.find(d=>d.requirement===row.requirement);return old ? [[row.key,old.key] as const] : []}))
+    const rows = added.rows.filter(row=>!here.has(row.key))
+    if (chosen.length+rows.length>32) throw Error('A design can contain up to 32 services and resources.')
+    if (!chosen.length && !name.trim()) setName(definition.name)
+    setServices([...chosen,...rows]);setEdges([...edges,...added.edges.map(e=>({...e,provider:here.get(e.provider) ?? e.provider}))])
+    setCanvas(true);addTemplates(false);setSelected('');setError('')
+    focusBlock(rows[0].key)
+  }
   function disconnectNeed() {
     if (!activeNeed) return
     const {row,need} = activeNeed
@@ -664,6 +684,8 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
   </>
   if (browsing && !deploymentOnly) return <Gallery catalog={catalog} busy={inspecting} empty={!saved && services.every(pristine)} deployable={!designOnly} describable={!!sources.composerRevision}
     error={error} close={()=>{browse(false);setError('')}} add={addProfile} resource={openResource}/>
+  if (addingTemplate && templates && !deploymentOnly) return <AddTemplate calls={templates} organization={client.root} servers={chosen.flatMap(d=>d.requirement && d.resourceKind ? [{name:d.requirement,kind:d.resourceKind}] : [])}
+    label={kind=>sources.databaseProviders.find(p=>p.id===kind)?.name.split(' ')[0] ?? kind} close={()=>{addTemplates(false);focusBlock()}} add={addTemplate}/>
   if (deploymentOnly && saved) {
     if (changed) return <Panel title="Save your changes first">
       <p>A deployment starts from a saved version. Version {saved.reference.version} doesn't include your latest edits.</p>
@@ -747,6 +769,7 @@ export function ApplicationComposer({azure=[], openAzure, onDraft, client, galle
       <Palette items={base || editing ? [] : paletteItems(catalog,cluster ? [] : sources.databaseProviders ?? [],builds)} checking={inspecting}
         add={item=>void addItem(item)} actions={[
           {label:'+ Add image',run:addImage},
+          ...templates && !base && !editing ? [{label:'+ Add template',run:()=>{choose('');addTemplates(true)}}] : [],
           ...!cluster && sources.databaseProviders?.length && unbound.length ? [{label:'Add resource',run:()=>{
             setResourceConsumer(current && unbound.includes(current) ? current.key : unbound[0].key);choose('resource')}}] : [],
           ...!saved && !designOnly ? [{label:'Use existing',run:()=>choose('existing')}] : [],

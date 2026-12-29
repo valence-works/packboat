@@ -95,4 +95,61 @@ internal static class ApplicationTemplates
         // The lines are those of the template, and somebody who uses it doesn't see that file.
         return (new(definition with { Name = choices.Title?.Trim() ?? definition.Name, Services = [.. services] }, new Dictionary<string, long>()), null);
     }
+
+    /// <summary>
+    /// Gives what comes from a template names that are free in a design. A server of the design that it shares is in the result under its own name,
+    /// and each program still gets a database of its own there.
+    /// </summary>
+    public static Persistence.ApplicationDefinition Fit(Persistence.ApplicationDefinition added, IReadOnlyDictionary<string, string> servers, OpenDesign design)
+    {
+        var members = Free([.. added.Services.Select(service => service.Name), .. added.Resources.Select(resource => resource.Name).Where(name => !servers.ContainsKey(name))], design.Names);
+        foreach (var resource in added.Resources)
+            if (servers.TryGetValue(resource.Name, out var server)) members[resource.Name] = server;
+        var passwords = Free(added.Services.SelectMany(service => service.Settings).Select(setting => setting.Password).OfType<string>(), design.Passwords);
+        // Two servers of the template can become the same one, so this looks at where a database ends up.
+        var databases = new Dictionary<(string Server, string Scope), string>();
+        foreach (var server in added.Connections.Where(link => link.Binding is not null).GroupBy(link => members[link.Provider]))
+        {
+            var taken = (design.Databases?.GetValueOrDefault(server.Key) ?? []).ToHashSet();
+            foreach (var origin in server.GroupBy(link => link.Provider))
+            {
+                var names = Free(origin.Select(link => link.Binding!.Scope), taken, '_', 20);
+                foreach (var (scope, name) in names) databases.Add((origin.Key, scope), name);
+                taken.UnionWith(names.Values);
+            }
+        }
+        return added with
+        {
+            Services = [.. added.Services.Select(service => service with
+            {
+                Name = members[service.Name],
+                Settings = [.. service.Settings.Select(setting => setting.Password is { } password ? setting with { Password = passwords[password] } : setting)]
+            })],
+            Resources = [.. added.Resources.Select(resource => resource with { Name = members[resource.Name] }).DistinctBy(resource => resource.Name)],
+            Connections = [.. added.Connections.Select(link => link with
+            {
+                Consumer = members[link.Consumer], Provider = members[link.Provider],
+                Binding = link.Binding is { } binding ? binding with { Scope = databases[(link.Provider, binding.Scope)] } : null
+            })]
+        };
+    }
+
+    // A name keeps its own when nobody has it. The others get a number that nothing else has, also not in the template.
+    private static Dictionary<string, string> Free(IEnumerable<string> wanted, IEnumerable<string>? taken, char separator = '-', int length = 40)
+    {
+        var used = (taken ?? []).ToHashSet();
+        var names = wanted.Distinct().ToArray();
+        var free = names.Where(name => !used.Contains(name)).ToDictionary(name => name);
+        used.UnionWith(names);
+        foreach (var name in names.Where(name => !free.ContainsKey(name)))
+        {
+            var number = 2;
+            while (!used.Add(Numbered(name, number))) number++;
+            free.Add(name, Numbered(name, number));
+        }
+        return free;
+
+        // The length leaves room for the number.
+        string Numbered(string name, int number) => $"{name[..Math.Min(name.Length, length)].TrimEnd(separator)}{separator}{number}";
+    }
 }

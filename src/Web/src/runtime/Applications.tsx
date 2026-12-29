@@ -20,6 +20,7 @@ import { AzureOperate } from './AzureOperate'
 import { EnvironmentValues } from './EnvironmentValues'
 import { azureRoute, deployRoute, operateRoute, versionPath, versionRoute, type Coverage, type SavedDefinition, type VersionRef, type VersionSummary } from './definitions'
 import { accessLabel, MemberFacts } from './ApplicationComposer'
+import { templateCalls } from '../templates/templateApi'
 import { Resources, BindingInspector } from './Resources'
 import { ServiceGraph, type Layout } from './ServiceGraph'
 import { imageKind, resourceKind } from './serviceKind'
@@ -31,6 +32,7 @@ type Action = 'remove' | 'ungroup' | 'recover'
 
 export default function Applications({ organization, route, token, navigate, webServers }: Navigation & { route: WorkspaceLocation; token: string; webServers?:boolean }) {
   const root = '/api/orgs/' + organization.id + '/runtime'
+  const templates = templateCalls(organization, token)
   const [sources, setSources] = useState<RuntimeSources>()
   const [web,setWeb]=useState<Directory>()
   const [all, setItems] = useState<Observation[]>()
@@ -234,7 +236,7 @@ export default function Applications({ organization, route, token, navigate, web
         <VersionEditor azure={azure.environments} openAzure={(ref,environment)=>navigate(location(azureRoute(ref,environment)))} onDraft={setDraft} added={(row,here)=>{
           setVersions(rows=>rows && [...rows.filter(v=>v.id!==row.id || v.version!==row.version),row])
           if (!here) setRefresh(x=>x+1)
-        }} owner={organization.role==='Owner'} route={deploying ? id.replace(/^deploy-/,'version-') : id} deploymentOnly={deploying} location={location} navigate={navigate} targets={targets} items={all!} client={{root,token}} sources={sources} gallery={id==='gallery'} openResource={provider=>navigate({view:'resources',organization:organization.id,resourceProvider:provider})} quick={id === 'image'} base={editing ? selected?.receipt.application : undefined} select={select}/></>
+        }} owner={organization.role==='Owner'} route={deploying ? id.replace(/^deploy-/,'version-') : id} deploymentOnly={deploying} location={location} navigate={navigate} targets={targets} items={all!} client={{root,token}} templates={templates} sources={sources} gallery={id==='gallery'} openResource={provider=>navigate({view:'resources',organization:organization.id,resourceProvider:provider})} quick={id === 'image'} base={editing ? selected?.receipt.application : undefined} select={select}/></>
       : <>
         {siblings.length + inAzure.length > (selected || operated ? 1 : 0) && <nav aria-label="Deployments of this application" className="pa-actions">
           {siblings.map(({receipt:{application:app},status,target}) =>

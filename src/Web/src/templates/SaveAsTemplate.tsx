@@ -14,7 +14,7 @@ export function SaveAsTemplate({ page, version, token }: { page: TemplatePage; v
   const path = `/api/orgs/${page.organization.id}/runtime/applications/definitions/` + version.replace(/-(\d+)$/, '/$1')
   const [saved, setSaved] = useState<SavedDefinition>()
   // What the organization's template with this name already says, so that a newer version doesn't start over.
-  const [before, setBefore] = useState<Partial<Template> & { questions: Question[]; secrets: Question[] }>()
+  const [before, setBefore] = useState<Pick<Template, 'summary' | 'category' | 'website'> & { questions: Question[]; secrets: Question[] }>()
   const [failed, setFailed] = useState('')
   const [attempt, retry] = useState(0)
   // The settings with a value that somebody else has to choose.
@@ -30,7 +30,9 @@ export function SaveAsTemplate({ page, version, token }: { page: TemplatePage; v
       const row = withTitle(templates, next.definition.name)
       const content = row && !row.problem ? await page.calls.read(row.name, abort.signal) : undefined
       if (abort.signal.aborted) return
-      if (content) setBefore({ ...row, ...content })
+      // Under a new name, the words of the template that this came from are a better start than nothing.
+      const { summary, category, website } = row ?? templates.find(other => other.name === next.origin?.name) ?? {}
+      setBefore({ summary, category, website, questions: content?.questions ?? [], secrets: content?.secrets ?? [] })
       // What a template asked for holds somebody's own answers now, so they must not go along unnoticed.
       ask([...content?.questions.map(questionKey) ?? [], ...Object.entries(next.origin?.questions ?? {}).flatMap(([service, names]) => names.map(name => questionKey({ service, name })))])
       setSaved(next)

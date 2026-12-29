@@ -6,6 +6,12 @@ The [roadmap](roadmap.md) decides what comes next. A next step named in a sectio
 
 Keep only the current work here. When a delivery is no longer current, move its section to the top of the [delivery history](history.md).
 
+## Templates in an open design · step 3 of 3
+
+**+ Add template** next to the canvas puts the services of a template in the design that somebody has open. New names never clash, and a template can use a PostgreSQL server that is already in the design. [Decision 0033](decisions/0033-templates.md#in-a-design-that-is-open)
+
+`--design-only` adds Grafana three times and a template of the organization once, and saves that as one version: two of the three share a server, each with its own database. It doesn't deploy the result.
+
 ## Programs that other people made · step 2 of 3
 
 The four parts of the format are ready. Packboat reads public images from quay.io, ghcr.io and Microsoft wherever it may read Docker Hub. A service can name its own database settings with `into`, or get one `url`, in Azure and in local Docker. It can also have a start command of its own, and share a password that Packboat makes with other services. [The format](../application-file.md#a-program-with-its-own-database-settings) · [Decision 0034](decisions/0034-programs-from-others.md)
