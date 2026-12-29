@@ -12,7 +12,7 @@ Keep only the current work here. When a delivery is no longer current, move its 
 
 `--design-only` adds Grafana three times and a template of the organization once, and saves that as one version: two of the three share a server, each with its own database. It doesn't deploy the result.
 
-The service gallery is gone, because templates do its work without a format of their own. [What stayed](decisions/0033-templates.md#instead-of-the-service-gallery). Its sample, an ASP.NET Core API and a worker with PostgreSQL, RabbitMQ and Redis, is now a [template with made passwords](../../samples/orders/README.md). `--orders-template` uploads it, deploys it to local Docker without asking for a password of the broker or the cache, and places real orders, also after a restart of PostgreSQL and Redis. The earlier check of the same sample on Kubernetes ended with the gallery, because Kubernetes refuses passwords that Packboat makes.
+The service gallery is gone, because templates do its work without a format of their own. [What stayed](decisions/0033-templates.md#instead-of-the-service-gallery). Its sample, an ASP.NET Core API and a worker with PostgreSQL, RabbitMQ and Redis, is now a [template with made passwords](../../samples/orders/README.md). `--orders-template` uploads it, deploys it to local Docker without asking for a password of the broker or the cache, and places real orders, also after a restart of PostgreSQL and Redis. The earlier check of the same sample on Kubernetes ended with the gallery, because Kubernetes refuses passwords that Packboat makes. It was also the only journey that made a PostgreSQL account in Kubernetes, which now has unit tests only.
 
 ## Programs that other people made · step 2 of 3
 

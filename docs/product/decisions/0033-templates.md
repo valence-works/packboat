@@ -27,7 +27,7 @@
 
 - **The gallery is gone, because it did the same with its own format.** It read descriptions that only an operator could install, and it could add services but not ask for a setting. Its sample is now a [template](../../../samples/orders/README.md).
 - **The image catalog stays.** It says what an image needs and offers, and helps with every image that somebody adds.
-- **Packboat still reads an operator's catalog file with gallery parts in it**, and ignores those. An update must not stop a server because of them.
+- **Packboat still reads an operator's catalog file with gallery parts in it**, and ignores those. An update must not stop a server because of them. Such an entry in the catalog no longer fills in its first profile: whoever adds it sees the settings and chooses the values, and whether it restarts by itself.
 
 ## Rights
 

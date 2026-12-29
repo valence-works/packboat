@@ -50,6 +50,7 @@ if (designPilot) assert.ok(!process.env.NUPLANE_AZURE_PROOF && !serverPilot && !
 const azurePilot = process.argv.includes('--azure-environment')
 if (azurePilot) assert.ok(!process.env.NUPLANE_AZURE_PROOF && !designPilot && !process.argv.includes('--local-kubernetes'))
 const ordersPilot = process.argv.includes('--orders-template')
+if (ordersPilot) assert.ok(!process.env.NUPLANE_AZURE_PROOF && !process.argv.includes('--local-kubernetes'))
 const guidedPilot = ordersPilot || process.argv.includes('--guided-composer') || process.argv.includes('--catalog-composer')
 const profileSettings = process.argv.includes('--profile-settings')
 const projectOnboarding = process.argv.includes('--project-onboarding')
