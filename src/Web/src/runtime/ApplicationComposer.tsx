@@ -116,6 +116,8 @@ export function ReviewPlan({app, target, readiness, settings}: {app: Application
   </div>
 }
 
+const withoutInputs = (d:Draft):Draft => ({...d,volume:'',launchId:undefined,resource:undefined,readOnly:undefined,
+  service:d.requirement ?? d.service,variables:d.variables.map(v=>v.secret ? {...v,value:'',grant:undefined,pin:undefined} : v)})
 const STARTER = `packboat: 1
 name: my-app
 services:
@@ -127,6 +129,8 @@ services:
 // Where a version can run in Azure, where this application already runs, and which place a link asked for.
 export type AzureChoice = {places:AzurePlace[]; running:{id:string;version?:number}[]; asked?:string; loading:boolean; failed:boolean; deployed:(version:VersionRef,place:string,here:boolean)=>void}
 type Props = { templates?:TemplateCalls; azure?:AzureChoice; organization:string; onDraft?:(draft:boolean)=>void; onSetup?:(ref?:VersionRef,place?:string)=>void; onDesign?:(ref?:VersionRef)=>void; leave?:()=>void; deploymentOnly?:boolean; owner?:boolean; saved?:SavedDefinition; onSaved?:(saved:SavedDefinition,here:boolean)=>void; items:Observation[]; client:Client; sources:RuntimeSources; base?:Application; quick:boolean; select:(id?:string) => void }
+// The design from before the panel read an open file, and the place that its deployment inputs were for.
+type Before = {name:string;rows:Draft[];edges:Edge[];place:string}
 export function ApplicationComposer({templates, azure:cloud, organization, onDraft, client, deploymentOnly, onSetup, onDesign, leave, items, owner, sources:access, base, quick, select, saved, onSaved, targets=[]}: Props & {targets?:Target[]}) {
   const [target,setTarget] = useState('local-docker')
   const azure = cloud?.places ?? []
@@ -172,7 +176,7 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
   const [editing,setEditing] = useState<Edge>()
   const [review,setReview] = useState<Review>()
   // The file shows the same design as the canvas. Only one of them is open, so they can't disagree.
-  const [code,setCode] = useState<{text:string;applied:string}>()
+  const [code,setCode] = useState<{text:string;applied:string;before?:Before}>()
   // The same version can move between editing and focused setup without losing in-tab assignments.
   const setup = useRef<HTMLHeadingElement>(null)
   const pristine = (d:Draft) => !d.image && !d.service && !d.variables.length && !d.mount && !d.volume &&
@@ -182,14 +186,11 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
   const deploying = !!deploymentOnly && (!!saved || !!code || services.some(s=>!pristine(s)))
   const open = useRef(deploying)
   const picked = useRef(false)
-  // The panel shows what an open file says. Without a save, going back undoes that.
-  const unread = useRef<()=>void>(undefined)
   useEffect(()=>{
     setReview(undefined);setPicking(false)
     const closed = open.current && !deploymentOnly
     open.current = deploying
     if (closed) {
-      unread.current?.();unread.current = undefined
       setSelected('');setCanvas(true)
       // What is wrong with an open file is fixed in that file.
       if (!code) {setError('');setConflict(false)}
@@ -545,8 +546,7 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
     const resource=services.find(d=>d.requirement)
     if (resource && !deploying) choose(resource.key)
     else if (selected==='resource') choose('')
-    setServices(rows=>rows.map(d=>({...d,volume:'',launchId:undefined,resource:undefined,readOnly:undefined,
-      service:d.requirement ?? d.service,variables:d.variables.map(v=>v.secret ? {...v,value:'',grant:undefined,pin:undefined} : v)})))
+    setServices(rows=>rows.map(withoutInputs))
   }
   const writeFile = (definition:Definition) => post<{text:string}>(client,'/definitions/file/write',{definition}).then(r=>r.text)
   async function openCode() {
@@ -563,7 +563,7 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
     const {definition,text} = await post<{definition:Definition;text:string}>(client,'/definitions/file/read',{text:code.text,parent:saved?.reference})
     const next = replaceDesign(definition,sources,chosen,[...cleared?.changed ?? [],...cleared?.gone ?? []])
     setName(definition.name);setServices(next.rows);setLinks(next.edges);setUndo(undefined);setCleared(designOnly ? undefined : next.cleared)
-    setCode({text,applied:text})
+    setCode({...code,text,applied:text})
     return {name:definition.name,...next}
   }
   async function openCanvas() {
@@ -576,6 +576,13 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
   }
   // Back to the canvas as it was. What the file would have merged goes too, so the next save must not follow that version.
   function discardCode() {
+    if (code?.before) {
+      const {rows,edges,place,name} = code.before, known = new Set(services.map(d=>d.requirement ?? d.service))
+      // What somebody typed since then stays, unless it was for another place.
+      const next = rows.length ? replaceDesign(describe(name,rows,edges),sources,[...services,...rows.filter(d=>!known.has(d.requirement ?? d.service)).map(d=>place===target+environmentId ? d : withoutInputs(d))]) :
+        {rows:[fresh()],edges:[],cleared:undefined}
+      setName(name);setServices(next.rows);setLinks(next.edges);setUndo(undefined);setCleared(designOnly ? undefined : next.cleared)
+    }
     setCode(undefined);setNewer(undefined);setOnTop(undefined);setConflict(false);setError('')
   }
   async function compareNewest() {
@@ -596,7 +603,8 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
       const at = Object.fromEntries(draft.rows.flatMap(s=>layout[s.key] ? [[s.requirement ?? s.service,layout[s.key]]] : []))
       const next = await post<SavedDefinition>(client,'/definitions',{definition,parent:onTop ?? saved?.reference,layout:at})
       if (!alive.current) {onSaved?.(next,false);return}
-      unread.current = undefined
+      // The file is saved, so there is nothing left to go back to.
+      setCode(open=>open && {...open,before:undefined})
       setNewer(undefined);setOnTop(undefined)
       setStored(JSON.stringify(at));setUndo(undefined)
       setPinned(signature(definition))
@@ -621,11 +629,10 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
     // An open file is read first, so the panel stands beside the design that it is about. What is wrong with the file is fixed in the file.
     if (code) {
       setSaving(true);setError('')
-      // Without a change in the file, only the file itself has to come back. What somebody types in the panel stays.
-      const back = () => {setCode(code);if (!unapplied) return;setName(name);setServices(services);setLinks(edges);setUndo(undo);setCleared(cleared)}
       try {
         await applyCode()
-        unread.current = back
+        // Going back opens the file as somebody wrote it. Discarding its changes then also takes them out of the design.
+        if (unapplied) setCode({text:code.text,applied:code.text,before:code.before ?? {name,rows:chosen,edges,place:target+environmentId}})
       } catch (reason) {return setError(message(reason))} finally {setSaving(false)}
       if (!alive.current) return
     }
@@ -859,7 +866,7 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
     </section>}
     {code && !deploying ? <div className="pc-code"><CodeFile label="Application file" name={fileName(name || 'application')} text={code.text}
       setText={text=>{setCode({...code,text});setError('')}} error={error} busy={saving}/>
-      {code.text!==(code.applied || STARTER) && <button type="button" className="pc-text" disabled={saving} onClick={discardCode}>Discard file changes</button>}
+      {(code.before || code.text!==(code.applied || STARTER)) && <button type="button" className="pc-text" disabled={saving} onClick={discardCode}>Discard file changes</button>}
       <small>Settings and secret names are in the file. Secret values, volumes and servers are not. A setting without a value has to be filled in per environment.</small></div>
     : canvas || deploying ? <div className="pc-flex" data-inspecting={!!selected && !deploying || undefined}>
       {!deploying && <Palette items={base || editing ? [] : paletteItems(catalog,cluster ? [] : sources.databaseProviders ?? [],builds)} checking={inspecting}
