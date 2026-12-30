@@ -78,6 +78,12 @@ export async function proveProjectOnboarding({
   await page.getByLabel('Service name',{exact:true}).fill('Cancelled draft')
   await page.getByRole('button',{name:'Cancel',exact:true}).click()
   assert.deepEqual((await json(await context.request.get(settings))).projects, [])
+  await until(() => page.getByRole('button',{name:'New service',exact:true}).evaluate(button => button === document.activeElement),
+    'Closing the form did not return to its button')
+  await custom()
+  // The form takes the place of the list, so the menu has to lead back to it.
+  await page.getByRole('navigation').getByRole('link',{name:'Build',exact:true}).click()
+  await page.getByText('No services yet.',{exact:true}).waitFor()
   await custom()
   await page.getByLabel('Service name',{exact:true}).fill(name)
   await page.setViewportSize({width:320,height:780})

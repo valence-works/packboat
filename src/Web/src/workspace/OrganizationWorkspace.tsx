@@ -33,21 +33,20 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
 }) {
   const [workspace, setWorkspace] = useState<Workspace>()
   const [error, setError] = useState('')
-  const [editing, setEditing] = useState<Settings | 'new'>()
   const [custom, setCustom] = useState(false)
   const [created, setCreated] = useState<Settings>()
   const startingPoint = useRef<HTMLHeadingElement>(null)
   const savedProject = useRef<HTMLDivElement>(null)
-  const openedBy = useRef<string>(undefined)
+  const closed = useRef<string>(undefined)
   const url = `/api/orgs/${organization.id}/workspace`
-  const selected = configureProject ? workspace?.projects.find(row => row.id === configureProject) : editing
+  const selected = configureProject === 'new' ? 'new' : workspace?.projects.find(row => row.id === configureProject)
   useEffect(() => { if (selected === 'new' && !custom) startingPoint.current?.focus() }, [selected, custom])
-  // The list makes room for the form. Whoever closes the form continues at the button that opened it, or at the notice about a new service.
+  // The form takes the place of the list. Whoever closes it continues at the button that opens it, or at the notice about a new service.
   useEffect(() => {
-    if (editing || !openedBy.current) return
-    document.getElementById(openedBy.current)?.focus()
-    openedBy.current = undefined
-  }, [editing])
+    if (configureProject || !closed.current) return
+    document.getElementById(closed.current)?.focus()
+    closed.current = undefined
+  }, [configureProject])
   useEffect(() => { if (created) savedProject.current?.focus() }, [created])
 
   useEffect(() => {
@@ -69,22 +68,21 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
   }
 
   function edit(service: Settings | 'new') {
-    openedBy.current = buttonOf(service)
+    setCustom(false)
     setCreated(undefined)
-    setEditing(service)
+    navigate({ view:'projects', organization:organization.id, configureProject:service === 'new' ? service : service.id })
   }
 
   function closeEditor() {
-    setEditing(undefined)
-    if (configureProject) {
-      if (returnBuild)
-        navigate({ view:'builds', organization:organization.id, project:configureProject, operation:returnBuild, publicationReview:true })
-      else if (returnToPlan)
-        navigate({ view:'project', organization:organization.id, project:configureProject })
-      else
-        navigate({ view:'projects', organization:organization.id })
+    if (configureProject && (returnBuild || returnToPlan)) {
+      navigate(returnBuild
+        ? { view:'builds', organization:organization.id, project:configureProject, operation:returnBuild, publicationReview:true }
+        : { view:'project', organization:organization.id, project:configureProject })
       document.getElementById('workspace-main')?.focus()
+      return
     }
+    closed.current = selected && buttonOf(selected)
+    navigate({ view:'projects', organization:organization.id })
   }
 
   function addResource(resource: Resource) {
@@ -96,7 +94,7 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
   return <div className="grid min-w-0 gap-5">
     <header className="flex flex-wrap items-center justify-between gap-3">
       {section === 'Projects' ? <BuildHeading/> : <h1>{labels[section]}</h1>}
-      {workspace && section === 'Projects' && !selected && <button className={created ? 'secondary' : 'primary'} type="button" id={buttonOf('new')} onClick={() => { setCustom(false); edit('new') }}>New service</button>}
+      {workspace && section === 'Projects' && !selected && <button className={created ? 'secondary' : 'primary'} type="button" id={buttonOf('new')} onClick={() => edit('new')}>New service</button>}
     </header>
     {error ? <p className="notice" role="alert">{error}</p> : !workspace ? <p role="status">Loading organization…</p> :
       section === 'Projects' ? <>
@@ -128,7 +126,7 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
             <ProjectForm key={selected === 'new' ? 'new' : `${selected.id}/${selected.revision}`}
               value={selected === 'new' ? undefined : selected} workspace={workspace} token={token}
               organization={organization} onSave={projectSaved} onResource={addResource} onCancel={closeEditor} />}
-          {!selected && <ProjectList organization={organization.id} navigate={navigate} onConfigure={configureProject ? undefined : edit}
+          {!selected && <ProjectList organization={organization.id} navigate={navigate} onConfigure={edit}
             projects={[...workspace.projects].sort((left, right) => left.name.localeCompare(right.name)).map(project => ({
               ...project, latestBuild: projects.find(item => item.id === project.id)?.latestBuild ?? null,
             }))} />}
@@ -321,7 +319,7 @@ function ProjectForm({ value, workspace, token, organization, onSave, onResource
     <details open={value ? true : undefined} className="grid gap-2">
       <summary className="cursor-pointer font-semibold">Publication destination</summary>
       <div className="mt-2 grid gap-3 sm:grid-cols-2">
-        <div className="grid gap-1"><label htmlFor="workspace-registry">Destination registry</label><select id="workspace-registry" className="field" required={registryRequired} value={registry} onChange={event => setRegistry(event.target.value)}>
+        <div className="grid content-start gap-1"><label htmlFor="workspace-registry">Destination registry</label><select id="workspace-registry" className="field" required={registryRequired} value={registry} onChange={event => setRegistry(event.target.value)}>
           <option value="">{canKeepDefaults ? 'Keep current registry' : 'Choose at publication'}</option>{resources('Registry').map(row => <option key={row.shortName} value={row.shortName}>{row.name}</option>)}
         </select><button type="button" className="secondary justify-self-start" onClick={() => setConnecting('Registry')}>Enter a registry endpoint</button></div>
         <div className="grid content-start gap-1"><label htmlFor="workspace-repository">Destination repository</label><input id="workspace-repository" name="repository" className="field"
