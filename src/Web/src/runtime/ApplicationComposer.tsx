@@ -621,7 +621,8 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
     // An open file is read first, so the panel stands beside the design that it is about. What is wrong with the file is fixed in the file.
     if (code) {
       setSaving(true);setError('')
-      const back = () => {setCode(code);setName(name);setServices(services);setLinks(edges);setUndo(undo);setCleared(cleared)}
+      // Without a change in the file, only the file itself has to come back. What somebody types in the panel stays.
+      const back = () => {setCode(code);if (!unapplied) return;setName(name);setServices(services);setLinks(edges);setUndo(undo);setCleared(cleared)}
       try {
         await applyCode()
         unread.current = back

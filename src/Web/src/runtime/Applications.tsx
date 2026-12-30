@@ -175,7 +175,9 @@ export default function Applications({ organization, route, token, navigate, web
   const inAzure = azure.applications.filter(row => row.definitionId === definition)
   const removed = azure.removed.filter(row => row.definitionId === definition)
   const operated = !operating || selected ? undefined : place ? inAzure.find(row => row.environmentId === place) : inAzure[0]
-  useEffect(()=>{if (operated) setStarted('')},[!!operated])
+  // The answer to a deployment can come after its row, or while somebody looks at another application.
+  const arrived = azure.applications.some(row => operateRoute(row.definitionId,row.environmentId) === started)
+  useEffect(()=>{if (arrived) setStarted('')},[arrived])
   // An open draft stays when the last environment disappears. The panel says that the place is gone.
   const deployable = !!sources?.enabled || azure.environments.length > 0 || draft
   const connected = !!sources?.enabled || !!sources?.azure
