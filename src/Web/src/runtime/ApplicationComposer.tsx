@@ -644,7 +644,9 @@ export function ApplicationComposer({templates, azure=[], openAzure, onDraft, cl
     // Without an image source there is no design to show.
     if (!deploymentOnly || !saved || !sources.sources.length) return select(base?.id)
     // Deploying starts from the design, so stopping goes back there. The draft is still in this editor.
-    setReview(undefined);setError('')
+    setReview(undefined);setError('');setCanvas(true)
+    // The canvas takes the focus from here. An open file has no canvas.
+    document.getElementById('workspace-main')?.focus({preventScroll:true})
     onDesign?.(saved.reference);focusBlock()
   }
   // Azure has its own review with the public address and the secrets of that environment.

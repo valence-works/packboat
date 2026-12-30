@@ -157,7 +157,7 @@ export default function AzureDeployment({ organization, token, route, navigate }
             </select></label>
           </div>
           <div className="pa-actions"><button className="primary" disabled={pending || !choice.version}>{pending ? 'Checking…' : 'Review'}</button>
-            <WorkspaceLink className="secondary" route={location('version-' + linked)} navigate={navigate}>Cancel</WorkspaceLink></div>
+            <WorkspaceLink className="secondary" route={location('version-' + linked)} navigate={next => { document.getElementById('workspace-main')?.focus({ preventScroll: true }); navigate(next) }}>Cancel</WorkspaceLink></div>
         </Panel>
       </form>}
   </section>
