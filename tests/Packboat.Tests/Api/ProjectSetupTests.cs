@@ -170,6 +170,9 @@ public sealed class ProjectSetupTests : ApiTests
         Assert.Equal("invalid-base-image", Problem(await packboat.BaseImages.SaveAsync(new("example.com/base:1"), Stop)));
         await packboat.Projects.SaveAsync(new("api", "", BaseImage: image.Image), Stop).OrThrow();
         Assert.Equal(2, (await packboat.BaseImages.ListAsync(Stop).OrThrow()).Length);
+        // Without a title, a digest is short enough to read and two of them still differ.
+        foreach (var (end, title) in new[] { ('0', "ghcr.io/acme/base@sha256:21a1a74aed51"), ('1', "ghcr.io/acme/base@sha256:21a1a74aed51 (2)") })
+            Assert.Equal(title, (await packboat.BaseImages.SaveAsync(new("ghcr.io/acme/base@sha256:21a1a74aed51" + new string(end, 52)), Stop).OrThrow()).Title);
     }
 
     [Fact]

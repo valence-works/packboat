@@ -67,10 +67,12 @@ internal static class Suppliers
         return added is null ? refusal!.AsResult() : Results.Json(Describe(added), statusCode: StatusCodes.Status201Created);
     }
 
-    /// <summary>What the list in the portal calls an image when nobody said. The end of its address says most, because that has the version.</summary>
+    /// <summary>What the list in the portal calls an image when nobody said: its address, with a digest that people can read. The end says most, because that has the version.</summary>
     public static string Title(string image, List<WorkspaceResource> others)
     {
-        var end = image[Math.Max(0, image.Length - 90)..];
+        const string digest = "@sha256:";
+        var readable = image.IndexOf(digest, StringComparison.Ordinal) is >= 0 and var at ? image[..Math.Min(image.Length, at + digest.Length + 12)] : image;
+        var end = readable[Math.Max(0, readable.Length - 90)..];
         var title = end;
         for (var number = 2; others.Exists(row => row.NameKey == title.ToUpperInvariant()); number++) title = $"{end} ({number})";
         return title;

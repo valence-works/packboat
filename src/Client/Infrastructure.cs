@@ -67,7 +67,7 @@ public sealed record BaseImage(string Image, string Title);
 
 /// <summary>A public image that projects can start from.</summary>
 /// <param name="Image">The image, such as ghcr.io/acme/host:2. It comes from ghcr.io, mcr.microsoft.com or docker.io, and has a tag or a digest.</param>
-/// <param name="Title">The name as people read it. Without it, that is the image.</param>
+/// <param name="Title">The name as people read it. Without it, that is the image with a shorter digest.</param>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SaveBaseImage(string Image, string? Title = null);
 

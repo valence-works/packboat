@@ -5,6 +5,8 @@ import '../design/catalog.css'
 import type { WorkspaceLocation } from './navigation'
 import { WorkspaceLink } from './WorkspaceShell'
 
+export const configureButton = (project: string) => `configure-${project}`
+
 export function BuildHeading() {
   return <div className="grid gap-1"><h1>Build</h1>
     <p className="text-sm text-muted">Services you make from NuGet packages. Applications run them.</p></div>
@@ -28,7 +30,7 @@ export function ProjectList<T extends Pick<Project, 'id' | 'name' | 'latestBuild
           navigate={navigate} className="project-build-link">
           Latest build <span className="sr-only">for {project.name}</span><ProgressBadge {...project.latestBuild} />
         </WorkspaceLink> : <span className="text-sm text-muted">No builds yet</span>}
-        {onConfigure && <button className="secondary" type="button" onClick={() => onConfigure(project)}
+        {onConfigure && <button id={configureButton(project.id)} className="secondary" type="button" onClick={() => onConfigure(project)}
           aria-label={`Configure ${project.name}`}>Configure</button>}
       </div>
     </li>)}
