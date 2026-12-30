@@ -178,7 +178,7 @@ export async function proveKubernetesBindings({kubernetes:k,page,open,screen,sub
   const newer=await submit('Save new version','/definitions')
   assert.equal(newer.reference.version,2)
   assert.ok(!JSON.stringify(newer).includes(isolated.id))
-  await page.getByRole('link',{name:'Deploy',exact:true}).click()
+  await page.getByRole('button',{name:'Deploy…',exact:true}).click()
   await page.getByText(/No compatible grant/).waitFor()
   assert.equal(await combo('Database access').inputValue(),'')
   assert.deepEqual(notes(third),['private'])

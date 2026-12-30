@@ -8,7 +8,7 @@ import { groupOf, linkLabel, type ServiceKind } from './serviceKind'
 const linkDrag='application/x-packboat-requirement'
 type Socket={key:string;label:string;variable:string;connected?:string}
 type Outlet={port:number;protocol:string;reason?:string;connect:(key:string)=>void}
-export type Node = { id:string; name:string; image:string; meta:string; state?:string; kind:ServiceKind; warning?:boolean; down?:boolean
+export type Node = { id:string; name:string; image:string; meta:string; state?:string; kind:ServiceKind; warning?:boolean; down?:boolean; changes?:boolean
   sockets?:Socket[]; outlets?:Outlet[]; connectable?:boolean }
 export type Point = {x:number;y:number}
 export type Layout = Record<string,Point>
@@ -185,7 +185,7 @@ export function ServiceGraph({nodes, edges, selection, select, chooseEdge,active
           <span className="pa-art"><EntityIcon kind={n.kind} size={46}/>
             {n.warning && <HealthSignal kind="smoke"/>}
             {(n.down || n.state && !['Running','Pending','Starting','Creating','Pulling'].includes(n.state)) && <HealthSignal kind="fire"/>}</span>
-          <span><strong title={n.name}>{n.name || 'New service'}</strong><small>{n.meta}</small></span>
+          <span><strong title={n.name}>{n.name || 'New service'}</strong><small data-changes={n.changes || undefined}>{n.meta}</small></span>
           <code title={n.image}>{n.image.split('/').pop()?.split('@')[0] || 'Choose an image'}</code>
         </button>
         {n.sockets?.map((s,i)=><button type="button" key={s.key} className="pc-socket" aria-pressed={active===s.key}

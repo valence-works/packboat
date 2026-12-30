@@ -117,7 +117,7 @@ export async function proveKubernetes({kubernetes:k,page,plan,first,path,post,re
   assert.ok(targets.find(t=>t.id==='kubernetes' && t.name.includes(k.ns)))
   assert.equal((await post('/applications'+suffix,{ticket:plan.ticket})).status(),409)
   k.preload(plan.application.members[0].launch.source)
-  await link('Deploy').click()
+  await button('Deploy…').click()
   const select = page.getByRole('radio',{name:/^Kubernetes/})
   await field('API_SECRET').fill('docker-only')
   await select.check()

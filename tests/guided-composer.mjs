@@ -216,7 +216,10 @@ export async function guidedComposer({owner,kubernetes,org,portalUrl,directory,d
         await page.reload()
         await page.getByText('Connected to '+slug).nth(1).waitFor()
         await button('Deploy…').click()
-      } else version = await submit('Deploy…','/definitions')
+      } else {
+        await button('Deploy…').click()
+        version = await submit('Save version 1 and review','/definitions')
+      }
       const path = '/definitions/'+version.reference.id+'/1/review'
       let review = await submit('Review deployment',path)
       assert.equal(review.application.members.length,3)

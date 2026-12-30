@@ -112,7 +112,7 @@ COPY Dockerfile /
 
   await link('Harbor notes two').click()
   const views=page.getByRole('navigation',{name:'Application views'})
-  await views.getByRole('link',{name:'Deploy'}).click()
+  await views.getByRole('link',{name:'Operate'}).click()
   await link('Open web server').click()
   await page.getByRole('heading',{name:'Web server',exact:true}).waitFor()
   await page.goBack()
