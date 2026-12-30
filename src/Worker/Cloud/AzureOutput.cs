@@ -60,12 +60,11 @@ internal sealed partial class AzureOutput(HttpClient http, ContainerApps apps, R
                         {
                             // A version that ran before comes with its old events, and those must not take the place of a new one.
                             if (Time(Text(row, "TimeStamp")) < output.Since) return;
-                            // Azure says this for every try, so once is enough. While a program still starts, it isn't a problem yet.
-                            var hangs = probe.Groups[1].Value == "Liveness";
-                            text = hangs ? $"It no longer answers on port {service.Port}." :
-                                probe.Groups[1].Value != "Readiness" || service.Readiness is not { } path ? $"It doesn’t answer on port {service.Port} yet." :
-                                $"Its check on {path} doesn’t succeed yet{(probe.Groups[2].Success ? $" (HTTP {probe.Groups[2].Value})" : "")}.";
-                            if (silent.Add(text)) Add(service, row, text, OutputSource.Azure, hangs);
+                            // Azure says this for every try, so once is enough. One try says little, so only the stop after many of them is a problem.
+                            text = probe.Groups[1].Value == "Liveness" ? $"It didn’t answer on port {service.Port}, although it did before." :
+                                probe.Groups[1].Value != "Readiness" || service.Readiness is not { } path ? $"It didn’t answer on port {service.Port}." :
+                                $"Its check on {path} didn’t succeed{(probe.Groups[2].Success ? $" (HTTP {probe.Groups[2].Value})" : "")}.";
+                            if (silent.Add(text)) Add(service, row, text, OutputSource.Azure, false);
                             return;
                         }
                         if (text.EndsWith("reason 'ProbeFailure'", StringComparison.Ordinal)) text = "Azure stopped it, because it didn’t answer in time.";

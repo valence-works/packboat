@@ -956,8 +956,8 @@ public sealed class AzureApplicationRolloutTests
             (OutputSource.Packboat, "Nothing is live yet.", false),
             (OutputSource.Azure, "Pulling image 'broken'", false), (OutputSource.Program, "No value for QUEUE", false), (OutputSource.Program, "   at Main()", false),
             (OutputSource.Azure, "Container 'app' was terminated with exit code '134'", true),
-            (OutputSource.Azure, "Back-off restarting", true), (OutputSource.Azure, "It doesn’t answer on port 8080 yet.", false), (OutputSource.Azure, "Its check on /health doesn’t succeed yet.", false),
-            (OutputSource.Azure, "Its check on /health doesn’t succeed yet (HTTP 503).", false), (OutputSource.Azure, "It no longer answers on port 8080.", true),
+            (OutputSource.Azure, "Back-off restarting", true), (OutputSource.Azure, "It didn’t answer on port 8080.", false), (OutputSource.Azure, "Its check on /health didn’t succeed.", false),
+            (OutputSource.Azure, "Its check on /health didn’t succeed (HTTP 503).", false), (OutputSource.Azure, "It didn’t answer on port 8080, although it did before.", false),
             (OutputSource.Azure, "Azure stopped it, because it didn’t answer in time.", true)], lines.Select(line => (line.Source, line.Text, line.Problem)));
         Assert.All(streams.Read, read => Assert.Equal("stream-token", read.Token));
         // The rollout asks Azure too, so reading along asks for the address and the token of an app only once.
