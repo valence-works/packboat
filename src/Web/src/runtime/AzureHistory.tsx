@@ -56,10 +56,13 @@ export function Week({ nowUtc, problems, watchedUtc, unwatched }: { nowUtc: stri
   </section>
 }
 
+// The days above count every problem. A service that keeps going up and down would fill the page.
+const listed = 100
 function Problems({ rows }: { rows: Problem[] }) {
   // The time belongs to the whole problem. It wasn't down all that time.
-  return <ul>{rows.map(row => <li key={row.service + row.sinceUtc}><strong>{row.service}</strong>{' '}
+  return <><ul>{rows.slice(0, listed).map(row => <li key={row.service + row.sinceUtc}><strong>{row.service}</strong>{' '}
     <small>{row.state === 'Down' ? 'Problems' : 'Degraded'} {row.untilUtc ? `for ${duration(between(row.sinceUtc, row.untilUtc))}, ${time(row.sinceUtc)}` : `since ${time(row.sinceUtc)}`}{row.state === 'Down' && ', down at worst'}, v{row.version}{row.reason && ` · ${row.reason}`}</small></li>)}</ul>
+    {rows.length > listed && <small>Only the newest {listed} are listed.</small>}</>
 }
 
 /** Which version runs here, and which one somebody can go back to. The others lead to their design, where people deploy. */
