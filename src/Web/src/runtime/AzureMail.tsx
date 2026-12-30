@@ -39,16 +39,19 @@ export function AzureMail({ row, root, token }: { row: Application; root: string
     setError('')
     try {
       setMail(await request<Mail>(url, { method: 'POST', headers: { 'X-CSRF': token, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, again }) }))
-      ask(false)
+      if (asking) ask(false)
     } catch (reason) { setError(text(reason)) }
     finally { setPending(false) }
   }
   if (mail?.state === 'Off' && !row.address || !mail && !row.address) return null
+  const on = !!mail?.email && mail.state !== 'TurningOff'
+  // Without a public address there is nothing to test, so then it can only go off.
+  const fixed = pending || !!unread || !mail || mail.state === 'TurningOff' || !on && !row.address
   function describe() {
     if (unread) return `Packboat can’t read this setting now. ${unread} Trying again…`
     switch (mail?.state) {
       case undefined: return 'Reading…'
-      case 'Off': return 'Off.'
+      case 'Off': return 'Off. Azure charges about $4.40 a month for it.'
       case 'TurningOff': return 'Turning off…'
       case 'Failed': return `Not finished in Azure yet. ${mail!.error} Trying again…`
     }
@@ -60,7 +63,8 @@ export function AzureMail({ row, root, token }: { row: Application; root: string
     return `Turning on for ${email}${row.busy ? ' after this change' : ''}…`
   }
   return <section className="pa-history" aria-label="E-mail">
-    <h3>E-mail when it is down</h3>
+    <div className="pd-switch"><h3>E-mail me when it is down</h3>
+      <button type="button" role="switch" aria-checked={on} aria-label="E-mail me when it is down" aria-disabled={fixed} onClick={() => { if (!fixed) on ? void change(null) : ask(true) }}/></div>
     {asking ? <form className="pa-form" onSubmit={event => { event.preventDefault(); void change(String(new FormData(event.currentTarget).get('email'))) }}>
       <label>Send it to<input className="field" name="email" type="email" required maxLength={254} autoFocus autoComplete="email" defaultValue={mail?.email ?? ''}/></label>
       <p>Azure first sends a code to a new address. Somebody must enter it within 30 minutes, on the page that the e-mail links to.</p>
@@ -71,8 +75,7 @@ export function AzureMail({ row, root, token }: { row: Application; root: string
       <p role="status" tabIndex={-1} ref={said}>{describe()}</p>
       {mail && !unread && <div className="pa-actions">
         {(mail.state === 'Unconfirmed' || mail.state === 'Unsure') && <button className="secondary" disabled={pending} onClick={() => void change(mail.email!, true)}>Send a new code</button>}
-        {row.address && mail.state !== 'TurningOff' && <button className="secondary" disabled={pending} onClick={() => ask(true)}>{mail.email ? 'Change…' : 'Turn on…'}</button>}
-        {!!mail.email && <button className="secondary" disabled={pending} onClick={() => void change(null)}>Turn off</button>}
+        {row.address && mail.state !== 'TurningOff' && !!mail.email && <button type="button" className="pc-text" disabled={pending} onClick={() => ask(true)}>Change…</button>}
       </div>}
     </>}
     {error && <p className="notice" role="alert">{error}</p>}

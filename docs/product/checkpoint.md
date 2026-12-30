@@ -6,7 +6,7 @@ The [roadmap](roadmap.md) decides what comes next. A next step named in a sectio
 
 Keep only the current work here. When a delivery is no longer current, move its section to the top of the [delivery history](history.md).
 
-## Deploying inside the designer · step 3 of 4
+## Deploying inside the designer · step 4 of 4
 
 **Deploy…** opens a panel beside the design instead of another page. It fills in the environment where the application already runs, and each block says what happens to it. Cancel returns to the same unsaved design, and nothing is saved until somebody continues. The Deploy tab and the separate Azure form are gone. [Design, states and limits](../reviews/deploy-in-the-designer/README.md)
 
@@ -14,7 +14,9 @@ While it deploys to Azure, people stay in the design. The panel shows the phase 
 
 A drawer below the design shows live output for each service: what Packboat does, what Azure reports and what the program prints. It opens by itself when a service fails. Only people who may deploy see it, and Packboat keeps it for the last deployment only. It was tested against a simulated Azure and not yet in a real subscription.
 
-Next: a new details panel in Operate, with the same output.
+Operate has a new panel: what the environment is, one status, the last seven days, a switch for the e-mail, and a list of versions with **Roll back** on the one that ran before. The output of the last deployment is there too.
+
+Next: read the output of a real deployment in Azure. After that this section moves to the history.
 
 ## Templates in an open design · step 3 of 3
 
