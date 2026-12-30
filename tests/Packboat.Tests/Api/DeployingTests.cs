@@ -97,6 +97,45 @@ public sealed class DeployingTests(PortalHost portal) : ApiTests(portal)
     }
 
     [Fact]
+    public async Task A_program_without_the_database_it_needs_can_be_saved_but_not_deployed()
+    {
+        const string setup = "OrchardCore__OrchardCore_AutoSetup__Tenants__0__Database";
+        using var http = await PipelineAsync();
+        await SaveAsync(http, $"""
+            packboat: 1
+            name: Shop
+            services:
+              web:
+                image: orchardproject/orchardcore-cms-linux:1
+                port: 80
+                path: /
+                settings:
+                  {setup}Provider: Postgres
+            """);
+        var answer = await http.PostAsJsonAsync(Demo + "/check", new DeployApplication(), Stop);
+        Assert.Contains("web has no database, but its settings tell Orchard Core to use Postgres.", await answer.Content.ReadAsStringAsync(Stop));
+        await RefusedAsync(answer, HttpStatusCode.BadRequest, "cannot-deploy");
+
+        // With the database, the environment also needs a server for it.
+        await EnvironmentAsync("Files", storage: "files");
+        await SaveAsync(http, $$"""
+            packboat: 1
+            name: Shop
+            services:
+              web:
+                image: orchardproject/orchardcore-cms-linux:1
+                port: 80
+                path: /
+                settings:
+                  {{setup}}Provider: Postgres
+                database: {server: database, name: shop, prefix: DB_, connection: {{setup}}ConnectionString}
+            needs:
+              database: postgresql
+            """);
+        await RefusedAsync(await http.PostAsJsonAsync(Demo.Replace("demo", "files") + "/check", new DeployApplication(), Stop), HttpStatusCode.BadRequest, "no-database-server");
+    }
+
+    [Fact]
     public async Task An_operator_who_turns_start_commands_off_also_stops_going_back_to_one()
     {
         var config = Portal.Services.GetRequiredService<IConfiguration>();

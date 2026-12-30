@@ -118,9 +118,13 @@ public sealed class AzureApplicationRolloutTests
         await RunAsync(AzureApplicationAction.Deploy, Release(), first);
     }
 
-    [Fact]
-    public async Task Somebody_reads_what_a_failing_check_answers_while_it_waits_and_when_it_gives_up()
+    [Theory]
+    [InlineData(0)]
+    // It stopped once, and Azure keeps counting that while it runs again.
+    [InlineData(1)]
+    public async Task Somebody_reads_what_a_failing_check_answers_while_it_waits_and_when_it_gives_up(int restarts)
     {
+        azure.Restarts = restarts;
         var release = Release("silent");
         streams.Lines["orders-web"] = [new JsonObject { ["TimeStamp"] = DateTime.UtcNow.ToString("O"), ["Type"] = "Warning",
             ["ReplicaName"] = release.Revision(release.Services[1]) + "-5b8f5", ["Msg"] = "Probe of Readiness failed with status code: 404" }.ToJsonString()];

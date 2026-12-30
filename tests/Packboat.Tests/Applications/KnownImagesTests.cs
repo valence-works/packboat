@@ -31,7 +31,10 @@ public sealed class KnownImagesTests
     [InlineData("Postgres", null, null, "blog has no database, but its settings tell Orchard Core to use Postgres. In the design, connect it to PostgreSQL.")]
     [InlineData("Postgres", null, "", "blog doesn't tell Orchard Core how to reach store. In the design, open that connection and set its connection string setting to " + Setup + "DatabaseConnectionString.")]
     [InlineData("Postgres", null, Setup + "DatabaseConnectionString", null)]
+    [InlineData("MySql", null, null, "blog has no database, but its settings tell Orchard Core to use MySql. In the design, connect it to PostgreSQL. Also set " + Setup + "DatabaseProvider to Postgres.")]
+    [InlineData("MySql", null, Setup + "DatabaseConnectionString", "blog is connected to PostgreSQL, but its settings tell Orchard Core to use MySql. Set " + Setup + "DatabaseProvider to Postgres.")]
     // A database that Packboat doesn't manage.
+    [InlineData("MySql", "Server=elsewhere", null, null)]
     [InlineData("Postgres", "Host=elsewhere", null, null)]
     [InlineData("Sqlite", null, null, null)]
     // Somebody sets the site up by hand.
@@ -39,7 +42,7 @@ public sealed class KnownImagesTests
     public void Finds_a_program_that_can_not_set_itself_up_without_a_database(string? kind, string? typed, string? connection, string? problem)
     {
         var definition = Uses("postgresql", OrchardCore);
-        SettingSpec[] settings = [.. kind is null ? [] : new[] { new SettingSpec(Setup + "DatabaseProvider", false, kind) }, .. typed is null ? [] : new[] { new SettingSpec(Setup + "DatabaseConnectionString", true) }];
+        SettingSpec[] settings = [.. kind is null ? [] : new[] { new SettingSpec(Setup + "DatabaseProvider", false, kind) }, .. typed is null ? [] : new[] { new SettingSpec(Setup.ToLowerInvariant() + "databaseConnectionString", true) }];
         definition = definition with
         {
             Services = [definition.Services[0] with { Settings = settings }],

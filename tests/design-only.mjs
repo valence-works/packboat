@@ -159,7 +159,7 @@ COPY Dockerfile /
   await page.route('**/runtime/sources*',async route=>{
     const response=await route.fetch(), body=await response.json()
     await route.fulfill({response,json:{...body,knownImages:[{name:'Notes',registry:first.image.registry,repositories:[first.image.repository],
-      databases:body.databaseProviders.map(p=>p.id),setup:{kind:'API_TOKEN',connection:'NOTES_DATABASE',without:'Sqlite'}}]}})
+      databases:body.databaseProviders.map(p=>p.id),setup:{kind:'API_TOKEN',connection:'NOTES_DATABASE'}}]}})
   })
   await page.reload()
   await page.getByText('Saved version 2',{exact:true}).waitFor()

@@ -5,7 +5,7 @@ export type RuntimeSources = {
   composerRevision?: string
   composer?: import('./Guidance').Description[]
   databaseProviders: DatabaseProvider[]
-  knownImages?: { name:string; registry:string; repositories:string[]; databases:string[]; setup?:{ kind:string; connection:string; without:string } | null }[]
+  knownImages?: { name:string; registry:string; repositories:string[]; databases:string[]; setup?:{ kind:string; connection:string } | null }[]
   enabled: boolean; azure?: boolean; canManage: boolean; localExample?: string; connections?: { id: string; application: string; environment: string }[]; target: string; berth: string; sources: RegistrySource[]
 }
 
@@ -22,7 +22,9 @@ function knownImage(service:Draft, {sources,knownImages=[]}:RuntimeSources) {
 /** The setting in which this service wants the complete connection string of its database, if Packboat knows that. */
 export function connectionSetting(service:Draft, sources:RuntimeSources) {
   const setup = knownImage(service,sources)?.setup
-  return setup && service.variables.some(v=>v.name===setup.kind) && !service.variables.some(v=>v.name===setup.connection) ? setup.connection : undefined
+  // .NET doesn't care about capitals in these names.
+  const has = (name:string) => service.variables.some(v=>v.name.toLowerCase()===name.toLowerCase())
+  return setup && has(setup.kind) && !has(setup.connection) ? setup.connection : undefined
 }
 
 /** Why this service can't use that kind of database. Only public images that Packboat knows are checked. The server repeats this when saving. */
