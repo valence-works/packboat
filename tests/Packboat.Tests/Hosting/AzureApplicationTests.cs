@@ -138,6 +138,7 @@ public sealed class AzureApplicationRolloutTests
     [Theory]
     [InlineData(null, "settling", 30)]
     [InlineData(8080, "settling", 30)]
+    [InlineData(8080, "replaced", 30)]
     [InlineData(null, "ok", 30)]
     [InlineData(8080, "ok", 10)]
     public async Task A_program_has_to_keep_running_before_it_counts_as_healthy(int? port, string image, int seconds)
@@ -156,7 +157,7 @@ public sealed class AzureApplicationRolloutTests
         var steps = reports.Select(report => report.Services[0]).DistinctBy(service => (service.State, service.Detail)).ToArray();
         var checks = steps.Single(step => step.Detail == "It runs. Packboat checks that it keeps running.");
         Assert.Equal(TimeSpan.FromSeconds(seconds), steps.Single(step => step.State == AzureServiceState.Healthy).SinceUtc - checks.SinceUtc);
-        Assert.Equal(image == "settling", steps.Any(step => step.Detail == "It stopped, and Azure is starting it again."));
+        Assert.Equal(image != "ok", steps.Any(step => step.Detail == "It stopped, and Azure is starting it again."));
     }
 
     [Fact]
