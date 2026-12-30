@@ -48,7 +48,9 @@ export default function Applications({ organization, route, token, navigate, web
   // Where a deployment just began. The next answer about Azure shows it.
   const [started,setStarted] = useState('')
   // Older links name a list for each task, or a gallery. They open the one list, and the canvas.
-  const id = ['design','deploy','operate','azure'].includes(route.runtimeApplication ?? '') ? undefined : route.runtimeApplication === 'gallery' ? 'compose' : route.runtimeApplication
+  // A design without a version has the panel at an address of its own.
+  const unsaved = /^(compose|image)-deploy$/.exec(route.runtimeApplication ?? '')?.[1]
+  const id = ['design','deploy','operate','azure'].includes(route.runtimeApplication ?? '') ? undefined : route.runtimeApplication === 'gallery' ? 'compose' : unsaved ?? route.runtimeApplication
   const library = route.view === 'applications' && !id
   const [,inAzureVersion,asked] = azureTarget(id) ?? []
   const opened = /^([a-f0-9-]{36})-([1-9][0-9]*)$/.exec(inAzureVersion ?? /^(?:version|deploy)-(.+)$/.exec(id ?? '')?.[1] ?? '')
@@ -56,9 +58,9 @@ export default function Applications({ organization, route, token, navigate, web
   const [,operating,place] = /^operate-([a-f0-9-]{36})(?:-in-([a-f0-9-]{36}))?$/.exec(id ?? '') ?? []
   const items = all?.filter(o => !o.receipt.application.resourceOnly)
   const values = /^values-([a-f0-9-]{36})$/.exec(id ?? '')?.[1]
-  const deploying = !!id?.startsWith('deploy-') || !!inAzureVersion
+  const deploying = !!unsaved || !!id?.startsWith('deploy-') || !!inAzureVersion
   const editing = id?.startsWith('extend-') ? id.slice(7) : undefined
-  const version = deploying || !!id?.startsWith('version-')
+  const version = deploying && !unsaved || !!id?.startsWith('version-')
   const secrets = id?.startsWith('secrets-')
   const settings = id?.startsWith('settings-')
   const creating = id === 'requirements' || secrets || settings || !!values || version || id === 'new' || id === 'image' || id === 'compose' || !!editing
@@ -239,7 +241,7 @@ export default function Applications({ organization, route, token, navigate, web
       : editing && !selected ? <EmptyState title="Application unavailable"/>
       : id === 'new' ? <CreateApplication client={{root,token}} sources={sources} items={items} select={select}/>
       : creating ? <>{deploying && !sources.enabled && webServers && <p><WorkspaceLink route={location('server')} navigate={leave} className="pc-text">Deploy to your web server instead</WorkspaceLink></p>}
-        <VersionEditor organization={organization.slug} azure={{places:azure.environments,running:inAzure.map(row=>({id:row.environmentId,version:azureVersion(row)})),asked,loading:azure.loading,
+        <VersionEditor leave={()=>leave(location())} organization={organization.slug} azure={{places:azure.environments,running:inAzure.map(row=>({id:row.environmentId,version:row.current?.version.version})),asked,loading:azure.loading,failed:azure.failed,
           deployed:(ref,environment)=>{const next=operateRoute(ref.id,environment);setStarted(next);navigate(location(next));setRefresh(x=>x+1)}}} onDraft={setDraft} added={(row,here)=>{
           setVersions(rows=>rows && [...rows.filter(v=>v.id!==row.id || v.version!==row.version),row])
           if (!here) setRefresh(x=>x+1)

@@ -19,15 +19,19 @@ const key = (secret: { service: string; name: string }) => secret.service + '/' 
 const sum = (review: AzureCheck, part: 'cpu' | 'memory') => review.services.reduce((total, service) => total + service.copies * service[part], 0)
 
 /** Shows what a saved version changes in an Azure environment, and deploys it there. Give it a key, so another version or place starts over. */
-export function AzureReview({ root, organization, token, version, place, secrets, type, seen, setBusy, deployed, cancel }: {
+export function AzureReview({ root, organization, token, version, place, secrets, type, seen, setBusy, deployed, refused, cancel }: {
   root: string; organization: string; token: string; version: VersionRef; place: AzurePlace
   /** Typed values stay in the editor, so looking at the design doesn't lose them. */
   secrets: Record<string, string>; type: (secret: string, value: string) => void
-  seen: (review?: AzureCheck) => void; setBusy: (busy: boolean) => void; deployed: () => void; cancel: ReactNode
+  seen: (review?: AzureCheck) => void; setBusy: (busy: boolean) => void; deployed: () => void;
+  /** Somebody went back to the design before the answer came. */
+  refused: (reason: string) => void; cancel: ReactNode
 }) {
   const [name, setName] = useState('')
   const [choice, setChoice] = useState<Choice>({})
   const [review, setReview] = useState<AzureCheck>()
+  // The choice that this review answers. After a check that failed, it isn't the one on the screen.
+  const [answered, setAnswered] = useState<Choice>()
   const [error, setError] = useState('')
   // Another answer to a question replaces the check that is still running.
   const [checking, setChecking] = useState(true)
@@ -52,6 +56,7 @@ export function AzureReview({ root, organization, token, version, place, secrets
       const answer = await changeAzure<AzureCheck>(caller, application, place.shortName, 'check', asked(next))
       if (!current()) return
       setReview(answer)
+      setAnswered(next)
       seen(answer)
     } catch (reason) { if (current()) setError(text(reason)) }
     finally { if (current()) setChecking(false) }
@@ -74,7 +79,7 @@ export function AzureReview({ root, organization, token, version, place, secrets
       // Only what somebody just saw.
       await changeAzure(caller, name, place.shortName, 'deploy', { ...asked(choice), secrets: values, basedOn: review!.plan })
       if (asking === latest.current) deployed()
-    } catch (reason) { if (asking === latest.current) setError(text(reason)) }
+    } catch (reason) { if (asking === latest.current) setError(text(reason)); else refused(text(reason)) }
     finally { setBusy(false) }
   }
 
@@ -122,7 +127,7 @@ export function AzureReview({ root, organization, token, version, place, secrets
         onChange={event => void check({ ...choice, replace: event.target.checked })}/>Replace those changes</label>
     </div>}
     <div className="pc-foot pa-actions">
-      <button className="primary" disabled={checking || !!review.changedOutside.length && !choice.replace}>Deploy to {place.name}</button>
+      <button className="primary" disabled={checking || answered !== choice || !!review.changedOutside.length && !choice.replace}>Deploy to {place.name}</button>
       {cancel}
     </div>
   </form>

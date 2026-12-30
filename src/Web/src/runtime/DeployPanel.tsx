@@ -1,9 +1,19 @@
-import type { ReactNode, Ref } from 'react'
+import { useEffect, type ReactNode, type Ref } from 'react'
 import { Icon } from '../design/Icon'
 import { EntityIcon } from '../design/Primitives'
 
 /** Deploying happens beside the design, so what changes stays in view. Closing it goes back to the same draft. */
 export function DeployPanel({title,heading,busy,close,children}:{title:string;heading:Ref<HTMLHeadingElement>;busy:boolean;close:()=>void;children:ReactNode}) {
+  // Also when the keyboard isn't in the panel, but not from the menu or a question above the design.
+  useEffect(()=>{
+    if (busy) return
+    const escape=(e:KeyboardEvent)=>{
+      const at=e.target as Element
+      if (e.key==='Escape' && !e.defaultPrevented && !document.querySelector('[role=alertdialog]') && (at===document.body || at.closest('#workspace-main'))) close()
+    }
+    document.addEventListener('keydown',escape)
+    return ()=>document.removeEventListener('keydown',escape)
+  })
   return <aside className="pc-deploy" aria-label="Deploy">
     <div className="pc-deploy-title"><h2 ref={heading} tabIndex={-1}>{title}</h2>
       <button type="button" className="pb-tool" aria-label="Back to the design" title="Back to the design" disabled={busy} onClick={close}><Icon name="close"/></button></div>
