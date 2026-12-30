@@ -33,20 +33,23 @@ function week(nowUtc: string, problems: Problem[], watchedUtc: string, unwatched
     // Of the part of this day between the first check and the answer. Nobody knows what came after the answer.
     const start = Math.max(from.getTime(), new Date(watchedUtc).getTime()), end = Math.min(to.getTime(), new Date(nowUtc).getTime())
     const missed = unwatched.reduce((sum, blank) => sum + Math.max(0, Math.min(end, new Date(blank.untilUtc).getTime()) - Math.max(start, new Date(blank.sinceUtc).getTime())), 0)
-    const state = seen.some(problem => problem.state === 'Down') ? 'down' : seen.length ? 'degraded' : end - start - missed < minute ? 'unknown' : missed ? 'partly' : 'fine'
-    return { from, state }
+    const down = seen.filter(problem => problem.state === 'Down')
+    // Of a problem that lasted for days, only its worst state is known and not on which of those days that was.
+    const within = down.some(problem => new Date(problem.sinceUtc) >= from && new Date(problem.untilUtc ?? nowUtc) <= to)
+    const unseen = end - start - missed < minute, state = down.length ? 'down' : seen.length ? 'degraded' : unseen ? 'unknown' : 'fine'
+    return { from, state, missed, gap: unseen || missed > 0, says: (down.length && !within ? 'part of a longer problem, down at worst' : meaning[state]) + (missed && state !== 'unknown' ? ', not checked all the time' : '') }
   })
 }
-const meaning: Record<string, string> = { down: 'down', degraded: 'degraded', fine: 'no problems', partly: 'no problems, but not checked all the time', unknown: 'not checked' }
+const meaning: Record<string, string> = { down: 'down', degraded: 'degraded', fine: 'no problems', unknown: 'not checked' }
 
 export function Week({ nowUtc, problems, watchedUtc, unwatched }: { nowUtc: string; problems: Problem[]; watchedUtc: string; unwatched: Blank[] }) {
   const days = week(nowUtc, problems, watchedUtc, unwatched), name = (at: Date, weekday: 'long' | 'short') => at.toLocaleDateString([], { weekday })
   const recent = problems.filter(problem => !problem.untilUtc || new Date(problem.untilUtc) >= days[0].from)
-  const missed = unwatched.reduce((sum, blank) => sum + between(blank.sinceUtc, blank.untilUtc), 0)
+  const missed = days.reduce((sum, day) => sum + day.missed, 0)
   return <section className="pa-history" aria-label="Problems">
     <h3>Last 7 days</h3>
-    <div className="pd-week" role="img" aria-label={days.map(({ from, state }) => name(from, 'long') + ' ' + meaning[state]).join(', ')}>
-      {days.map(({ from, state }) => <span key={from.getTime()} data-state={state} title={name(from, 'long') + ': ' + meaning[state]}>{name(from, 'short')}</span>)}</div>
+    <div className="pd-week" role="img" aria-label={days.map(({ from, says }) => name(from, 'long') + ' ' + says).join(', ')}>
+      {days.map(({ from, state, gap, says }) => <span key={from.getTime()} data-state={state} data-gap={gap || undefined} title={name(from, 'long') + ': ' + says}>{name(from, 'short')}</span>)}</div>
     {recent.length ? <Problems rows={recent}/> : <small>No problems seen{between(watchedUtc) < 7 * day && ` since the first check, ${time(watchedUtc)}`}.</small>}
     {missed > 0 && <small>Packboat didn’t check for {duration(missed)} of this time.</small>}
     {problems.length > recent.length && <details><summary>Earlier problems</summary><Problems rows={problems.filter(problem => !recent.includes(problem))}/></details>}

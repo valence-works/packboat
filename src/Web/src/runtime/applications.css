@@ -1,7 +1,7 @@
 .pb-applications, .pa-detail, .pa-form, .pa-fields, .pa-facts, .pc-fields, .pc-quick, .pc-review, .pc-compose {
   display:grid; min-width:0; grid-template-columns:minmax(0,1fr); gap:1rem; overflow-wrap:anywhere
 }
-.pb-applications:has(.pc-flex,.pc-code,.pd-operate) { max-width:none }
+.pb-applications:has(.pc-flex,.pc-code,.pd-operate,.pd-azure) { max-width:none }
 .pb-applications { max-width:1240px; width:100%; container-type:inline-size }
 .pa-row,.pa-actions,.pa-inspector,.pc-target,.pc-tags,.pc-links,.pa-check,.pa-choice,.pa-row h2 { display:flex;flex-wrap:wrap;gap:.65rem;align-items:center }
 .pa-row,.pa-inspector { justify-content:space-between }
@@ -47,14 +47,14 @@
 .pc-quick>.pa-actions {border-top:1px solid var(--pb-line);padding-top:1rem}
 .pc-flex {display:grid;grid-template-columns:clamp(190px,17%,240px) minmax(0,1fr);min-height:max(520px,calc(100dvh - 330px))}
 .pc-flex[data-inspecting] {grid-template-columns:clamp(190px,17%,240px) minmax(0,1fr) clamp(320px,27%,440px)}
-.pb-layout:has(.pc-flex,.pc-code,.pd-operate) {max-width:none}
+.pb-layout:has(.pc-flex,.pc-code,.pd-operate,.pd-azure) {max-width:none}
 .pc-compose[data-deploying] .pc-flex {grid-template-columns:minmax(0,1fr) clamp(350px,34%,480px)}
 /* On a wide screen the canvas ends where the window ends, and each column scrolls on its own. */
 @media(min-width:1180px) and (min-height:640px) {
-  .pb-shell:has(.pc-flex,.pd-operate)>.pb-layout {height:100dvh;padding:14px 14px 14px 18px}
-  .pb-shell:has(.pc-flex,.pd-operate) :is(.pb-layout,.pb-main,.pb-applications,.pc-compose) {display:flex;flex-direction:column}
-  .pb-shell:has(.pc-flex,.pd-operate) :is(.pb-main,.pb-applications,.pc-compose,.pc-flex,.pd-operate) {flex:1;min-height:0}
-  .pb-shell .pc-flex>*,.pd-operate>* {min-height:0;overflow:auto}
+  .pb-shell:has(.pc-flex,.pd-azure)>.pb-layout {height:100dvh;padding:14px 14px 14px 18px}
+  .pb-shell:has(.pc-flex,.pd-azure) :is(.pb-layout,.pb-main,.pb-applications,.pc-compose) {display:flex;flex-direction:column}
+  .pb-shell:has(.pc-flex,.pd-azure) :is(.pb-main,.pb-applications,.pc-compose,.pc-flex,.pd-azure) {flex:1;min-height:0}
+  .pb-shell .pc-flex>*,.pd-azure>* {min-height:0;overflow:auto}
   .pc-flex .pc-graph {flex:1 0 240px}
   .pc-flex .pc-links {max-height:9rem;overflow:auto}
 }
@@ -217,10 +217,16 @@
 .pd-place small {display:block;font-weight:400}
 .pd-notes:empty {display:none}
 .pa-history li+li {border-top:1px solid var(--pb-line)}
-.pd-operate {gap:0;grid-template-columns:minmax(0,1fr) clamp(330px,30%,420px);background:var(--pb-panel);border:1px solid var(--pb-line);border-radius:var(--pb-radius)}
-.pd-operate>.pc-board {border-radius:var(--pb-radius) 0 0 var(--pb-radius)}
-.pd-operate>.pc-board>p {flex:1;padding:1rem}
-.pd-operate .pc-graph {border:0;border-radius:0;flex:1 0 240px}
+.pd-operate {grid-template-columns:minmax(0,1fr) minmax(300px,360px);align-items:start}
+.pd-operate>.pc-graph {min-height:max(420px,calc(100dvh - 320px))}
+.pd-operate>.pb-panel:first-of-type {display:grid;gap:1rem}
+.pd-operate>:nth-child(n+3) {grid-column:1/-1}
+.pd-operate .pa-inspector .pc-fields {justify-items:start}
+.pd-operate .pa-inspector {border-top:1px solid var(--pb-line);padding-top:1rem}
+.pd-azure {gap:0;grid-template-columns:minmax(0,1fr) clamp(330px,30%,420px);background:var(--pb-panel);border:1px solid var(--pb-line);border-radius:var(--pb-radius)}
+.pd-azure>.pc-board {border-radius:var(--pb-radius) 0 0 var(--pb-radius)}
+.pd-azure>.pc-board>p {flex:1;padding:1rem}
+.pd-azure .pc-graph {border:0;border-radius:0;flex:1 0 240px}
 .pd-side {display:grid;align-content:start;gap:1rem;min-width:0;padding:1.1rem;border-left:1px solid var(--pb-line);overflow-wrap:anywhere}
 .pd-side p {font-size:.92rem;line-height:1.5}
 .pd-side h3 {font-size:1rem;font-weight:650}
@@ -232,8 +238,8 @@
 .pd-side details .secondary {margin-top:.75rem}
 .pd-week {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.3rem;margin:.6rem 0;font-size:.76rem;text-align:center;color:var(--pb-muted)}
 .pd-week span::before {content:'' / '';display:grid;place-items:center;height:22px;margin-bottom:.25rem;border:1px solid var(--pb-success);border-radius:4px;background:var(--pb-success-bg);font-weight:700}
-.pd-week [data-state=unknown]::before {border-color:var(--pb-line);border-style:dashed;background:none}
-.pd-week [data-state=partly]::before {border-style:dashed}
+.pd-week [data-state=unknown]::before {border-color:var(--pb-line);background:none}
+.pd-week [data-gap]::before {border-style:dashed}
 .pd-week [data-state=degraded]::before {content:'!' / '';border-color:var(--pb-warning);background:var(--pb-warning-bg);color:var(--pb-warning)}
 .pd-week [data-state=down]::before {content:'×' / '';border-color:var(--pb-danger);background:var(--pb-danger-bg);color:var(--pb-danger)}
 .pd-switch {display:flex;align-items:center;justify-content:space-between;gap:1rem}
@@ -251,9 +257,10 @@
 .pa-history {border-top:1px solid var(--pb-line);padding-top:1rem}
 .pa-history li {padding:.5rem 0}
 @container(max-width:890px) {
-  .pd-operate {grid-template-columns:minmax(0,1fr)}
-  .pd-operate .pc-graph {flex:none}
-  .pd-operate>.pc-board {border-radius:var(--pb-radius) var(--pb-radius) 0 0}
+  :is(.pd-operate,.pd-azure) {grid-template-columns:minmax(0,1fr)}
+  .pd-operate>.pc-graph {min-height:0}
+  .pd-azure .pc-graph {flex:none}
+  .pd-azure>.pc-board {border-radius:var(--pb-radius) var(--pb-radius) 0 0}
   .pd-side {border:0;border-top:1px solid var(--pb-line)}
 }
 @container(max-width:530px) {

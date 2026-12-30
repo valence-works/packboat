@@ -98,6 +98,17 @@ public sealed class AzureApplicationPastTests
         Assert.Equal(Now.AddHours(-1), past.Problems.Single().UntilUtc);
     }
 
+    [Fact]
+    public void Trouble_that_comes_and_goes_does_not_hide_an_earlier_outage()
+    {
+        var flapping = Enumerable.Range(0, 400).Select(i => Period(Current, HealthState.Degraded, 40 - i * 0.1, 39.95 - i * 0.1));
+        var past = From([Deploy(Current, null, 500)], [Period(Current, HealthState.Down, 400, 399), Period(Current, HealthState.Down, 150, 149), .. flapping]);
+        Assert.Equal((HealthState.Down, Now.AddHours(-150)), (past.Problems[^1].State, past.Problems[^1].SinceUtc));
+        // The newest hundred, and one for each hour before those.
+        Assert.InRange(past.Problems.Length, 101, 135);
+        Assert.Equal(past.Problems.OrderByDescending(period => period.SinceUtc), past.Problems);
+    }
+
     private static AzureApplicationPast From(CloudOperation[] changes, ApplicationHealthPeriod[] periods) => AzureApplicationPast.From(changes, periods, Checked, Now);
     private static AzureRelease Release(int version) => new(Guid.NewGuid(), new(Definition, version), "Shop", null, [AzureApplicationTests.Service("web")]);
     private static CloudOperation Deploy(AzureRelease release, AzureRelease? before, double hours) => Change(AzureApplicationAction.Deploy, release, before, hours);

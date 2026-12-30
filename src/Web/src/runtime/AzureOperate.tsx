@@ -114,7 +114,7 @@ export function AzureOperate({ row, root, organization, token, canManage, histor
     finally { setPending(false) }
   }
 
-  return <article className="pa-detail pd-operate" aria-label={`${row.name} in ${row.environment ?? 'a removed environment'}`} data-signal-motion={motion.animate ? 'on' : 'off'}>
+  return <article className="pa-detail pd-azure" aria-label={`${row.name} in ${row.environment ?? 'a removed environment'}`} data-signal-motion={motion.animate ? 'on' : 'off'}>
     <div className="pc-board">
       {canvas ? <ServiceGraph nodes={nodes} edges={edges} layout={canvas.layout ?? undefined} selection={tab} select={inspect} chooseEdge={i => choose('link-' + i)}/>
         : <p role="status">{unread ? 'The services could not be read. Trying again…' : 'Loading services…'}</p>}
