@@ -21,8 +21,6 @@ const resourceIcons: Record<Kind, EntityArtKey> = { BaseImage: 'baseImage', Feed
 /** What the API calls it. A base image is its address. */
 const nameOf = (resource: Resource) => resource.shortName ?? resource.address
 
-const buttonOf = (service: Settings | 'new') => service === 'new' ? 'new-service' : configureButton(service.id)
-
 function errorText(error: unknown) {
   return error instanceof Error ? error.message : 'The request could not be completed.'
 }
@@ -37,20 +35,21 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
   const [created, setCreated] = useState<Settings>()
   const startingPoint = useRef<HTMLHeadingElement>(null)
   const savedProject = useRef<HTMLDivElement>(null)
-  const closed = useRef<string>(undefined)
-  const open = useRef<string>(undefined)
+  const lastOpen = useRef<string>(undefined)
+  const openForm = useRef<object>(undefined)
   const url = `/api/orgs/${organization.id}/workspace`
   const selected = configureProject === 'new' ? 'new' : workspace?.projects.find(row => row.id === configureProject)
   useEffect(() => { if (selected === 'new' && !custom) startingPoint.current?.focus() }, [selected, custom])
   useEffect(() => {
-    open.current = configureProject
-    return () => { open.current = undefined }
+    openForm.current = {}
+    return () => { openForm.current = undefined }
   }, [configureProject])
   // The form takes the place of the list. Whoever closes it continues at the button that opens it, or at the notice about a new service.
+  // Somebody who left through the menu stays there.
   useEffect(() => {
-    if (configureProject || !closed.current) return
-    document.getElementById(closed.current)?.focus()
-    closed.current = undefined
+    if (!configureProject && lastOpen.current && document.activeElement === document.body)
+      document.getElementById(configureButton(lastOpen.current))?.focus()
+    lastOpen.current = configureProject
   }, [configureProject])
   useEffect(() => { if (created) savedProject.current?.focus() }, [created])
 
@@ -65,13 +64,16 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
   const refreshWorkspace = useCallback(() => request<Workspace>(url).then(value => { setWorkspace(value); return value },
     reason => { setError(errorText(reason)) }), [url])
 
-  async function projectSaved(name: string) {
-    const saved = await refreshWorkspace()
-    onProjectsChanged()
-    // Somebody who went on while it was saving stays where they are.
-    if (open.current !== configureProject) return
-    if (selected === 'new') setCreated(saved?.projects.find(row => row.shortName === name))
-    closeEditor()
+  /** Call this before saving, and what it returns afterwards. Somebody who went on in the meantime stays where they are. */
+  function saveProject() {
+    const form = openForm.current
+    return async (name: string) => {
+      const saved = await refreshWorkspace()
+      onProjectsChanged()
+      if (openForm.current !== form) return
+      if (selected === 'new') setCreated(saved?.projects.find(row => row.shortName === name))
+      closeEditor()
+    }
   }
 
   function edit(service: Settings | 'new') {
@@ -88,7 +90,6 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
       document.getElementById('workspace-main')?.focus()
       return
     }
-    closed.current = selected && buttonOf(selected)
     navigate({ view:'projects', organization:organization.id })
   }
 
@@ -101,7 +102,7 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
   return <div className="grid min-w-0 gap-5">
     <header className="flex flex-wrap items-center justify-between gap-3">
       {section === 'Projects' ? <BuildHeading/> : <h1>{labels[section]}</h1>}
-      {workspace && section === 'Projects' && !selected && <button className={created ? 'secondary' : 'primary'} type="button" id={buttonOf('new')} onClick={() => edit('new')}>New service</button>}
+      {workspace && section === 'Projects' && !selected && <button className={created ? 'secondary' : 'primary'} type="button" id={configureButton('new')} onClick={() => edit('new')}>New service</button>}
     </header>
     {error ? <p className="notice" role="alert">{error}</p> : !workspace ? <p role="status">Loading organization…</p> :
       section === 'Projects' ? <>
@@ -132,7 +133,7 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
           {selected && (selected !== 'new' || custom) &&
             <ProjectForm key={selected === 'new' ? 'new' : `${selected.id}/${selected.revision}`}
               value={selected === 'new' ? undefined : selected} workspace={workspace} token={token}
-              organization={organization} onSave={projectSaved} onResource={addResource} onCancel={closeEditor} />}
+              organization={organization} onSaving={saveProject} onResource={addResource} onCancel={closeEditor} />}
           {!selected && <ProjectList organization={organization.id} navigate={navigate} onConfigure={edit}
             projects={[...workspace.projects].sort((left, right) => left.name.localeCompare(right.name)).map(project => ({
               ...project, latestBuild: projects.find(item => item.id === project.id)?.latestBuild ?? null,
@@ -259,8 +260,8 @@ function withSettings(project: string, settings: string) {
   return `${project.slice(0, -1)},"settings":${settings}}`
 }
 
-function ProjectForm({ value, workspace, token, organization, onSave, onResource, onCancel }: {
-  value?: Settings; workspace: Workspace; token: string; organization: Organization; onSave: (name: string) => Promise<void>
+function ProjectForm({ value, workspace, token, organization, onSaving, onResource, onCancel }: {
+  value?: Settings; workspace: Workspace; token: string; organization: Organization; onSaving: () => (name: string) => Promise<void>
   onResource: (resource: Resource) => void; onCancel: () => void
 }) {
   const [settings, setSettings] = useState(value?.shellSettings ?? '{}')
@@ -295,6 +296,7 @@ function ProjectForm({ value, workspace, token, organization, onSave, onResource
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const fields = new FormData(event.currentTarget)
+    const finish = onSaving()
     setBusy(true)
     setError('')
     try {
@@ -306,7 +308,7 @@ function ProjectForm({ value, workspace, token, organization, onSave, onResource
       })
       const saved = await callApi<{ name: string }>('/projects', { token, organization: organization.slug, method: 'POST',
         body: settings === value?.shellSettings ? project : withSettings(project, settings) })
-      await onSave(saved.name)
+      await finish(saved.name)
     } catch (reason) { setError(errorText(reason)) }
     finally { setBusy(false) }
   }
