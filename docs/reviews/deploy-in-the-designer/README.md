@@ -58,7 +58,7 @@
 - **Azure is still being read, or the check fails:** a message, and **Check again**.
 - **The environment has no PostgreSQL server:** the review says so and links to **Environments** in a new tab, so the design and the typed secrets stay.
 - **A program can't work as it is designed:** Orchard Core that must set itself up on a database server, without a database, is refused in the review. Packboat only knows this about images in its own list.
-- **The program runs, but its check fails:** the block says **Checking**, and the panel says which HTTP status the check gets and how long Packboat waits. When nothing answers, or Azure doesn’t say what did, the block keeps saying **Starting**. A healthy program can answer that too while it starts, so the deployment doesn't fail sooner.
+- **The program runs, but its check fails:** the block says **Checking**, and the panel says which HTTP status the check gets and how long Packboat waits. A healthy program can answer that too while it starts, so the deployment doesn't fail sooner. When nothing answers, or Azure doesn’t say what did, the block keeps saying **Starting**.
 - **The environment in a link is gone:** the panel says so and nothing is chosen. When the last environment disappears while the panel is open, the draft stays.
 - **The file view is open:** Packboat reads the file first, so the canvas beside the panel shows it. A mistake in the file keeps the panel closed.
 - **Somebody else saved a newer version:** the panel offers to compare, which opens the file view.
