@@ -1,1 +1,1 @@
-[{ "feature": "Hello", "method": "GET", "path": "/hello" }]
+[{ "feature": "Hello", "method": "GET", "path": "/" }, { "feature": "Hello", "method": "GET", "path": "/hello" }]

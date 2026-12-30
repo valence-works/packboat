@@ -30,10 +30,11 @@ public sealed record ApplicationContent(int Version, string Title, DateTimeOffse
 /// <param name="BroughtBy">The change that brought what should run now. A rollback can name it, so that it never undoes something else.</param>
 /// <param name="PreviousVersion">The version that a rollback goes back to, if there is one. It is the same version when that was deployed twice, such as with another secret.</param>
 /// <param name="Address">The public address, if it has one.</param>
+/// <param name="FirstPage">Where a person opens it: the public address with the path of the service that has it. Empty without a public address.</param>
 /// <param name="Health">How it runs. Empty when nothing should run, or while a change is going on.</param>
 /// <param name="LastChange">The last deployment, rollback or removal.</param>
 /// <param name="Services">The services that should run now.</param>
-public sealed record Deployment(string Environment, int? Version, Guid? BroughtBy, int? PreviousVersion, string? Address, Health? Health, DeploymentChange LastChange, DeployedService[] Services);
+public sealed record Deployment(string Environment, int? Version, Guid? BroughtBy, int? PreviousVersion, string? Address, string? FirstPage, Health? Health, DeploymentChange LastChange, DeployedService[] Services);
 
 /// <summary>A service of a deployed application.</summary>
 /// <param name="Name">The name in the application file.</param>

@@ -6,9 +6,9 @@ You need:
 
 - A new server with Ubuntu 24.04 and a name, which people can open from the internet. [What the server needs](../../docs/one-server.md#what-you-need)
 - A login for Azure that works in one resource group. [This script](../../src/Cli/Files/azure-login.sh) makes one, in the [Azure Cloud Shell](https://shell.azure.com) with Bash. First choose the group at the top, and put your own name in place of `{address}`. It shows the tenant, subscription, client and group on one line, and then the secret.
-- The package of [`src/HelloFeature`](../../src/HelloFeature): `dotnet pack src/HelloFeature --output .`
+- The package of [`src/HelloFeature`](../../src/HelloFeature): `dotnet pack src/HelloFeature -p:PackageVersion=0.2.0 --output .` Take a new version when you change it, because Packboat refuses other contents under a version that it already has.
 
-Copy `headless.sh` and `Acme.Hello.0.1.0.nupkg` to the server. Then, as root in Bash:
+Copy `headless.sh` and `Acme.Hello.0.2.0.nupkg` to the server. Then, as root in Bash:
 
 ```sh
 export AZURE_TENANT=... AZURE_SUBSCRIPTION=... AZURE_CLIENT=... AZURE_GROUP=...
@@ -17,7 +17,7 @@ read -rsp "Secret: " AZURE_SECRET && export AZURE_SECRET
 ```
 
 ```sh
-bash headless.sh packboat.example.com Acme.Hello.0.1.0.nupkg "Hello from the Nuplane developer portal."
+bash headless.sh packboat.example.com Acme.Hello.0.2.0.nupkg "Hello from the Nuplane developer portal."
 ```
 
 This Packboat has no website. For one where people [sign in with your own provider](../../docs/sign-in.md), set `PACKBOAT_CLIENT_SECRET` and add the options that `packboat install` takes. The first lines of the script show them for Microsoft Entra.

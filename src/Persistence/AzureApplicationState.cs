@@ -19,6 +19,8 @@ public sealed record AzureApplicationState(AzureRelease? Current, AzureRelease? 
     }
     /// <summary>The operation that brought <see cref="Current"/>.</summary>
     public Guid? BroughtBy { get; init; }
+    /// <summary>Where a person opens the application: its first page at the public address.</summary>
+    public string? FirstPage => Address is null ? null : Address.TrimEnd('/') + (Current?.Services.FirstOrDefault(service => service.Public)?.Path ?? "/");
     public static AzureApplicationProgress? Progress(CloudOperation row) => row.Result is null ? null : PortalJson.Decode<AzureApplicationProgress>(row.Result);
     public Guid[]? Failed => Last is { Status: CloudOperationStatus.Failed } failed ? PortalJson.Decode<AzureApplicationInput>(failed.Input).FailedWithThis() : null;
     public bool Busy => Last?.ActiveTarget is not null;

@@ -37,7 +37,7 @@ internal static partial class CloudEndpoints
                 // What the public API calls them. The environment has none when it is gone.
                 ShortName = applications.GetValueOrDefault(row.Input.DefinitionId), EnvironmentShortName = environments.GetValueOrDefault(row.Input.EnvironmentId),
                 BroughtBy = row.State.BroughtBy ?? row.State.Last!.Id,
-                Release = (row.State.Current ?? row.State.Known)?.Id, Current = Summary(row.State.Current), Previous = Summary(row.State.Previous), row.State.Address, row.State.Busy,
+                Release = (row.State.Current ?? row.State.Known)?.Id, Current = Summary(row.State.Current), Previous = Summary(row.State.Previous), row.State.Address, row.State.FirstPage, row.State.Busy,
                 Operation = Describe(row.State.Last!), Health = Health(row.Check)
             }).OrderBy(row => row.Name).ThenBy(row => row.Environment),
             // An environment that is still there keeps their files, databases and secrets.

@@ -213,7 +213,7 @@ curl https://packboat.example.com/api/v1/applications/webshop/environments/demo/
 - **A secret goes to the Key Vault of the environment and never comes out.** Send it the first time, or when it changes. `/check` shows which ones still need a value.
 - **`/check` names every setting.** It shows the value to a key with `applications:edit`, or with `settings:edit` when the environment fills it in.
 - **To deploy exactly what a check showed, send its `plan` as `basedOn`**, with the same fields. Packboat refuses with `changed` when anything is different by now.
-- **The public address stays where it is.** The first time, Packboat gives it to the only HTTP service that no other service calls. If there are more, the application gets none until you send `publicService`.
+- **The public address stays where it is.** The first time, Packboat gives it to the only HTTP service that no other service calls. If there are more, the application gets none until you send `publicService`. The deployment shows it as `address`, and `firstPage` is the same address with the [`path`](application-file.md) of that service. For an application that Packboat 0.2.0 deployed, `firstPage` ends in `/` until you deploy it again.
 - **Send `from` with a rollback, and sending it twice is safe.** It is the `id` of the change that you want to undo, such as the deployment that your pipeline just did. Without it, a second rollback goes forward again. A removal takes `from` too, with the change that brought what runs now.
 - **Every deployment counts for a rollback, also one of the same version.** Deploying version 2 twice and then rolling back leaves you on version 2.
 - **One change at a time.** Until it is done, others are refused with `busy`.

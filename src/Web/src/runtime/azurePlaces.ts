@@ -13,7 +13,7 @@ type Health = {
   services: { service: string; state: 'Ready' | 'Degraded' | 'Down'; reason?: string; uncounted: boolean; countedUtc?: string }[]
 }
 export type Application = {
-  definitionId: string; environmentId: string; name: string; environment?: string; address?: string; busy: boolean
+  definitionId: string; environmentId: string; name: string; environment?: string; address?: string; firstPage?: string; busy: boolean
   shortName: string; environmentShortName?: string; broughtBy: string // what the public API calls it, and the change that brought it
   release: string; current?: Release; previous?: Release; operation: Operation; health?: Health
 }

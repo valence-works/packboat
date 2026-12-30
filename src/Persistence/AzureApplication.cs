@@ -26,11 +26,13 @@ public sealed record AzureRelease(Guid Id, DefinitionReference Version, string N
 /// <param name="Memory">Gigabytes for each copy.</param>
 /// <param name="Folder">The files that every version of this service shares.</param>
 /// <param name="Readiness">The path that must answer before this service gets traffic. Without one, an open port is enough.</param>
+/// <param name="Path">The first page of an HTTP service. Releases from before it was kept here have none.</param>
 public sealed record AzureService(string Name, string App, string Image, int? Port, bool Http, string? Readiness, bool Public,
     AzureVariable[] Variables, AzureSecret[] Secrets, AzureFolder? Folder = null, AzureDatabase? Database = null,
     int Copies = 1, decimal Cpu = 0.5m, decimal Memory = 1m,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? Command = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AzurePassword[]? Passwords = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AzurePassword[]? Passwords = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Path = null)
 {
     /// <summary>Lets the program sign in to its database, through the settings that it reads.</summary>
     public AzureService SignsInWith(string password, string connection, string? url) => this with

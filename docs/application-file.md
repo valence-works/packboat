@@ -31,7 +31,7 @@ needs:
 | --- | --- |
 | `image` | Registry, name and tag. Without a registry it is Docker Hub, and without a tag `latest`. Packboat looks the tag up and adds the exact `@sha256:…`. To take a newer image, change the tag and remove the digest. |
 | `port` | The port the container listens on. Leave it out for a worker. |
-| `path` | The first page of an HTTP service. A service with a port and without `path` or `health` uses plain TCP. |
+| `path` | The first page of an HTTP service, such as `/` or `/shop`. **Open app** goes there. An application that Packboat 0.2.0 deployed to Azure opens at `/` until you deploy it again. A service with a port and without `path` or `health` uses plain TCP. |
 | `health` | The path that answers when the service is ready. It makes the service HTTP, with `/` as its path. |
 | `address` | The setting that receives the [public address](#a-program-that-has-to-know-its-own-address) of this service. |
 | `folder` | A folder whose files are kept. |

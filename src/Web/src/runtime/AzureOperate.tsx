@@ -126,7 +126,7 @@ export function AzureOperate({ row, root, organization, token, canManage, histor
       {confirm ? <ConfirmChange key={confirm} row={row} action={confirm} pending={pending} change={replace => void change(replace)} cancel={() => { setAsked(undefined); setError('') }}/>
         : (row.address || manage) && <div className="pa-actions">
           {manage && previous && <button className={suspect ? 'primary' : 'secondary'} onClick={() => ask('rollback')}>Roll back to {earlier(row)}</button>}
-          {row.address && <a className={suspect && manage && previous ? 'secondary' : 'primary'} href={row.address} target="_blank" rel="noreferrer">Open app ↗</a>}
+          {row.address && <a className={suspect && manage && previous ? 'secondary' : 'primary'} href={row.firstPage} target="_blank" rel="noreferrer">Open app ↗</a>}
         </div>}
       {error && <p className="notice" role="alert">{error}</p>}
       {canvas && unread && <p className="notice" role="status">{unread} The history can be out of date. Trying again…</p>}

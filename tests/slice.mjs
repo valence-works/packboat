@@ -280,7 +280,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
       if (prefix === '/decisions' && query.get('prerelease') === 'true')
         records.push({ id: 'Acme.Decisions', version: '1.0.0-preview' })
       if (composing && prefix === '/workspace') {
-        records.push({ id: 'Acme.Hello', title: 'Hello endpoint', description: 'Adds a greeting at /hello to a CShells host.',
+        records.push({ id: 'Acme.Hello', title: 'Hello endpoint', description: 'Adds a greeting at / and /hello to a CShells host.',
           version: '0.1.3', versions: [{ version: '0.1.0' }, { version: '0.1.3' }] })
       }
       response.writeHead(200).end(JSON.stringify({ data: records.filter(p => p.id.toLowerCase().includes(search)) }))
@@ -1042,6 +1042,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     return response.ok && await response.text()
   }, 'The published digest did not serve its sample HTTP route')
   assert.equal(output, 'Hello from the Nuplane developer portal.')
+  assert.equal(await (await fetch(endpoint.replace('/hello', ''))).text(), output, 'People open a shell without a path')
   console.log(`${provider}: live queue, execution stages and logs, tenant isolation, worker recovery, and digest-pinned HTTP response passed.`)
 
   await projectViews.getByRole('link', { name: 'Build and publish' }).click()
@@ -1409,7 +1410,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await managedViews.getByRole('link', { name: 'Packages', exact: true }).click()
   const library = managed.page.getByRole('region', { name: 'Package library' })
   const packageRow = library.getByRole('listitem').filter({ has: managed.page.getByRole('heading', { name: 'Hello endpoint' }) })
-  await packageRow.getByText('Adds a greeting at /hello to a CShells host.').waitFor()
+  await packageRow.getByText('Adds a greeting at / and /hello to a CShells host.').waitFor()
   assert.ok(await packageRow.getByText('Version 0.1.0', { exact: true }).isVisible())
   const checksum = packageRow.getByText('SHA-512 checksum', { exact: true })
   assert.equal(await checksum.isVisible(), false)

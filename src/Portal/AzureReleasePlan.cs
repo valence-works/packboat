@@ -74,7 +74,7 @@ internal static class AzureReleasePlan
                 [.. secrets.Select(name => typed?.FirstOrDefault(secret => secret.Name == name)).OfType<AzureSecret>(),
                     .. made.SelectMany(use => passwords.Where(password => password.Name == use.Password).Select(password => new AzureSecret(use.Setting, password.Id)))],
                 spec.Mount is { } path ? new(path, before?.Folder?.Share ?? app) : null, database,
-                scale?.Copies ?? 1, size.Cpu, size.Memory, spec.Command, made.Length > 0 ? made : null);
+                scale?.Copies ?? 1, size.Cpu, size.Memory, spec.Command, made.Length > 0 ? made : null, spec.Path);
             services.Add(spec.Name, database is not null && stored?.Database is { Password: { } password, Connection: { } connection, Url: var url }
                 ? service.SignsInWith(password, connection, url) : service);
         }
@@ -89,7 +89,7 @@ internal static class AzureReleasePlan
         [.. from service in definition.Services from setting in service.Settings where setting.Asked
             select new AzureSecretSlot(service.Name, setting.Name, release.Services.Single(planned => planned.Name == service.Name).Secrets.Any(secret => secret.Name == setting.Name))];
 
-    /// <summary>The names of what differs, never a value: "image", "settings", "secrets", "public address", "database", "kept folder", "start command", "copies", "size" or "port".</summary>
+    /// <summary>The names of what differs, never a value: "image", "settings", "secrets", "public address", "database", "kept folder", "start command", "copies", "size", "port or health check" or "first page".</summary>
     public static string[] Differences(AzureService before, AzureService after)
     {
         var changes = new List<string>();
@@ -97,6 +97,7 @@ internal static class AzureReleasePlan
         if (!before.Variables.ToHashSet().SetEquals(after.Variables)) changes.Add("settings");
         if (!before.Secrets.ToHashSet().SetEquals(after.Secrets) || !(before.Passwords ?? []).ToHashSet().SetEquals(after.Passwords ?? [])) changes.Add("secrets");
         if (before.Port != after.Port || before.Http != after.Http || before.Readiness != after.Readiness) changes.Add("port or health check");
+        if ((before.Path ?? "/") != (after.Path ?? "/")) changes.Add("first page");
         if (before.Public != after.Public) changes.Add("public address");
         if (before.Database != after.Database) changes.Add("database");
         if (before.Folder != after.Folder) changes.Add("kept folder");

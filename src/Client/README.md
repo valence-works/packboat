@@ -26,7 +26,7 @@ return await packboat.Projects.BuildAsync("webshop-api", new() { ["Webshop.Api"]
     .Then(build => packboat.Applications.UseImagesAsync("webshop", new() { ["api"] = build.Image }))
     .Then(version => packboat.Applications.DeployAsync(version, "demo"))
     .Match(
-        deployment => { Console.WriteLine($"It runs at {deployment.Address}"); return 0; },
+        deployment => { Console.WriteLine($"It runs at {deployment.FirstPage}"); return 0; },
         error => { Console.Error.WriteLine($"{error.Code}: {error.Message}"); return 1; });
 ```
 

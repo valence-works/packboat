@@ -53,6 +53,27 @@ public sealed class DeployingTests(PortalHost portal) : ApiTests(portal)
     }
 
     [Fact]
+    public async Task A_deployment_says_where_a_person_opens_the_application()
+    {
+        using var http = await PipelineAsync();
+        var serves = new AzureApplicationProgress([new("web", AzureServiceState.Serving)], "https://shop.example/");
+        async Task<(string?, string?)> OpenAsync() => await http.GetFromJsonAsync<Deployment>(Demo, Stop) is { } row ? (row.Address, row.FirstPage) : default;
+        await SaveAsync(http, Shop);
+        await FinishAsync(await DeployAsync(http, new(Secrets: Key("one"))), serves);
+        Assert.Equal(("https://shop.example/", "https://shop.example/"), await OpenAsync());
+
+        await SaveAsync(http, Shop.Replace("path: /", "path: /shop?from=packboat"));
+        Assert.Equal([["first page"], []], (await CheckAsync(http, new())).Services.OrderByDescending(service => service.Name).Select(service => service.Changes));
+        await FinishAsync(await DeployAsync(http, new()), serves);
+        Assert.Equal(("https://shop.example/", "https://shop.example/shop?from=packboat"), await OpenAsync());
+        await FinishAsync(await ChangeAsync(http, "rollback", null), serves);
+        Assert.Equal(("https://shop.example/", "https://shop.example/"), await OpenAsync());
+
+        await FinishAsync(await DeployAsync(http, new(Private: true)));
+        Assert.Equal((null, null), await OpenAsync());
+    }
+
+    [Fact]
     public async Task A_program_learns_its_public_address_before_it_starts()
     {
         await EnvironmentAsync("Demo");
