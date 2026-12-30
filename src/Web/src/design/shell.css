@@ -73,7 +73,7 @@ code,pre,kbd { font-family: var(--pb-mono); }
 .pb-panel,.pb-inspector { padding:clamp(16px,1.5vw,24px);min-width:0; }
 /* A row or card that opens something is clickable as a whole. Its one real link covers it, so the keyboard, a screen reader and a new tab keep working.
    Whatever else you can use in it lies on top. A row with several equal actions, or with nothing to open, doesn't get this. */
-.pb-open { position:relative; }
+.pb-open { position:relative;isolation:isolate; }
 .pb-open-link::after { content:'';position:absolute;inset:0; }
 .pb-open :is(a,button,details,code):not(.pb-open-link) { position:relative;z-index:1; }
 .pb-open:has(.pb-open-link:hover) { background:color-mix(in srgb,var(--pb-raised) 50%,var(--pb-panel)); }

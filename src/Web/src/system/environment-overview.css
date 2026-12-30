@@ -32,7 +32,7 @@
 .env-domain { color:var(--pb-muted);font-size:.86rem;overflow-wrap:anywhere; }
 .env-card dd { margin:2px 0 0;font-weight:680; }
 .env-observation { grid-column:1/-1; }
-.env-table { --name-share:.34;width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;border:1px solid var(--pb-line);border-radius:8px;background:var(--pb-panel); }
+.env-table { --name-share:.34;width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;border:1px solid var(--pb-line);border-radius:8px;background:var(--pb-panel);overflow:hidden; }
 .env-table :is(th,td) { padding:9px;overflow-wrap:anywhere;border-bottom:1px solid var(--pb-line);text-align:left;font-size:.88rem; }
 .env-table thead th { background:var(--pb-raised);font-size:.77rem; }
 .env-table th:first-child { width:calc(100% * var(--name-share)); }
