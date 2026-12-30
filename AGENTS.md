@@ -15,6 +15,8 @@ Before nontrivial UI work, document briefly in the issue/spec:
 
 Reuse the established design system and navigation, but compose them around the task. Give the primary action and decision-critical information a clear hierarchy. Avoid dumping unrelated fields into one form, exposing internal jargon by default, or forcing users to understand backend relationships to complete a routine job. Preserve precise technical detail and advanced controls through contextual disclosure. Do not alter domain contracts just to fit a screen without an explicit architecture decision.
 
+A row or card that opens something is clickable as a whole, not only its title. Give the row the class `pb-open` and its one real link `pb-open-link`. Other links and buttons in it keep working on their own. Leave this out when a row has several equal actions, has nothing to open, or only leads out of Packboat.
+
 For meaningful interaction changes, sketch the journey/layout before implementing and validate it against the current product and real contracts. Obtain owner review for consequential product or visual direction choices according to existing rules. After implementing, exercise the end-to-end task in the actual rendered application; inspect screenshots and relevant keyboard, responsive, and recovery behavior. Report observed evidence, limitations and any unverified states. A green component test or a working API is not proof that the UX succeeds. Keep the effort proportionate; minor fixes do not require a new design document.
 
 ## Cross-harness coordination (Issue Bus Lite v1.0)

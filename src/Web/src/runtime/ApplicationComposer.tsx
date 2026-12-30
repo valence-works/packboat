@@ -125,7 +125,7 @@ services:
     path: /
 `
 // Where a version can run in Azure, where this application already runs, and which place a link asked for.
-export type AzureChoice = {places:AzurePlace[]; running:{id:string;version?:number}[]; asked?:string; loading:boolean; failed:boolean; deployed:(version:VersionRef,place:string)=>void}
+export type AzureChoice = {places:AzurePlace[]; running:{id:string;version?:number}[]; asked?:string; loading:boolean; failed:boolean; deployed:(version:VersionRef,place:string,here:boolean)=>void}
 type Props = { templates?:TemplateCalls; azure?:AzureChoice; organization:string; onDraft?:(draft:boolean)=>void; onSetup?:(ref?:VersionRef,place?:string)=>void; onDesign?:(ref?:VersionRef)=>void; leave?:()=>void; deploymentOnly?:boolean; owner?:boolean; saved?:SavedDefinition; onSaved?:(saved:SavedDefinition,here:boolean)=>void; items:Observation[]; client:Client; sources:RuntimeSources; base?:Application; quick:boolean; select:(id?:string) => void }
 export function ApplicationComposer({templates, azure:cloud, organization, onDraft, client, deploymentOnly, onSetup, onDesign, leave, items, owner, sources:access, base, quick, select, saved, onSaved, targets=[]}: Props & {targets?:Target[]}) {
   const [target,setTarget] = useState('local-docker')
@@ -181,6 +181,7 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
   // Its address says that the panel is open, so the browser's Back button closes it. An empty design has nothing to deploy.
   const deploying = !!deploymentOnly && (!!saved || !!code || services.some(s=>!pristine(s)))
   const open = useRef(deploying)
+  const picked = useRef(false)
   useEffect(()=>{
     setReview(undefined);setPicking(false)
     const closed = open.current && !deploymentOnly
@@ -188,8 +189,9 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
     if (closed) {
       setSelected('');setCanvas(true)
       // What is wrong with an open file is fixed in that file.
-      if (!code) setError('')
-      setConflict(false)
+      if (!code) {setError('');setConflict(false)}
+      // Nobody chose this place, so ask again next time.
+      if (!picked.current) setAzureId(id=>id || undefined)
       if (document.activeElement === document.body) document.getElementById('workspace-main')?.focus({preventScroll:true})
     }
     if (!deploymentOnly) return
@@ -530,6 +532,7 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
     setEdges(next); choose(e.consumer); focusBlock(e.consumer)
   }
   function changeDestination(place:string,nextEnvironment:string) {
+    picked.current = true
     setError('');setPicking(true);setAzureId(place==='azure' ? nextEnvironment : '')
     // Azure asks for its own values, so what was typed for another place can stay.
     if (place!=='azure' && (place!==target || nextEnvironment!==environmentId)) changeTarget(place,nextEnvironment)
@@ -596,7 +599,7 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
       // Reassign the server deliberately when a version changes. Never turn a grant into private access silently.
       setServices(rows=>rows.map(d=>({...d,...(d.readOnly?.length || (remote && d.requirement) ? {resource:remote ? undefined : d.resource,readOnly:undefined,launchId:undefined,service:d.requirement!} : {}),
         variables:d.variables.map(v=>v.grant?{...v,grant:undefined,pin:undefined}:v)})))
-      setName(definition.name)
+      setName(definition.name);setLate('')
       // Somebody who closed the panel meanwhile stays in the design.
       const goOn = review && open.current
       onSaved?.(next,true)
@@ -625,7 +628,7 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
   }
   async function submit() {
     // Somebody who closes the panel before the answer comes stays in the design.
-    const left = () => deploying && !open.current
+    const left = () => !alive.current || deploying && !open.current
     setBusy(true); setError('')
     try {
       if (review) {
@@ -701,7 +704,7 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
   }
   function cancel() {
     // Without an image source there is no design to show.
-    if (!sources.sources.length && leave) return leave()
+    if (!sources.sources.length && !base && leave) return leave()
     if (!deploying) return select(base?.id)
     // The draft is still in this editor.
     document.getElementById('workspace-main')?.focus({preventScroll:true})
@@ -781,8 +784,13 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
     : azurePlace ? <>{place}
       <AzureReview key={azurePlace.id+saved.reference.version} root={client.root} token={client.token} organization={organization} version={saved.reference} place={azurePlace}
         secrets={azureSecrets[azurePlace.id] ?? {}} type={(secret,value)=>setAzureSecrets(all=>({...all,[azurePlace.id]:{...all[azurePlace.id],[secret]:value}}))}
-        seen={setAzureReview} setBusy={setBusy} deployed={()=>cloud!.deployed(saved.reference,azurePlace.id)}
-        late={reason=>setLate(reason ? 'Version '+saved.reference.version+' was not deployed to '+azurePlace.name+'. '+reason : 'Version '+saved.reference.version+' is being deployed to '+azurePlace.name+'. Operate shows how it goes.')}
+        seen={setAzureReview} setBusy={setBusy} deployed={here=>{
+          // These values are in the Key Vault now.
+          setAzureSecrets(all=>({...all,[azurePlace.id]:{}}))
+          if (!here) setLate('Version '+saved.reference.version+' is being deployed to '+azurePlace.name+'. Operate shows how it goes.')
+          cloud!.deployed(saved.reference,azurePlace.id,here)
+        }}
+        refused={reason=>setLate('Version '+saved.reference.version+' was not deployed to '+azurePlace.name+'. '+reason)}
         settled={()=>{if (document.activeElement===document.body) setup.current?.focus()}} cancel={stop}/>
     </> : <>{place}
       <div className="pc-fields pd-notes">{targetNotes}</div>
@@ -823,7 +831,7 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
     </div>
     {!code && refused && refused!==error && <p role="alert" className="notice">{refused}</p>}
     {error && !code && !deploying && !(canvas && activeNeed) && <p role="alert" className="notice">{error}</p>}
-    {late && <p role="status" className="notice">{late} <button type="button" className="pc-text" onClick={()=>setLate('')}>Dismiss</button></p>}
+    {late && <p role="status" className="notice">{late} <button type="button" className="pc-text" onClick={()=>{document.getElementById('workspace-main')?.focus({preventScroll:true});setLate('')}}>Dismiss</button></p>}
     {!deploying && clearedNotice}
     {onTop && <p role="status" className="notice">Your next save follows version {onTop.version}.{' '}
       <button type="button" className="pc-text" disabled={saving} onClick={()=>setOnTop(undefined)}>Follow version {saved!.reference.version} again</button></p>}

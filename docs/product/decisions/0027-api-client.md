@@ -26,4 +26,4 @@
 
 ## Tried
 
-`tests/slice.mjs` runs the [example](../../../samples/github-pipeline/deploy.cs) unchanged, with the client as a package, against the real portal, worker and runner: it uploads a package, builds and publishes an image, and saves a version with it. That Packboat has no Azure, so the deployment is only tested with a simulated one.
+`tests/slice.mjs` runs the [example](../../../samples/github-pipeline/deploy.cs) unchanged, with the client as a package, against the real portal, worker and runner: it uploads a package, builds and publishes an image, and saves a version with it. That Packboat has no Azure, so there the deployment is only tested with a simulated one. On 29 December 2026 the example also [deployed to a real Azure](../checkpoint.md#the-public-api--step-8-of-8), with the client from nuget.org.

@@ -28,4 +28,4 @@ Who changes to another provider signs everybody out. Members of before are stran
 
 ## Tried
 
-Tests sign someone in with a simulated provider, from the first page to joining an organization, with each way to say that an address is verified. Another starts Packboat without the website and without a provider, and uses it with a key. `tests/one-server-headless.mjs` installs, moves and restores a Packboat without website, and installs one that sends people to Google. Nobody signs in there. A real Entra comes at the end of this step.
+Tests sign someone in with a simulated provider, from the first page to joining an organization, with each way to say that an address is verified. Another starts Packboat without the website and without a provider, and uses it with a key. `tests/one-server-headless.mjs` installs, moves and restores a Packboat without website, and installs one that sends people to Google. Nobody signs in there. On 30 December 2026 the owner signed in with [a real Entra](../checkpoint.md#the-public-api--step-8-of-8).

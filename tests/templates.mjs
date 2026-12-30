@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
+import {clickBeside} from './browser.mjs'
 
 // Save an application as a template, take the file along, and start an application from it. Then write one as an AI would.
 export async function proveTemplates({page,owner,other,org,portalUrl,root,post,image,screen}) {
@@ -96,7 +97,7 @@ export async function proveTemplates({page,owner,other,org,portalUrl,root,post,i
   await page.waitForTimeout(200)
   await title('Templates').waitFor()
   // Somebody who waits sees the design.
-  await own.getByRole('link',{name:'LIGHTHOUSE',exact:true}).click()
+  await clickBeside(own.getByRole('listitem').filter({has:link('LIGHTHOUSE')}))
   await field('Application name').fill('South pier')
   await button('Create application').press('Enter')
   await page.locator('.pc-node').filter({hasText:'site'}).waitFor()

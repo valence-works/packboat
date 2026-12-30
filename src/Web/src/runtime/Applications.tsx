@@ -242,7 +242,7 @@ export default function Applications({ organization, route, token, navigate, web
       : id === 'new' ? <CreateApplication client={{root,token}} sources={sources} items={items} select={select}/>
       : creating ? <>{deploying && !sources.enabled && webServers && <p><WorkspaceLink route={location('server')} navigate={leave} className="pc-text">Deploy to your web server instead</WorkspaceLink></p>}
         <VersionEditor leave={()=>leave(location())} organization={organization.slug} azure={{places:azure.environments,running:inAzure.map(row=>({id:row.environmentId,version:row.current?.version.version})),asked,loading:azure.loading,failed:azure.failed,
-          deployed:(ref,environment)=>{const next=operateRoute(ref.id,environment);setStarted(next);navigate(location(next));setRefresh(x=>x+1)}}} onDraft={setDraft} added={(row,here)=>{
+          deployed:(ref,environment,here)=>{const next=operateRoute(ref.id,environment);setStarted(next);if (here) navigate(location(next));setRefresh(x=>x+1)}}} onDraft={setDraft} added={(row,here)=>{
           setVersions(rows=>rows && [...rows.filter(v=>v.id!==row.id || v.version!==row.version),row])
           if (!here) setRefresh(x=>x+1)
         }} owner={organization.role==='Owner'} route={deploying && reference ? versionRoute(reference) : id} deploymentOnly={deploying} location={location} navigate={navigate} targets={targets} items={all!} client={{root,token}} templates={templates} sources={sources} quick={id === 'image'} base={editing ? selected?.receipt.application : undefined} select={select}/></>

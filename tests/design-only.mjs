@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {mkdir,writeFile} from 'node:fs/promises'
 import {resolve} from 'node:path'
+import {clickBeside} from './browser.mjs'
 import {proveCanvas} from './canvas.mjs'
 
 export async function proveDesign({owner,other,org,portalUrl,directory,docker,localImages,publish,withoutServer}) {
@@ -110,7 +111,7 @@ COPY Dockerfile /
   assert.equal(await page.getByRole('link',{name:/^Deploy v/}).count(),0)
   await screen('saved')
 
-  await link('Harbor notes two').click()
+  await clickBeside(page.getByRole('list',{name:'Your applications'}).getByRole('listitem').filter({has:link('Harbor notes two')}))
   const views=page.getByRole('navigation',{name:'Application views'})
   await views.getByRole('link',{name:'Operate'}).click()
   await link('Open web server').click()

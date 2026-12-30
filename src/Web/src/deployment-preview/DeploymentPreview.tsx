@@ -52,9 +52,9 @@ function OpenExecutions({ base, route, navigate }: { base: string; route: Worksp
     <h2 id={title}>Open monitoring deployments</h2>
     {result.error ? <><p role="alert">Could not read open monitoring deployments. {result.error}</p>
       <button type="button" className="dp-text-link" onClick={() => retry(value => value + 1)}>Retry open deployments</button></> :
-      <ul>{result.value?.map(item => <li key={item.id}>
+      <ul>{result.value?.map(item => <li key={item.id} className="pb-open">
         <WorkspaceLink route={{ ...route, preview: { application: item.application, environment: item.environment, execution: item.id } }}
-          navigate={navigate} className="dp-text-link">Inspect {item.applicationName} · {item.environmentName} · GET {item.path}</WorkspaceLink>
+          navigate={navigate} className="dp-text-link pb-open-link">Inspect {item.applicationName} · {item.environmentName} · GET {item.path}</WorkspaceLink>
         <span>{item.status} · Approved <time dateTime={item.approvedUtc}>{new Date(item.approvedUtc).toLocaleString()}</time></span>
       </li>)}</ul>}
   </section>
