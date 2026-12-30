@@ -166,8 +166,9 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
                 var input = PortalJson.Decode<AzureApplicationInput>(job.Input);
                 var place = await AzurePlace.FindAsync(db, connection, input.EnvironmentId, ct) ??
                     throw new CloudOperationException("This environment is no longer available through the approved cloud connection.");
+                var earlier = AzureApplicationState.Progress(job);
                 job.Result = PortalJson.Encode(await provider.RollOutAsync(connection, place, input,
-                    progress => SaveProgressAsync(job, PortalJson.Encode(progress), ct), ct));
+                    progress => SaveProgressAsync(job, PortalJson.Encode(progress.After(earlier)), ct), ct));
                 job.Status = CloudOperationStatus.Succeeded;
                 break;
             }

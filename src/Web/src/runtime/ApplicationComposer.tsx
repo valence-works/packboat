@@ -238,6 +238,8 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
   }
   const starting = !!azurePlace && waiting(azurePlace.id)
   const forget = (place='') => setFollows(({[place]:_,...rest})=>rest)
+  // Something that ended is no reason not to deploy there again. What ended in another place stays in sight.
+  const again = (place:string) => {if (going.some(row=>row.environmentId===place && !row.busy)) forget(place)}
   useEffect(()=>{
     // An older message about a place is no longer true.
     if (going.some(row=>row.busy && follows[row.environmentId]?.id!==row.operation.id)) setLate('')
@@ -579,6 +581,7 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
   function changeDestination(place:string,nextEnvironment:string) {
     picked.current = true
     setError('');setPicking(true);setAzureId(place==='azure' ? nextEnvironment : '')
+    if (place==='azure') again(nextEnvironment)
     // Azure asks for its own values, so what was typed for another place can stay.
     if (place!=='azure' && (place!==target || nextEnvironment!==environmentId)) changeTarget(place,nextEnvironment)
   }
@@ -688,8 +691,7 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
     // Say what is wrong with the design while it can still be changed.
     if (!code) try {describe(name,services,edges)} catch (reason) {return setError(message(reason))}
     setError('');setLate('')
-    // Something that ended is no reason not to deploy again.
-    for (const row of going) if (!row.busy) forget(row.environmentId)
+    again(wanted)
     onSetup?.(saved?.reference)
   }
   async function submit() {

@@ -49,7 +49,7 @@ export function stepsOf(row: Application): Map<string, Step> {
     if (service.state === 'Stopped') return { text: 'Stopped', tone: 'wait' }
     if (going) switch (service.state) {
       case 'Healthy': return { text: 'Healthy', tone: 'good' }
-      case 'Starting': return { text: service.detail ? 'Getting its image' : 'Starting', tone: 'busy', since }
+      case 'Starting': return { text: !service.detail ? 'Starting' : service.detail.includes('image') ? 'Getting its image' : 'Getting ready', tone: 'busy', since }
       case 'Waiting': return service.detail ? { text: 'Database setup', tone: 'busy', since } : { text: 'Waiting', tone: 'wait' }
     }
     if (busy) return { text: service.state === 'Waiting' ? 'Not started' : current ? 'Going back' : 'Stopping', tone: 'wait' }

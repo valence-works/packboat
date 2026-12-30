@@ -68,9 +68,14 @@ public sealed class AzureApplicationRolloutTests
         Assert.Null(reports[0].Address);
         // The page shows what a service does and for how long, so a step keeps the time that it began.
         var steps = reports.Select(report => report.Services[1]).DistinctBy(service => service.SinceUtc).ToArray();
-        Assert.Equal([(AzureServiceState.Waiting, null), (AzureServiceState.Starting, "Azure is getting its image."),
+        Assert.Equal([(AzureServiceState.Waiting, null), (AzureServiceState.Starting, "Getting its settings ready."), (AzureServiceState.Starting, "Azure is getting its image."),
             (AzureServiceState.Starting, null), (AzureServiceState.Healthy, null), (AzureServiceState.Serving, null)], steps.Select(service => (service.State, service.Detail)));
         Assert.Equal(steps.OrderBy(service => service.SinceUtc), steps);
+
+        // A worker that takes over keeps the time of the step that goes on, and not of the next one.
+        AzureApplicationProgress before = new([new("web", AzureServiceState.Starting, null, DateTime.UnixEpoch)]), now = new([new("web", AzureServiceState.Starting, null, DateTime.UtcNow)]);
+        Assert.Equal(DateTime.UnixEpoch, now.After(before).Services[0].SinceUtc);
+        Assert.NotEqual(DateTime.UnixEpoch, new AzureApplicationProgress([now.Services[0] with { State = AzureServiceState.Healthy }]).After(before).Services[0].SinceUtc);
 
         var web = azure.Apps["orders-web"]["properties"]!["configuration"]!;
         Assert.True((bool)web["ingress"]!["external"]!);

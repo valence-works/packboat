@@ -40,6 +40,8 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
             {
                 try
                 {
+                    // Copying its files and changing its settings can take a while.
+                    await SayAsync(service, AzureServiceState.Starting, service.Folder is null ? "Getting its settings ready." : "Getting its files and settings ready.");
                     await StartAsync(service, ct);
                     await SayAsync(service, AzureServiceState.Starting);
                 }
