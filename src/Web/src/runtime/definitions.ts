@@ -98,11 +98,13 @@ const supplied = (d:Draft) => Number(!!d.volume)+Number(!!d.resource || !!d.reso
 // A mirror can hold the same digest, but it is another image to pull.
 const imageOf = ({info,pin}:Draft) => [info?.source.registry ?? pin?.registry,info?.source.repository ?? pin?.repository,info?.source.sourceDigest ?? pin?.digest].join()
 
-/** The same service with the secrets, volume or server of another version of it. A secret never moves to another image. */
+/** The same service with the secrets, volume or server of another version of it, if it has them. A secret never moves to another image. */
 export function withInputs(row:Draft, from:Draft):Draft {
-  if (row.resourceKind || from.resourceKind) return row.resourceKind === from.resourceKind ? {...from,key:row.key} : row
-  return {...row,volume:row.mount === from.mount ? from.volume : row.volume,
-    variables:row.variables.map(v => (v.secret && !v.password && imageOf(row) === imageOf(from) && from.variables.find(o => o.secret && !o.password && o.name === v.name)) || v)}
+  if (row.resourceKind || from.resourceKind)
+    return row.resourceKind === from.resourceKind && (from.resource || from.launchId) ? {...from,key:row.key} : row
+  return {...row,volume:row.mount === from.mount && from.volume || row.volume,
+    variables:row.variables.map(v => (v.secret && !v.password && imageOf(row) === imageOf(from) &&
+      from.variables.find(o => o.secret && !o.password && o.name === v.name && (o.value || o.grant))) || v)}
 }
 
 export function replaceDesign(definition:Definition, sources:RuntimeSources, before:Draft[], earlier:string[]=[]) {
