@@ -93,7 +93,7 @@ export default function EnvironmentOverview({ organization, route, navigate, tok
   function environmentLink(row: EnvironmentRow, card = false) {
     const target = environmentLocation(row)
     return <WorkspaceLink route={target} navigate={inspect} current={activeEnvironment === row.id}
-      className={card ? 'primary' : 'project-text-link'}>{card ? <>Open environment<span className="sr-only"> {row.name}</span></> : row.name}</WorkspaceLink>
+      className={(card ? 'primary' : 'project-text-link') + ' pb-open-link'}>{card ? <>Open environment<span className="sr-only"> {row.name}</span></> : row.name}</WorkspaceLink>
   }
 
   function mapLink(row: EnvironmentRow) {
@@ -168,7 +168,7 @@ export default function EnvironmentOverview({ organization, route, navigate, tok
           {!shown.length ? <EmptyState title="No matching environments" icon="environment">Change the search or clear the filters.</EmptyState>
             : list.layout === 'table' ? <table className="env-table" aria-label="Configured environments">
               <thead><tr><th scope="col">Environment</th><th scope="col">Service placements</th><th scope="col">Logical services</th><th scope="col" className="env-table-runtime">Runtime observation</th></tr></thead>
-              <tbody>{shown.map(row => <tr key={row.id} data-selected={activeEnvironment === row.id || undefined}>
+              <tbody>{shown.map(row => <tr key={row.id} className="pb-open" data-selected={activeEnvironment === row.id || undefined}>
                 <th scope="row">
                   <span className="env-cell"><EntityIcon kind="environment" size={30}/><span>{environmentLink(row)}{mapLink(row)}</span></span>
                   <span className="env-table-compact-runtime">Runtime observation {observation(row)}</span>
@@ -176,7 +176,7 @@ export default function EnvironmentOverview({ organization, route, navigate, tok
                 <td>{count(row, row.placements)}</td><td>{count(row, row.services)}</td><td className="env-table-runtime">{observation(row)}</td>
               </tr>)}</tbody>
             </table> : <ul className="env-cards" aria-label="Configured environments">
-              {shown.map(row => <li key={row.id} className="pb-panel env-card" data-selected={activeEnvironment === row.id || undefined}>
+              {shown.map(row => <li key={row.id} className="pb-panel env-card pb-open" data-selected={activeEnvironment === row.id || undefined}>
                 <div className="env-card-title"><EntityIcon kind="environment" size={54}/><h2>{row.name}</h2></div>
                 <AzureEnvironmentDetails azure={setups} environment={row.id}/>
                 {azureOnly(row) ? <dl><div className="env-observation"><dt>Applications in Azure</dt>

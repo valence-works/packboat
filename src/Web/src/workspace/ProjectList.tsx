@@ -18,8 +18,8 @@ export function ProjectList<T extends Pick<Project, 'id' | 'name' | 'latestBuild
   if (!projects.length) return <EmptyState title="No services yet." icon="project" />
 
   return <ul className="project-list entity-list" aria-label="Services you build">
-    {projects.map(project => <li key={project.id}>
-      <WorkspaceLink route={{ view: 'project', organization, project: project.id }} navigate={navigate} className="project-list-name">
+    {projects.map(project => <li key={project.id} className="pb-open">
+      <WorkspaceLink route={{ view: 'project', organization, project: project.id }} navigate={navigate} className="project-list-name pb-open-link">
         <span className="entity-list-art"><EntityIcon kind="project" size={44} /></span>
         <strong className="wrap-anywhere">{project.name}</strong>
       </WorkspaceLink>

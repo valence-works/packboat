@@ -49,10 +49,10 @@ export function ApplicationList({azure,websites,webServers,sources,items,complet
       {canManage ? 'Put services you built, databases and other images together, then deploy them as one application.' : 'Running applications and their health will appear here.'}
     </EmptyState> : !found.length ? <p role="status">No applications match your search. <button className="pc-text" onClick={()=>search('')}>Clear search</button></p>
     : <Panel className="pa-saved"><ul className="pa-apps" aria-label="Your applications">
-      {found.map(({key,name,history:[latest,...older],running})=><li key={key} className="pa-version">
+      {found.map(({key,name,history:[latest,...older],running})=><li key={key} className="pa-version pb-open">
         <div className="pa-row">
           <div className="pa-version-title"><EntityIcon kind={latest ? 'blueprint' : 'deployment'} size={34}/><div>
-            <WorkspaceLink className="pa-app" route={location(latest ? versionRoute(latest) : running[0].route)} navigate={navigate}>{name}</WorkspaceLink>
+            <WorkspaceLink className="pa-app pb-open-link" route={location(latest ? versionRoute(latest) : running[0].route)} navigate={navigate}>{name}</WorkspaceLink>
             <small>{latest ? <>Version {latest.version} · Saved {new Date(latest.createdUtc).toLocaleDateString()}</> : running[0].size}</small>
           </div></div>
           <div className="pa-running">

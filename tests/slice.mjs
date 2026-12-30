@@ -30,7 +30,7 @@ import { checkRivetlineBuild } from './rivetline-build.mjs'
 import { freePort } from './free-port.mjs'
 import { proveWorkshopBuild } from './workshop-build.mjs'
 import { proveGitHubPipeline } from './github-pipeline.mjs'
-import { launchBrowser, screenText } from './browser.mjs'
+import { clickBeside, launchBrowser, screenText } from './browser.mjs'
 import { callApi, findSaved, save } from './api.mjs'
 import { invite, makeReader, readMembers, secretOf, setRole } from './people.mjs'
 
@@ -445,7 +445,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
       if (new URL(page.url()).searchParams.get('view') !== 'projects')
         await openArea(page, 'Build')
       await page.getByRole('heading', { name: 'Build', exact: true }).waitFor()
-      await page.getByRole('list', { name: 'Services you build' }).getByRole('link', { name: 'hello-host', exact: true }).click()
+      await clickBeside(page.getByRole('list', { name: 'Services you build' }).getByRole('listitem').filter({ has: page.getByRole('link', { name: 'hello-host', exact: true }) }))
       await page.getByRole('heading', { name: 'hello-host' }).waitFor({ timeout: 10_000 })
     } catch (error) {
       throw new Error('After sign-in: ' + (await screenText(page, 'body')).slice(0, 1000), { cause: error })

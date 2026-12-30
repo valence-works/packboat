@@ -70,7 +70,7 @@ function ScopedResources({organization,navigate,client,sources,items,error,refre
     } catch (reason) { setFailure(message(reason)) }
     finally { setBusy(false) }
   }
-  const application = (app:Application) => <WorkspaceLink className="pc-text" navigate={navigate}
+  const application = (app:Application, className = 'pc-text') => <WorkspaceLink className={className} navigate={navigate}
     route={{view:'applications',organization,runtimeApplication:app.id}}>{app.name}</WorkspaceLink>
   const launch = review?.application.members[0].launch
   if (connection && environment) return <section className="pb-applications"><h1>Shared connection</h1>
@@ -133,8 +133,8 @@ function ScopedResources({organization,navigate,client,sources,items,error,refre
             <span>Volume · <code>{member.launch.source.container?.volume?.name}</code></span></div>
           {item.receipt.error && <p role="alert">{item.receipt.error}</p>}
           <div className="pa-review pc-fields pr-bindings"><h3>{consumers.length} {consumers.length === 1 ? 'binding' : 'bindings'}</h3>
-            {consumers.map(({app:owner,edge,status}) => <div className="pa-row" key={owner.id+edge.consumer}>
-              <span>{application(owner)}{owner.name !== edge.consumer && ' · '+edge.consumer}{edge.binding?.grantId && ' · Read only'}</span>
+            {consumers.map(({app:owner,edge,status}) => <div className="pa-row pb-open" key={owner.id+edge.consumer}>
+              <span>{application(owner,'pc-text pb-open-link')}{owner.name !== edge.consumer && ' · '+edge.consumer}{edge.binding?.grantId && ' · Read only'}</span>
               <details><summary>Database · {edge.binding?.scope} · {edge.binding?.database?.slice(-6)}</summary><code>{edge.binding?.database}</code>
                 {edge.binding?.allocation && <p>Allocation ID · <code>{edge.binding.allocation.id}</code></p>}</details>
               <StatusBadge tone={['Ready','Running'].includes(status) ? 'success' : 'warning'}>{status}</StatusBadge>

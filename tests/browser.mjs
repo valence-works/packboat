@@ -15,6 +15,9 @@ export async function launchBrowser(options = {}) {
     env: { ...process.env, PACKBOAT_TEST_BROWSER: browser } })
 }
 
+/** Clicks a row or card in its padding, where only the link that covers it can answer. */
+export const clickBeside = row => row.click({ position: { x: 7, y: 7 } })
+
 // For failure output only: never let a missing screen hide the original error.
 export const screenText = (page, part = 'main') => page.locator(part).innerText({ timeout: 2000 })
   .catch(() => 'No screen to read at ' + page.url())

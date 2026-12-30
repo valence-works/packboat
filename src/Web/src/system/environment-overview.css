@@ -32,10 +32,13 @@
 .env-domain { color:var(--pb-muted);font-size:.86rem;overflow-wrap:anywhere; }
 .env-card dd { margin:2px 0 0;font-weight:680; }
 .env-observation { grid-column:1/-1; }
-.env-table { width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;border:1px solid var(--pb-line);border-radius:8px;background:var(--pb-panel); }
+.env-table { --name-share:.34;width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;border:1px solid var(--pb-line);border-radius:8px;background:var(--pb-panel);overflow:hidden; }
 .env-table :is(th,td) { padding:9px;overflow-wrap:anywhere;border-bottom:1px solid var(--pb-line);text-align:left;font-size:.88rem; }
 .env-table thead th { background:var(--pb-raised);font-size:.77rem; }
-.env-table th:first-child { width:34%; }
+.env-table th:first-child { width:calc(100% * var(--name-share)); }
+/* Not every browser can place something relative to a table row, so the link starts from its cell and is as wide as the row. */
+.env-table tbody th { position:relative; }
+.env-table .pb-open-link::after { width:calc(100% / var(--name-share)); }
 .env-table tbody tr:last-child > * { border-bottom:0; }
 .env-table tr[data-selected] > * { background:var(--pb-selected); }
 .env-table .pb-status { white-space:normal; }
@@ -49,7 +52,7 @@
   .env-result small { margin-inline-start:0; }
   .env-table :is(th,td) { padding:5px 4px;font-size:.75rem; }
   .env-table thead th { font-size:.72rem; }
-  .env-table th:first-child { width:46%; }
+  .env-table { --name-share:.46; }
   .env-table .env-table-runtime { display:none; }
   .env-table-compact-runtime { display:grid;justify-items:start;gap:3px;margin-top:8px;font-size:.72rem;font-weight:500; }
   .env-cell { display:grid;gap:3px; }
