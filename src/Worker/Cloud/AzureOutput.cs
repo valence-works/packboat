@@ -41,6 +41,7 @@ internal sealed partial class AzureOutput(HttpClient http, ContainerApps apps, R
 
     private async Task FollowEventsAsync(AzureService service, string revision, Door door, CancellationToken ct)
     {
+        var silent = new HashSet<string>();
         for (var failures = 0; !ct.IsCancellationRequested; await PauseAsync(failures, pace.Interval, ct))
         {
             try
@@ -55,6 +56,14 @@ internal sealed partial class AzureOutput(HttpClient http, ContainerApps apps, R
                             Text(row, "RevisionName") is { Length: > 0 } other && other != revision) return;
                         var text = Text(row, "Msg") ?? line;
                         if (Noise().IsMatch(Text(row, "Reason") ?? "") || Bookkeeping().IsMatch(text)) return;
+                        if (Probe().Match(text) is { Success: true } probe)
+                        {
+                            // Azure says this for every try, also while a healthy program still starts. Once is enough, and it isn't a problem yet.
+                            var place = probe.Groups[1].Value == "Readiness" && service.Readiness is { } path ? path : $"port {service.Port}";
+                            if (silent.Add(place)) Add(service, row, $"It doesn’t answer on {place} yet.", OutputSource.Azure, false);
+                            return;
+                        }
+                        if (text.EndsWith("reason 'ProbeFailure'", StringComparison.Ordinal)) text = "Azure stopped it, because it didn’t answer in time.";
                         Add(service, row, text, OutputSource.Azure, Text(row, "Type") is { Length: > 0 } type && type != "Normal");
                     }, ct);
                 failures = 0;
@@ -223,6 +232,9 @@ internal sealed partial class AzureOutput(HttpClient http, ContainerApps apps, R
     // An empty line is only the letter.
     [GeneratedRegex("^(std(out|err) )?[FP]( |$)")]
     private static partial Regex Prefix();
+
+    [GeneratedRegex("^Probe of (\\w+) failed")]
+    private static partial Regex Probe();
 
     // That somebody started to listen, and the part of Azure that changes the number of copies. Packboat sets a fixed number, and Azure warns about that every time.
     [GeneratedRegex("^(StartingGettingEvents|ConnectedToEventsServer|KEDA.*|ScaledObject.*|RollingRevisionCompleted|ContainerAppReady)$")]

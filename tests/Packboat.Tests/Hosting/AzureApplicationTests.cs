@@ -155,7 +155,7 @@ public sealed class AzureApplicationRolloutTests
         var result = await RunAsync(AzureApplicationAction.Deploy, release, null);
         Assert.Equal(AzureServiceState.Serving, Assert.Single(result.Services).State);
         var steps = reports.Select(report => report.Services[0]).DistinctBy(service => (service.State, service.Detail)).ToArray();
-        var checks = steps.Single(step => step.Detail == "It runs. Packboat checks that it keeps running.");
+        var checks = steps.Single(step => step.Detail == $"It started{(image == "ok" ? "" : " again")}. Packboat checks that it keeps running.");
         Assert.Equal(TimeSpan.FromSeconds(seconds), steps.Single(step => step.State == AzureServiceState.Healthy).SinceUtc - checks.SinceUtc);
         Assert.Equal(image != "ok", steps.Any(step => step.Detail == "It stopped, and Azure is starting it again."));
     }
@@ -933,6 +933,10 @@ public sealed class AzureApplicationRolloutTests
             Event("Started container 'app'", web[..^3], reason: "ContainerStarted", copy: "orders-web--other-5b8f5"),
             Event("Target resource doesn't exist", type: "Warning", reason: "ScaledObjectCheckFailed"), Event("Setting a traffic weight of '100%' for revision 'x'"),
             Event("Revision 'x' updated. No new revision was provisioned."),
+            // It says this for every try.
+            .. Enumerable.Range(0, 5).Select(count => Event("Probe of StartUp failed with status code: 1", web[..^3], "Warning", "ProbeFailed", soon.AddSeconds(4 + count).ToString("O"), web + "-5b8f5")),
+            Event("Probe of Readiness failed with status code: 1", web[..^3], "Warning", "ProbeFailed", soon.AddSeconds(9).ToString("O"), web + "-5b8f5"),
+            Event("Container 'app' was terminated with exit code '' and reason 'ProbeFailure'", web[..^3], "Warning", "ContainerTerminated", soon.AddSeconds(10).ToString("O"), web + "-5b8f5"),
             // Go writes a time in its own way.
             Event("Pulling image 'broken'", web, at: soon.ToString("yyyy-MM-dd HH:mm:ss") + " +0000 UTC"), "no JSON", Event("Back-off restarting", web, "Warning", at: soon.AddSeconds(3).ToString("O"))];
         streams.Lines[web + "-0"] = [Print("Connecting to the container 'app'...", 0), Print("F \u001b[31mNo value for QUEUE\u001b[0m", 1.123456789), Print("stderr F    at Main()", 2), Print("F ", 2), Print("F", 2), "{\"Other\":\"field\"}"];
@@ -940,7 +944,9 @@ public sealed class AzureApplicationRolloutTests
         azure.Look = _ => SpinWait.SpinUntil(() => streams.Read.Count(read => read.Address.AbsolutePath.Contains("orders-web")) > 6, TimeSpan.FromSeconds(10));
         await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, release, null));
 
-        var lines = output.Take().Single(row => row.Service == "web").Lines.ToList();
+        var said = output.Take();
+        Assert.Equal("web failed. Nothing is live yet.", said.Single(row => row.Service == "api").Lines.Last(line => line.Source == OutputSource.Packboat).Text);
+        var lines = said.Single(row => row.Service == "web").Lines.ToList();
         // Nobody documents these lines, so one that Packboat doesn't know stays as it is. It has no time, and still counts once.
         Assert.Equal(1, lines.RemoveAll(line => line is { Source: OutputSource.Azure, Text: "no JSON" }));
         Assert.Equal(1, lines.RemoveAll(line => line is { Source: OutputSource.Program, Text: "{\"Other\":\"field\"}" }));
@@ -949,7 +955,8 @@ public sealed class AzureApplicationRolloutTests
             (OutputSource.Packboat, "Nothing is live yet.", false),
             (OutputSource.Azure, "Pulling image 'broken'", false), (OutputSource.Program, "No value for QUEUE", false), (OutputSource.Program, "   at Main()", false),
             (OutputSource.Azure, "Container 'app' was terminated with exit code '134'", true),
-            (OutputSource.Azure, "Back-off restarting", true)], lines.Select(line => (line.Source, line.Text, line.Problem)));
+            (OutputSource.Azure, "Back-off restarting", true), (OutputSource.Azure, "It doesn’t answer on port 8080 yet.", false), (OutputSource.Azure, "It doesn’t answer on /health yet.", false),
+            (OutputSource.Azure, "Azure stopped it, because it didn’t answer in time.", true)], lines.Select(line => (line.Source, line.Text, line.Problem)));
         Assert.All(streams.Read, read => Assert.Equal("stream-token", read.Token));
         // The rollout asks Azure too, so reading along asks for the address and the token of an app only once.
         Assert.Equal(["orders-api", "orders-web"], streams.Asked.Where(asked => asked.StartsWith("orders-", StringComparison.Ordinal)).Order());

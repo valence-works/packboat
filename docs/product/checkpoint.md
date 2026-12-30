@@ -12,7 +12,7 @@ Keep only the current work here. When a delivery is no longer current, move its 
 
 While it deploys to Azure, people stay in the design. The panel shows the phase and a clock, and each block shows its own step and how long that takes. With the panel closed, a button above the design says how it goes. When a service fails, **Fix** opens it in the design. Operate shows the same progress.
 
-A drawer below the design shows live output for each service: what Packboat does, what Azure reports and what the program prints. It opens by itself when a service fails. Only people who may deploy see it, and Packboat keeps it for the last deployment only. It was read from a real subscription on 30 December 2026. What that run showed is fixed, and the fixes were tested with a simulated Azure.
+A drawer below the design shows live output for each service: what Packboat does, what Azure reports and what the program prints. It opens by itself when a service fails. Only people who may deploy see it, and Packboat keeps it for the last deployment only. It was read from a real subscription on 30 December 2026, with good and failing versions. Then its defects were fixed, and the same versions ran again.
 
 Operate has a new panel: what the environment is, one status, the last seven days, a switch for the e-mail, and a list of versions with **Roll back** on the one that ran before. The output of the last deployment is there too.
 

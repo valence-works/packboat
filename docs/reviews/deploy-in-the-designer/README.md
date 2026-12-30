@@ -83,7 +83,9 @@
 
 `npm --prefix src/Web run test:e2e -- Sqlite --azure-environment` covers the Azure panel against a simulated Azure. The Applications journeys cover local Docker. The Kubernetes journeys were updated but not run. The unit tests of the rollout cover when each step begins, and what is read, kept and dropped of the output. These screenshots use made-up data.
 
-On 30 December 2026 the output was read from a real subscription, for a web service with two copies and a worker, in a good version and three bad ones. The last words of a program that stopped at once came through, no line came twice, and a deployment took 62 to 69 seconds. The run also showed that a crashing worker went live, that lines about containers were missing and that harmless lines were red. Those are fixed and tested with the lines that Azure sent. They haven't run in Azure again yet.
+On 30 December 2026 the output was read from a real subscription, for a web service with two copies and a worker, in a good version and three bad ones. The last words of a program that stopped at once came through, no line came twice, and a deployment took 62 to 69 seconds. The run also showed that a crashing worker went live, that lines about containers were missing and that harmless lines were red. Those were fixed, and the same versions ran again on the same day. Every program that kept stopping was refused, after 128 and 164 seconds, and one that never answered after 397. A good version took 99 and 105 seconds, because a program now has to keep running first. None of 424 visits to the version before failed.
+
+That second run also led to clearer lines: one line instead of Azure's 36 about a service that doesn't answer, and an ending for the services that were fine. Those are tested with a simulated Azure only.
 
 ![The deploy panel beside the design](panel.png)
 

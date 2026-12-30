@@ -391,7 +391,8 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
                 {
                     waiting = true;
                     healthy.Remove(service.Name);
-                    var detail = runsNow ? "It runs. Packboat checks that it keeps running." : copies.Any(copy => !copy.Ready && (copy.Crashes || copy.Restarts > 0)) ? "It stopped, and Azure is starting it again." : null;
+                    // Azure can say for some seconds that a stopped program still runs, so these only say what surely happened.
+                    var detail = runsNow ? $"It started{(stopped.Contains(service.Name) ? " again" : "")}. Packboat checks that it keeps running." : copies.Any(copy => !copy.Ready && (copy.Crashes || copy.Restarts > 0)) ? "It stopped, and Azure is starting it again." : null;
                     if (progress[service.Name] is not { State: AzureServiceState.Starting } known || known.Detail != detail) await SayAsync(service, AzureServiceState.Starting, detail);
                     continue;
                 }
@@ -450,10 +451,13 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
         }
     }
 
-    /// <summary>The output of a service that failed ends with what that means for visitors.</summary>
+    /// <summary>After a failure, the output of every service ends with what that means for visitors.</summary>
     private void Conclude(string outcome)
     {
-        foreach (var service in input.Release!.Services.Where(service => progress[service.Name].State == AzureServiceState.Failed)) output.Say(service, outcome);
+        var failed = input.Release!.Services.Where(service => progress[service.Name].State == AzureServiceState.Failed).Select(service => service.Name).ToArray();
+        if (failed.Length == 0) return;
+        // The last line of a service that was fine would otherwise be that it waits for the others.
+        foreach (var service in input.Release.Services) output.Say(service, failed.Contains(service.Name) ? outcome : $"{string.Join(", ", failed)} failed. {outcome}");
     }
 
     /// <summary>
