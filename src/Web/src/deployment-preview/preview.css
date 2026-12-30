@@ -107,6 +107,6 @@
 @media (max-width: 500px) { .dp-facts { grid-template-columns: 1fr; gap: .25rem; } .dp-facts dd + dt { margin-top: .5rem; } }
 @media (max-width: 760px) { .dp-workbench-review[data-status]:not([data-status="Reviewed"]) > aside { grid-row: 1; } }
 
-.dp-open-executions ul { display: grid; width: 100%; gap: .75rem; list-style: none; padding: 0; margin: 0; }
-.dp-open-executions li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 1rem; overflow-wrap: anywhere; }
+.dp-open-executions ul { display: grid; width: 100%; gap: .25rem; list-style: none; padding: 0; margin: 0; }
+.dp-open-executions li { padding: .25rem .5rem; margin-inline: -.5rem; border-radius: var(--pb-radius); display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 1rem; overflow-wrap: anywhere; }
 .dp-open-executions li > span { color: var(--pb-muted); font-size: .875rem; }

@@ -91,10 +91,10 @@ function TemplateRow({ row, at, navigate, calls, canEdit }: { row: Template } & 
     catch (reason) { setError(text(reason)) }
     finally { setBusy(false) }
   }
-  return <li className="pa-version">
+  return <li className={canEdit ? 'pa-version pb-open' : 'pa-version'}>
     <div className="pa-row">
       <div className="pa-version-title"><EntityIcon kind="blueprint" size={34}/><div>
-        {canEdit ? <WorkspaceLink className="pa-app" route={at({ name: row.name })} navigate={navigate}>{row.title}</WorkspaceLink> : <strong>{row.title}</strong>}
+        {canEdit ? <WorkspaceLink className="pa-app pb-open-link" route={at({ name: row.name })} navigate={navigate}>{row.title}</WorkspaceLink> : <strong>{row.title}</strong>}
         {(row.category || row.savedAt) && <small>{[row.category, row.savedAt && 'Saved ' + new Date(row.savedAt).toLocaleDateString()].filter(Boolean).join(' · ')}</small>}
         {row.summary && <p>{row.summary}</p>}
       </div></div>

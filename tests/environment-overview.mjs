@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
+import { clickBeside } from './browser.mjs'
 import { environmentViewports, verifyEnvironmentSelection } from './environment-selection.mjs'
 
 export async function verifyEnvironmentOverview({owner, developer, outsider, portalUrl, directory, organizationId, service}) {
@@ -96,6 +97,11 @@ export async function verifyEnvironmentOverview({owner, developer, outsider, por
     await assertContrast('.env-card .primary',4.5)
     await search.focus()
     await snapshot('cards',false)
+    // The whole card opens the environment, and so does the whole row in the table.
+    await clickBeside(cards.getByRole('listitem').filter({has:page.getByRole('heading',{name:'Staging',exact:true})}))
+    await stagingHeading.waitFor()
+    await page.goBack()
+    await inspector.waitFor({state:'detached'})
     const tableControl = screen.getByRole('button',{name:'Table',exact:true})
     await tableControl.focus()
     await page.keyboard.press('Enter')
@@ -104,6 +110,10 @@ export async function verifyEnvironmentOverview({owner, developer, outsider, por
     assert.ok(await focusIs(tableControl))
     const row = table.getByRole('row').filter({has:page.getByRole('rowheader',{name:/Staging/})})
     assert.equal(await row.getByRole('cell').first().textContent(),String(data.placements.filter(p=>p.environmentId===staging.id).length))
+    await row.click({position:{x:(await row.boundingBox()).width-7,y:7}})
+    await stagingHeading.waitFor()
+    await page.goBack()
+    await inspector.waitFor({state:'detached'})
     const production = data.environments.find(row=>row.name==='Production')
     await pressLink(table.getByRole('link',{name:'View map for Production'}))
     const map = page.getByRole('region',{name:'Business map',exact:true})

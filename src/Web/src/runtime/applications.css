@@ -154,7 +154,7 @@
 
 .pa-setup {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
 .pa-setup h2 {margin:0;font-size:1.2rem}
-.pa-saved {padding:0}
+.pa-saved {padding:0;overflow:hidden}
 .pa-version {padding:1rem 1.25rem}
 .pa-version+.pa-version,.pa-input-group {border-top:1px solid var(--pb-line)}
 .pa-version-title {min-width:0;display:flex;align-items:center;gap:.85rem}
