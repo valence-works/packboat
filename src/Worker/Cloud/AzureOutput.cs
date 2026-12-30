@@ -41,7 +41,6 @@ internal sealed partial class AzureOutput(HttpClient http, ContainerApps apps, R
 
     private async Task FollowEventsAsync(AzureService service, string revision, Door door, CancellationToken ct)
     {
-        var said = false;
         for (var failures = 0; !ct.IsCancellationRequested; await PauseAsync(failures, pace.Interval, ct))
         {
             try
@@ -63,43 +62,52 @@ internal sealed partial class AzureOutput(HttpClient http, ContainerApps apps, R
                 // The rollout ended. This may also come as another error than a cancellation.
                 if (ct.IsCancellationRequested) return;
                 door.Refuses(error);
-                if (++failures >= 3 && !said)
-                {
-                    said = true;
-                    Say(service, $"Packboat can’t read what Azure says about this service{((error as HttpRequestException)?.StatusCode is { } status ? $" (HTTP {(int)status})" : "")}. The deployment itself continues.");
-                }
+                if (++failures >= 3) Miss(service, door, error);
             }
         }
+    }
+
+    /// <summary>Says once for each service that output is missing.</summary>
+    private void Miss(AzureService service, Door door, Exception error)
+    {
+        if (door.Missed()) return;
+        Say(service, $"Packboat can’t read all output of this service{((error as HttpRequestException)?.StatusCode is { } status ? $" (HTTP {(int)status})" : "")}. The deployment itself continues.");
     }
 
     private async Task FollowCopiesAsync(AzureService service, string revision, Door door, CancellationToken ct)
     {
         var copies = new Dictionary<string, (int? Number, Task Reads)>();
-        IReadOnlySet<string> present = new HashSet<string>();
+        // Whether each copy that exists now has started its program.
+        IReadOnlyDictionary<string, bool> present = new Dictionary<string, bool>();
         for (var failures = 0; !ct.IsCancellationRequested; await PauseAsync(failures, copies.Count == 0 ? pace.Interval : pace.Interval * 3, ct))
         {
             try
             {
-                present = (await apps.CopiesAsync(service.App, revision, ct)).Select(copy => copy.Name).ToHashSet();
-                foreach (var name in present)
+                present = (await apps.CopiesAsync(service.App, revision, ct)).ToDictionary(copy => copy.Name, copy => copy.Started);
+                foreach (var name in present.Keys)
                 {
                     var known = copies.TryGetValue(name, out var copy);
                     if (known && !copy.Reads.IsCompleted) continue;
                     int? number = known ? copy.Number : copies.Count == 0 ? null : copies.Count + 1;
-                    copies[name] = (number, FollowCopyAsync(service, revision, name, number, door, () => present.Contains(name), ct));
+                    copies[name] = (number, FollowCopyAsync(service, revision, name, number, door, () => present.TryGetValue(name, out var started) ? started : null, ct));
                 }
                 failures = 0;
             }
-            catch (Exception) { failures++; }
+            catch (Exception error)
+            {
+                if (ct.IsCancellationRequested) break;
+                if (++failures >= 3) Miss(service, door, error);
+            }
         }
         await Task.WhenAll(copies.Values.Select(copy => copy.Reads));
     }
 
     /// <summary>A program that stops also ends its stream. The next connection then gives what the one after it prints.</summary>
-    private async Task FollowCopyAsync(AzureService service, string revision, string copy, int? number, Door door, Func<bool> exists, CancellationToken ct)
+    private async Task FollowCopyAsync(AzureService service, string revision, string copy, int? number, Door door, Func<bool?> started, CancellationToken ct)
     {
+        DateTimeOffset? missing = null;
         // A program that keeps stopping runs only for a moment, so come back soon.
-        for (var failures = 0; !ct.IsCancellationRequested && exists(); await PauseAsync(failures, failures == 0 ? pace.Interval / 4 : pace.Interval, ct))
+        for (var failures = 0; !ct.IsCancellationRequested && started() is not null; await PauseAsync(failures, failures == 0 ? pace.Interval / 4 : pace.Interval, ct))
         {
             var opened = false;
             try
@@ -118,9 +126,20 @@ internal sealed partial class AzureOutput(HttpClient http, ContainerApps apps, R
                     }, ct);
                 }
                 failures = 0;
+                missing = null;
             }
-            // It has no stream before its program starts. Asking for that again costs the rollout nothing.
-            catch (Exception error) { failures = door.Refuses(error) || !opened ? failures + 1 : 0; }
+            catch (Exception error)
+            {
+                if (ct.IsCancellationRequested) return;
+                var closed = door.Refuses(error) || !opened;
+                // Asking the stream again costs the rollout nothing, unless Azure says that this is too often.
+                failures = closed || error is HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests } ? failures + 1 : 0;
+                // It has no stream before its program starts, and a program may print nothing for a long time.
+                var quiet = error is OperationCanceledException { InnerException: not TimeoutException };
+                missing = closed || started() == true && !quiet ? missing ?? pace.Clock.GetUtcNow() : null;
+                // A program that keeps stopping has no stream for a moment, until the next look at its copies knows that.
+                if (pace.Clock.GetUtcNow() - missing >= pace.Interval * 6) Miss(service, door, error);
+            }
         }
     }
 
@@ -172,6 +191,7 @@ internal sealed partial class AzureOutput(HttpClient http, ContainerApps apps, R
         private readonly SemaphoreSlim one = new(1);
         private Uri? events;
         private string? token;
+        private int missed;
 
         /// <returns>Null until the app exists.</returns>
         public async Task<(Uri Events, string Token)?> OpenAsync(CancellationToken ct)
@@ -184,6 +204,9 @@ internal sealed partial class AzureOutput(HttpClient http, ContainerApps apps, R
             }
             finally { one.Release(); }
         }
+
+        /// <returns>False only the first time.</returns>
+        public bool Missed() => Interlocked.Exchange(ref missed, 1) == 1;
 
         /// <summary>A token works for a limited time, so ask for another one when it is refused.</summary>
         public bool Refuses(Exception error)

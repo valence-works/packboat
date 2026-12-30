@@ -37,7 +37,7 @@
 - **Three voices in one list:** what Packboat does, what Azure reports, such as getting the image, and what the program prints. Each line has the time since the deployment began. Problems are red.
 - **The list follows the newest line** until somebody scrolls up to read.
 - **A managed PostgreSQL server shows no output,** because Azure doesn't give it. The drawer says so.
-- **Output never stops a deployment.** When Azure doesn't answer, Packboat says once that it can't read the output, and the deployment goes on.
+- **Output never stops a deployment.** When Azure doesn't answer, Packboat says once for each service that output is missing, and the deployment goes on.
 - **Programs can print secrets.** Only people who may deploy see the output. Packboat keeps the last 200 lines of each service, for the last deployment to that environment only, and doesn't write them to its own log. The public API doesn't have them.
 
 ## States

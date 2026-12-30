@@ -917,20 +917,53 @@ public sealed class AzureApplicationRolloutTests
     public async Task The_token_for_the_output_goes_nowhere_else_and_a_deployment_works_without_output()
     {
         streams.Server = "https://westeurope.azurecontainerapps.dev.example";
+        // Somebody asks for the address again only after refusing the first one.
+        azure.Look = _ => SpinWait.SpinUntil(() => streams.Asked.Count(asked => asked == "orders-api") > 1 && streams.Asked.Count(asked => asked == "orders-web") > 1, TimeSpan.FromSeconds(10));
         var result = await RunAsync(AzureApplicationAction.Deploy, Release(), null);
         Assert.All(result.Services, service => Assert.Equal(AzureServiceState.Serving, service.State));
+        Assert.Contains("orders-web", streams.Asked);
         Assert.Empty(streams.Read);
         Assert.Equal(["Getting its settings ready.", "Azure is getting its image.", "Waits until it is healthy.", "Healthy. Waits for the others.", "Live."],
             output.Take().Single(row => row.Service == "api").Lines.Where(line => !line.Text.StartsWith("Packboat can’t read", StringComparison.Ordinal)).Select(line => line.Text));
     }
 
-    [Fact]
-    public async Task Somebody_reads_once_that_the_output_is_missing()
+    [Theory]
+    [InlineData("getAuthToken", 403, " (HTTP 403)")]
+    [InlineData("eventstream", 503, " (HTTP 503)")]
+    [InlineData("replicas", 503, "")]
+    [InlineData("logstream", 503, " (HTTP 503)")]
+    [InlineData("logstream", 404, " (HTTP 404)")]
+    public async Task Somebody_reads_once_that_output_is_missing(string part, int status, string answer)
     {
-        streams.Refuses = System.Net.HttpStatusCode.Forbidden;
-        azure.Look = _ => Thread.Sleep(50);
-        await RunAsync(AzureApplicationAction.Deploy, Release(), null);
-        Assert.All(output.Take(), service => Assert.Single(service.Lines, line => line.Text == "Packboat can’t read what Azure says about this service (HTTP 403). The deployment itself continues."));
+        streams.Fails[part] = (System.Net.HttpStatusCode)status;
+        var release = Release();
+        foreach (var service in release.Services) streams.Lines[service.App] = streams.Lines[release.Revision(service) + "-0"] = ["{}"];
+        var missing = $"Packboat can’t read all output of this service{answer}. The deployment itself continues.";
+        Dictionary<string, OutputLine[]> seen = [];
+        azure.Look = _ => SpinWait.SpinUntil(() => See().Count(row => row.Value.Any(line => line.Text == missing)) == 2, TimeSpan.FromSeconds(10));
+        var result = await RunAsync(AzureApplicationAction.Deploy, release, null);
+        Assert.All(result.Services, service => Assert.Equal(AzureServiceState.Serving, service.State));
+        Assert.Equal(2, See().Count);
+        Assert.All(seen.Values, lines => Assert.Single(lines, line => line.Text == missing));
+
+        // It only gives what changed, so keep what it gave before.
+        Dictionary<string, OutputLine[]> See()
+        {
+            foreach (var (service, lines) in output.Take()) seen[service] = lines;
+            return seen;
+        }
+    }
+
+    [Fact]
+    public async Task A_program_that_has_not_started_yet_misses_no_output()
+    {
+        streams.Started = false;
+        var release = Release();
+        foreach (var service in release.Services) streams.Lines[service.App] = ["{}"];
+        // Long enough for the same answers of a program that did start.
+        azure.Look = _ => SpinWait.SpinUntil(() => streams.Read.Count(read => read.Address.AbsolutePath.EndsWith("logstream", StringComparison.Ordinal)) > 40, TimeSpan.FromSeconds(10));
+        await RunAsync(AzureApplicationAction.Deploy, release, null);
+        Assert.DoesNotContain(output.Take().SelectMany(row => row.Lines), line => line.Text.StartsWith("Packboat can’t read", StringComparison.Ordinal));
     }
 
     [Fact]
