@@ -1,36 +1,28 @@
 import { useEffect, useState } from 'react'
 import { request } from '../api'
-import { Panel } from '../design/Primitives'
+import { EntityIcon } from '../design/Primitives'
 import { useSignalMotion } from '../design/HealthSignals'
-import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
 import { badge } from './ApplicationList'
 import type { Edge } from './application'
 import { azureBadge, ChangeDetails, ChangeState, changeAzure, ConfirmChange, earlier, names, text, time, type Change } from './AzureChange'
+import { between, duration, minute, Versions, Week, type Blank, type Problem } from './AzureHistory'
 import { AzureMail } from './AzureMail'
-import { azurePlace, azureVersion, type Application } from './azurePlaces'
-import { operateRoute, azureRoute, copiesText, versionRoute, type VersionSummary } from './definitions'
+import { azureVersion, type Application } from './azurePlaces'
+import { operateRoute, copiesText, type VersionSummary } from './definitions'
+import { OutputDrawer, useDeployOutput } from './DeployOutput'
 import { stepsOf } from './AzureProgress'
 import { ServiceGraph, type Layout, type Node } from './ServiceGraph'
 import { imageKind, resourceKind } from './serviceKind'
 
-type Problem = { service: string; state: 'Degraded' | 'Down'; reason?: string; version: number; sinceUtc: string; untilUtc?: string }
 type Canvas = {
   release: string // what ran when this was read
-  version: number; services: { name: string; image: string; http: boolean }[]; resources: { name: string; kind: string }[]
+  nowUtc: string; version: number; services: { name: string; image: string; http: boolean }[]; resources: { name: string; kind: string }[]
   connections: { consumer: string; provider: string; variable?: string }[]; layout?: Layout
-  liveUtc?: string; deployed: boolean; suspect: boolean; before?: { version: number; sinceUtc: string }; watchedUtc?: string; missedMinutes: number; problems: Problem[]
+  liveUtc?: string; deployed: boolean; suspect: boolean; before?: { version: number; sinceUtc: string }; watchedUtc?: string; unwatched: Blank[]; problems: Problem[]
   troubles: { service: string; sinceUtc: string; found: boolean; already: boolean }[]
 }
 
-const minute = 60000, hour = 60 * minute, day = 24 * hour
-const count = (value: number, unit: string) => `${value} ${unit}${value === 1 ? '' : 's'}`
-function duration(ms: number) {
-  if (ms < minute) return 'less than a minute'
-  if (ms < hour) return count(Math.floor(ms / minute), 'minute')
-  return ms < 2 * day ? count(Math.floor(ms / hour), 'hour') : count(Math.floor(ms / day), 'day')
-}
-const between = (from: string, to: string | number = Date.now()) => new Date(to).getTime() - new Date(from).getTime()
 // The worker calls the server that all applications in an environment share by this name.
 const databaseServer = 'database server'
 
@@ -48,11 +40,15 @@ export function AzureOperate({ row, root, organization, token, canManage, histor
   const motion = useSignalMotion()
   const { operation, health, current, previous, busy } = row
   const url = `${root}/azure-applications/${row.environmentId}/${row.definitionId}`
-  // The list is read all the time. The rest only changes with a check or a deployment.
+  // The list is read all the time. The rest only changes with a check or a deployment, or because the checks stopped.
   useEffect(() => {
     const abort = new AbortController()
     let timer: ReturnType<typeof setTimeout>
-    const read = () => void request<Canvas>(url, { signal: abort.signal }).then(value => { setCanvas({ ...value, release: row.release }); setUnread('') }).catch(reason => {
+    const read = () => void request<Canvas>(url, { signal: abort.signal }).then(value => {
+      setCanvas({ ...value, release: row.release })
+      setUnread('')
+      timer = setTimeout(read, 5 * minute)
+    }).catch(reason => {
       if (abort.signal.aborted) return
       setUnread(text(reason))
       timer = setTimeout(read, 5000)
@@ -99,8 +95,15 @@ export function AzureOperate({ row, root, organization, token, canManage, histor
   const confirm = manage && asked?.release === row.release && asked.operation === operation.id ? asked.action : undefined
   const ask = (action: Change) => { setError(''); setAsked({ action, release: row.release, operation: operation.id, from: row.broughtBy }) }
   useEffect(() => setError(''), [row.release, operation.id])
-  const problems = canvas?.problems ?? []
-  const recent = problems.filter(problem => between(problem.untilUtc ?? problem.sinceUtc) < 7 * day || !problem.untilUtc)
+  const urgent = manage && !!previous && suspect
+  // Only people who may deploy can read it.
+  const output = useDeployOutput(root, canManage ? row : undefined, nodes.filter(node => isDatabase(node.name) || row.operation.services.some(service => service.service === node.name)))
+  // The marked block and the open output are about the same service.
+  function inspect(id: string) {
+    choose(id)
+    if (output.open && output.blocks.some(block => block.name === id)) output.pick(id)
+  }
+  const changes = <ChangeState row={row} picked={output.open ? output.service : undefined} pick={output.row && (name => { choose(name); output.press(name) })}/>
 
   async function change(replace: boolean) {
     setPending(true)
@@ -114,24 +117,31 @@ export function AzureOperate({ row, root, organization, token, canManage, histor
     } catch (reason) { setError(text(reason)) }
     finally { setPending(false) }
   }
-  const page = (id: string, label: string) => <WorkspaceLink className="pc-text" route={location(id)} navigate={navigate}>{label}</WorkspaceLink>
 
-  return <article className="pa-detail pd-operate" aria-label={`${row.name} in ${row.environment ?? 'a removed environment'}`} data-signal-motion={motion.animate ? 'on' : 'off'}>
-    {canvas ? <ServiceGraph nodes={nodes} edges={edges} layout={canvas.layout ?? undefined} selection={tab} select={choose} chooseEdge={i => choose('link-' + i)}/>
-      : <p role="status">{unread ? 'The services could not be read. Trying again…' : 'Loading services…'}</p>}
-    <Panel>
-      <div>
-        <div className="pa-row"><h2>{azurePlace(row)} <span role="status">{azureBadge(row)}</span></h2></div>
+  return <article className="pa-detail pd-azure" aria-label={`${row.name} in ${row.environment ?? 'a removed environment'}`} data-signal-motion={motion.animate ? 'on' : 'off'}>
+    <div className="pc-board">
+      {canvas ? <ServiceGraph nodes={nodes} edges={edges} layout={canvas.layout ?? undefined} selection={tab} select={inspect} chooseEdge={i => choose('link-' + i)}/>
+        : <p role="status">{unread ? 'The services could not be read. Trying again…' : 'Loading services…'}</p>}
+      <OutputDrawer of={{ ...output, pick: name => { choose(name); output.pick(name) } }}/>
+    </div>
+    <section className="pd-side" aria-label="How it runs">
+      <div className="pd-head"><EntityIcon kind="environment" size={36}/>
+        <div><small>Environment · Azure</small><h2>{row.environment ?? 'Removed environment'} <span role="status">{azureBadge(row)}</span></h2></div>
         <small>{!!azureVersion(row) && `Version ${azureVersion(row)}`}{health?.checkedUtc && ` · Checked ${time(health.checkedUtc)}`}</small>
       </div>
-      {confirm ? <ConfirmChange key={confirm} row={row} action={confirm} pending={pending} change={replace => void change(replace)} cancel={() => { setAsked(undefined); setError('') }}/>
-        : (row.address || manage) && <div className="pa-actions">
-          {manage && previous && <button className={suspect ? 'primary' : 'secondary'} onClick={() => ask('rollback')}>Roll back to {earlier(row)}</button>}
-          {row.address && <a className={suspect && manage && previous ? 'secondary' : 'primary'} href={row.firstPage} target="_blank" rel="noreferrer">Open app ↗</a>}
+      {confirm ? <ConfirmChange key={confirm} row={row} action={confirm} pending={pending} change={replace => void change(replace)} cancel={() => {
+        setAsked(undefined)
+        setError('')
+        // The button that asked is back.
+        requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-ask=${confirm}]`)?.focus())
+      }}/>
+        : (row.address || urgent) && <div className="pa-actions">
+          {urgent && <button className="primary" data-ask="rollback" onClick={() => ask('rollback')}>Roll back to {earlier(row)}</button>}
+          {row.address && <><a className={urgent ? 'secondary' : 'primary'} href={row.firstPage} target="_blank" rel="noreferrer">Open app ↗</a><small>{new URL(row.address).host}</small></>}
         </div>}
       {error && <p className="notice" role="alert">{error}</p>}
       {canvas && unread && <p className="notice" role="status">{unread} The history can be out of date. Trying again…</p>}
-      {!troubled && <ChangeState row={row}/>}
+      {!troubled && changes}
       <div className="pa-inspector" aria-live="polite">
         {selected ? <div className="pa-facts">
           <h3>{selected.name} {state && badge(state.state)}</h3>
@@ -147,24 +157,14 @@ export function AzureOperate({ row, root, organization, token, canManage, histor
         </div>}
       </div>
       {/* What is wrong now comes before a change that failed earlier. */}
-      {troubled && <ChangeState row={row}/>}
-      {!!canvas?.watchedUtc && <section className="pa-history" aria-label="Problems">
-        <h3>Last 7 days</h3>
-        {recent.length ? <Problems rows={recent}/> : <p>No problems seen{between(canvas.watchedUtc) < 7 * day && ` since the first check, ${time(canvas.watchedUtc)}`}.</p>}
-        {canvas.missedMinutes > 0 && <small>Packboat didn’t check for {duration(canvas.missedMinutes * minute)} of this time.</small>}
-        {problems.length > recent.length && <details><summary>Earlier</summary><Problems rows={problems.filter(problem => !recent.includes(problem))}/></details>}
-      </section>}
+      {troubled && changes}
+      {!!canvas?.watchedUtc && <Week nowUtc={canvas.nowUtc} problems={canvas.problems} watchedUtc={canvas.watchedUtc} unwatched={canvas.unwatched}/>}
       {canManage && !!current && <AzureMail row={row} root={root} token={token}/>}
-      {canManage && !!history.length && <section className="pa-history" aria-label="Versions">
-        <h3>Versions</h3>
-        <ul>{history.map(version => <li key={version.version} className="pa-row">
-          {page(versionRoute(version), 'Version ' + version.version)}
-          {version.version === current?.version.version && <strong>Running here</strong>}
-          {manage && page(azureRoute(version, row.environmentId), version.version === current?.version.version ? 'Deploy again' : 'Deploy v' + version.version)}</li>)}</ul>
-      </section>}
-      <ChangeDetails row={row}/>
-    </Panel>
-    {manage && !confirm && <div className="pa-actions"><button className="secondary" onClick={() => ask('remove')}>Remove from Azure…</button></div>}
+      {canManage && <Versions row={row} history={history} liveUtc={canvas?.release === row.release ? canvas.liveUtc : undefined} manage={manage} back={manage && previous && !urgent && !confirm ? () => ask('rollback') : undefined}
+        location={location} navigate={navigate}/>}
+      <ChangeDetails row={row} title={manage ? 'Details and removal' : 'Details'}>
+        {manage && !confirm && <button className="secondary" data-ask="remove" onClick={() => ask('remove')}>Remove from Azure…</button>}</ChangeDetails>
+    </section>
   </article>
 }
 
@@ -172,12 +172,6 @@ function Links({ edges, name }: { edges: Edge[]; name: string }) {
   const users = [...new Set(edges.filter(edge => edge.provider === name).map(edge => edge.consumer))]
   const uses = [...new Set(edges.filter(edge => edge.consumer === name).map(edge => edge.provider))]
   return <>{!!users.length && <p>Used by {names(users)}.</p>}{!!uses.length && <p>Uses {names(uses)}.</p>}</>
-}
-
-function Problems({ rows }: { rows: Problem[] }) {
-  // The time belongs to the whole problem. It wasn't down all that time.
-  return <ul>{rows.map(row => <li key={row.service + row.sinceUtc}><strong>{row.service}</strong>{' '}
-    <small>{row.state === 'Down' ? 'Problems' : 'Degraded'} {row.untilUtc ? `for ${duration(between(row.sinceUtc, row.untilUtc))}, ${time(row.sinceUtc)}` : `since ${time(row.sinceUtc)}`}{row.state === 'Down' && ', down at worst'}, v{row.version}{row.reason && ` · ${row.reason}`}</small></li>)}</ul>
 }
 
 /** Since when a service has trouble, and what Packboat saw around the last deployment. It never says that one caused the other. */

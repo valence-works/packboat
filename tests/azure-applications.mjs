@@ -53,6 +53,7 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
     return reference
   }
   const v1 = await save(shop())
+  assert.match((await body(await context.request.get(root + '/applications/definitions')))[0].createdUtc, /Z$/, 'A browser reads a time without a zone as its own')
   const v2 = await save(stored(shop([{ name: 'THEME', secret: false, value: 'dark' }], { mount: '/data' })))
   const broken = await save(shop([{ name: 'FIXTURE', secret: false, value: 'fail' }]))
   const { environments } = await read()
@@ -170,6 +171,11 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   const opens = await card('Production').getByRole('link', { name: 'Open app ↗' }).getAttribute('href')
   assert.match(opens, /^https:\/\/shop-web-[a-z0-9-]+\.fixture\.westus\.azurecontainerapps\.io\/welcome$/)
   const address = opens.replace('welcome', '')
+  // The bar below the services still has the output of this deployment.
+  await page.getByRole('button', { name: /^Output of the last deployment/ }).click()
+  await card('Production').getByRole('button', { name: 'Inspect web to cache' }).waitFor()
+  await diagram.getByRole('button', { name: /^cache Ready/ }).click()
+  await output('cache').getByText(/^cache listens on port/).waitFor()
   await screen('deployed')
   // A service that breaks later shows up by itself: first smoke, then fire with the reason, and green again after a repair.
   const health = fixture.callsFile + '.health'
@@ -206,6 +212,7 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   await page.getByRole('link', { name: /Shop on Production/ }).click()
   await state('Ready')
   assert.equal(await page.locator('[data-signal]').count(), 0)
+  await card('Production').getByRole('region', { name: 'Problems' }).getByRole('img', { name: / down$/ }).waitFor()
   await card('Production').getByRole('region', { name: 'Problems' }).getByText(/^Problems for less than a minute, .+, down at worst, v1 · Exit code 1\.$/).waitFor()
   // An answer from before Packboat was unreachable never stays green.
   await page.route('**/runtime/azure-applications', route => route.fulfill({ status: 503, json: { error: 'Unavailable' } }))
@@ -218,8 +225,9 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   // Azure sends an e-mail when the address is down. The worker makes the rule, and says so when Azure refuses it.
   const mail = card('Production').getByRole('region', { name: 'E-mail' })
   const mailed = async () => (await readFile(fixture.callsFile, 'utf8')).split('\n').filter(line => line.startsWith('mail ')).at(-1) ?? ''
-  await mail.getByText('Off.', { exact: true }).waitFor()
-  await mail.getByRole('button', { name: 'Turn on…' }).click()
+  const mails = mail.getByRole('switch', { name: 'E-mail me when it is down' })
+  await mail.getByText('Off. Azure charges about $4.40 a month for it.', { exact: true }).waitFor()
+  await mails.click()
   await mail.getByLabel('Send it to').fill('refused@example.com')
   await mail.getByText('about $4.40 a month', { exact: false }).waitFor()
   await screen('mail')
@@ -381,6 +389,7 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   await body(await post(owner, settings, { previous: 1, values, scales: scaled('web') }))
   await refused(v2, /web keeps files/)
   await body(await post(owner, settings, { previous: 2, values, scales: scaled('cache') }))
+  await card('Production').getByText('Earlier versions', { exact: true }).click()
   await card('Production').getByRole('link', { name: 'Deploy v2', exact: true }).click()
   await page.getByText('Changes: copies, size', { exact: true }).waitFor()
   await page.getByText('3 copies · 1 core · 2 GB each', { exact: true }).waitFor()
@@ -470,6 +479,7 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
     return settled()
   }
   // Somebody else changes the application while a question is open. The question was about what ran before, so it goes away.
+  await page.getByText('Details and removal', { exact: true }).click()
   await button('Remove from Azure…').click()
   await button('Remove from Azure').waitFor()
   assert.equal((await deploy(edited)).operation.status, 'Failed')
@@ -490,6 +500,7 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   assert.equal((await sent()).at(-1).replace, true)
 
   // Without a public address the services stay inside the environment.
+  await card('Production').getByRole('button', { name: 'Roll back to v1' }).waitFor()
   await card('Production').getByRole('link', { name: 'Deploy v1', exact: true }).click()
   await choice('Public address').selectOption('')
   await page.getByText('Changes: settings, public address', { exact: true }).waitFor()
@@ -502,12 +513,14 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   await mail.getByText('Waits until this application has a public address.', { exact: false }).waitFor()
   await until(async () => (await mailed()).startsWith('mail off'), 'Azure still tests an address that is closed')
   assert.equal((await post(owner, `${azure}/${production}/${v1.id}/mail`, { email: 'ops@example.com' })).status(), 409, 'Azure has nothing to test')
-  await mail.getByRole('button', { name: 'Turn off' }).click()
+  assert.equal(await mails.getAttribute('aria-checked'), 'true')
+  await mails.click()
   await mail.waitFor({ state: 'detached' })
 
   const [before] = (await read()).applications
   // The page picked the environment here. It must not move to another one when this one is empty.
   await open(`operate-${v1.id}`)
+  await page.getByText('Details and removal', { exact: true }).click()
   await button('Remove from Azure…').click()
   await button('Remove from Azure').click()
   await page.waitForURL(url => url.search.includes(`operate-${v1.id}-in-${production}`))

@@ -70,7 +70,8 @@ public sealed class AzureApplicationPastTests
     {
         CloudOperation[] changes = [Deploy(Current, null, hours: 500)];
         Assert.Equal(TimeSpan.Zero, From(changes, [Period(Current, HealthState.Ready, 500, null)]).Missed);
-        Assert.Equal(TimeSpan.FromHours(10), From(changes, [Period(Current, HealthState.Ready, 500, 30), Period(Current, HealthState.Ready, 20, 10.1), Period(Current, HealthState.Down, 10, null)]).Missed);
+        var past = From(changes, [Period(Current, HealthState.Ready, 500, 30), Period(Current, HealthState.Ready, 20, 10.1), Period(Current, HealthState.Down, 10, null)]);
+        Assert.Equal((TimeSpan.FromHours(10), new Blank(Now.AddHours(-30), Now.AddHours(-20))), (past.Missed, Assert.Single(past.Unwatched)));
         // The worker stopped eight days ago.
         var stopped = AzureApplicationPast.From(changes, [Period(Current, HealthState.Ready, 500, null)], new() { Target = "shop", CheckedUtc = Now.AddDays(-8) }, Now);
         Assert.Equal((TimeSpan.FromDays(7), 0), (stopped.Missed, stopped.Troubles.Length));
@@ -95,6 +96,19 @@ public sealed class AzureApplicationPastTests
     {
         var past = AzureApplicationPast.From([Deploy(Current, null, 5)], [Period(Current, HealthState.Down, 3, null)], new() { Target = "shop", CheckedUtc = Now.AddHours(-1) }, Now);
         Assert.Equal(Now.AddHours(-1), past.Problems.Single().UntilUtc);
+    }
+
+    [Fact]
+    public void Trouble_that_comes_and_goes_does_not_hide_an_earlier_outage()
+    {
+        var flapping = Enumerable.Range(0, 400).Select(i => Period(Current, HealthState.Degraded, 40 - i * 0.1, 39.95 - i * 0.1));
+        var past = From([Deploy(Current, null, 500)], [Period(Current, HealthState.Down, 400, 399), Period(Current, HealthState.Down, 150, 149), Server(Current, HealthState.Down, 150, 149.5), .. flapping]);
+        // The one of seventeen days ago is gone. Of what came at the same time, every service is still there.
+        Assert.Equal([ServiceObservation.DatabaseServer, "web"], past.Problems.Where(period => period.State == HealthState.Down).Select(period => period.Service).Order());
+        Assert.All(past.Problems.Where(period => period.State == HealthState.Down), period => Assert.Equal(Now.AddHours(-150), period.SinceUtc));
+        // Six began every hour. Before the newest hundred, one is left for each quarter.
+        Assert.InRange(past.Problems.Length, 201, 260);
+        Assert.Equal(past.Problems.OrderByDescending(period => period.SinceUtc), past.Problems);
     }
 
     private static AzureApplicationPast From(CloudOperation[] changes, ApplicationHealthPeriod[] periods) => AzureApplicationPast.From(changes, periods, Checked, Now);

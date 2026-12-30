@@ -1,6 +1,6 @@
 # Deploy in the designer
 
-30 December 2026. The owner approved this from a [mockup](https://claude.ai/artifact/LYVzaYvC7jducAoYqYfA18) that shows the whole design. It is built in four steps: the deploy panel, progress on the blocks, live output per service, and a new details panel in Operate. This page describes the first three steps.
+30 December 2026. The owner approved this from a [mockup](https://claude.ai/artifact/LYVzaYvC7jducAoYqYfA18) that shows the whole design. It is built in four steps: the deploy panel, progress on the blocks, live output per service, and a new details panel in Operate. All four are built.
 
 **User:** a developer who changed a design and wants it running, without losing sight of what they changed.
 
@@ -40,6 +40,17 @@
 - **Output never stops a deployment.** When Azure doesn't answer, Packboat says once for each service that output is missing, and the deployment goes on.
 - **Programs can print secrets.** Only people who may deploy see the output. Packboat keeps the last 200 lines of each service, for the last deployment to that environment only, and doesn't write them to its own log. The public API doesn't have them.
 
+## Operate
+
+- **The panel says what the name is:** an environment in Azure. Before, it said "Production · Azure" and people had to guess.
+- **One status.** While a deployment, a rollback or a removal goes on, a dot in it moves.
+- **The last seven days are a row of seven days.** A day is fine, degraded, down, or not checked. Without checks for a part of the day, its edge is dashed. Of a problem that lasted for days, Packboat only keeps the worst state, so each of those days says that. When the checks stop for less than an hour during a problem, the problem goes on across that time, and the row doesn't show that nobody checked. A mark in the day says the same as the color. The problems are listed below it.
+- **The e-mail is a switch,** with what Azure charges for it. It asks for the address before it goes on.
+- **Versions is a list** of which version is live, which one is on its way and which one somebody can go back to. A press on a version opens its design. After the newest three, the others are folded away. Shortly after a deployment that brought trouble, **Roll back** moves to the top of the panel instead.
+- **Who, which request and removal** are folded away, because people need them seldom.
+- **The output of the last deployment** is below the services, in the same drawer as in the design.
+- **The canvas fills the window** and the panel scrolls on its own, as in the design.
+
 ## States
 
 - **Unsaved changes:** what continuing saves, and as which version.
@@ -62,7 +73,7 @@
 
 - Local Docker and Kubernetes keep their separate review step, inside the panel. Their blocks don't show what changes.
 - Local Docker and Kubernetes still open Operate after the last button, without progress for each block.
-- Operate doesn't show the output yet. That is the next step.
+- The drawer holds the output of the last deployment. It isn't a log of what a program prints after that.
 - The output was read from a simulated Azure only. Azure documents the addresses but not the exact form of the lines, so Packboat shows a line it doesn't know as it is. A program that stops within a few seconds may be gone before Azure hands over what it printed.
 - Local Docker and Kubernetes have no drawer.
 
@@ -77,6 +88,10 @@
 ![A service that failed](failed.png)
 
 ![The output of one service](output.png)
+
+![Operate](operate.png)
+
+![Operate when a service is down shortly after a deployment](operate-down.png)
 
 ![Unsaved changes](unsaved.png)
 

@@ -8,12 +8,13 @@ namespace Nuplane.Portal;
 /// <param name="Suspect">Trouble with a service began shortly after that deployment, and wasn't there before it. Trouble that began while the database server had trouble doesn't count, because a rollback can't repair that.</param>
 /// <param name="Before">The release that ran until then, when the checks saw it and found nothing wrong with it.</param>
 /// <param name="WatchedUtc">The oldest check that Packboat still knows about.</param>
-/// <param name="Missed">How long nobody checked in the last seven days, or since the oldest check.</param>
+/// <param name="Unwatched">When nobody checked in the last seven days, or since the oldest check.</param>
 /// <param name="Troubles">What is wrong now.</param>
-/// <param name="Problems">What is or was wrong, newest first.</param>
-internal sealed record AzureApplicationPast(DateTime? LiveUtc, bool Deployed, bool Suspect, EarlierRun? Before, DateTime? WatchedUtc, TimeSpan Missed,
+/// <param name="Problems">What is or was wrong, newest first. A lot that comes and goes is thinned out, but every quarter of an hour of the last seven days in which one began is still there.</param>
+internal sealed record AzureApplicationPast(DateTime? LiveUtc, bool Deployed, bool Suspect, EarlierRun? Before, DateTime? WatchedUtc, Blank[] Unwatched,
     Trouble[] Troubles, ApplicationHealthPeriod[] Problems)
 {
+    public TimeSpan Missed => new(Unwatched.Sum(blank => (blank.UntilUtc - blank.SinceUtc).Ticks));
     private static readonly TimeSpan Shortly = TimeSpan.FromHours(1);
     // A deployment also stops the checks for some minutes.
     private static readonly TimeSpan Gap = TimeSpan.FromMinutes(15);
@@ -47,9 +48,13 @@ internal sealed record AzureApplicationPast(DateTime? LiveUtc, bool Deployed, bo
         var deployed = current?.Action == AzureApplicationAction.Deploy;
         var watched = periods.Count == 0 ? (DateTime?)null : periods.Min(period => period.SinceUtc);
         return new(current is null ? null : live, deployed, deployed && !ServerFailed(now) && troubles.Any(trouble => trouble.SinceUtc - live < Shortly && !trouble.Already && !ServerFailed(trouble.SinceUtc)), before, watched,
-            watched is { } start ? Unwatched(periods, start > now.AddDays(-7) ? start : now.AddDays(-7), now) : default, troubles,
-            [.. periods.Where(period => period.State != HealthState.Ready).OrderByDescending(period => period.SinceUtc).ThenBy(period => period.Service).Take(100)]);
+            watched is { } start ? [.. Blanks(periods, start > now.AddDays(-7) ? start : now.AddDays(-7), now)] : [], troubles,
+            [.. Listed(periods.Where(period => period.State != HealthState.Ready).OrderByDescending(period => period.SinceUtc).ThenBy(period => period.Service).ToArray(), now)]);
     }
+
+    // A day begins at a whole quarter of an hour in every time zone, so whoever looks still sees the right days.
+    private static IEnumerable<ApplicationHealthPeriod> Listed(ApplicationHealthPeriod[] problems, DateTime now) => problems.Take(100).Concat(problems.Skip(100)
+        .Where(period => (period.UntilUtc ?? now) >= now.AddDays(-7)).GroupBy(period => (period.Service, period.State, period.SinceUtc.Ticks / Gap.Ticks)).Select(quarter => quarter.MaxBy(period => period.UntilUtc ?? now)!));
 
     /// <summary>Another release changes nothing about the database server, so its trouble goes on from one release to the next.</summary>
     private static DateTime Began(ApplicationHealthPeriod trouble, IEnumerable<ApplicationHealthPeriod> periods)
@@ -62,18 +67,18 @@ internal sealed record AzureApplicationPast(DateTime? LiveUtc, bool Deployed, bo
         return trouble.SinceUtc;
     }
 
-    private static TimeSpan Unwatched(IEnumerable<ApplicationHealthPeriod> periods, DateTime from, DateTime now)
+    private static IEnumerable<Blank> Blanks(IEnumerable<ApplicationHealthPeriod> periods, DateTime from, DateTime now)
     {
-        var missed = TimeSpan.Zero;
         foreach (var (since, until) in periods.Select(period => (period.SinceUtc, period.UntilUtc ?? now)).Order().Append((now, now)))
         {
-            if (since - from > Gap) missed += since - from;
+            if (since - from > Gap) yield return new(from, since);
             if (until > from) from = until;
         }
-        return missed;
     }
 }
 
+/// <summary>A time without checks.</summary>
+internal sealed record Blank(DateTime SinceUtc, DateTime UntilUtc);
 /// <param name="SinceUtc">When it started, or when a check first saw it.</param>
 internal sealed record EarlierRun(int Version, DateTime SinceUtc);
 /// <param name="Found">Nobody looked just before <paramref name="SinceUtc"/>, so it can have begun earlier.</param>

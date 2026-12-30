@@ -921,7 +921,7 @@ public sealed class AzureApplicationRolloutTests
         azure.Look = _ => SpinWait.SpinUntil(() => streams.Asked.Count(asked => asked == "orders-api") > 1 && streams.Asked.Count(asked => asked == "orders-web") > 1, TimeSpan.FromSeconds(10));
         var result = await RunAsync(AzureApplicationAction.Deploy, Release(), null);
         Assert.All(result.Services, service => Assert.Equal(AzureServiceState.Serving, service.State));
-        Assert.Contains("orders-web", streams.Asked);
+        Assert.All(["orders-api", "orders-web"], app => Assert.True(streams.Asked.Count(asked => asked == app) > 1));
         Assert.Empty(streams.Read);
         Assert.Equal(["Getting its settings ready.", "Azure is getting its image.", "Waits until it is healthy.", "Healthy. Waits for the others.", "Live."],
             output.Take().Single(row => row.Service == "api").Lines.Where(line => !line.Text.StartsWith("Packboat can’t read", StringComparison.Ordinal)).Select(line => line.Text));
@@ -969,6 +969,7 @@ public sealed class AzureApplicationRolloutTests
         // Long enough to say so when somebody can't read the output at all.
         azure.Look = _ => SpinWait.SpinUntil(() => streams.Read.Count(read => read.Address.AbsolutePath.EndsWith("logstream", StringComparison.Ordinal)) > 40, TimeSpan.FromSeconds(10));
         await RunAsync(AzureApplicationAction.Deploy, release, null);
+        Assert.True(streams.Read.Count(read => read.Address.AbsolutePath.EndsWith("logstream", StringComparison.Ordinal)) > 40);
         Assert.DoesNotContain(output.Take().SelectMany(row => row.Lines), line => line.Text.StartsWith("Packboat can’t read", StringComparison.Ordinal));
     }
 

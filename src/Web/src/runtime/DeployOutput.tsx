@@ -52,11 +52,21 @@ export function useDeployOutput(root: string, row: Application | undefined, bloc
   const chosen = choice?.about === about ? choice : undefined
   const steps = shown ? stepsOf(shown) : undefined
   const service = chosen?.service ?? failed ?? [...steps ?? []].find(([, step]) => step.tone === 'busy')?.[0] ?? shown?.operation.services[0]?.service ?? ''
+  // A change that ended before anything started has nothing to tell, and neither has one from before Packboat kept this.
+  const visible = shown && (shown.busy || lost || !!lines?.size), open = !!visible && (chosen?.open ?? !!failed)
+  // Without a choice the output follows the service that is busy.
+  const pick = (next: string) => setChoice({ about, open: true, service: next })
+  const toggle = (next: boolean) => setChoice({ about, open: next, service: next ? service : chosen?.service })
   return {
-    row: shown, steps, blocks, service, lines: lines?.get(service), read: !!lines, lost, open: chosen?.open ?? !!failed,
-    // Without a choice the output follows the service that is busy.
-    pick: (next: string) => setChoice({ about, open: true, service: next }),
-    toggle: (open: boolean) => setChoice({ about, open, service: open ? service : chosen?.service })
+    row: visible ? shown : undefined, steps, blocks, service, lines: lines?.get(service), read: !!lines, lost, open, pick, toggle,
+    /** From a list that can be far from the lines. A second press closes them again, but only lines that somebody can see. */
+    press: (next: string) => {
+      const find = () => document.querySelector('[data-output]'), at = find()?.getBoundingClientRect()
+      const middle = at && (at.top + at.bottom) / 2
+      if (open && service === next && middle && middle > 0 && middle < innerHeight) return toggle(false)
+      pick(next)
+      requestAnimationFrame(() => find()?.scrollIntoView({ block: 'nearest' }))
+    }
   }
 }
 export type DeployOutputState = ReturnType<typeof useDeployOutput>
@@ -97,9 +107,9 @@ export function OutputDrawer({ of }: { of: DeployOutputState }) {
   const { row, blocks, steps, service, lines, open, pick, toggle } = of
   if (!row) return null
   const newest = lines?.at(-1)
-  return <section className="pd-output" aria-label="Output">
+  return <section className="pd-output" aria-label="Output" data-output>
     <button type="button" className="pd-output-bar" aria-expanded={open} onClick={() => toggle(!open)}>
-      <Icon name="chevron"/><strong>Output</strong>{!open && newest && <code>{service} · {newest.text}</code>}</button>
+      <Icon name="chevron"/><strong>{row.busy ? 'Output' : 'Output of the last deployment'}</strong>{!open && newest && <code>{service} · {newest.text}</code>}</button>
     {open && <>
       <div className="pd-output-tabs" role="group" aria-label="Output of">{blocks.map(({ name, kind }) =>
         <button key={name} type="button" aria-pressed={name === service} onClick={() => pick(name)}>

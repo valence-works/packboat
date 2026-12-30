@@ -31,7 +31,7 @@ internal static partial class OciRuntimeEndpoints
             return (await db.ApplicationVersions.AsNoTracking().Where(v => v.OrganizationId == org)
                 .OrderByDescending(v => v.CreatedUtc).ThenByDescending(v => v.Version)
                 .Select(v => new { Id = v.DefinitionId, v.Version, v.Name, v.CreatedUtc }).ToListAsync(ct))
-                .Select(v => new { v.Id, v.Version, v.Name, v.CreatedUtc, ShortName = names.GetValueOrDefault(v.Id) });
+                .Select(v => new { v.Id, v.Version, v.Name, CreatedUtc = DateTime.SpecifyKind(v.CreatedUtc, DateTimeKind.Utc), ShortName = names.GetValueOrDefault(v.Id) });
         });
         library.MapGet("/{id:guid}/{version:int}", async (Guid org, Guid id, int version, PortalDb db, CancellationToken ct) =>
             await LoadDefinition(org, id, version, db, ct) is { } saved ? Results.Ok(saved) : Results.NotFound());
