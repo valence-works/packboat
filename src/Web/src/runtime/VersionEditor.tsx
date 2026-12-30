@@ -3,7 +3,7 @@ import { request } from '../api'
 import type { WorkspaceLocation } from '../workspace/navigation'
 import { ApplicationComposer } from './ApplicationComposer'
 import { message } from './application'
-import { deployRoute, versionPath, versionRoute, type SavedDefinition, type VersionSummary } from './definitions'
+import { azureRoute, deployRoute, versionPath, versionRoute, type SavedDefinition, type VersionSummary } from './definitions'
 
 type Routes = {location:(id?:string)=>WorkspaceLocation; navigate:(next:WorkspaceLocation, replace?:boolean)=>void}
 // Keep transient fields in the current editor on save. Reloading a saved URL restores only the definition.
@@ -26,7 +26,7 @@ export function VersionEditor({route,location,navigate,added,...props}:Routes & 
   if (state.route !== route) return error ? <p role="alert">{error} <button className="pc-text" onClick={()=>{setError('');refresh(retry+1)}}>Retry</button></p>
     : <p role="status">Opening version…</p>
   return <ApplicationComposer key={state.key} {...props} saved={state.saved}
-    onSetup={ref=>navigate(location(deployRoute(ref)))} onDesign={ref=>navigate(location(versionRoute(ref)))} onSaved={(saved,here) => {
+    onSetup={(ref,place)=>navigate(location(!ref ? route+'-deploy' : place ? azureRoute(ref,place) : deployRoute(ref)))} onDesign={ref=>navigate(location(ref ? versionRoute(ref) : route),true)} onSaved={(saved,here) => {
     const next = versionRoute(saved.reference)
     added({...saved.reference,name:saved.definition.name,createdUtc:new Date().toISOString()},here)
     // The version is saved, but don't pull someone back who has left.

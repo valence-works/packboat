@@ -1,4 +1,6 @@
 import { DestinationPicker } from './Destination'
+import { AzureReview, type AzureCheck, type AzurePlace } from './AzureReview'
+import { ChosenPlace, DeployPanel } from './DeployPanel'
 import { useEffect, useRef, useState } from 'react'
 import { HttpError, request } from '../api'
 import { Icon } from '../design/Icon'
@@ -7,7 +9,7 @@ import { providerLabel, unusable, type ContainerService, type RuntimeSources } f
 import { address, blank, compositionSize, connections, imageInput, message, post, received, suggestedName, type Application, type ImageInfo, type Client, type Draft,
   type DatabaseGrant, type Edge, type Observation, type Member, type SecretOption, type Receipt, type Review, type Target } from './application'
 import { CodeFile, Difference, fileName } from './CodeFile'
-import { assignments, describe, explained, replaceDesign, restore, signature, valuesRoute, versionPath, type Definition, type SavedDefinition, type VersionRef } from './definitions'
+import { assignments, describe, explained, replaceDesign, restore, signature, valuesRoute, versionPath, withInputs, type Definition, type SavedDefinition, type VersionRef } from './definitions'
 import { readWorkspaceLocation, workspaceHref } from '../workspace/navigation'
 import { AssignResource, ResourcePicker } from './ResourcePicker'
 import { ServiceEditor } from './ServiceEditor'
@@ -114,6 +116,8 @@ export function ReviewPlan({app, target, readiness, settings}: {app: Application
   </div>
 }
 
+const withoutInputs = (d:Draft):Draft => ({...d,volume:'',launchId:undefined,resource:undefined,readOnly:undefined,
+  service:d.requirement ?? d.service,variables:d.variables.map(v=>v.secret ? {...v,value:'',grant:undefined,pin:undefined} : v)})
 const STARTER = `packboat: 1
 name: my-app
 services:
@@ -122,9 +126,14 @@ services:
     port: 80
     path: /
 `
-type Props = { templates?:TemplateCalls; azure?:{id:string;name:string}[]; openAzure?:(version:SavedDefinition['reference'],environment:string)=>void; onDraft?:(draft:boolean)=>void; onSetup?:(ref:SavedDefinition['reference'])=>void; onDesign?:(ref:SavedDefinition['reference'])=>void; deploymentOnly?:boolean; owner?:boolean; saved?:SavedDefinition; onSaved?:(saved:SavedDefinition,here:boolean)=>void; items:Observation[]; client:Client; sources:RuntimeSources; base?:Application; quick:boolean; select:(id?:string) => void }
-export function ApplicationComposer({templates, azure=[], openAzure, onDraft, client, deploymentOnly, onSetup, onDesign, items, owner, sources:access, base, quick, select, saved, onSaved, targets=[]}: Props & {targets?:Target[]}) {
+// Where a version can run in Azure, where this application already runs, and which place a link asked for.
+export type AzureChoice = {places:AzurePlace[]; running:{id:string;version?:number}[]; asked?:string; loading:boolean; failed:boolean; deployed:(version:VersionRef,place:string,here:boolean)=>void}
+type Props = { templates?:TemplateCalls; azure?:AzureChoice; organization:string; onDraft?:(draft:boolean)=>void; onSetup?:(ref?:VersionRef,place?:string)=>void; onDesign?:(ref?:VersionRef)=>void; leave?:()=>void; deploymentOnly?:boolean; owner?:boolean; saved?:SavedDefinition; onSaved?:(saved:SavedDefinition,here:boolean)=>void; items:Observation[]; client:Client; sources:RuntimeSources; base?:Application; quick:boolean; select:(id?:string) => void }
+// The design from before the panel read an open file, and the place that its deployment inputs were for.
+type Before = {name:string;rows:Draft[];edges:Edge[];place:string}
+export function ApplicationComposer({templates, azure:cloud, organization, onDraft, client, deploymentOnly, onSetup, onDesign, leave, items, owner, sources:access, base, quick, select, saved, onSaved, targets=[]}: Props & {targets?:Target[]}) {
   const [target,setTarget] = useState('local-docker')
+  const azure = cloud?.places ?? []
   // Without a target there is nothing to review or assign. The design and its versions still work.
   const designOnly = !access.enabled
   // The place is chosen on Deploy. The design itself doesn't change with it.
@@ -152,7 +161,7 @@ export function ApplicationComposer({templates, azure=[], openAzure, onDraft, cl
     ...fresh(),key:m.launch.id,resourceKind:m.resourceKind ?? undefined, service:m.service,launchId:m.launch.id,image:m.launch.source.image
   })) : [fresh()]))
   const [existing,setExisting] = useState<ContainerService[]>()
-  const [selected,setSelected] = useState(quick || base || deploymentOnly ? services[0].key : '')
+  const [selected,setSelected] = useState(quick || base ? services[0].key : '')
   const [layout,setLayout] = useState<Layout>(() => Object.fromEntries(services.flatMap(s=>{
     const at = saved?.layout?.[s.requirement ?? s.service]
     return at ? [[s.key,at]] : []
@@ -166,23 +175,48 @@ export function ApplicationComposer({templates, azure=[], openAzure, onDraft, cl
   const [resourceConsumer,setResourceConsumer] = useState('')
   const [editing,setEditing] = useState<Edge>()
   const [review,setReview] = useState<Review>()
+  // The file shows the same design as the canvas. Only one of them is open, so they can't disagree.
+  const [code,setCode] = useState<{text:string;applied:string;before?:Before}>()
   // The same version can move between editing and focused setup without losing in-tab assignments.
-  const setup = useRef<HTMLFieldSetElement>(null)
+  const setup = useRef<HTMLHeadingElement>(null)
+  const pristine = (d:Draft) => !d.image && !d.service && !d.variables.length && !d.mount && !d.volume &&
+    !d.user && !d.command?.length && !d.port && d.endpoint==='none' && d.path==='/' && !d.check && d.restart==='no' &&
+    !edges.some(e=>e.provider===d.key || e.consumer===d.key)
+  // Its address says that the panel is open, so the browser's Back button closes it. An empty design has nothing to deploy.
+  const deploying = !!deploymentOnly && (!!saved || !!code || services.some(s=>!pristine(s)))
+  const open = useRef(deploying)
+  const picked = useRef(false)
   useEffect(()=>{
-    setReview(undefined)
+    setReview(undefined);setPicking(false)
+    const closed = open.current && !deploymentOnly
+    open.current = deploying
+    if (closed) {
+      setSelected('');setCanvas(true)
+      // What is wrong with an open file is fixed in that file.
+      if (!code) {setError('');setConflict(false)}
+      // Nobody chose this place, so ask again next time.
+      if (!picked.current) setAzureId(id=>azure.some(a=>a.id===id) ? id : undefined)
+      if (document.activeElement === document.body) document.getElementById('workspace-main')?.focus({preventScroll:true})
+    }
     if (!deploymentOnly) return
-    // An open form or picker belongs to the canvas and would block the review here.
+    // After a reload there is no design left to deploy, so start with one.
+    if (!deploying) return onDesign?.()
+    // An open form or picker belongs to the design and would block the review here.
     setEditing(undefined);setSelected('')
-    if (remote && services.some(d=>d.mount)) changeDestination('local-docker','')
+    if (remote && services.some(d=>d.mount)) changeTarget('local-docker','')
   },[deploymentOnly])
-  const [azureId,setAzureId] = useState('')
+  // Undefined until somebody chooses. An empty text is a place outside Azure.
+  const [azureId,setAzureId] = useState<string>()
+  const [picking,setPicking] = useState(false)
+  // The answer to a deployment, when somebody closed the panel before it came.
+  const [late,setLate] = useState('')
+  const [azureReview,setAzureReview] = useState<AzureCheck>()
+  const [azureSecrets,setAzureSecrets] = useState<Record<string,Record<string,string>>>({})
   const alive = useRef(true)
   useEffect(()=>{alive.current=true;return ()=>{alive.current=false}},[])
   const [busy,setBusy] = useState(false)
   const [saving,setSaving] = useState(false)
   const [inspecting,setInspecting] = useState(false)
-  // The file shows the same design as the canvas. Only one of them is open, so they can't disagree.
-  const [code,setCode] = useState<{text:string;applied:string}>()
   const [newer,setNewer] = useState<{latest:VersionRef;text:string}>()
   const [onTop,setOnTop] = useState<VersionRef>()
   const [cleared,setCleared] = useState<ReturnType<typeof replaceDesign>['cleared']>()
@@ -198,9 +232,9 @@ export function ApplicationComposer({templates, azure=[], openAzure, onDraft, cl
   const settled = useRef(false)
   useEffect(()=>{
     // The button that led here is gone, so continue from the first question.
-    if (settled.current && deploymentOnly && document.activeElement === document.body) setup.current?.focus()
+    if (settled.current && deploying && !busy && !saving && document.activeElement === document.body) setup.current?.focus()
     settled.current = true
-  },[deploymentOnly,changed])
+  },[deploying,changed,!!review,picking,busy,saving])
   const missing = services.flatMap(d => [
     ...d.variables.filter(v => v.secret && !v.password && !v.value && !v.grant).map(v => ({key:d.key,label:d.service+' · '+v.name})),
     ...(d.mount && !d.volume ? [{key:d.key,label:d.service+' · volume'}] : []),
@@ -250,12 +284,10 @@ export function ApplicationComposer({templates, azure=[], openAzure, onDraft, cl
   const catalog = base ? [] : sources.composer ?? []
   const needs = requirements(services,edges,catalog)
   const activeNeed = needs.find(r=>needKey(r)===selected)
-  const pristine = (d:Draft) => !d.image && !d.service && !d.variables.length && !d.mount && !d.volume &&
-    !d.user && !d.command?.length && !d.port && d.endpoint==='none' && d.path==='/' && !d.check && d.restart==='no' &&
-    !edges.some(e=>e.provider===d.key || e.consumer===d.key)
   const chosen = services.filter(s=>!pristine(s))
   const draft = (saved ? changed : base ? services.length>base.members.length || edges.length>0 : services.some(d=>!pristine(d))) ||
-    unapplied && code.text!==STARTER || services.some(d=>d.resource || d.volume || d.variables.some(v=>v.secret && v.value))
+    unapplied && code.text!==STARTER || services.some(d=>d.resource || d.volume || d.variables.some(v=>v.secret && v.value)) ||
+    Object.values(azureSecrets).some(typed=>Object.values(typed).some(Boolean))
   useEffect(()=>{onDraft?.(draft);return ()=>onDraft?.(false)},[draft])
   const consumers = chosen.filter(s=>candidates.includes(s))
   const unbound = consumers.filter(s => !edges.some(e => e.binding && e.consumer === s.key))
@@ -263,13 +295,13 @@ export function ApplicationComposer({templates, azure=[], openAzure, onDraft, cl
   const refused = edges.flatMap(e=>e.binding ? unusable(ids.get(e.consumer),ids.get(e.provider)?.resourceKind,sources) ?? [] : [])[0]
   const nodes = services.filter(s=>!pristine(s) || s.key===selected).map(s => {
     const entry = match(s,catalog)
-    const node = {id:s.key,name:s.requirement || s.service,image:s.sourceId==='built' ? 'Built here' : s.image,kind:draftKind(s,entry?.image),connectable:consumers.includes(s) && chosen.length>1}
+    const node = {id:s.key,name:s.requirement || s.service,image:s.sourceId==='built' ? 'Built here' : s.image,kind:draftKind(s,entry?.image),connectable:!deploying && consumers.includes(s) && chosen.length>1}
     const grant = cluster && s.resourceKind ? databases?.find(g=>g.id === s.launchId && g.requirement === s.requirement) : undefined
     if (grant) node.image=grant.host
-    const meta = cluster && s.resourceKind ? grant ? accessLabel(grant) : 'Choose access' :
+    const meta = cluster && s.resourceKind && !azureReview ? grant ? accessLabel(grant) : 'Choose access' :
       base?.members.some(m => m.launch.id === s.launchId) ? 'Running' :
-      s.launchId ? s.requirement && later ? 'Required' : 'Shared' : s.requirement && !s.resource ? later ? 'Required' : 'Choose server' :
-      s.endpoint === 'none' ? 'Private' : (cluster ? 'Internal ' : designOnly ? '' : 'Local ')+s.endpoint.toUpperCase()
+      s.launchId ? s.requirement && later ? 'Required' : 'Shared' : s.requirement && !s.resource ? later || azureReview ? 'Required' : 'Choose server' :
+      s.endpoint === 'none' ? 'Private' : (azureReview || designOnly ? '' : cluster ? 'Internal ' : 'Local ')+s.endpoint.toUpperCase()
     const inputs = needs.filter(r=>r.row===s)
     const missing = inputs.filter(pending).length
     const sockets = inputs.map(r=>({
@@ -279,12 +311,16 @@ export function ApplicationComposer({templates, azure=[], openAzure, onDraft, cl
       port:offer.port,protocol:offer.protocol,
       reason:activeNeed && !activeNeed.provider ? mismatch(activeNeed,entry,offer,s) : undefined,
       connect:(key:string)=>{
+        if (deploying) return setSelected(s.key)
         const req=needs.find(r=>needKey(r)===key)
         if (!req || req.provider) return choose(s.key)
         void addChoice(entry,offer,req,s)
       }
     }))
-    return {...node,meta:missing ? missing+' unresolved' : meta,sockets,outlets}
+    // In a review, a block says what happens to it.
+    const change = azureReview?.services.find(row=>row.name===node.name)
+    const plan = change && (change.new ? 'New in v' : change.changes.length ? 'Changes in v' : '')
+    return {...node,meta:missing ? missing+' unresolved' : plan ? plan+azureReview!.version : change ? 'No change' : meta,changes:!!plan,sockets,outlets}
   })
   useEffect(() => {
     const controller = new AbortController()
@@ -359,6 +395,12 @@ export function ApplicationComposer({templates, azure=[], openAzure, onDraft, cl
       board.current?.querySelector<HTMLElement>('.pc-graph'))?.focus()
   },[focused])
   function focusBlock(key?:string) {setFocused({key})}
+  // While deploying, a block leads to its part of the panel.
+  function show(key:string) {
+    setSelected(key)
+    const name = ids.get(key)?.requirement ?? ids.get(key)?.service
+    document.querySelector('.pc-deploy [data-service="'+CSS.escape(name ?? '')+'"]')?.scrollIntoView({block:'nearest'})
+  }
   function change(patch:Partial<Draft>, key=selected) {
     setServices(all => all.map(d => d.key === key ? {...d,...patch} : d))
     setError('')
@@ -494,14 +536,17 @@ export function ApplicationComposer({templates, azure=[], openAzure, onDraft, cl
     setEdges(next); choose(e.consumer); focusBlock(e.consumer)
   }
   function changeDestination(place:string,nextEnvironment:string) {
-    const cloud = place==='azure'
-    setAzureId(cloud ? nextEnvironment : '')
-    setTarget(cloud ? 'local-docker' : place);setEnvironment(cloud ? '' : nextEnvironment);setUndo(undefined);setKeepRunning(false);setError('')
+    picked.current = true
+    setError('');setPicking(true);setAzureId(place==='azure' ? nextEnvironment : '')
+    // Azure asks for its own values, so what was typed for another place can stay.
+    if (place!=='azure' && (place!==target || nextEnvironment!==environmentId)) changeTarget(place,nextEnvironment)
+  }
+  function changeTarget(place:string,nextEnvironment:string) {
+    setTarget(place);setEnvironment(nextEnvironment);setUndo(undefined);setKeepRunning(false);setError('')
     const resource=services.find(d=>d.requirement)
-    if (resource) choose(resource.key)
+    if (resource && !deploying) choose(resource.key)
     else if (selected==='resource') choose('')
-    setServices(rows=>rows.map(d=>({...d,volume:'',launchId:undefined,resource:undefined,readOnly:undefined,
-      service:d.requirement ?? d.service,variables:d.variables.map(v=>v.secret ? {...v,value:'',grant:undefined,pin:undefined} : v)})))
+    setServices(rows=>rows.map(withoutInputs))
   }
   const writeFile = (definition:Definition) => post<{text:string}>(client,'/definitions/file/write',{definition}).then(r=>r.text)
   async function openCode() {
@@ -518,7 +563,7 @@ export function ApplicationComposer({templates, azure=[], openAzure, onDraft, cl
     const {definition,text} = await post<{definition:Definition;text:string}>(client,'/definitions/file/read',{text:code.text,parent:saved?.reference})
     const next = replaceDesign(definition,sources,chosen,[...cleared?.changed ?? [],...cleared?.gone ?? []])
     setName(definition.name);setServices(next.rows);setLinks(next.edges);setUndo(undefined);setCleared(designOnly ? undefined : next.cleared)
-    setCode({text,applied:text})
+    setCode({...code,text,applied:text})
     return {name:definition.name,...next}
   }
   async function openCanvas() {
@@ -531,6 +576,15 @@ export function ApplicationComposer({templates, azure=[], openAzure, onDraft, cl
   }
   // Back to the canvas as it was. What the file would have merged goes too, so the next save must not follow that version.
   function discardCode() {
+    if (code?.before) {
+      const {rows,edges,place,name} = code.before
+      // What somebody typed before stays, unless it was for another place. What they typed since then replaces it.
+      const back = rows.map(row=>place===target+environmentId ? row : withoutInputs(row)).map(row=>{
+        const now = services.find(d=>(d.requirement ?? d.service)===(row.requirement ?? row.service))
+        return now ? withInputs(row,now) : row
+      })
+      setName(name);setServices(back.length ? back : [fresh()]);setLinks(edges);setUndo(undefined);setCleared(undefined)
+    }
     setCode(undefined);setNewer(undefined);setOnTop(undefined);setConflict(false);setError('')
   }
   async function compareNewest() {
@@ -543,7 +597,7 @@ export function ApplicationComposer({templates, azure=[], openAzure, onDraft, cl
     } catch (reason) {setError(message(reason))}
     finally {setSaving(false)}
   }
-  async function save() {
+  async function save(review=false) {
     setSaving(true); setError('');setConflict(false)
     try {
       const draft = code ? await applyCode() : {name,rows:services,edges}
@@ -551,39 +605,59 @@ export function ApplicationComposer({templates, azure=[], openAzure, onDraft, cl
       const at = Object.fromEntries(draft.rows.flatMap(s=>layout[s.key] ? [[s.requirement ?? s.service,layout[s.key]]] : []))
       const next = await post<SavedDefinition>(client,'/definitions',{definition,parent:onTop ?? saved?.reference,layout:at})
       if (!alive.current) {onSaved?.(next,false);return}
+      // The file is saved, so there is nothing left to go back to.
+      setCode(open=>open && {...open,before:undefined})
       setNewer(undefined);setOnTop(undefined)
       setStored(JSON.stringify(at));setUndo(undefined)
       setPinned(signature(definition))
       // Reassign the server deliberately when a version changes. Never turn a grant into private access silently.
       setServices(rows=>rows.map(d=>({...d,...(d.readOnly?.length || (remote && d.requirement) ? {resource:remote ? undefined : d.resource,readOnly:undefined,launchId:undefined,service:d.requirement!} : {}),
         variables:d.variables.map(v=>v.grant?{...v,grant:undefined,pin:undefined}:v)})))
-      setName(definition.name)
+      setName(definition.name);setLate('')
+      // Somebody who closed the panel meanwhile stays in the design.
+      const goOn = review && open.current
       onSaved?.(next,true)
-      return next.reference
+      // Deploying always starts from a saved version, so what runs can be found and repeated.
+      if (goOn) onSetup?.(next.reference,azurePlace?.id)
     } catch (reason) {
       setError(message(reason))
       setConflict(!!saved && reason instanceof HttpError && reason.status===409 && reason.message.startsWith('A newer version'))
     }
     finally {setSaving(false)}
   }
-  // Deploying always starts from a saved version, so what runs can be found and repeated.
+  // Opening the panel saves nothing, so somebody can look and go back.
   async function deploy() {
     if (!code && refused) return setError(refused)
-    // An open file is read first. The deployment screen names what is missing after that.
+    // An open file is read first, so the panel stands beside the design that it is about. What is wrong with the file is fixed in the file.
+    if (code) {
+      setSaving(true);setError('')
+      try {
+        await applyCode()
+        // Going back opens the file as somebody wrote it. Discarding its changes then also takes them out of the design.
+        if (unapplied) setCode({text:code.text,applied:code.text,before:code.before ?? {name,rows:chosen,edges,place:target+environmentId}})
+      } catch (reason) {return setError(message(reason))} finally {setSaving(false)}
+      if (!alive.current) return
+    }
     const unresolved = code ? undefined : needs.find(pending)
     if (unresolved) {
       choose(needKey(unresolved))
       return setError('Connect '+unresolved.row.service+' to '+unresolved.need.name+' before deploying.')
     }
-    const reference = saved && !changed ? saved.reference : await save()
-    if (reference) onSetup?.(reference)
+    if (!code && !chosen.length) return setError('Add a service before deploying.')
+    // Say what is wrong with the design while it can still be changed.
+    if (!code) try {describe(name,services,edges)} catch (reason) {return setError(message(reason))}
+    setError('');setLate('')
+    onSetup?.(saved?.reference)
   }
   async function submit() {
+    // Somebody who closes the panel before the answer comes stays in the design.
+    const left = () => !alive.current || deploying && !open.current
     setBusy(true); setError('')
     try {
       if (review) {
         const receipt = await post<Receipt>(destination,'',{ticket:review.ticket})
-        select(receipt.application.id)
+        if (left()) setLate('Version '+saved?.reference.version+' is being deployed. Operate shows how it goes.')
+        else select(receipt.application.id)
         return
       }
       const made = !saved && services.find(d=>d.variables.some(v=>v.password))
@@ -617,8 +691,9 @@ export function ApplicationComposer({templates, azure=[], openAzure, onDraft, cl
           choose(missing[0].key)
           throw Error('Complete the deployment inputs before review.')
         }
-        setReview(await post<Review>(destination,versionPath(saved.reference)+'/review',{
-          ...assignments(services,saved.definition),keepRunning:!!managed && keepRunning}))
+        const answer = await post<Review>(destination,versionPath(saved.reference)+'/review',{
+          ...assignments(services,saved.definition),keepRunning:!!managed && keepRunning})
+        if (!left()) setReview(answer)
         return
       }
       const names = new Set<string>()
@@ -637,47 +712,60 @@ export function ApplicationComposer({templates, azure=[], openAzure, onDraft, cl
       setReview(await post<Review>(client,'/review',{name:name.trim() || services[0].service, applicationId:base?.id,
         revision:base?.revision, services:body, connections:edges.map(e=>({...e,
           consumer:ids.get(e.consumer)!.service,provider:ids.get(e.provider)!.service}))}))
-    } catch (reason) { setError(message(reason)) }
+    } catch (reason) {
+      if (!left()) setError(message(reason))
+      else if (review) setLate('Version '+saved?.reference.version+' was not deployed. '+message(reason))
+    }
     finally { setBusy(false) }
   }
   function closeReview() {
     setReview(undefined);setError('')
+    if (deploying) return setup.current?.focus()
     // The canvas takes the focus from here. A form or an open file has no canvas.
     document.getElementById('workspace-main')?.focus({preventScroll:true})
     focusBlock()
   }
   function cancel() {
     // Without an image source there is no design to show.
-    if (!deploymentOnly || !saved || !sources.sources.length) return select(base?.id)
-    // Deploying starts from the design, so stopping goes back there. The draft is still in this editor.
-    setCanvas(true);setSelected('');closeReview()
-    onDesign?.(saved.reference)
+    if (!sources.sources.length && !base && leave) return leave()
+    if (!deploying) return select(base?.id)
+    // The draft is still in this editor.
+    document.getElementById('workspace-main')?.focus({preventScroll:true})
+    onDesign?.(saved?.reference)
+    focusBlock()
   }
-  // Azure has its own review with the public address and the secrets of that environment.
-  const azurePlace = deploymentOnly && saved ? azure.find(a=>a.id===azureId) ?? (designOnly ? azure[0] : undefined) : undefined
+  // The place that a link asked for, or where the application already runs, is what somebody most likely means.
+  const wanted = azureId ?? cloud?.asked ?? cloud?.running.find(r=>azure.some(a=>a.id===r.id))?.id ?? (designOnly && azure.length===1 ? azure[0].id : undefined) ?? ''
+  const azurePlace = deploying ? azure.find(a=>a.id===wanted) : undefined
+  const nowhere = designOnly && !azure.length
+  const lost = (!!wanted && !azurePlace || nowhere) && !cloud?.loading
+  const runs = cloud?.running.find(r=>r.id===azurePlace?.id)
+  const settledPlace = !picking && (runs || azurePlace?.id===cloud?.asked) && azurePlace
+  // Later news about Azure never moves somebody to another place.
+  useEffect(()=>{if (cloud?.asked) {setAzureId(cloud.asked);setPicking(false)}},[cloud?.asked])
+  const pin = deploying && azureId===undefined && !!cloud && !cloud.loading && (!!wanted || !designOnly)
+  useEffect(()=>{if (pin) setAzureId(wanted)},[pin])
   // Running services and one-off images have no version to deploy from.
-  const versioned = reusable && !!onSetup && (!designOnly || azure.length>0) && !deploymentOnly && (canvas || !!saved)
+  const versioned = reusable && !!onSetup && (!designOnly || azure.length>0) && !deploying && (canvas || !!saved)
   const actions = <div className="pa-actions">
     {versioned && <button className="primary" type="button" disabled={saving || inspecting || selected === 'resource' || !!editing}
       onClick={()=>void deploy()}>Deploy…</button>}
-    {azurePlace && <button className="primary" type="button" disabled={needs.some(pending)} onClick={()=>openAzure?.(saved!.reference,azurePlace.id)}>Continue</button>}
-    {!designOnly && !versioned && !azurePlace && <button className="primary" type="button" disabled={busy || unapplied || !!deploymentOnly && !review && (!!missing.length || needs.some(pending)) || !!confirmRecovery && !keepRunning || selected === 'resource' || !!editing || !!base && services.length === base.members.length}
+    {!designOnly && !versioned && <button className="primary" type="button" disabled={busy || unapplied || selected === 'resource' || !!editing || !!base && services.length === base.members.length}
       onClick={submit}>{busy ? review ? 'Deploying…' : 'Reviewing…' : review ? 'Deploy application' : 'Review deployment'}</button>}
-    {reusable && !deploymentOnly && !review && <button className={designOnly && !versioned ? 'primary' : 'secondary'} type="button" disabled={saving || busy || selected === 'resource' || !!editing || !!saved && !changed}
-      onClick={save}>{saving ? 'Saving…' : saved ? 'Save new version' : 'Save version'}</button>}
-    {review && <button className="secondary" type="button" disabled={busy} onClick={closeReview}>{deploymentOnly?'Back to inputs':'Back to editing'}</button>}
-    {/* Back to editing is the only way out of a review of unsaved work, so nothing gets lost. */}
-    {(!review || deploymentOnly) && <button className="secondary" type="button" disabled={busy} onClick={cancel}>Cancel</button>}
+    {reusable && !review && <button className={designOnly && !versioned ? 'primary' : 'secondary'} type="button" disabled={saving || busy || selected === 'resource' || !!editing || !!saved && !changed}
+      onClick={()=>void save()}>{saving ? 'Saving…' : saved ? 'Save new version' : 'Save version'}</button>}
+    {/* Back to editing is the only way out of a review of unsaved work, so nothing gets lost. The link above the design asks first. */}
+    {review ? <button className="secondary" type="button" disabled={busy} onClick={closeReview}>Back to editing</button>
+      : !canvas && <button className="secondary" type="button" disabled={busy} onClick={cancel}>Cancel</button>}
   </div>
-  if (review) return <Panel className="pc-review"><ReviewPlan app={review.application} target={review.target ?? sources.target} readiness={review.readiness} settings={review.settings}/>
+  if (review && !deploying) return <Panel className="pc-review"><ReviewPlan app={review.application} target={review.target ?? sources.target} readiness={review.readiness} settings={review.settings}/>
     {error && <p role="alert" className="notice">{error}</p>}{actions}</Panel>
-  if (!sources.sources.length) return <Panel title="No authorized image sources"><p>Connect an image registry for this workspace.</p><button className="secondary" onClick={cancel}>Back</button></Panel>
+  if (!sources.sources.length && !deploying) return <Panel title="No authorized image sources"><p>Connect an image registry for this workspace.</p><button className="secondary" onClick={cancel}>Back</button></Panel>
   const clearedNotice = !!cleared && cleared.changed.length+cleared.gone.length>0 && <p role="status" className="notice">
     {cleared.changed.length>0 && <>Check the deployment inputs of {cleared.changed.join(', ')}. The file changed what they belong to, so some were cleared. </>}
     {cleared.gone.length>0 && <>The file no longer has {cleared.gone.join(', ')}, so the deployment inputs entered there were cleared. </>}
     <button type="button" className="pc-text" onClick={()=>setCleared(undefined)}>Dismiss</button></p>
   const targetNotes = <>
-      {saved && (targets.length>1 || environments.length>0 || azure.length>0) && <small>Changing the destination clears deployment secrets, storage and server choices.</small>}
       {environment && <small>Services share a private network in {environment.name}. {environment.assigned ? '' : 'Review the first Docker association before deploying.'}</small>}
       {saved && targets.length>1 && services.some(d=>d.mount) && <small>Kubernetes is unavailable for versions with storage mounts.</small>}
       {cluster && <small>Internal access only. Images and connections follow the saved version. Database access comes from this namespace.</small>}
@@ -686,88 +774,104 @@ export function ApplicationComposer({templates, azure=[], openAzure, onDraft, cl
         <small>Required for this target. Replace lost Pods and restart stopped services for this deployment only. Saved restart settings stay unchanged.</small>
       </label>}
   </>
-  if (addingTemplate && templates && !deploymentOnly) return <AddTemplate calls={templates} organization={client.root} servers={chosen.flatMap(d=>d.requirement && d.resourceKind ? [{name:d.requirement,kind:d.resourceKind}] : [])}
+  if (addingTemplate && templates && !deploying) return <AddTemplate calls={templates} organization={client.root} servers={chosen.flatMap(d=>d.requirement && d.resourceKind ? [{name:d.requirement,kind:d.resourceKind}] : [])}
     label={kind=>providerLabel(kind,sources)} close={()=>{addTemplates(false);focusBlock()}} read={readTemplate} add={addTemplate}/>
-  if (deploymentOnly && saved) {
-    if (changed) return <Panel title="Save your changes first">
-      <p>A deployment starts from a saved version. Version {saved.reference.version} doesn't include your latest edits.</p>
-      {error && <p role="alert" className="notice">{error}</p>}
-      <button type="button" className="primary" disabled={saving} onClick={()=>void deploy()}>{saving ? 'Saving…' : 'Save and continue'}</button></Panel>
-    const inputs=services.filter(d=>d.resourceKind || d.mount || d.variables.some(v=>v.secret && !v.password))
-    return <fieldset className="pa-setup" disabled={busy} ref={setup} tabIndex={-1} aria-label="Deployment">
-      <div className="pc-fields">
-        <DestinationPicker targets={targets} azure={azure} local={!designOnly} fallback={sources.target} target={azurePlace ? 'azure' : target} environment={azurePlace?.id ?? environmentId} owner={owner}
-          storage={services.some(d=>d.mount)} choose={changeDestination}/>
-        <div className="pc-fields pd-notes">{azurePlace ? <small>Next you see what changes in {azurePlace.name}, choose the public address and supply the secrets. Nothing runs before you confirm.</small> : targetNotes}</div>
-        {!azurePlace && clearedNotice}
-        {inputs.length>0 && !azurePlace && <Panel className="pc-fields" title="Deployment inputs">
-          <small>These choices stay with this deployment. The saved version stays unchanged.</small>
-          {inputs.map(row=>{
-            const update=(patch:Partial<Draft>)=>change(patch,row.key)
-            return row.resourceKind ? <section key={row.key} className="pc-fields pa-input-group">
-              {cluster ? <ClusterDatabase row={row} named={edges.filter(e=>e.provider===row.key && e.binding?.into).map(e=>label(e.consumer))[0]} choices={databases} requirement={needs.find(r=>r.provider===row)} change={update}/>
-                : <AssignResource row={row} environmentId={environmentId} root={client.root} saved={saved} items={scopedItems} change={update}/>}
-            </section> : <ServiceEditor key={row.key} deploymentOnly about={name=>explained(saved.origin,row.service,name)} grants={grants} sources={sources.sources} client={client}
+  const stop = <button className="secondary" type="button" disabled={busy || saving} onClick={cancel}>Cancel</button>
+  const unsaved = !saved || changed
+  const next = ((onTop ?? saved?.reference)?.version ?? 0)+1
+  const inputs = services.filter(d=>d.resourceKind || d.mount || d.variables.some(v=>v.secret && !v.password))
+  const place = <>
+    {lost && <p role="alert" className="notice">{cloud?.failed ? 'Azure can’t be reached now. Try again, or choose another place.' : nowhere ? 'There is no environment left to deploy to. Your design stays as it is.' : 'That environment is no longer available. Choose another one.'}</p>}
+    {nowhere ? null : settledPlace ? <ChosenPlace name={settledPlace.name} note={'Azure · '+(runs?.version ? 'v'+runs.version+' runs here' : 'Nothing runs here yet')}
+        change={azure.length>1 || !designOnly ? ()=>setPicking(true) : undefined}/>
+      : <DestinationPicker targets={targets} azure={azure} local={!designOnly} fallback={sources.target} target={azurePlace ? 'azure' : lost || designOnly ? '' : target} environment={azurePlace?.id ?? environmentId} owner={owner}
+        storage={services.some(d=>d.mount)} choose={changeDestination}/>}
+    {!settledPlace && !designOnly && (targets.length>1 || environments.length>0) && services.some(d=>d.resource || d.volume || d.variables.some(v=>v.secret && v.value)) &&
+      <small>Choosing another place outside Azure clears deployment secrets, storage and server choices.</small>}
+  </>
+  const compare = conflict && <p><button type="button" className="pc-text" onClick={()=>{
+    if (deploying) onDesign?.(saved?.reference)
+    void (code ? compareNewest() : openCode().then(compareNewest))
+  }}>Compare with the newest version</button></p>
+  const problem = error && <><p role="alert" className="notice">{error}</p>{compare}</>
+  const panel = deploying && <DeployPanel title={'Deploy version '+(unsaved ? next : saved.reference.version)} heading={setup} busy={busy || saving} close={cancel}>
+    {review ? <>
+      <ReviewPlan app={review.application} target={review.target ?? sources.target} readiness={review.readiness} settings={review.settings}/>{problem}
+      <div className="pc-foot pa-actions"><button className="primary" type="button" disabled={busy} onClick={submit}>{busy ? 'Deploying…' : 'Deploy application'}</button>
+        <button className="secondary" type="button" disabled={busy} onClick={closeReview}>Back to inputs</button>{stop}</div>
+    </> : cloud?.loading ? <><p role="status">Checking Azure…</p><div className="pc-foot pa-actions">{stop}</div></>
+    : unsaved ? <>{place}
+      <p className="notice">{saved ? <>You have unsaved changes. They become version {next} when you continue.</> : 'This design becomes version 1 when you continue.'} Go back and nothing is saved.</p>{problem}
+      <div className="pc-foot pa-actions"><button type="button" className="primary" disabled={saving} onClick={()=>void save(true)}>{saving ? 'Saving…' : 'Save version '+next+' and review'}</button>{stop}</div>
+    </> : lost || designOnly && !azurePlace ? <>{place}<div className="pc-foot pa-actions">{stop}</div></>
+    : needs.some(pending) ? <>{place}<p role="status">Go back to the design to resolve missing connections before deployment.</p><div className="pc-foot pa-actions">{stop}</div></>
+    : azurePlace ? <>{place}
+      <AzureReview key={azurePlace.id+saved.reference.version} root={client.root} token={client.token} organization={organization} version={saved.reference} place={azurePlace}
+        secrets={azureSecrets[azurePlace.id] ?? {}} type={(secret,value)=>setAzureSecrets(all=>({...all,[azurePlace.id]:{...all[azurePlace.id],[secret]:value}}))}
+        seen={setAzureReview} setBusy={setBusy} deployed={here=>{
+          // These values are in the Key Vault now.
+          setAzureSecrets(all=>({...all,[azurePlace.id]:{}}))
+          if (!here) setLate('Version '+saved.reference.version+' is being deployed to '+azurePlace.name+'. Operate shows how it goes.')
+          cloud!.deployed(saved.reference,azurePlace.id,here)
+        }}
+        refused={reason=>setLate('Version '+saved.reference.version+' was not deployed to '+azurePlace.name+'. '+reason)}
+        settled={()=>{if (document.activeElement===document.body) setup.current?.focus()}} cancel={stop}/>
+    </> : <>{place}
+      <div className="pc-fields pd-notes">{targetNotes}</div>
+      {clearedNotice}
+      {inputs.length>0 && <section className="pc-fields" aria-label="Deployment inputs">
+        <h3>Deployment inputs</h3><small>These choices stay with this deployment. The saved version stays unchanged.</small>
+        {inputs.map(row=>{
+          const update=(patch:Partial<Draft>)=>change(patch,row.key)
+          return <div key={row.key} className={row.resourceKind && 'pc-fields pa-input-group'} data-service={row.requirement ?? row.service}>{!row.resourceKind ? <ServiceEditor deploymentOnly about={name=>explained(saved.origin,row.service,name)} grants={grants} sources={sources.sources} client={client}
               draft={row} metadata={match(row,catalog)?.metadata} change={update}/>
-          })}
-        </Panel>}
-        {error && <p role="alert" className="notice">{error}</p>}
-        {actions}
-      </div>
-      <Panel className="pc-fields pa-pin" title="What will happen">
-        <small>Version {saved.reference.version} · {compositionSize(services)} · {pairs} connection{pairs===1?'':'s'}</small>
-        <ul className="pd-plan">{nodes.map(n=>{
-          const row=ids.get(n.id)
-          const state=row?.resourceKind && !row.launchId && (cluster || !row.resource) ? cluster ? 'Choose access' : 'Choose server' :
-            row?.launchId ? cluster ? 'Existing' : 'Shared' : 'New'
-          return <li key={n.id}><EntityIcon kind={n.kind} size={28}/><span>{n.name}</span>{!azurePlace && <b>{state}</b>}</li>
-        })}</ul>
-        {services.some(d=>d.variables.some(v=>!v.secret)) && <a className="pc-text" target="_blank" rel="noreferrer"
-          href={workspaceHref({...readWorkspaceLocation(),runtimeApplication:valuesRoute(saved.reference.id)})}>Environment values ↗</a>}
-        <details><summary>Services and images</summary>
-          {saved.definition.services.map(s=><div className="pa-pinned" key={s.name}><strong>{s.name}</strong>
-            <code>{s.image.registry}/{s.image.repository}@{s.image.digest}</code></div>)}
-        </details>
-        <div className="pa-preflight" role="status">{needs.some(pending) ? 'Open the design to resolve missing connections before deployment.' : azurePlace ? 'Continue to the review for '+azurePlace.name+'.' : missing.length ? <>
-          <strong>Still needed</strong>{missing.map(m=><div key={m.label}>{m.label}</div>)}
-        </> : confirmRecovery && !keepRunning ? 'Confirm the restart policy to continue.' : 'Inputs complete. Review before deploying.'}</div>
-      </Panel>
-    </fieldset>
-  }
+            : cluster ? <ClusterDatabase row={row} named={edges.filter(e=>e.provider===row.key && e.binding?.into).map(e=>label(e.consumer))[0]} choices={databases} requirement={needs.find(r=>r.provider===row)} change={update}/>
+            : <AssignResource row={row} environmentId={environmentId} root={client.root} saved={saved} items={scopedItems} change={update}/>}</div>
+        })}
+      </section>}
+      {services.some(d=>d.variables.some(v=>!v.secret)) && <a className="pc-text" target="_blank" rel="noreferrer"
+        href={workspaceHref({...readWorkspaceLocation(),runtimeApplication:valuesRoute(saved.reference.id)})}>Environment values ↗</a>}
+      <div className="pa-preflight" role="status">{missing.length ? <>
+        <strong>Still needed</strong>{missing.map(m=><div key={m.label}>{m.label}</div>)}
+      </> : confirmRecovery && !keepRunning ? 'Confirm the restart policy to continue.' : 'Inputs complete. Review before deploying.'}</div>
+      {problem}
+      <div className="pc-foot pa-actions"><button className="primary" type="button" disabled={busy || !!missing.length || !!confirmRecovery && !keepRunning} onClick={submit}>{busy ? 'Reviewing…' : 'Review deployment'}</button>{stop}</div>
+    </>}
+  </DeployPanel>
   const editor = current && <ServiceEditor designOnly={designOnly} savable={reusable} metadata={match(current,sources.composer??[])?.metadata} key={current.key} grants={grants} cluster={cluster} sources={sources.sources} draft={current} client={client} change={change}
     locked={!!fixed} remove={!fixed && canvas && !(services.length===1 && pristine(current)) ? () => remove(current) : undefined}
     connect={chosen.length>1 && consumers.includes(current) ? ()=>connect() : undefined}/>
-  return <fieldset className="pc-compose" disabled={busy || saving || inspecting}>
+  return <fieldset className="pc-compose" data-deploying={deploying || undefined} disabled={busy || saving || inspecting}>
     <div className="pa-row pc-top">
-      <label>Application name<input className="field" placeholder={services[0]?.service || 'Defaults to service name'} disabled={!!base || !!code} value={name} onChange={e => setName(e.target.value)}/></label>
+      <label>Application name<input className="field" placeholder={services[0]?.service || 'Defaults to service name'} disabled={!!base || !!code || deploying} value={name} onChange={e => setName(e.target.value)}/></label>
       {reusable && <div className="pc-version">
         {saved && <strong role="status">{changed ? 'Editing version ' : 'Saved version '}{saved.reference.version}</strong>}
-        {changed && versioned && <small>Deploying saves a new version first.</small>}
       </div>}
-      {!versioned && !designOnly && <span className="pc-target"><EntityIcon kind="target" size={24}/>{sources.target}</span>}
-      {reusable && canvas && !deploymentOnly && <div className="pa-tabs" role="group" aria-label="View">
+      {!versioned && !designOnly && !deploying && <span className="pc-target"><EntityIcon kind="target" size={24}/>{sources.target}</span>}
+      {reusable && canvas && !deploying && <div className="pa-tabs" role="group" aria-label="View">
         <button type="button" aria-pressed={!code} disabled={!!editing || selected==='resource'} onClick={()=>{if (code) void openCanvas()}}>Canvas</button>
         <button type="button" aria-pressed={!!code} disabled={!!editing || selected==='resource'} onClick={()=>{if (!code) void openCode()}}>Code</button></div>}
-      {canvas && actions}
+      {canvas && !deploying && actions}
     </div>
     {!code && refused && refused!==error && <p role="alert" className="notice">{refused}</p>}
-    {error && !code && !(canvas && activeNeed) && <p role="alert" className="notice">{error}</p>}
-    {clearedNotice}
+    {error && !code && !deploying && !(canvas && activeNeed) && <p role="alert" className="notice">{error}</p>}
+    {late && <p role="status" className="notice">{late} <button type="button" className="pc-text" onClick={()=>{document.getElementById('workspace-main')?.focus({preventScroll:true});setLate('')}}>Dismiss</button></p>}
+    {!deploying && clearedNotice}
     {onTop && <p role="status" className="notice">Your next save follows version {onTop.version}.{' '}
       <button type="button" className="pc-text" disabled={saving} onClick={()=>setOnTop(undefined)}>Follow version {saved!.reference.version} again</button></p>}
-    {conflict && <p><button type="button" className="pc-text" onClick={()=>void (code ? compareNewest() : openCode().then(compareNewest))}>Compare with the newest version</button></p>}
-    {newer && <section className="pc-fields pa-newer" aria-label="Newer version">
+    {!deploying && compare}
+    {newer && !deploying && <section className="pc-fields pa-newer" aria-label="Newer version">
       <h2>What your file changes in version {newer.latest.version}</h2>
       <p>Lines with − are in version {newer.latest.version} and not in yours. Change your file below until this is what you want.</p>
       <Difference before={newer.text} after={code?.text ?? ''} label={'Changes to version '+newer.latest.version}/>
       {onTop?.version!==newer.latest.version && <div className="pa-actions"><button type="button" className="secondary" onClick={()=>{setOnTop(newer.latest);setError('')}}>Save mine after version {newer.latest.version}</button></div>}
     </section>}
-    {code ? <div className="pc-code"><CodeFile label="Application file" name={fileName(name || 'application')} text={code.text}
+    {code && !deploying ? <div className="pc-code"><CodeFile label="Application file" name={fileName(name || 'application')} text={code.text}
       setText={text=>{setCode({...code,text});setError('')}} error={error} busy={saving}/>
-      {code.text!==(code.applied || STARTER) && <button type="button" className="pc-text" disabled={saving} onClick={discardCode}>Discard file changes</button>}
+      {(code.before || code.text!==(code.applied || STARTER)) && <button type="button" className="pc-text" disabled={saving} onClick={discardCode}>Discard file changes</button>}
       <small>Settings and secret names are in the file. Secret values, volumes and servers are not. A setting without a value has to be filled in per environment.</small></div>
-    : canvas ? <div className="pc-flex" data-inspecting={!!selected || undefined}>
-      <Palette items={base || editing ? [] : paletteItems(catalog,cluster ? [] : sources.databaseProviders ?? [],builds)} checking={inspecting}
+    : canvas || deploying ? <div className="pc-flex" data-inspecting={!!selected && !deploying || undefined}>
+      {!deploying && <Palette items={base || editing ? [] : paletteItems(catalog,cluster ? [] : sources.databaseProviders ?? [],builds)} checking={inspecting}
         add={item=>void addItem(item)} actions={[
           {label:'+ Add image',run:addImage},
           ...templates && !base && !editing ? [{label:'+ Add template',run:()=>{choose('');addTemplates(true)}}] : [],
@@ -776,31 +880,33 @@ export function ApplicationComposer({templates, azure=[], openAzure, onDraft, cl
           ...!saved && !designOnly ? [{label:'Use existing',run:()=>choose('existing')}] : [],
           ...chosen.length>1 && consumers.length ? [{label:'Connect',run:()=>connect()}] : [],
           ...!base && !editing && sources.composerRevision ? [{label:'Image catalog',run:()=>showLibrary(true)}] : [],
-        ]}/>
-      {library && <ImageCatalog client={client} sources={sources} owner={!!owner} close={()=>showLibrary(false)}
+        ]}/>}
+      {library && !deploying && <ImageCatalog client={client} sources={sources} owner={!!owner} close={()=>showLibrary(false)}
         changed={next=>{setCatalog(next);choose('')}} add={d=>addChoice(d)}/>}
       <div className="pc-board" ref={board}>
-      <Needs items={needs} catalog={catalog} rows={services} choose={choose} connect={addChoice}/>
-      <ServiceGraph nodes={nodes} edges={graph} select={choose} selection={activeNeed?.row.key ?? selected} chooseEdge={i=>{
+      {!deploying && <Needs items={needs} catalog={catalog} rows={services} choose={choose} connect={addChoice}/>}
+      <ServiceGraph nodes={nodes} edges={graph} select={deploying ? show : choose} selection={activeNeed?.row.key ?? selected} chooseEdge={i=>{
+          if (deploying) return setSelected('link-'+i)
           const input=needs.find(r=>label(r.row.key)===graph[i].consumer && r.need.host===graph[i].variable)
           if (input) choose(needKey(input))
           else link(i)
         }}
         active={activeNeed && !activeNeed.provider ? needKey(activeNeed) : undefined}
-        layout={layout} move={base ? undefined : next=>setLayout(all=>({...all,...next}))} link={linkNodes} connectFrom={connect}
-        add={busy || saving || inspecting ? undefined : (key,at)=>{
+        layout={layout} move={base || deploying ? undefined : next=>setLayout(all=>({...all,...next}))} link={deploying ? undefined : linkNodes} connectFrom={connect}
+        add={busy || saving || inspecting || deploying ? undefined : (key,at)=>{
           const item=paletteItems(catalog,sources.databaseProviders ?? [],builds).find(i=>i.key===key)
           if (item) void addItem(item,at)
         }}
         empty={<div className="pc-empty"><EntityIcon kind="blueprint" size={56}/><h2>Drag a service here to start</h2>
           <p>Pick a service you built, a database or any container image. Packboat fills in what it knows.</p></div>}/>
-      {undo && <div className="pc-undo" role="status"><span>Removed {undo.row.requirement || undo.row.service || 'the new service'}.</span>
+      {undo && !deploying && <div className="pc-undo" role="status"><span>Removed {undo.row.requirement || undo.row.service || 'the new service'}.</span>
         <button type="button" className="pc-text" onClick={restoreRemoved}>Undo</button></div>}
       {unplaced && <div className="pc-undo" role="status"><span>The new positions were not saved.</span>
         <button type="button" className="pc-text" onClick={()=>{retry(n=>n+1);focusBlock()}}>Try again</button></div>}
-      <small className="pc-help">{compositionSize(chosen)} · {pairs} connection{pairs !== 1 && 's'}<span className="pc-drag-help"> · {base ? '' : 'Drag a block to move it. '}Drag a round handle to connect.</span></small>
+      <small className="pc-help">{compositionSize(chosen)} · {pairs} connection{pairs !== 1 && 's'}{!deploying && <span className="pc-drag-help"> · {base ? '' : 'Drag a block to move it. '}Drag a round handle to connect.</span>}</small>
       </div>
-      {selected && <div className="pc-inspector">
+      {panel}
+      {selected && !deploying && <div className="pc-inspector">
         <button type="button" className="pb-tool pc-close" aria-label="Close details" title="Close details" onClick={()=>{const key=activeNeed?.row.key ?? editing?.consumer ?? selected;choose('');focusBlock(key)}}><Icon name="close"/></button>
         {activeNeed && error && <p role="alert" className="notice">{error}</p>}
         {activeNeed ? <ProviderPicker item={activeNeed} rows={services} catalog={catalog} connect={addChoice}

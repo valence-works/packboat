@@ -1,5 +1,7 @@
 # Deploy and Operate
 
+Deploying has since moved [into the designer](../deploy-in-the-designer/README.md). What this page says about the Deploy view describes how it was before.
+
 **User:** a developer who has designed an application and wants it running, and later wants to know whether it still is.
 
 **Journey:** open the application, choose **Deploy…**, answer where it should run, supply what is missing, review and deploy. The running copy then opens on the same canvas, with its place, health and address beside it.

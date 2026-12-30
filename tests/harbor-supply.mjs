@@ -66,7 +66,7 @@ export async function proveHarborSupply({kubernetes:k,original,page,compose,refe
     assert.equal(await diagram.locator('.pc-wire').count(),3)
     await diagram.getByRole('button',{name:/^order-desk /}).waitFor()
     assert.deepEqual(await graph(),before)
-    await page.getByRole('link',{name:'Deploy',exact:true}).click()
+    await button('Deploy…').click()
     await page.getByRole('radio',{name:/^Kubernetes/}).check()
     await combo('Database access').selectOption(write.id)
     await page.getByText('order-desk → primary-store · Read and write').waitFor()
@@ -95,7 +95,7 @@ export async function proveHarborSupply({kubernetes:k,original,page,compose,refe
   assert.match((await refused.json()).error,/unavailable delivery mode/)
   assert.equal((await apps()).length,0)
   await revise(reference[1])
-  await button('Back to editing').press('Enter')
+  await button('Back to inputs').press('Enter')
   console.log('Same diagram and reset assignments. Read-only grant, stale approval and incompatible broker refused.')
   const launch=async(capture=false)=>{
     const plan=await submit('Review deployment',path+'/review'+suffix)

@@ -6,6 +6,12 @@ The [roadmap](roadmap.md) decides what comes next. A next step named in a sectio
 
 Keep only the current work here. When a delivery is no longer current, move its section to the top of the [delivery history](history.md).
 
+## Deploying inside the designer · step 1 of 4
+
+**Deploy…** opens a panel beside the design instead of another page. It fills in the environment where the application already runs, and each block says what happens to it. Cancel returns to the same unsaved design, and nothing is saved until somebody continues. The Deploy tab and the separate Azure form are gone. [Design, states and limits](../reviews/deploy-in-the-designer/README.md)
+
+Next: progress on each block, live output per service, and a new details panel in Operate.
+
 ## Templates in an open design · step 3 of 3
 
 **+ Add template** next to the canvas puts the services of a template in the design that somebody has open. New names never clash, and a template can use a PostgreSQL server that is already in the design. [Decision 0033](decisions/0033-templates.md#in-a-design-that-is-open)
@@ -158,6 +164,8 @@ A saved application can have settings without a default. **Environment values** 
 `npm --prefix src/Web run test:e2e -- Sqlite --design-only` covers composing, editing, conflicts and the phone layout. The `--docker-environments` journey deploys the values of Staging and refuses Production. Not covered: SQL Server for these journeys.
 
 ## Deploy and Operate
+
+Deploying has since moved [into the designer](../reviews/deploy-in-the-designer/README.md).
 
 **Applications** is now one list of designs with the places they run. Inside an application, Design, Deploy and Operate are views of the same thing. **Deploy…** saves a changed design first, then asks where it should run. Running applications open on the same canvas, with status, address and versions beside it. This replaces the three separate task pages. No stored data changed. A Kubernetes target that can't be reached is now listed as disabled instead of left out, so its applications aren't reported as not running.
 
