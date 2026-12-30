@@ -182,11 +182,14 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
   const deploying = !!deploymentOnly && (!!saved || !!code || services.some(s=>!pristine(s)))
   const open = useRef(deploying)
   const picked = useRef(false)
+  // The panel shows what an open file says. Without a save, going back undoes that.
+  const unread = useRef<()=>void>(undefined)
   useEffect(()=>{
     setReview(undefined);setPicking(false)
     const closed = open.current && !deploymentOnly
     open.current = deploying
     if (closed) {
+      unread.current?.();unread.current = undefined
       setSelected('');setCanvas(true)
       // What is wrong with an open file is fixed in that file.
       if (!code) {setError('');setConflict(false)}
@@ -593,6 +596,7 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
       const at = Object.fromEntries(draft.rows.flatMap(s=>layout[s.key] ? [[s.requirement ?? s.service,layout[s.key]]] : []))
       const next = await post<SavedDefinition>(client,'/definitions',{definition,parent:onTop ?? saved?.reference,layout:at})
       if (!alive.current) {onSaved?.(next,false);return}
+      unread.current = undefined
       setNewer(undefined);setOnTop(undefined)
       setStored(JSON.stringify(at));setUndo(undefined)
       setPinned(signature(definition))
@@ -617,7 +621,11 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
     // An open file is read first, so the panel stands beside the design that it is about. What is wrong with the file is fixed in the file.
     if (code) {
       setSaving(true);setError('')
-      try {await applyCode()} catch (reason) {return setError(message(reason))} finally {setSaving(false)}
+      const back = () => {setCode(code);setName(name);setServices(services);setLinks(edges);setUndo(undo);setCleared(cleared)}
+      try {
+        await applyCode()
+        unread.current = back
+      } catch (reason) {return setError(message(reason))} finally {setSaving(false)}
       if (!alive.current) return
     }
     const unresolved = code ? undefined : needs.find(pending)
