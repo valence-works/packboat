@@ -34,11 +34,11 @@
 
 - **One bar below the design** shows the newest line. A press opens the drawer. It stays closed until somebody asks for it, or until a service fails: then it opens on that service.
 - **Every service has its own output.** A press on a block, on a service in the panel or on a name in the drawer shows it, and all three mark the same service. Until somebody chooses, the drawer follows the service that is busy.
-- **Three voices in one list:** what Packboat does, what Azure reports, such as getting the image, and what the program prints. Each line has the time since the deployment began. Problems are red.
+- **Three voices in one list:** what Packboat does, what Azure reports, such as getting the image, and what the program prints. Each line has the time since the deployment began. Problems are red. What Azure says about its own bookkeeping, such as the number of copies that Packboat fixes, stays out.
 - **The list follows the newest line** until somebody scrolls up to read.
 - **A managed PostgreSQL server shows no output,** because Azure doesn't give it. The drawer says so.
 - **Output never stops a deployment.** When Azure doesn't answer, Packboat says once for each service that output is missing, and the deployment goes on.
-- **Programs can print secrets.** Only people who may deploy see the output. Packboat keeps the last 200 lines of each service, for the last deployment to that environment only, and doesn't write them to its own log. The public API doesn't have them.
+- **Programs can print secrets.** Only people who may deploy see the output. Packboat keeps 200 lines of each service, for the last deployment to that environment only, and doesn't write them to its own log. When there are more, the oldest line of whoever says the most goes. A talkative program then doesn't push out what Azure or another copy says. The public API doesn't have them.
 
 ## Operate
 
@@ -74,12 +74,16 @@
 - Local Docker and Kubernetes keep their separate review step, inside the panel. Their blocks don't show what changes.
 - Local Docker and Kubernetes still open Operate after the last button, without progress for each block.
 - The drawer holds the output of the last deployment. It isn't a log of what a program prints after that.
-- The output was read from a simulated Azure only. Azure documents the addresses but not the exact form of the lines, so Packboat shows a line it doesn't know as it is. A program that stops within a few seconds may be gone before Azure hands over what it printed.
+- Azure documents the addresses of the output but not the exact form of the lines, so Packboat shows a line it doesn't know as it is.
+- Azure's line about getting an image can come up to 13 seconds late. Lines that a program prints within the same millisecond can change places. Azure doesn't say whether a line came from stdout or stderr.
+- A service with a port that crashes for the first time after it answered its check can still go live. Its status in Operate then shows that.
 - Local Docker and Kubernetes have no drawer.
 
 ## Evidence
 
 `npm --prefix src/Web run test:e2e -- Sqlite --azure-environment` covers the Azure panel against a simulated Azure. The Applications journeys cover local Docker. The Kubernetes journeys were updated but not run. The unit tests of the rollout cover when each step begins, and what is read, kept and dropped of the output. These screenshots use made-up data.
+
+On 30 December 2026 the output was read from a real subscription, for a web service with two copies and a worker, in a good version and three bad ones. The last words of a program that stopped at once came through, no line came twice, and a deployment took 62 to 69 seconds. The run also showed that a crashing worker went live, that lines about containers were missing and that harmless lines were red. Those are fixed and tested with the lines that Azure sent. They haven't run in Azure again yet.
 
 ![The deploy panel beside the design](panel.png)
 

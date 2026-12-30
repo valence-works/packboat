@@ -50,10 +50,12 @@ internal sealed partial class AzureOutput(HttpClient http, ContainerApps apps, R
                     await ReadAsync(open.Events, open.Token, (row, line) =>
                     {
                         failures = 0;
-                        if (Text(row, "RevisionName") is { Length: > 0 } other && other != revision) return;
-                        // Azure also says that somebody started to listen.
-                        if (Text(row, "Reason") is "StartingGettingEvents" or "ConnectedToEventsServer") return;
-                        Add(service, row, Text(row, "Msg") ?? line, OutputSource.Azure, Text(row, "Type") is { Length: > 0 } type && type != "Normal");
+                        // Azure cuts off the revision in what it says about a copy. The name of the copy has all of it.
+                        if (Text(row, "ReplicaName") is { Length: > 0 } copy ? !copy.StartsWith(revision + "-", StringComparison.Ordinal) :
+                            Text(row, "RevisionName") is { Length: > 0 } other && other != revision) return;
+                        var text = Text(row, "Msg") ?? line;
+                        if (Noise().IsMatch(Text(row, "Reason") ?? "") || Bookkeeping().IsMatch(text)) return;
+                        Add(service, row, text, OutputSource.Azure, Text(row, "Type") is { Length: > 0 } type && type != "Normal");
                     }, ct);
                 failures = 0;
             }
@@ -218,6 +220,15 @@ internal sealed partial class AzureOutput(HttpClient http, ContainerApps apps, R
         }
     }
 
-    [GeneratedRegex("^(std(out|err) )?[FP] ")]
+    // An empty line is only the letter.
+    [GeneratedRegex("^(std(out|err) )?[FP]( |$)")]
     private static partial Regex Prefix();
+
+    // That somebody started to listen, and the part of Azure that changes the number of copies. Packboat sets a fixed number, and Azure warns about that every time.
+    [GeneratedRegex("^(StartingGettingEvents|ConnectedToEventsServer|KEDA.*|ScaledObject.*|RollingRevisionCompleted|ContainerAppReady)$")]
+    private static partial Regex Noise();
+
+    // What Azure writes about its own settings. Packboat already says when a service is live.
+    [GeneratedRegex("^(No revision restart|Successfully updated containerApp|Setting a traffic weight)|No new revision was provisioned")]
+    private static partial Regex Bookkeeping();
 }

@@ -57,7 +57,7 @@ public sealed class AzureApplicationRolloutTests
     private readonly List<AzureApplicationProgress> reports = [];
     private readonly RolloutOutput output = new(DateTime.UtcNow.AddMinutes(-1));
     private Guid[]? failed;
-    private AzureRolloutPace pace = new(TimeSpan.FromMilliseconds(1), TimeSpan.FromMilliseconds(200), TimeSpan.FromSeconds(10), TimeProvider.System);
+    private AzureRolloutPace pace = new(TimeSpan.FromMilliseconds(1), TimeSpan.FromMilliseconds(200), TimeSpan.Zero, TimeSpan.FromSeconds(10), TimeProvider.System);
     private static CancellationToken Stop => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -116,6 +116,41 @@ public sealed class AzureApplicationRolloutTests
         Assert.Equal(AzureServiceState.Failed, reports[^1].Services.Single(service => service.Service == "web").State);
         // The failure leaves nothing behind that looks like somebody else's change.
         await RunAsync(AzureApplicationAction.Deploy, Release(), first);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(8080)]
+    public async Task A_program_that_keeps_stopping_never_counts_as_healthy(int? port)
+    {
+        // Nothing runs that long here, so only the stops decide.
+        pace = pace with { Patience = TimeSpan.FromHours(1), Steady = TimeSpan.FromHours(1) };
+        var release = Release("crashing");
+        release = release with { Services = [release.Services[0], release.Services[1] with { Port = port, Http = port is not null, Public = false, Readiness = null }] };
+        var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, release, null));
+        Assert.Equal("web did not become healthy. It keeps stopping. Nothing is live yet.", error.Message);
+        Assert.DoesNotContain(azure.Log, change => change.StartsWith("traffic", StringComparison.Ordinal));
+        var said = output.Take().Single(row => row.Service == "web").Lines.Select(line => line.Text).ToArray();
+        Assert.Contains("It stopped, and Azure is starting it again.", said);
+        Assert.DoesNotContain(said, text => text.StartsWith("Healthy", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(null, "settling", 1)]
+    [InlineData(8080, "settling", 1)]
+    [InlineData(null, "ok", 1)]
+    [InlineData(8080, "ok", 0)]
+    public async Task A_program_without_a_check_or_that_stopped_before_has_to_keep_running(int? port, string image, int waits)
+    {
+        pace = pace with { Patience = TimeSpan.FromMinutes(1), Steady = TimeSpan.FromMilliseconds(50) };
+        var release = Release(image);
+        release = release with { Services = [release.Services[0], release.Services[1] with { Port = port, Http = port is not null, Public = false, Readiness = null }] };
+        var result = await RunAsync(AzureApplicationAction.Deploy, release, null);
+        Assert.All(result.Services, service => Assert.Equal(AzureServiceState.Serving, service.State));
+        var steps = reports.Select(report => report.Services[1]).DistinctBy(service => service.SinceUtc).ToArray();
+        var checks = steps.Where(step => step.Detail == "It runs. Packboat checks that it keeps running.").ToArray();
+        Assert.Equal(waits, checks.Length);
+        if (waits > 0) Assert.True(steps.Last(step => step.State == AzureServiceState.Healthy).SinceUtc - checks[^1].SinceUtc >= pace.Steady);
     }
 
     [Fact]
@@ -886,9 +921,14 @@ public sealed class AzureApplicationRolloutTests
         var (web, soon) = (release.Revision(release.Services[1]), DateTime.UtcNow.AddMinutes(1));
         streams.Lines["orders-web"] = [
             Event("Connecting to the events collector...", reason: "StartingGettingEvents"), Event("Of another version", "orders-web--other"),
+            // About a copy, Azure cuts off the revision.
+            Event("Container 'app' was terminated with exit code '134'", web[..^3], "Warning", "ContainerTerminated", soon.AddSeconds(2.5).ToString("O"), web + "-5b8f5"),
+            Event("Started container 'app'", web[..^3], reason: "ContainerStarted", copy: "orders-web--other-5b8f5"),
+            Event("Target resource doesn't exist", type: "Warning", reason: "ScaledObjectCheckFailed"), Event("Setting a traffic weight of '100%' for revision 'x'"),
+            Event("Revision 'x' updated. No new revision was provisioned."),
             // Go writes a time in its own way.
             Event("Pulling image 'broken'", web, at: soon.ToString("yyyy-MM-dd HH:mm:ss") + " +0000 UTC"), "no JSON", Event("Back-off restarting", web, "Warning", at: soon.AddSeconds(3).ToString("O"))];
-        streams.Lines[web + "-0"] = [Print("Connecting to the container 'app'...", 0), Print("F \u001b[31mNo value for QUEUE\u001b[0m", 1.123456789), Print("stderr F    at Main()", 2), Print("F ", 2), "{\"Other\":\"field\"}"];
+        streams.Lines[web + "-0"] = [Print("Connecting to the container 'app'...", 0), Print("F \u001b[31mNo value for QUEUE\u001b[0m", 1.123456789), Print("stderr F    at Main()", 2), Print("F ", 2), Print("F", 2), "{\"Other\":\"field\"}"];
         // The output comes in beside the rollout, so wait for it before the check that ends the rollout.
         azure.Look = _ => SpinWait.SpinUntil(() => streams.Read.Count(read => read.Address.AbsolutePath.Contains("orders-web")) > 6, TimeSpan.FromSeconds(10));
         await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, release, null));
@@ -901,6 +941,7 @@ public sealed class AzureApplicationRolloutTests
             (OutputSource.Packboat, "Getting its settings ready.", false), (OutputSource.Packboat, "Azure is getting its image.", false), (OutputSource.Packboat, "Waits until it is healthy.", false), (OutputSource.Packboat, "Exit code 134.", true),
             (OutputSource.Packboat, "Nothing is live yet.", false),
             (OutputSource.Azure, "Pulling image 'broken'", false), (OutputSource.Program, "No value for QUEUE", false), (OutputSource.Program, "   at Main()", false),
+            (OutputSource.Azure, "Container 'app' was terminated with exit code '134'", true),
             (OutputSource.Azure, "Back-off restarting", true)], lines.Select(line => (line.Source, line.Text, line.Problem)));
         Assert.All(streams.Read, read => Assert.Equal("stream-token", read.Token));
         // The rollout asks Azure too, so reading along asks for the address and the token of an app only once.
@@ -909,8 +950,8 @@ public sealed class AzureApplicationRolloutTests
         Assert.Contains(streams.Read, read => read.Address.AbsolutePath == $"/subscriptions/{Scope.SubscriptionId}/resourceGroups/packboat-test/containerApps/orders-web/revisions/{web}/replicas/{web}-0/containers/app/logstream");
 
         string Print(string text, double seconds) => new JsonObject { ["TimeStamp"] = soon.AddSeconds(seconds).ToString("yyyy-MM-ddTHH:mm:ss.fffffff") + "00+00:00", ["Log"] = text }.ToJsonString();
-        string Event(string text, string revision = "", string type = "Normal", string? reason = null, string? at = null) => new JsonObject
-            { ["TimeStamp"] = at ?? soon.ToString("O"), ["Type"] = type, ["RevisionName"] = revision, ["Msg"] = text, ["Reason"] = reason }.ToJsonString();
+        string Event(string text, string revision = "", string type = "Normal", string? reason = null, string? at = null, string? copy = null) => new JsonObject
+            { ["TimeStamp"] = at ?? soon.ToString("O"), ["Type"] = type, ["RevisionName"] = revision, ["Msg"] = text, ["Reason"] = reason, ["ReplicaName"] = copy }.ToJsonString();
     }
 
     [Fact]

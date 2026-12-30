@@ -9,6 +9,7 @@ namespace Packboat.Tests.Support;
 /// traffic moves only when asked. An image whose name contains "broken" keeps crashing, and "silent" never answers its check.
 /// Of "crowded" only one copy starts, and "restarted" runs after several crashes that Azure hasn't forgotten.
 /// All copies of "waning" start and then all but one stop, and "slow" needs a moment before all copies are there.
+/// "crashing" stops at once, runs for a moment and stops again, and "settling" stops only once. Azure calls both healthy.
 /// A revision never becomes healthy without its secrets in the app, or without sign-in to the Azure registry of its image.
 /// </summary>
 internal sealed class SimulatedContainerApps : HttpMessageHandler
@@ -22,6 +23,7 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
     private const string Operation = "/operations/refused", Result = "/results/refused";
     private readonly HashSet<string> seen = [];
     private readonly Dictionary<string, int> warming = [];
+    private readonly Dictionary<string, int> glances = [];
     private int looks;
 
     /// <summary>Every change in order, such as "start web--pb-1" or "traffic web--pb-1".</summary>
@@ -166,6 +168,13 @@ internal sealed class SimulatedContainerApps : HttpMessageHandler
                     : new JsonObject { ["restartCount"] = images[parts[2]].Contains("restarted") ? 3 : 0, ["runningState"] = "Running", ["runningStateDetails"] = "Container started at: 12/25/2026 2:39:02 PM.", ["started"] = true, ["ready"] = !images[parts[2]].Contains("silent") };
                 // Azure calls a revision healthy as soon as one of its copies is.
                 var started = images[parts[2]].Contains("crowded") || images[parts[2]].Contains(seen.Add(parts[2]) ? "slow" : "waning") ? 1 : copies[parts[2]];
+                if (images[parts[2]] is var program && (program.Contains("crashing") || program.Contains("settling")))
+                {
+                    var glance = glances[parts[2]] = glances.GetValueOrDefault(parts[2]) + 1;
+                    container["restartCount"] = program.Contains("crashing") ? (glance + 1) / 3 : Math.Min((glance + 1) / 3, 1);
+                    if (glance % 3 == 1 && (program.Contains("crashing") || glance == 1))
+                        (container["ready"], container["started"], container["runningState"], container["runningStateDetails"]) = (false, false, "Waiting", "CrashLoopBackOff: back-off 10s");
+                }
                 return Json(new JsonObject { ["value"] = new JsonArray([.. Enumerable.Range(0, copies[parts[2]]).Select(index =>
                 {
                     var one = container.DeepClone();
