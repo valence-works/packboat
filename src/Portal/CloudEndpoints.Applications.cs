@@ -116,7 +116,7 @@ internal static partial class CloudEndpoints
             Services = release.Services.Select(service => new { service.Name, Image = service.Image.Split('@')[0], service.Http }),
             Resources = saved?.Definition.Resources ?? [],
             Connections = (saved?.Definition.Connections ?? []).Select(link => new { link.Consumer, link.Provider, Variable = manage ? link.Variable : null }).Distinct(),
-            saved?.Layout, LiveUtc = Utc(past.LiveUtc), past.Deployed, past.Suspect, WatchedUtc = Utc(past.WatchedUtc), MissedMinutes = (int)past.Missed.TotalMinutes,
+            saved?.Layout, LiveUtc = Utc(past.LiveUtc), past.Deployed, past.Suspect, WatchedUtc = Utc(past.WatchedUtc), Unwatched = past.Unwatched.Select(blank => new { SinceUtc = Utc(blank.SinceUtc), UntilUtc = Utc(blank.UntilUtc) }),
             Before = past.Before is { } before ? new { before.Version, SinceUtc = Utc(before.SinceUtc) } : null,
             Troubles = past.Troubles.Select(row => new { row.Service, SinceUtc = Utc(row.SinceUtc), row.Found, row.Already }),
             Problems = past.Problems.Select(row => new { row.Service, State = row.State.ToString(), row.Reason, row.Version, SinceUtc = Utc(row.SinceUtc), UntilUtc = Utc(row.UntilUtc) })

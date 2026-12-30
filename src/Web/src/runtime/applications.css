@@ -233,6 +233,7 @@
 .pd-week {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.3rem;margin:.6rem 0;font-size:.76rem;text-align:center;color:var(--pb-muted)}
 .pd-week span::before {content:'' / '';display:grid;place-items:center;height:22px;margin-bottom:.25rem;border:1px solid var(--pb-success);border-radius:4px;background:var(--pb-success-bg);font-weight:700}
 .pd-week [data-state=unknown]::before {border-color:var(--pb-line);border-style:dashed;background:none}
+.pd-week [data-state=partly]::before {border-style:dashed}
 .pd-week [data-state=degraded]::before {content:'!' / '';border-color:var(--pb-warning);background:var(--pb-warning-bg);color:var(--pb-warning)}
 .pd-week [data-state=down]::before {content:'×' / '';border-color:var(--pb-danger);background:var(--pb-danger-bg);color:var(--pb-danger)}
 .pd-switch {display:flex;align-items:center;justify-content:space-between;gap:1rem}

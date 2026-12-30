@@ -6,7 +6,7 @@ import type { WorkspaceLocation } from '../workspace/navigation'
 import { badge } from './ApplicationList'
 import type { Edge } from './application'
 import { azureBadge, ChangeDetails, ChangeState, changeAzure, ConfirmChange, earlier, names, text, time, type Change } from './AzureChange'
-import { between, duration, minute, Versions, Week, type Problem } from './AzureHistory'
+import { between, duration, minute, Versions, Week, type Blank, type Problem } from './AzureHistory'
 import { AzureMail } from './AzureMail'
 import { azureVersion, type Application } from './azurePlaces'
 import { operateRoute, copiesText, type VersionSummary } from './definitions'
@@ -19,7 +19,7 @@ type Canvas = {
   release: string // what ran when this was read
   version: number; services: { name: string; image: string; http: boolean }[]; resources: { name: string; kind: string }[]
   connections: { consumer: string; provider: string; variable?: string }[]; layout?: Layout
-  liveUtc?: string; deployed: boolean; suspect: boolean; before?: { version: number; sinceUtc: string }; watchedUtc?: string; missedMinutes: number; problems: Problem[]
+  liveUtc?: string; deployed: boolean; suspect: boolean; before?: { version: number; sinceUtc: string }; watchedUtc?: string; unwatched: Blank[]; problems: Problem[]
   troubles: { service: string; sinceUtc: string; found: boolean; already: boolean }[]
 }
 
@@ -94,13 +94,12 @@ export function AzureOperate({ row, root, organization, token, canManage, histor
   const urgent = manage && !!previous && suspect
   // Only people who may deploy can read it.
   const output = useDeployOutput(root, canManage ? row : undefined, nodes.filter(node => isDatabase(node.name) || row.operation.services.some(service => service.service === node.name)))
-  const hear = output.row && output.pick
   // The marked block and the open output are about the same service.
   function inspect(id: string) {
     choose(id)
     if (output.open && output.blocks.some(block => block.name === id)) output.pick(id)
   }
-  const changes = <ChangeState row={row} picked={output.open ? output.service : undefined} pick={hear && (name => { choose(name); hear(name) })}/>
+  const changes = <ChangeState row={row} picked={output.open ? output.service : undefined} pick={output.row && (name => { choose(name); output.press(name) })}/>
 
   async function change(replace: boolean) {
     setPending(true)
@@ -126,9 +125,14 @@ export function AzureOperate({ row, root, organization, token, canManage, histor
         <div><small>Environment · Azure</small><h2>{row.environment ?? 'Removed environment'} <span role="status">{azureBadge(row)}</span></h2></div>
         <small>{!!azureVersion(row) && `Version ${azureVersion(row)}`}{health?.checkedUtc && ` · Checked ${time(health.checkedUtc)}`}</small>
       </div>
-      {confirm ? <ConfirmChange key={confirm} row={row} action={confirm} pending={pending} change={replace => void change(replace)} cancel={() => { setAsked(undefined); setError('') }}/>
+      {confirm ? <ConfirmChange key={confirm} row={row} action={confirm} pending={pending} change={replace => void change(replace)} cancel={() => {
+        setAsked(undefined)
+        setError('')
+        // The button that asked is back.
+        requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-ask=${confirm}]`)?.focus())
+      }}/>
         : (row.address || urgent) && <div className="pa-actions">
-          {urgent && <button className="primary" onClick={() => ask('rollback')}>Roll back to {earlier(row)}</button>}
+          {urgent && <button className="primary" data-ask="rollback" onClick={() => ask('rollback')}>Roll back to {earlier(row)}</button>}
           {row.address && <><a className={urgent ? 'secondary' : 'primary'} href={row.firstPage} target="_blank" rel="noreferrer">Open app ↗</a><small>{new URL(row.address).host}</small></>}
         </div>}
       {error && <p className="notice" role="alert">{error}</p>}
@@ -150,12 +154,12 @@ export function AzureOperate({ row, root, organization, token, canManage, histor
       </div>
       {/* What is wrong now comes before a change that failed earlier. */}
       {troubled && changes}
-      {!!canvas?.watchedUtc && <Week problems={canvas.problems} watchedUtc={canvas.watchedUtc} missedMinutes={canvas.missedMinutes}/>}
+      {!!canvas?.watchedUtc && <Week problems={canvas.problems} watchedUtc={canvas.watchedUtc} unwatched={canvas.unwatched}/>}
       {canManage && !!current && <AzureMail row={row} root={root} token={token}/>}
       {canManage && <Versions row={row} history={history} liveUtc={canvas?.release === row.release ? canvas.liveUtc : undefined} manage={manage} back={manage && previous && !urgent && !confirm ? () => ask('rollback') : undefined}
         location={location} navigate={navigate}/>}
       <ChangeDetails row={row} title={manage ? 'Details and removal' : 'Details'}>
-        {manage && !confirm && <button className="secondary" onClick={() => ask('remove')}>Remove from Azure…</button>}</ChangeDetails>
+        {manage && !confirm && <button className="secondary" data-ask="remove" onClick={() => ask('remove')}>Remove from Azure…</button>}</ChangeDetails>
     </section>
   </article>
 }

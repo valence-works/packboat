@@ -40,6 +40,7 @@ export function AzureMail({ row, root, token }: { row: Application; root: string
     try {
       setMail(await request<Mail>(url, { method: 'POST', headers: { 'X-CSRF': token, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, again }) }))
       if (asking) ask(false)
+      else if (again) setClosed({})
     } catch (reason) { setError(text(reason)) }
     finally { setPending(false) }
   }

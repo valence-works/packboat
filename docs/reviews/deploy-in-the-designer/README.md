@@ -44,7 +44,7 @@
 
 - **The panel says what the name is:** an environment in Azure. Before, it said "Production · Azure" and people had to guess.
 - **One status.** While a deployment, a rollback or a removal goes on, a dot in it moves.
-- **The last seven days are a row of seven days.** A day is fine, degraded, down, or not checked. A mark in the day says the same as the color. The problems are listed below it.
+- **The last seven days are a row of seven days.** A day is fine, degraded, down, or not checked. Without checks for a part of the day, its edge is dashed. A mark in the day says the same as the color. The problems are listed below it.
 - **The e-mail is a switch,** with what Azure charges for it. It asks for the address before it goes on.
 - **Versions is a list** of which version is live, which one is on its way and which one somebody can go back to. A press on a version opens its design. After the newest three, the others are folded away. Shortly after a deployment that brought trouble, **Roll back** moves to the top of the panel instead.
 - **Who, which request and removal** are folded away, because people need them seldom.

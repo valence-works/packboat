@@ -70,7 +70,8 @@ public sealed class AzureApplicationPastTests
     {
         CloudOperation[] changes = [Deploy(Current, null, hours: 500)];
         Assert.Equal(TimeSpan.Zero, From(changes, [Period(Current, HealthState.Ready, 500, null)]).Missed);
-        Assert.Equal(TimeSpan.FromHours(10), From(changes, [Period(Current, HealthState.Ready, 500, 30), Period(Current, HealthState.Ready, 20, 10.1), Period(Current, HealthState.Down, 10, null)]).Missed);
+        var past = From(changes, [Period(Current, HealthState.Ready, 500, 30), Period(Current, HealthState.Ready, 20, 10.1), Period(Current, HealthState.Down, 10, null)]);
+        Assert.Equal((TimeSpan.FromHours(10), new Blank(Now.AddHours(-30), Now.AddHours(-20))), (past.Missed, Assert.Single(past.Unwatched)));
         // The worker stopped eight days ago.
         var stopped = AzureApplicationPast.From(changes, [Period(Current, HealthState.Ready, 500, null)], new() { Target = "shop", CheckedUtc = Now.AddDays(-8) }, Now);
         Assert.Equal((TimeSpan.FromDays(7), 0), (stopped.Missed, stopped.Troubles.Length));

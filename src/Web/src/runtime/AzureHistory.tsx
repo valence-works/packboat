@@ -9,6 +9,8 @@ import { azureRoute, versionRoute, type VersionSummary } from './definitions'
 
 export type Problem = { service: string; state: 'Degraded' | 'Down'; reason?: string; version: number; sinceUtc: string; untilUtc?: string }
 
+export type Blank = { sinceUtc: string; untilUtc: string }
+
 export const minute = 60000
 const hour = 60 * minute, day = 24 * hour
 const count = (value: number, unit: string) => `${value} ${unit}${value === 1 ? '' : 's'}`
@@ -20,7 +22,7 @@ export function duration(ms: number) {
 export const between = (from: string, to: string | number = Date.now()) => new Date(to).getTime() - new Date(from).getTime()
 
 /** Today and the six days before it, by the clock of whoever looks. */
-function week(problems: Problem[], watchedUtc: string) {
+function week(problems: Problem[], watchedUtc: string, unwatched: Blank[]) {
   return [6, 5, 4, 3, 2, 1, 0].map(ago => {
     const from = new Date()
     from.setHours(0, 0, 0, 0)
@@ -28,21 +30,25 @@ function week(problems: Problem[], watchedUtc: string) {
     const to = new Date(from)
     to.setDate(to.getDate() + 1)
     const seen = problems.filter(problem => new Date(problem.sinceUtc) < to && (!problem.untilUtc || new Date(problem.untilUtc) >= from))
-    const state = seen.some(problem => problem.state === 'Down') ? 'down' : seen.length ? 'degraded' : new Date(watchedUtc) < to ? 'fine' : 'unknown'
+    // Of the part of this day that is over, since the first check.
+    const start = Math.max(from.getTime(), new Date(watchedUtc).getTime()), end = Math.min(to.getTime(), Date.now())
+    const missed = unwatched.reduce((sum, blank) => sum + Math.max(0, Math.min(end, new Date(blank.untilUtc).getTime()) - Math.max(start, new Date(blank.sinceUtc).getTime())), 0)
+    const state = seen.some(problem => problem.state === 'Down') ? 'down' : seen.length ? 'degraded' : end - start - missed < minute ? 'unknown' : missed ? 'partly' : 'fine'
     return { from, state }
   })
 }
-const meaning: Record<string, string> = { down: 'down', degraded: 'degraded', fine: 'no problems', unknown: 'not checked' }
+const meaning: Record<string, string> = { down: 'down', degraded: 'degraded', fine: 'no problems', partly: 'no problems, but not checked all the time', unknown: 'not checked' }
 
-export function Week({ problems, watchedUtc, missedMinutes }: { problems: Problem[]; watchedUtc: string; missedMinutes: number }) {
-  const days = week(problems, watchedUtc), name = (at: Date, weekday: 'long' | 'short') => at.toLocaleDateString([], { weekday })
-  const recent = problems.filter(problem => !problem.untilUtc || between(problem.untilUtc) < 7 * day)
+export function Week({ problems, watchedUtc, unwatched }: { problems: Problem[]; watchedUtc: string; unwatched: Blank[] }) {
+  const days = week(problems, watchedUtc, unwatched), name = (at: Date, weekday: 'long' | 'short') => at.toLocaleDateString([], { weekday })
+  const recent = problems.filter(problem => !problem.untilUtc || new Date(problem.untilUtc) >= days[0].from)
+  const missed = unwatched.reduce((sum, blank) => sum + between(blank.sinceUtc, blank.untilUtc), 0)
   return <section className="pa-history" aria-label="Problems">
     <h3>Last 7 days</h3>
     <div className="pd-week" role="img" aria-label={days.map(({ from, state }) => name(from, 'long') + ' ' + meaning[state]).join(', ')}>
       {days.map(({ from, state }) => <span key={from.getTime()} data-state={state} title={name(from, 'long') + ': ' + meaning[state]}>{name(from, 'short')}</span>)}</div>
     {recent.length ? <Problems rows={recent}/> : <small>No problems seen{between(watchedUtc) < 7 * day && ` since the first check, ${time(watchedUtc)}`}.</small>}
-    {missedMinutes > 0 && <small>Packboat didn’t check for {duration(missedMinutes * minute)} of this time.</small>}
+    {missed > 0 && <small>Packboat didn’t check for {duration(missed)} of this time.</small>}
     {problems.length > recent.length && <details><summary>Earlier problems</summary><Problems rows={problems.filter(problem => !recent.includes(problem))}/></details>}
   </section>
 }
@@ -62,14 +68,15 @@ export function Versions({ row, history, liveUtc, manage, back, location, naviga
   const live = row.current?.version.version, before = row.previous?.version.version
   const coming = row.busy && row.operation.action !== 'Remove' ? row.operation.version?.version : undefined
   const open = (id: string, className: string, label: ReactNode) => <WorkspaceLink className={className} route={location(id)} navigate={navigate}>{label}</WorkspaceLink>
-  const button = (what: string) => back && <button type="button" className="secondary" onClick={back}>Roll back<span className="sr-only"> to {what}</span></button>
+  const button = (what: string) => back && <button type="button" className="secondary" data-ask="rollback" onClick={back}>Roll back<span className="sr-only"> to {what}</span></button>
   const line = (version: VersionSummary) => {
     const { version: number } = version, here = number === live, soon = number === coming && !here
     return <li key={number} className="pd-version pb-open"><Dot tone={here ? 'good' : soon ? 'busy' : 'wait'}/>
       <span>{open(versionRoute(version), 'pb-open-link', 'Version ' + number)}
         <small>{here && liveUtc ? 'Live since ' + time(liveUtc) : 'Saved ' + time(version.createdUtc)}</small></span>
       {here && <StatusBadge tone="success">Live</StatusBadge>}{soon && <StatusBadge>On its way</StatusBadge>}
-      {!here && number === before ? button('v' + number) : manage && open(azureRoute(version, row.environmentId), 'pc-text', here ? 'Deploy again' : 'Deploy v' + number)}</li>
+      {manage && open(azureRoute(version, row.environmentId), 'pc-text', here ? 'Deploy again' : 'Deploy v' + number)}
+      {!here && number === before && button('v' + number)}</li>
   }
   // The version that runs here can be an old one.
   const first = history.filter((version, i) => i < 3 || [live, before, coming].includes(version.version)), rest = history.filter(version => !first.includes(version))

@@ -53,6 +53,7 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
     return reference
   }
   const v1 = await save(shop())
+  assert.match((await body(await context.request.get(root + '/applications/definitions')))[0].createdUtc, /Z$/, 'A browser reads a time without a zone as its own')
   const v2 = await save(stored(shop([{ name: 'THEME', secret: false, value: 'dark' }], { mount: '/data' })))
   const broken = await save(shop([{ name: 'FIXTURE', secret: false, value: 'fail' }]))
   const { environments } = await read()
@@ -499,8 +500,8 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   assert.equal((await sent()).at(-1).replace, true)
 
   // Without a public address the services stay inside the environment.
-  assert.equal(await button('Roll back to v1').count(), 1)
-  await open(`azure-${v1.id}-1-in-${production}`)
+  await card('Production').getByRole('button', { name: 'Roll back to v1' }).waitFor()
+  await card('Production').getByRole('link', { name: 'Deploy v1', exact: true }).click()
   await choice('Public address').selectOption('')
   await page.getByText('Changes: settings, public address', { exact: true }).waitFor()
   assert.equal(await page.getByText('SITE_URL gets this address.', { exact: true }).count(), 0)

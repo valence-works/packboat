@@ -462,12 +462,6 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
     if (progress && output.blocks.some(block=>block.name===name)) output.pick(name!)
     document.querySelector('.pc-deploy [data-service="'+CSS.escape(name ?? '')+'"]')?.scrollIntoView({block:'nearest'})
   }
-  // A second press closes the output again. On a phone it stands below the services, so bring it into view.
-  function listen(name:string) {
-    if (output.open && output.service===name) return output.toggle(false)
-    output.pick(name)
-    requestAnimationFrame(()=>document.querySelector('.pc-deploy [aria-label=Output]')?.scrollIntoView({block:'nearest'}))
-  }
   function change(patch:Partial<Draft>, key=selected) {
     setServices(all => all.map(d => d.key === key ? {...d,...patch} : d))
     setError('')
@@ -882,8 +876,8 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
       <div className="pc-foot pa-actions"><button className="primary" type="button" disabled={busy} onClick={submit}>{busy ? 'Deploying…' : 'Deploy application'}</button>
         <button className="secondary" type="button" disabled={busy} onClick={closeReview}>Back to inputs</button>{stop}</div>
     </> : cloud?.loading ? <><p role="status">Checking Azure…</p><div className="pc-foot pa-actions">{stop}</div></>
-    : progress ? <>{place}<AzureProgress row={progress} picked={output.open ? output.service : undefined} pick={output.row && listen}/>
-      {narrow && output.open && output.row && <section className="pc-fields" aria-label="Output"><h3>Output of {output.service}</h3><OutputLines of={output}/></section>}
+    : progress ? <>{place}<AzureProgress row={progress} picked={output.open ? output.service : undefined} pick={output.row && output.press}/>
+      {narrow && output.open && output.row && <section className="pc-fields" aria-label="Output" data-output><h3>Output of {output.service}</h3><OutputLines of={output}/></section>}
       <div className="pc-foot pa-actions">
         {progress.busy ? <><button className="secondary" type="button" onClick={cancel}>Keep designing</button><small>It continues, also when you leave.</small></>
         : progress.operation.status==='Failed' ? <>

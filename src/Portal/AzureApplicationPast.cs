@@ -8,12 +8,13 @@ namespace Nuplane.Portal;
 /// <param name="Suspect">Trouble with a service began shortly after that deployment, and wasn't there before it. Trouble that began while the database server had trouble doesn't count, because a rollback can't repair that.</param>
 /// <param name="Before">The release that ran until then, when the checks saw it and found nothing wrong with it.</param>
 /// <param name="WatchedUtc">The oldest check that Packboat still knows about.</param>
-/// <param name="Missed">How long nobody checked in the last seven days, or since the oldest check.</param>
+/// <param name="Unwatched">When nobody checked in the last seven days, or since the oldest check.</param>
 /// <param name="Troubles">What is wrong now.</param>
 /// <param name="Problems">What is or was wrong, newest first.</param>
-internal sealed record AzureApplicationPast(DateTime? LiveUtc, bool Deployed, bool Suspect, EarlierRun? Before, DateTime? WatchedUtc, TimeSpan Missed,
+internal sealed record AzureApplicationPast(DateTime? LiveUtc, bool Deployed, bool Suspect, EarlierRun? Before, DateTime? WatchedUtc, Blank[] Unwatched,
     Trouble[] Troubles, ApplicationHealthPeriod[] Problems)
 {
+    public TimeSpan Missed => new(Unwatched.Sum(blank => (blank.UntilUtc - blank.SinceUtc).Ticks));
     private static readonly TimeSpan Shortly = TimeSpan.FromHours(1);
     // A deployment also stops the checks for some minutes.
     private static readonly TimeSpan Gap = TimeSpan.FromMinutes(15);
@@ -47,7 +48,7 @@ internal sealed record AzureApplicationPast(DateTime? LiveUtc, bool Deployed, bo
         var deployed = current?.Action == AzureApplicationAction.Deploy;
         var watched = periods.Count == 0 ? (DateTime?)null : periods.Min(period => period.SinceUtc);
         return new(current is null ? null : live, deployed, deployed && !ServerFailed(now) && troubles.Any(trouble => trouble.SinceUtc - live < Shortly && !trouble.Already && !ServerFailed(trouble.SinceUtc)), before, watched,
-            watched is { } start ? Unwatched(periods, start > now.AddDays(-7) ? start : now.AddDays(-7), now) : default, troubles,
+            watched is { } start ? [.. Blanks(periods, start > now.AddDays(-7) ? start : now.AddDays(-7), now)] : [], troubles,
             [.. periods.Where(period => period.State != HealthState.Ready).OrderByDescending(period => period.SinceUtc).ThenBy(period => period.Service).Take(100)]);
     }
 
@@ -62,18 +63,18 @@ internal sealed record AzureApplicationPast(DateTime? LiveUtc, bool Deployed, bo
         return trouble.SinceUtc;
     }
 
-    private static TimeSpan Unwatched(IEnumerable<ApplicationHealthPeriod> periods, DateTime from, DateTime now)
+    private static IEnumerable<Blank> Blanks(IEnumerable<ApplicationHealthPeriod> periods, DateTime from, DateTime now)
     {
-        var missed = TimeSpan.Zero;
         foreach (var (since, until) in periods.Select(period => (period.SinceUtc, period.UntilUtc ?? now)).Order().Append((now, now)))
         {
-            if (since - from > Gap) missed += since - from;
+            if (since - from > Gap) yield return new(from, since);
             if (until > from) from = until;
         }
-        return missed;
     }
 }
 
+/// <summary>A time without checks.</summary>
+internal sealed record Blank(DateTime SinceUtc, DateTime UntilUtc);
 /// <param name="SinceUtc">When it started, or when a check first saw it.</param>
 internal sealed record EarlierRun(int Version, DateTime SinceUtc);
 /// <param name="Found">Nobody looked just before <paramref name="SinceUtc"/>, so it can have begun earlier.</param>
