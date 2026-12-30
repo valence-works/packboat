@@ -14,8 +14,11 @@ public sealed class HelloFeature : IWebShellFeature
 
     public void ConfigureServices(IServiceCollection services) => services.AddSingleton(new HelloMessage(Greeting));
 
-    public void MapEndpoints(IEndpointRouteBuilder endpoints, IHostEnvironment? environment) =>
-        endpoints.MapGet("/hello", ([FromServices] HelloMessage message) => message.Text);
+    public void MapEndpoints(IEndpointRouteBuilder endpoints, IHostEnvironment? environment)
+    {
+        // People open the address of an application without a path.
+        foreach (var path in new[] { "/", "/hello" }) endpoints.MapGet(path, ([FromServices] HelloMessage message) => message.Text);
+    }
 }
 
 public sealed record HelloMessage(string Text);

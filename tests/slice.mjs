@@ -1042,6 +1042,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     return response.ok && await response.text()
   }, 'The published digest did not serve its sample HTTP route')
   assert.equal(output, 'Hello from the Nuplane developer portal.')
+  assert.equal(await (await fetch(endpoint.replace('/hello', ''))).text(), output, 'People open a shell without a path')
   console.log(`${provider}: live queue, execution stages and logs, tenant isolation, worker recovery, and digest-pinned HTTP response passed.`)
 
   await projectViews.getByRole('link', { name: 'Build and publish' }).click()

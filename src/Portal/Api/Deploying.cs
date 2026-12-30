@@ -121,7 +121,7 @@ internal static class Deploying
     {
         var (state, last) = (row.State, row.State.Last!);
         var health = row.Check?.Services.ToDictionary(service => service.Service);
-        return new(environment, state.Current?.Version.Version, state.BroughtBy, state.Previous?.Version.Version, state.Address, Read(row.Check?.State),
+        return new(environment, state.Current?.Version.Version, state.BroughtBy, state.Previous?.Version.Version, state.Address, state.FirstPage, Read(row.Check?.State),
             Describe(last),
             [.. (state.Current?.Services ?? []).Select(service =>
             {

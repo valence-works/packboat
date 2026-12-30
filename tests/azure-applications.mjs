@@ -40,7 +40,7 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   }
   const image = pins.amd64
   const shop = (settings = [], extra = {}) => ({ name: 'Shop', resources: [], services: [
-    { name: 'web', image, port: 8080, path: '/', readiness: '/ready', restart: 'always', settings: [
+    { name: 'web', image, port: 8080, path: '/welcome', readiness: '/ready', restart: 'always', settings: [
       { name: 'GREETING', secret: false, value: null }, { name: 'API_KEY', secret: true, value: null }, { name: 'SITE_URL', secret: false, value: '', address: true }, ...settings], ...extra },
     { name: 'cache', image, port: 6379, path: null, settings: [], restart: 'always' }],
     connections: [{ consumer: 'web', provider: 'cache', variable: 'CACHE_ADDRESS', format: 'host-port', port: 6379 }] })
@@ -115,8 +115,9 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   assert.equal((await review(v1)).status(), 409, 'One change at a time')
   await screen('progress')
   await state('Ready')
-  const address = await card('Production').getByRole('link', { name: 'Open app ↗' }).getAttribute('href')
-  assert.match(address, /^https:\/\/shop-web-[a-z0-9-]+\.fixture\.westus\.azurecontainerapps\.io\/$/)
+  const opens = await card('Production').getByRole('link', { name: 'Open app ↗' }).getAttribute('href')
+  assert.match(opens, /^https:\/\/shop-web-[a-z0-9-]+\.fixture\.westus\.azurecontainerapps\.io\/welcome$/)
+  const address = opens.replace('welcome', '')
   await screen('deployed')
   // A service that breaks later shows up by itself: first smoke, then fire with the reason, and green again after a repair.
   const health = fixture.callsFile + '.health'

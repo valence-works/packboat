@@ -77,19 +77,19 @@ follow "/infrastructure-changes/$registry" >/dev/null
 follow "/infrastructure-changes/$place" >/dev/null
 
 say "Building an image from $(basename "$package")"
-call POST /projects '{"name": "hello", "registry": "images", "settings": {"CShells":{"Shells":{"demo":{"Configuration":{"WebRouting":{"Path":"demo"}},"Features":{"Hello":true}}}}}}' | jq -c .
+call POST /projects '{"name": "hello", "registry": "images", "settings": {"CShells":{"Shells":{"hello":{"Configuration":{"WebRouting":{"Path":""}},"Features":{"Hello":true}}}}}}' | jq -c .
 uploaded=$(call POST /projects/hello/packages "@$package")
 build=$(call POST /projects/hello/builds "$(jq '{packages: {(.id): .version}}' <<< "$uploaded")" | jq -r .id)
 image=$(follow "/projects/hello/builds/$build" | jq -r .image)
 say "Published $image"
 
 say "Deploying"
-saved=$(call POST /applications "$(jq -n --arg image "$image" '{name: "hello", file: ({packboat: 1, name: "Hello", services: {web: {image: $image, port: 8080, health: "/demo/hello"}}} | tojson)}')")
+saved=$(call POST /applications "$(jq -n --arg image "$image" '{name: "hello", file: ({packboat: 1, name: "Hello", services: {web: {image: $image, port: 8080, health: "/"}}} | tojson)}')")
 jq -c . <<< "$saved"
 call POST "/applications/hello/environments/$environment/check" '{}' | jq .
 change=$(call POST "/applications/hello/environments/$environment/deploy" "$(jq '{version}' <<< "$saved")" | jq -r .id)
 follow "/applications/hello/environments/$environment/changes/$change" >/dev/null
 url=$(call GET "/applications/hello/environments/$environment" | jq -r .address)
-answer=$(curl -fsS "${url%/}/demo/hello")
+answer=$(curl -fsS "$url")
 [ "$answer" = "$expected" ] || { echo "$url says: $answer" >&2; exit 1; }
 say "$url says: $answer"

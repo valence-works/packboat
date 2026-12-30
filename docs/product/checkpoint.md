@@ -64,6 +64,8 @@ On 29 December 2026 release 0.2.0 was tried on two new Azure VMs, with [one scri
 | A new version with the [pipeline example](../../samples/github-pipeline/README.md) and the client from nuget.org, on another computer | 144 seconds. None of the 168 visits during it failed. Its limited key got a 403 for members and for creating an environment. |
 | Another empty server, with Microsoft Entra as the provider | The same script, also in 8 minutes. The owner opened the link of the installation the next day and signed in with a Microsoft account. |
 
+In both runs the example answered at `/demo/hello`, so **Open app** in the portal led to a 404. Since then the example answers at the root, and Open app goes to the [`path`](../application-file.md) of a service in Azure too, as it already did in local Docker. The API shows that address as `firstPage`. This is tested with a simulated Azure. The changed script hasn't run on a new server yet.
+
 Not tried: the workflow file of the example in GitHub itself, groups from Entra, a work account in Entra, and another provider such as Auth0.
 
 ## The real status of applications in Azure · step 4 of 4

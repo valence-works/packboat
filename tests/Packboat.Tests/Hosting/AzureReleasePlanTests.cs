@@ -42,6 +42,16 @@ public sealed class AzureReleasePlanTests
     }
 
     [Fact]
+    public void A_release_from_before_first_pages_opens_at_the_root_and_is_no_change()
+    {
+        var old = Build(Shop);
+        old = old with { Services = [.. old.Services.Select(service => service with { Path = null })] };
+        Assert.DoesNotContain("Path", PortalJson.Encode(old), StringComparison.OrdinalIgnoreCase);
+        Assert.All(Build(Shop, old).Services.Zip(old.Services), pair => Assert.Empty(AzureReleasePlan.Differences(pair.Second, pair.First)));
+        Assert.Equal("https://shop.example/", new AzureApplicationState(old, null, "https://shop.example/", old, null).FirstPage);
+    }
+
+    [Fact]
     public void A_service_keeps_its_folder_in_the_same_share()
     {
         var blog = Shop with { Services = [Web with { Mount = "/app/App_Data" }, Api, Cache] };
