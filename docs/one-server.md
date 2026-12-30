@@ -95,7 +95,7 @@ The installation puts the command in `/usr/local/bin`, so from then on it works 
 | `sudo packboat address <name>` | Moves Packboat to another name. Everyone keeps their account and their role. A provider of your own first has to allow the new addresses. |
 | `packboat licenses` | Shows the licenses of the software in the command itself. Each image has its own in `/app/THIRD-PARTY-NOTICES.txt` and `/usr/share/doc`. |
 
-The command manages the installation only. Applications are managed in the browser.
+The command manages the installation only. Applications are managed in the browser, or by a program with [the API](public-api.md). [A script](../samples/headless/README.md) can do both, from an empty server to an application.
 
 ## Update
 
