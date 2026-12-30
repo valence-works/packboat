@@ -9,7 +9,7 @@ import { providerLabel, unusable, type ContainerService, type RuntimeSources } f
 import { address, blank, compositionSize, connections, imageInput, message, post, received, suggestedName, type Application, type ImageInfo, type Client, type Draft,
   type DatabaseGrant, type Edge, type Observation, type Member, type SecretOption, type Receipt, type Review, type Target } from './application'
 import { CodeFile, Difference, fileName } from './CodeFile'
-import { assignments, describe, explained, replaceDesign, restore, signature, valuesRoute, versionPath, type Definition, type SavedDefinition, type VersionRef } from './definitions'
+import { assignments, describe, explained, replaceDesign, restore, signature, valuesRoute, versionPath, withInputs, type Definition, type SavedDefinition, type VersionRef } from './definitions'
 import { readWorkspaceLocation, workspaceHref } from '../workspace/navigation'
 import { AssignResource, ResourcePicker } from './ResourcePicker'
 import { ServiceEditor } from './ServiceEditor'
@@ -577,11 +577,13 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
   // Back to the canvas as it was. What the file would have merged goes too, so the next save must not follow that version.
   function discardCode() {
     if (code?.before) {
-      const {rows,edges,place,name} = code.before, known = new Set(services.map(d=>d.requirement ?? d.service))
-      // What somebody typed since then stays, unless it was for another place.
-      const next = rows.length ? replaceDesign(describe(name,rows,edges),sources,[...services,...rows.filter(d=>!known.has(d.requirement ?? d.service)).map(d=>place===target+environmentId ? d : withoutInputs(d))]) :
-        {rows:[fresh()],edges:[],cleared:undefined}
-      setName(name);setServices(next.rows);setLinks(next.edges);setUndo(undefined);setCleared(designOnly ? undefined : next.cleared)
+      const {rows,edges,place,name} = code.before
+      // What somebody typed before stays, unless it was for another place. What they typed since then replaces it.
+      const back = rows.map(row=>place===target+environmentId ? row : withoutInputs(row)).map(row=>{
+        const now = services.find(d=>(d.requirement ?? d.service)===(row.requirement ?? row.service))
+        return now ? withInputs(row,now) : row
+      })
+      setName(name);setServices(back.length ? back : [fresh()]);setLinks(edges);setUndo(undefined);setCleared(undefined)
     }
     setCode(undefined);setNewer(undefined);setOnTop(undefined);setConflict(false);setError('')
   }

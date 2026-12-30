@@ -95,6 +95,16 @@ export function signature(definition:Definition) {
 const supplied = (d:Draft) => Number(!!d.volume)+Number(!!d.resource || !!d.resourceKind && !!d.launchId)+d.variables.filter(v=>v.secret && (v.value || v.grant)).length
 
 // The file knows no secret values, volumes or servers. Keep what someone already chose for the same service.
+// A mirror can hold the same digest, but it is another image to pull.
+const imageOf = ({info,pin}:Draft) => [info?.source.registry ?? pin?.registry,info?.source.repository ?? pin?.repository,info?.source.sourceDigest ?? pin?.digest].join()
+
+/** The same service with the secrets, volume or server of another version of it. A secret never moves to another image. */
+export function withInputs(row:Draft, from:Draft):Draft {
+  if (row.resourceKind || from.resourceKind) return row.resourceKind === from.resourceKind ? {...from,key:row.key} : row
+  return {...row,volume:row.mount === from.mount ? from.volume : row.volume,
+    variables:row.variables.map(v => (v.secret && !v.password && imageOf(row) === imageOf(from) && from.variables.find(o => o.secret && !o.password && o.name === v.name)) || v)}
+}
+
 export function replaceDesign(definition:Definition, sources:RuntimeSources, before:Draft[], earlier:string[]=[]) {
   const next = restore(definition,sources)
   const keys = new Map<string,string>()
@@ -105,10 +115,7 @@ export function replaceDesign(definition:Definition, sources:RuntimeSources, bef
     if (!old) return row
     keys.set(row.key,old.key)
     if (row.resourceKind) {cleared.delete(row.requirement!);return old}
-    const source = old.info?.source, pin = row.pin!
-    // A mirror can hold the same digest, but it is another image to pull.
-    const same = (source?.sourceDigest ?? old.pin?.digest) === pin.digest &&
-      (source?.repository ?? old.pin?.repository) === pin.repository && (source?.registry ?? old.pin?.registry) === pin.registry
+    const pin = row.pin!, same = imageOf(old) === imageOf(row)
     const kept = {...row,key:old.key,volume:row.mount === old.mount ? old.volume : '',
       ...same && old.info ? {info:{...old.info,source:{...old.info.source,reference:row.tag ?? pin.digest}}} : {},
       variables:row.variables.map(v => (v.secret && !v.password && same && old.variables.find(o => o.secret && !o.password && o.name === v.name)) || v)}
