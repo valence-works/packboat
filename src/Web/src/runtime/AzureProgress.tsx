@@ -26,11 +26,14 @@ export const Dot = ({ tone }: { tone: Tone }) => <i className="pd-dot" data-tone
 const broken = ({ operation }: Application) => operation.services.find(service => service.state === 'Failed')
 const ready = ({ operation }: Application) => operation.services.filter(service => service.state === 'Healthy' || service.state === 'Serving').length
 
+/** Everything before the program runs. After that, a detail says how it runs. */
+const prepares = (detail?: string) => detail && (detail.startsWith('Getting ') || detail.includes('image'))
+
 /** The three things that happen one after another: start every service, wait until all are healthy, and move the visitors. */
 const phases = ['Start', 'Check', 'Switch over']
 function phaseOf({ operation: { status, services } }: Application) {
   if (status === 'Succeeded') return phases.length
-  if (!services.length || services.some(service => service.state === 'Waiting' || service.state === 'Starting' && service.detail)) return 0
+  if (!services.length || services.some(service => service.state === 'Waiting' || service.state === 'Starting' && prepares(service.detail))) return 0
   return services.some(service => service.state === 'Serving') || services.every(service => service.state === 'Healthy') ? 2 : 1
 }
 
@@ -49,7 +52,8 @@ export function stepsOf(row: Application): Map<string, Step> {
     if (service.state === 'Stopped') return { text: 'Stopped', tone: 'wait' }
     if (going) switch (service.state) {
       case 'Healthy': return { text: 'Healthy', tone: 'good' }
-      case 'Starting': return { text: !service.detail ? 'Starting' : service.detail.includes('image') ? 'Getting its image' : 'Getting ready', tone: 'busy', since }
+      case 'Starting': return { text: !service.detail ? 'Starting' : prepares(service.detail) ? service.detail.includes('image') ? 'Getting its image' : 'Getting ready'
+        : service.detail.startsWith('It stopped') ? 'Starting again' : 'Checking', tone: 'busy', since }
       case 'Waiting': return service.detail ? { text: 'Database setup', tone: 'busy', since } : { text: 'Waiting', tone: 'wait' }
     }
     if (busy) return { text: service.state === 'Waiting' ? 'Not started' : current ? 'Going back' : 'Stopping', tone: 'wait' }

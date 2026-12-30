@@ -109,7 +109,7 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
     public async Task<AzureApplicationProgress> RollOutAsync(CloudConnection connection, AzureEnvironment environment, AzureApplicationInput input,
         Func<AzureApplicationProgress, Task> report, RolloutOutput output, CancellationToken ct)
     {
-        var pace = new AzureRolloutPace(TimeSpan.FromSeconds(4), TimeSpan.FromMinutes(6), TimeSpan.FromMinutes(12), TimeProvider.System);
+        var pace = new AzureRolloutPace(TimeSpan.FromSeconds(4), TimeSpan.FromMinutes(6), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(12), TimeProvider.System);
         var azure = new AzureManagement(http, authentication.Credential(connection), pace.Interval);
         var apps = new ContainerApps(azure, connection.AzureScope());
         // The rollout may ask Azure again when that is too busy. Reading along may not take its place.

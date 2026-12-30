@@ -3,7 +3,10 @@ using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal.Worker;
 
-/// <summary>The last lines about every service of one rollout, in the order of their time. Several readers can add to it at once.</summary>
+/// <summary>
+/// The last lines about every service of one rollout, in the order of their time. Several readers can add to it at once. When there are
+/// too many, the oldest line of whoever says the most goes, so a talkative program doesn't push out what Azure or another copy says.
+/// </summary>
 /// <param name="since">When the rollout was asked for. Whatever is older belongs to something else.</param>
 internal sealed partial class RolloutOutput(DateTime since)
 {
@@ -11,6 +14,7 @@ internal sealed partial class RolloutOutput(DateTime since)
     private readonly Lock gate = new();
     private readonly Dictionary<string, List<OutputLine>> services = [];
     private readonly HashSet<string> changed = [];
+    private readonly Dictionary<(string Service, OutputSource Source, int? Copy), DateTime> gone = [];
 
     /// <summary>A line that is already there is not added again, because Azure repeats the last lines after every new connection.</summary>
     /// <param name="timed">Whether Azure said when it was. Otherwise only its text tells whether it is there already.</param>
@@ -23,12 +27,20 @@ internal sealed partial class RolloutOutput(DateTime since)
         {
             if (!services.TryGetValue(service, out var lines)) services[service] = lines = [];
             if (!timed && lines.Exists(other => other with { AtUtc = line.AtUtc } == line)) return;
+            // Azure repeats old lines too, and those must not come back.
+            if (gone.TryGetValue((service, line.Source, line.Copy), out var last) && line.AtUtc < last) return;
             var at = lines.FindLastIndex(other => other.AtUtc <= line.AtUtc) + 1;
             for (var same = at; same > 0 && lines[same - 1].AtUtc == line.AtUtc; same--)
                 if (lines[same - 1] == line) return;
-            if (at == 0 && lines.Count >= Kept) return;
             lines.Insert(at, line);
-            if (lines.Count > Kept) lines.RemoveAt(0);
+            if (lines.Count > Kept)
+            {
+                var most = lines.CountBy(other => (other.Source, other.Copy)).MaxBy(voice => voice.Value).Key;
+                var oldest = lines.FindIndex(other => (other.Source, other.Copy) == most);
+                gone[(service, most.Source, most.Copy)] = lines[oldest].AtUtc;
+                lines.RemoveAt(oldest);
+                if (oldest == at) return;
+            }
             changed.Add(service);
         }
     }

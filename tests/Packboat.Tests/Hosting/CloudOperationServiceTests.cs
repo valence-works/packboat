@@ -232,6 +232,28 @@ public sealed class CloudOperationServiceTests
         Assert.Empty(output.Take());
     }
 
+    [Fact]
+    public void A_talkative_program_does_not_push_out_what_others_say()
+    {
+        var start = DateTime.UtcNow;
+        var output = new RolloutOutput(start);
+        output.Add("web", new(start, OutputSource.Packboat, "Azure is getting its image."));
+        output.Add("web", new(start.AddSeconds(1), OutputSource.Azure, "Started container 'app'"));
+        output.Add("web", new(start.AddSeconds(1), OutputSource.Program, "The other copy", Copy: 2));
+        // Azure repeats what is already gone.
+        for (var again = 0; again < 2; again++)
+        {
+            for (var second = 2; second < 500; second++) output.Add("web", new(start.AddSeconds(second), OutputSource.Program, "line " + second));
+            if (again == 0) output.Take();
+        }
+        Assert.Empty(output.Take());
+        output.Add("web", new(start.AddSeconds(500), OutputSource.Azure, "The end"));
+        var lines = Assert.Single(output.Take()).Lines;
+        Assert.Equal(RolloutOutput.Kept, lines.Length);
+        Assert.Equal(["Azure is getting its image.", "Started container 'app'", "The other copy", "line 304"], lines.Take(4).Select(line => line.Text));
+        Assert.Equal(["line 499", "The end"], lines[^2..].Select(line => line.Text));
+    }
+
     private static async Task UntilAsync(Func<Task<bool>> done)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(Stop);

@@ -120,6 +120,9 @@ internal sealed class ContainerApps(AzureManagement azure, AzureCloudScope scope
 /// <param name="Problem">Why a container doesn't run. The details of one that runs only say when it started.</param>
 internal sealed record ContainerAppCopy(string Name, bool Ready, bool Started, int Restarts, string? Problem)
 {
+    /// <summary>It stopped, and Azure waits before it starts it again.</summary>
+    public bool Crashes => Problem?.Contains("CrashLoopBackOff", StringComparison.Ordinal) == true;
+
     public static ContainerAppCopy From(JsonObject replica)
     {
         var containers = replica["properties"]?["containers"]?.AsArray() ?? [];

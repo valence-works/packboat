@@ -361,7 +361,8 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
 
     private async Task WaitUntilHealthyAsync(AzureRelease release, CancellationToken ct)
     {
-        var healthy = new HashSet<string>();
+        var (healthy, stopped) = (new HashSet<string>(), new HashSet<string>());
+        var runs = new Dictionary<string, (string Copies, DateTimeOffset Since)>();
         var deadline = pace.Clock.GetUtcNow() + pace.Patience;
         while (true)
         {
@@ -371,25 +372,33 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
             {
                 var name = release.Revision(service);
                 var revision = (await apps.RevisionAsync(service.App, name, ct))?["properties"];
-                var running = (string?)revision?["runningState"];
-                if (await IsHealthyAsync(service, name, revision, ct))
+                var copies = await apps.CopiesAsync(service.App, name, ct);
+                var runsNow = IsHealthy(service, revision, copies);
+                if (!runsNow) runs.Remove(service.Name);
+                // Azure can put a new copy in the place of one that stopped, and that one starts to count from zero.
+                if (copies.Any(copy => copy.Crashes || copy.Restarts > 0)) stopped.Add(service.Name);
+                if (runsNow && KeepsRunning(service, copies))
                 {
                     if (healthy.Add(service.Name)) await SayAsync(service, AzureServiceState.Healthy);
                     continue;
                 }
                 var late = pace.Clock.GetUtcNow() > deadline;
-                var copies = await apps.CopiesAsync(service.App, name, ct);
                 var refusal = refusals.GetValueOrDefault(service.Name);
-                var failed = (string?)revision?["provisioningState"] is "Failed" or "ProvisioningFailed" || running == "Failed" || copies.Any(copy => copy.Restarts >= 3) ||
+                var stops = copies.Any(copy => copy.Restarts >= 3);
+                var failed = (string?)revision?["provisioningState"] is "Failed" or "ProvisioningFailed" || (string?)revision?["runningState"] == "Failed" || stops ||
                     revision is null && refusal is not null;
-                if (!failed && !late)
+                if (runsNow || !failed && !late)
                 {
                     waiting = true;
-                    if (healthy.Remove(service.Name)) await SayAsync(service, AzureServiceState.Starting);
+                    healthy.Remove(service.Name);
+                    var detail = runsNow ? "It runs. Packboat checks that it keeps running." : copies.Any(copy => !copy.Ready && (copy.Crashes || copy.Restarts > 0)) ? "It stopped, and Azure is starting it again." : null;
+                    if (progress[service.Name] is not { State: AzureServiceState.Starting } known || known.Detail != detail) await SayAsync(service, AzureServiceState.Starting, detail);
                     continue;
                 }
                 var ready = service.Copies == 1 ? 0 : copies.Count(copy => copy.Ready);
-                var reason = copies.Select(copy => copy.Problem).FirstOrDefault(text => text is not null) ?? (string?)revision?["provisioningError"] ??
+                // Azure's own word for a program that keeps stopping says nothing to most people.
+                var reason = copies.FirstOrDefault(copy => copy is { Problem: not null, Crashes: false })?.Problem ?? (string?)revision?["provisioningError"] ??
+                    (stops ? "It keeps stopping." : null) ??
                     (ready > 0 && ready < service.Copies ? $"Only {ready} of {service.Copies} copies started in time." : null) ?? (string?)revision?["runningStateDetails"] ?? refusal ??
                     (service.Readiness is { } path ? $"It did not answer on {path} in time." : "It did not start in time.");
                 await SayAsync(service, AzureServiceState.Failed, reason);
@@ -398,15 +407,22 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
             if (!waiting) return;
             await Task.Delay(pace.Interval, ct);
         }
+
+        // A program that crashes a few seconds after its start looks healthy until then, and between two crashes. Azure has nothing to ask
+        // a service without a port, so that one has to run longest. One that answers its check and never stopped needs less.
+        bool KeepsRunning(AzureService service, ContainerAppCopy[] copies)
+        {
+            var time = service.Port is null || stopped.Contains(service.Name) ? pace.Steady : pace.Steady / 3;
+            var (now, same) = (pace.Clock.GetUtcNow(), string.Join(' ', copies.Where(copy => copy.Ready).Select(copy => $"{copy.Name}:{copy.Restarts}").Order()));
+            if (!runs.TryGetValue(service.Name, out var run) || run.Copies != same) runs[service.Name] = run = (same, now);
+            return now - run.Since >= time;
+        }
     }
 
-    private async Task<bool> IsHealthyAsync(AzureService service, string name, JsonNode? revision, CancellationToken ct) =>
+    private static bool IsHealthy(AzureService service, JsonNode? revision, ContainerAppCopy[] copies) =>
         (string?)revision?["healthState"] == "Healthy" && (string?)revision["runningState"] is "Running" or "RunningAtMaxScale" &&
-        // One healthy copy is enough for Azure to call the revision healthy. The visitors of the old copies need all of them.
-        (service.Copies == 1 || await ReadyAsync(service.App, name, ct) >= service.Copies);
-
-    private async Task<int> ReadyAsync(string app, string revision, CancellationToken ct) =>
-        (await apps.CopiesAsync(app, revision, ct)).Count(copy => copy.Ready);
+        // One healthy copy is enough for Azure to call the revision healthy, and without a port even one that crashes. Visitors need all copies.
+        copies.Count(copy => copy.Ready) >= service.Copies;
 
     /// <summary>Moves the traffic, providers before their consumers. When that fails halfway, the services that moved go back.</summary>
     private async Task SwitchAsync(AzureRelease release, CancellationToken ct, CancellationToken stop)
@@ -501,7 +517,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
                 return true;
             }
             var revision = await PreviousRevisionAsync(old, ct);
-            var healthy = await IsHealthyAsync(old, input.Current!.Revision(old), revision, ct);
+            var healthy = IsHealthy(old, revision, await apps.CopiesAsync(old.App, input.Current!.Revision(old), ct));
             // Others call a service with a port. One that was already unhealthy before this attempt is no reason to wait.
             if (Matches(ingress, old, input.Current)) return healthy || (bool?)revision?["active"] != false && (old.Port is null || !started.Contains(old.App));
             switched = true;
@@ -571,4 +587,5 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
 /// <param name="Interval">How long to wait before looking at Azure again.</param>
 /// <param name="Patience">How long all services together may take to become healthy.</param>
 /// <param name="Limit">How long the rollout may take, and again how long undoing it may take.</param>
-internal sealed record AzureRolloutPace(TimeSpan Interval, TimeSpan Patience, TimeSpan Limit, TimeProvider Clock);
+/// <param name="Steady">How long a service without a port, or one that stopped before, has to keep running before it counts as healthy. Any other needs a third of it.</param>
+internal sealed record AzureRolloutPace(TimeSpan Interval, TimeSpan Patience, TimeSpan Steady, TimeSpan Limit, TimeProvider Clock);
