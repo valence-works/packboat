@@ -53,7 +53,9 @@ export function stepsOf(row: Application): Map<string, Step> {
     if (going) switch (service.state) {
       case 'Healthy': return { text: 'Healthy', tone: 'good' }
       case 'Starting': return { text: !service.detail ? 'Starting' : prepares(service.detail) ? service.detail.includes('image') ? 'Getting its image' : 'Getting ready'
-        : service.detail.startsWith('It stopped') ? 'Starting again' : 'Checking', tone: 'busy', since }
+        : service.detail.startsWith('It stopped') ? 'Starting again' : 'Checking', tone: 'busy', since,
+        // Getting ready says it all. How a program runs needs more than one word.
+        detail: prepares(service.detail) ? undefined : service.detail }
       case 'Waiting': return service.detail ? { text: 'Database setup', tone: 'busy', since } : { text: 'Waiting', tone: 'wait' }
     }
     if (busy) return { text: service.state === 'Waiting' ? 'Not started' : current ? 'Going back' : 'Stopping', tone: 'wait' }

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
@@ -19,10 +20,14 @@ internal sealed partial class AzureOutput(HttpClient http, ContainerApps apps, R
     private static readonly TimeSpan Silence = TimeSpan.FromMinutes(2), Shortest = TimeSpan.FromMilliseconds(1);
     private readonly CancellationTokenSource stop = new();
     private readonly Dictionary<string, Task> followed = [];
+    private readonly ConcurrentDictionary<string, string> answers = [];
 
     /// <summary>Adds a line of Packboat itself.</summary>
     public void Say(AzureService service, string text, bool problem = false) =>
         output.Add(service.Name, new(pace.Clock.GetUtcNow().UtcDateTime, OutputSource.Packboat, text, problem));
+
+    /// <summary>The HTTP status that the health check of this service got the last time that it failed. Null when nothing answered, or when Azure didn't say.</summary>
+    public string? Answer(AzureService service) => answers.GetValueOrDefault(service.Name);
 
     /// <summary>Starts to read about this revision, also when Azure still has to make it.</summary>
     public void Follow(AzureService service, string revision)
@@ -64,6 +69,8 @@ internal sealed partial class AzureOutput(HttpClient http, ContainerApps apps, R
                             text = probe.Groups[1].Value == "Liveness" ? $"It didn’t answer on port {service.Port}, although it did before." :
                                 probe.Groups[1].Value != "Readiness" || service.Readiness is not { } path ? $"It didn’t answer on port {service.Port}." :
                                 $"Its check on {path} didn’t succeed{(probe.Groups[2].Success ? $" (HTTP {probe.Groups[2].Value})" : "")}.";
+                            if (probe.Groups[2].Success) answers[service.Name] = probe.Groups[2].Value;
+                            else answers.TryRemove(service.Name, out _);
                             if (silent.Add(text)) Add(service, row, text, OutputSource.Azure, false);
                             return;
                         }

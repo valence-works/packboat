@@ -56,6 +56,9 @@
 - **Unsaved changes:** what continuing saves, and as which version.
 - **The design isn't ready:** the message appears in the design, where it can be solved, and the panel stays closed.
 - **Azure is still being read, or the check fails:** a message, and **Check again**.
+- **The environment has no PostgreSQL server:** the review says so and links to **Environments** in a new tab, so the design and the typed secrets stay.
+- **A program can't work as it is designed:** Orchard Core that must set itself up on a database server, without a database, is refused in the review. Packboat only knows this about images in its own list.
+- **The program runs, but its check fails:** the block says **Checking**, and the panel says which HTTP status the check gets and how long Packboat waits. A healthy program can answer that too while it starts, so the deployment doesn't fail sooner.
 - **The environment in a link is gone:** the panel says so and nothing is chosen. When the last environment disappears while the panel is open, the draft stays.
 - **The file view is open:** Packboat reads the file first, so the canvas beside the panel shows it. A mistake in the file keeps the panel closed.
 - **Somebody else saved a newer version:** the panel offers to compare, which opens the file view.
@@ -77,6 +80,7 @@
 - Azure documents the addresses of the output but not the exact form of the lines, so Packboat shows a line it doesn't know as it is.
 - Azure's line about getting an image can come up to 13 seconds late. Lines that a program prints within the same millisecond can change places. Azure doesn't say whether a line came from stdout or stderr.
 - A program that crashes more than 10 seconds after it answers its check, or more than 30 seconds after its start without a port, can still go live. Its status in Operate then shows that. [Why](../../product/decisions/0021-azure-rollout.md)
+- Nobody can stop a deployment to Azure. One that can't work ends by itself after 6 minutes.
 - Local Docker and Kubernetes have no drawer.
 
 ## Evidence

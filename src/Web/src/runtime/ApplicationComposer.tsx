@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'react'
 import { HttpError, request } from '../api'
 import { Icon } from '../design/Icon'
 import { EntityIcon, Panel } from '../design/Primitives'
-import { providerLabel, unusable, type ContainerService, type RuntimeSources } from './registryImage'
+import { connectionSetting, providerLabel, unusable, type ContainerService, type RuntimeSources } from './registryImage'
 import { address, blank, compositionSize, connections, imageInput, message, post, received, suggestedName, type Application, type ImageInfo, type Client, type Draft,
   type DatabaseGrant, type Edge, type Observation, type Member, type SecretOption, type Receipt, type Review, type Target } from './application'
 import { CodeFile, Difference, fileName } from './CodeFile'
@@ -130,7 +130,7 @@ services:
     path: /
 `
 // Where a version can run in Azure, where this application already runs, and which place a link asked for.
-export type AzureChoice = {places:AzurePlace[]; rows:AzureApplication[]; asked?:string; loading:boolean; failed:boolean; deployed:()=>void; operate:(row:AzureApplication)=>void}
+export type AzureChoice = {places:AzurePlace[]; environments:string; rows:AzureApplication[]; asked?:string; loading:boolean; failed:boolean; deployed:()=>void; operate:(row:AzureApplication)=>void}
 // A change in one Azure environment that somebody follows here. Until the list has it, only its answer says that it began.
 type Follow = {id:string; since:string; seen?:boolean; removing?:boolean}
 type Props = { templates?:TemplateCalls; azure?:AzureChoice; organization:string; onDraft?:(draft:boolean)=>void; onSetup?:(ref?:VersionRef,place?:string)=>void; onDesign?:(ref?:VersionRef)=>void; leave?:()=>void; deploymentOnly?:boolean; owner?:boolean; saved?:SavedDefinition; onSaved?:(saved:SavedDefinition,here:boolean)=>void; items:Observation[]; client:Client; sources:RuntimeSources; base?:Application; quick:boolean; select:(id?:string) => void }
@@ -524,7 +524,7 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
       const refused = unusable(consumer,provider.resourceKind,sources)
       if (refused) return setError(refused)
       if (edges.some(e=>e.consumer===from && e.binding)) return setError(label(from)+' already has a database. Disconnect it first.')
-      const link:Edge = {consumer:from,provider:to,variable:kind.prefix+'HOST',format:'host',port:kind.port,binding:{scope:'app',prefix:kind.prefix}}
+      const link:Edge = {consumer:from,provider:to,variable:kind.prefix+'HOST',format:'host',port:kind.port,binding:{scope:'app',prefix:kind.prefix,connectionString:connectionSetting(consumer,sources)}}
       if (consumer.variables.some(v=>['HOST','DATABASE','USER','PASSWORD'].some(s=>v.name===kind.prefix+s)))
         return setError(label(from)+' already sets '+kind.prefix+' variables. Remove them first.')
       setEdges([...edges,link]);choose('link-'+graph.length);return focusBlock(from)
@@ -894,7 +894,7 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
     </> : lost || designOnly && !azurePlace ? <>{place}<div className="pc-foot pa-actions">{stop}</div></>
     : needs.some(pending) ? <>{place}<p role="status">Go back to the design to resolve missing connections before deployment.</p><div className="pc-foot pa-actions">{stop}</div></>
     : azurePlace ? <>{place}
-      <AzureReview key={azurePlace.id+saved.reference.version} root={client.root} token={client.token} organization={organization} version={saved.reference} place={azurePlace}
+      <AzureReview key={azurePlace.id+saved.reference.version} root={client.root} token={client.token} organization={organization} version={saved.reference} place={azurePlace} environments={cloud!.environments}
         secrets={azureSecrets[azurePlace.id] ?? {}} type={(secret,value)=>setAzureSecrets(all=>({...all,[azurePlace.id]:{...all[azurePlace.id],[secret]:value}}))}
         seen={setAzureReview} setBusy={setBusy} deployed={change=>{
           // These values are in the Key Vault now.
@@ -1006,7 +1006,7 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
           close={()=>choose(activeNeed.row.key)} disconnect={disconnectNeed}/> : selected === 'resource' ? <ResourcePicker refuse={(consumer,kind)=>unusable(ids.get(consumer),kind,sources)} designOnly={later && !base} allowDeferred={!base} consumers={unbound} initial={resourceConsumer} services={services} items={scopedItems}
           providers={sources.databaseProviders} cancel={() => choose(resourceConsumer)} accept={(row,edge) => {
             if (!ids.has(row.key)) setServices([...services,row])
-            setEdges([...edges,edge]);choose('link-'+graph.length)
+            setEdges([...edges,{...edge,binding:{...edge.binding!,connectionString:connectionSetting(ids.get(edge.consumer)!,sources)}}]);choose('link-'+graph.length)
           }}/> : current?.resourceKind ? <div className="pc-fields">
             {current.requirement && later ? <>
               <h3>{current.requirement} · {current.image}</h3>

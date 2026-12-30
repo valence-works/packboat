@@ -103,7 +103,7 @@ public sealed class AzureApplicationRolloutTests
 
     [Theory]
     [InlineData("broken", "Exit code 134.")]
-    [InlineData("silent", "It did not answer on /health in time.")]
+    [InlineData("silent", "Its check on /health did not succeed in time.")]
     public async Task A_service_that_does_not_become_healthy_changes_nothing_for_visitors(string image, string reason)
     {
         var (first, second) = (Release(), Release(image));
@@ -116,6 +116,19 @@ public sealed class AzureApplicationRolloutTests
         Assert.Equal(AzureServiceState.Failed, reports[^1].Services.Single(service => service.Service == "web").State);
         // The failure leaves nothing behind that looks like somebody else's change.
         await RunAsync(AzureApplicationAction.Deploy, Release(), first);
+    }
+
+    [Fact]
+    public async Task Somebody_reads_what_a_failing_check_answers_while_it_waits_and_when_it_gives_up()
+    {
+        var release = Release("silent");
+        streams.Lines["orders-web"] = [new JsonObject { ["TimeStamp"] = DateTime.UtcNow.ToString("O"), ["Type"] = "Warning",
+            ["ReplicaName"] = release.Revision(release.Services[1]) + "-5b8f5", ["Msg"] = "Probe of Readiness failed with status code: 404" }.ToJsonString()];
+        // The output comes in beside the rollout.
+        azure.Look = _ => SpinWait.SpinUntil(() => streams.Read.Count(read => read.Address.AbsolutePath.Contains("orders-web")) > 3, TimeSpan.FromSeconds(10));
+        var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, release, null));
+        Assert.Equal("web did not become healthy. Its check on /health kept giving HTTP 404. Nothing is live yet.", error.Message);
+        Assert.Contains(reports, report => report.Services[1] is { State: AzureServiceState.Starting, Detail: { } detail } && detail.StartsWith("It runs, but its check on /health gives HTTP 404. ", StringComparison.Ordinal));
     }
 
     [Theory]

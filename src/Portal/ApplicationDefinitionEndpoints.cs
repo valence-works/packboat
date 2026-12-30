@@ -82,6 +82,7 @@ internal static partial class OciRuntimeEndpoints
                 return Results.BadRequest(new { error = $"No value for {string.Join(", ", missing)}. " + (environment is null
                     ? "This destination uses only the defaults of a version. Choose a named environment, or give the setting a default in a new version."
                     : "Add it under Environment values. If it isn’t listed there, the newest version no longer has it, so deploy a newer version instead.") });
+            if (KnownImages.MissingDatabase(resolved.Definition) is { } lost) return Results.BadRequest(new { error = lost });
             var target = (IApplicationTarget)http.Items[typeof(IApplicationTarget)]!;
             return await target.ReviewDefinitionAsync(org,
                 new(saved with { Definition = resolved.Definition }, resolved.Values, settings?.Version), input, http, ct);

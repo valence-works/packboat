@@ -20,6 +20,8 @@ A new version has to keep running before it goes live: 10 seconds after it answe
 
 Next: repeat the run in Azure with these fixes. After that this section moves to the history.
 
+The owner then deployed Orchard Core without its database, to see what happens. The program ran but never became healthy, and the panel only said **Starting**. Packboat now refuses that design before it deploys, and the panel says what a failing check answers. When an environment has no PostgreSQL server, the refusal links to the page where an owner adds one. This was tested with a simulated Azure.
+
 ## Templates in an open design · step 3 of 3
 
 **+ Add template** next to the canvas puts the services of a template in the design that somebody has open. New names never clash, and a template can use a PostgreSQL server that is already in the design. [Decision 0033](decisions/0033-templates.md#in-a-design-that-is-open)

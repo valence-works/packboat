@@ -5,21 +5,31 @@ export type RuntimeSources = {
   composerRevision?: string
   composer?: import('./Guidance').Description[]
   databaseProviders: DatabaseProvider[]
-  knownImages?: { name:string; registry:string; repositories:string[]; databases:string[] }[]
+  knownImages?: { name:string; registry:string; repositories:string[]; databases:string[]; setup?:{ kind:string; connection:string; without:string } | null }[]
   enabled: boolean; azure?: boolean; canManage: boolean; localExample?: string; connections?: { id: string; application: string; environment: string }[]; target: string; berth: string; sources: RegistrySource[]
 }
 
 /** The name of a kind of database without its version. */
 export const providerLabel = (kind:string, {databaseProviders}:Pick<RuntimeSources,'databaseProviders'>) => databaseProviders.find(p=>p.id===kind)?.name.split(' ')[0] ?? kind
 
-/** Why this service can't use that kind of database. Only public images that Packboat knows are checked. The server repeats this when saving. */
-export function unusable(service:Draft | undefined, kind:string | undefined, {sources,databaseProviders,knownImages=[]}:RuntimeSources) {
-  if (!service || !kind) return
+/** Only public images that Packboat knows. */
+function knownImage(service:Draft, {sources,knownImages=[]}:RuntimeSources) {
   const source = sources.find(s=>s.id===service.sourceId)
   const {registry,repository} = service.info?.source ?? service.pin ?? {registry:source?.registry,repository:service.image.split(/[:@]/)[0]}
-  const known = knownImages.find(image=>image.registry===registry && image.repositories.includes(repository))
+  return knownImages.find(image=>image.registry===registry && image.repositories.includes(repository))
+}
+
+/** The setting in which this service wants the complete connection string of its database, if Packboat knows that. */
+export function connectionSetting(service:Draft, sources:RuntimeSources) {
+  const setup = knownImage(service,sources)?.setup
+  return setup && service.variables.some(v=>v.name===setup.kind) && !service.variables.some(v=>v.name===setup.connection) ? setup.connection : undefined
+}
+
+/** Why this service can't use that kind of database. Only public images that Packboat knows are checked. The server repeats this when saving. */
+export function unusable(service:Draft | undefined, kind:string | undefined, sources:RuntimeSources) {
+  const known = service && kind && knownImage(service,sources)
   if (!known || known.databases.includes(kind)) return
-  const label = (id:string) => providerLabel(id,{databaseProviders})
+  const label = (id:string) => providerLabel(id,sources)
   return service.service+' runs '+known.name+', which can\'t use '+label(kind)+'. Connect it to '+known.databases.map(label).join(' or ')+' instead.'
 }
 

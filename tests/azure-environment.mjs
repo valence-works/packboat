@@ -149,6 +149,7 @@ export async function proveAzureEnvironment({ owner, outsider, org, portalUrl, d
   assert.equal(await row('Production').getByText('load balancer', { exact: false }).count(), 0)
   await card('Production').getByText('fixture.westus.azurecontainerapps.io', { exact: false }).waitFor()
   await card('Production').getByText('Ready', { exact: true }).waitFor()
+  await row('Production').getByText('Then you need an environment in another region.', { exact: false }).waitFor()
   await screen('add-postgres')
   await button('Discard').click()
   await add()

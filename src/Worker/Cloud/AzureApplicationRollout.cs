@@ -392,7 +392,11 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
                     waiting = true;
                     healthy.Remove(service.Name);
                     // Azure can say for some seconds that a stopped program still runs, so these only say what surely happened.
-                    var detail = runsNow ? $"It started{(stopped.Contains(service.Name) ? " again" : "")}. Packboat checks that it keeps running." : copies.Any(copy => !copy.Ready && (copy.Crashes || copy.Restarts > 0)) ? "It stopped, and Azure is starting it again." : null;
+                    var detail = runsNow ? $"It started{(stopped.Contains(service.Name) ? " again" : "")}. Packboat checks that it keeps running." : 
+                        copies.Any(copy => !copy.Ready && (copy.Crashes || copy.Restarts > 0)) ? "It stopped, and Azure is starting it again." :
+                        // A healthy program can answer this too while it still sets itself up, so it gets all of its time.
+                        service.Readiness is { } check && copies.Any(copy => copy is { Started: true, Ready: false }) && output.Answer(service) is { } answer ?
+                            $"It runs, but its check on {check} gives HTTP {answer}. Packboat waits {pace.Patience.TotalMinutes:0} minutes for a good answer." : null;
                     if (progress[service.Name] is not { State: AzureServiceState.Starting } known || known.Detail != detail) await SayAsync(service, AzureServiceState.Starting, detail);
                     continue;
                 }
@@ -401,7 +405,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
                 var reason = copies.FirstOrDefault(copy => copy is { Problem: not null, Crashes: false })?.Problem ?? (string?)revision?["provisioningError"] ??
                     (stops ? "It keeps stopping." : null) ??
                     (ready > 0 && ready < service.Copies ? $"Only {ready} of {service.Copies} copies started in time." : null) ?? (string?)revision?["runningStateDetails"] ?? refusal ??
-                    (service.Readiness is { } path ? $"It did not answer on {path} in time." : "It did not start in time.");
+                    (service.Readiness is { } path ? output.Answer(service) is { } last ? $"Its check on {path} kept giving HTTP {last}." : $"Its check on {path} did not succeed in time." : "It did not start in time.");
                 await SayAsync(service, AzureServiceState.Failed, reason);
                 throw new CloudOperationException($"{service.Name} did not become healthy. {reason}");
             }

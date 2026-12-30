@@ -158,6 +158,12 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   await diagram.getByRole('button', { name: /^cache Starting/ }).click()
   await output('cache').getByText(/^cache listens on port/).waitFor()
   await screen('progress')
+  // A program that runs and refuses its check looks like it is still starting, until somebody reads what it answers.
+  const refuses = 'It runs, but its check on / gives HTTP 404. Packboat waits 6 minutes for a good answer.'
+  await writeFile(hold, refuses)
+  await panel.getByText(refuses, { exact: true }).waitFor()
+  await diagram.getByRole('button', { name: /^web Checking/ }).waitFor()
+  await screen('progress-refused')
   await button('Keep designing').click()
   await page.getByRole('button', { name: /^Deploying version 1 in Production/ }).click()
   await news('Deploying version 1')
@@ -390,7 +396,16 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   await refused(v2, /web keeps files/)
   await body(await post(owner, settings, { previous: 2, values, scales: scaled('cache') }))
   await card('Production').getByText('Earlier versions', { exact: true }).click()
+  // Where a database can't go yet, the way to one is right there, and the design stays open.
+  const none = 'This version needs a PostgreSQL database, and Production has no server for it. A workspace owner can add one under Environments.'
+  await page.route('**/environments/*/check', route => route.fulfill({ status: 400, contentType: 'application/problem+json', body: JSON.stringify({ detail: none, code: 'no-database-server' }) }), { times: 1 })
   await card('Production').getByRole('link', { name: 'Deploy v2', exact: true }).click()
+  await page.getByRole('alert').getByText(none, { exact: false }).waitFor()
+  await screen('no-server')
+  const [elsewhere] = await Promise.all([page.waitForEvent('popup'), page.getByRole('link', { name: 'Open Environments ↗', exact: true }).click()])
+  await elsewhere.getByRole('heading', { name: 'Environments', level: 1 }).waitFor()
+  await elsewhere.close()
+  await button('Check again').click()
   await page.getByText('Changes: copies, size', { exact: true }).waitFor()
   await page.getByText('3 copies · 1 core · 2 GB each', { exact: true }).waitFor()
   await page.getByText('Azure charges for 3.5 cores and 7 GB of memory, all the time.', { exact: false }).waitFor()

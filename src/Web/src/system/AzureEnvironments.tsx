@@ -142,6 +142,7 @@ export function AzureAttention({ azure }: { azure: AzureSetups }) {
               <dt className="font-semibold">{resource.kind}</dt><dd className="mb-2 wrap-anywhere sm:mb-0">{resource.name}</dd></div>)}</dl>
             {!row.resources?.length && <p className="text-sm">Everything already exists. Approving connects it to this environment.</p>}
             {row.postgres && <p className="text-sm">Azure charges for the PostgreSQL server and its storage for as long as it exists, even when no app uses it. It keeps backups for 7 days.</p>}
+            {row.postgres && <p className="text-sm">In some regions Azure refuses this small server for some subscriptions, and only says so after about a minute. Then you need an environment in another region.</p>}
             {!row.adds && <p className="text-sm">Azure charges for a load balancer and at least one public IP address for as long as this environment exists, even when no app runs. Apps, files, stored logs and secrets are charged by use.</p>}
           </>}
           <div className="flex flex-wrap gap-2">
