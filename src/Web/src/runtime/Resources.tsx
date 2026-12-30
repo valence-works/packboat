@@ -6,9 +6,11 @@ import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
 import { message, post, type Application, type Client, type DockerEnvironment, type Edge, type Observation, type Receipt, type Review } from './application'
 import type { RuntimeSources } from './registryImage'
+import { AzureDatabases, NoDatabases } from './AzureDatabases'
+import type { AzurePlaces } from './azurePlaces'
 
 type Props = {
-  organization:string; navigate:(next:WorkspaceLocation) => void; client:Client; sources?:RuntimeSources
+  organization:string; navigate:(next:WorkspaceLocation) => void; client:Client; sources?:RuntimeSources; azure:AzurePlaces
   items?:Observation[]; error:string; refresh:() => void
 }
 
@@ -37,7 +39,7 @@ export function Resources({environments,owner,...props}:Props & {environments:Do
     </select></label>}/>
 }
 
-function ScopedResources({organization,navigate,client,sources,items,error,refresh,environment,selector}:Props & {
+function ScopedResources({organization,navigate,client,sources,azure,items,error,refresh,environment,selector}:Props & {
   environment?:DockerEnvironment;selector:React.ReactNode
 }) {
   const [connection,editConnection] = useState<string>()
@@ -79,7 +81,7 @@ function ScopedResources({organization,navigate,client,sources,items,error,refre
   </section>
   return <section className="pb-applications" aria-label="Databases">
     <header className="pa-row pc-heading"><div><h1>Databases</h1>
-      <p>Applications get private databases by default. Share data through a separate read-only account.</p></div>
+      <p>{sources?.enabled ? 'Applications get private databases by default. Share data through a separate read-only account.' : 'Each service that needs a database gets one of its own.'}</p></div>
       {sources?.canManage && sources.enabled && !!providers.length && !creating &&
         <button className="primary" onClick={() => {clear();create(true)}}>Create database server</button>}
     </header>
@@ -87,7 +89,7 @@ function ScopedResources({organization,navigate,client,sources,items,error,refre
     {error && <p role="alert" className="notice">{error} <button className="secondary" onClick={refresh}>Retry</button></p>}
       {access.error && <p role="alert" className="notice">{access.error} <button className="secondary" onClick={access.refresh}>Refresh access</button></p>}
     {failure && <p role="alert" className="notice">{failure}</p>}
-    {!sources || !items ? <p role="status">Loading databases…</p> : !sources.enabled ? <EmptyState title="Local Docker is unavailable"/> : <>
+    {!sources || !items ? <p role="status">Loading databases…</p> : !sources.enabled ? !sources.azure && <NoDatabases organization={organization} navigate={navigate}/> : <>
       {!sources.canManage && <small>Ask a workspace owner to create or remove a database server.</small>}
       {!providers.length && <small>No approved database images are available for this workspace.</small>}
       {creating && <Panel className="pc-review"><div className="pc-fields">
@@ -160,6 +162,7 @@ function ScopedResources({organization,navigate,client,sources,items,error,refre
         </div></Panel>
       })}
     </>}
+    {sources?.azure && <AzureDatabases {...{azure,organization,navigate,refresh}}/>}
   </section>
 }
 

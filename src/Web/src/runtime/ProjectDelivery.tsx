@@ -4,6 +4,8 @@ import { berthReserved, CargoYard, useLocalBerth, type CargoReviewTarget } from 
 import { useWorkshopSelection } from '../builds/workshopSelection'
 import { HarborRuntimeInspector } from '../harbor/HarborRuntimeInspector'
 import { observeBerth } from '../harbor/observeBerth'
+import { NeedsLocalDocker } from './NeedsLocalDocker'
+import { useLocalDocker } from '../workspace/localDocker'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import { workspaceHref, type WorkspaceLocation } from '../workspace/navigation'
 import '../builds/release-workshop.css'
@@ -16,6 +18,7 @@ export default function ProjectDelivery({ project, owner, token, subject, route,
 }) {
   const base = `/api/orgs/${project.organizationId}/projects/${project.id}`
   const scope = JSON.stringify([subject,project.organizationId,project.id])
+  const localDocker = useLocalDocker()
   const runtime = useLocalBerth(base,token)
   const { selection, update } = useWorkshopSelection('packboat.project-delivery.' + scope)
   const targetRef = useRef<CargoReviewTarget>(null)
@@ -30,9 +33,9 @@ export default function ProjectDelivery({ project, owner, token, subject, route,
       <WorkspaceLink route={{...projectRoute, view:'workshop'}} navigate={navigate} className="secondary">Build and publish</WorkspaceLink>
       {route.view === 'project-runtime'
         ? <WorkspaceLink route={{...projectRoute, view:'project-images'}} navigate={navigate} className="secondary">Published images</WorkspaceLink>
-        : <WorkspaceLink route={runtimeRoute()} navigate={navigate} className="secondary">Local runtime</WorkspaceLink>}
+        : localDocker && <WorkspaceLink route={runtimeRoute()} navigate={navigate} className="secondary">Local runtime</WorkspaceLink>}
     </nav>
-    {route.view === 'project-runtime' ? <HarborRuntimeInspector projectRuntime projectName={project.name} base={base} runtime={runtime}
+    {route.view === 'project-runtime' ? !localDocker ? <NeedsLocalDocker organization={project.organizationId} navigate={navigate}/> : <HarborRuntimeInspector projectRuntime projectName={project.name} base={base} runtime={runtime}
       observed={observeBerth(runtime.state,Boolean(runtime.error))} launchId={launch} historyOpen={berthTab === 'history' || Boolean(launch)}
       historyScope={scope} onHistory={(id,open=true)=>navigate(runtimeRoute(id,open))} historyHref={id=>workspaceHref(runtimeRoute(id,true))}/> :
       <div className="pb-panel">

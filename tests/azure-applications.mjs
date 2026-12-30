@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { callApi } from './api.mjs'
+import { clickBeside } from './browser.mjs'
 
 /** Deploys, updates, rolls back and removes an application in Azure. The provider is a fixture; tests/Packboat.Tests runs the real rollout. */
 export async function proveAzureApplications({ owner, outsider, reader, org, portalUrl, directory, fixture, until, docker, localImages }) {
@@ -413,6 +414,45 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   assert.deepEqual(updated.variables.filter(item => item.name.startsWith('DB_')).map(item => item.name), ['DB_HOST', 'DB_DATABASE', 'DB_USER'])
   assert.match(updated.secrets.find(item => item.name === 'DB_PASSWORD').id, /\/secrets\/.+\/[0-9a-f]{32}$/, 'Packboat makes the password itself')
   assert.match(updated.secrets.find(item => item.name === 'Site__Connection').id, /\/secrets\/.+\/[0-9a-f]{32}$/)
+
+  // Databases lists what the environments hold, and on a server without containers of its own nothing else.
+  const used = updated.variables.find(item => item.name === 'DB_DATABASE').value
+  for (const actor of [owner, reader]) {
+    const { page: other } = actor
+    const place = name => other.getByRole('region', { name: `Databases in ${name} · Azure`, exact: true })
+    const menu = other.getByRole('navigation', { name: 'Packboat', exact: true })
+    await other.goto(`${portalUrl}/?view=resources&organization=${org}`)
+    await place('Production').getByText(used, { exact: true }).waitFor()
+    await menu.getByRole('link', { name: 'Deployments', exact: true }).waitFor()
+    await intercept(actor, '/sources', { enabled: false })
+    await other.route('**/api/session', async route => {
+      const response = await route.fetch()
+      await route.fulfill({ response, json: { ...await response.json(), localDocker: false } })
+    })
+    await other.reload()
+    await place('Production').getByText('1 database in use', { exact: true }).waitFor()
+    await place('Production').getByText('fixture.postgres.database.azure.com', { exact: true }).waitFor()
+    await place('Acceptance').getByText('No PostgreSQL server', { exact: true }).waitFor()
+    assert.equal(await other.getByText('No database', { exact: false }).count(), 0)
+    assert.equal(await menu.getByRole('link', { name: 'Deployments', exact: true }).count(), 0)
+  }
+  await screen('databases')
+  await page.setViewportSize({ width: 320, height: 800 })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Databases overflows on a small phone')
+  await screen('databases-phone')
+  await page.setViewportSize({ width: 1366, height: 900 })
+  await intercept(owner, '/azure-applications')
+  await page.reload()
+  await page.getByText('Azure could not be checked.', { exact: false }).waitFor()
+  assert.equal(await page.getByText('No databases yet', { exact: true }).count(), 0, 'A place that did not answer is never reported as empty')
+  await page.unroute('**/runtime/azure-applications')
+  await button('Retry').click()
+  await clickBeside(page.getByRole('region', { name: 'Databases in Production · Azure', exact: true }).locator('.pb-open'))
+  await card('Production').getByText(/^Version 2 · Checked/).waitFor()
+  for (const { page: other } of [owner, reader]) {
+    await other.unroute('**/runtime/sources')
+    await other.unroute('**/api/session')
+  }
 
   // An unhealthy version leaves the old one serving and says which service failed.
   await open(`azure-${broken.id}-${broken.version}`)

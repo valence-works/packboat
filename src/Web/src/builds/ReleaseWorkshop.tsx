@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } fr
 import { useWorkshopSelection } from './workshopSelection'
 import type { Operation, Project } from '../api'
 import { EntityIcon } from '../design/Primitives'
+import { useLocalDocker } from '../workspace/localDocker'
 import { stageLabels, type Connection } from './LiveWork'
 import { berthLabel, berthReserved, BerthInspector, CargoYard, dragCargoImage, imageDragType, useLocalBerth, type CargoReviewTarget } from './WorkshopCargo'
 import './release-workshop.css'
@@ -62,7 +63,8 @@ export function ReleaseWorkshop({ project, subject, base, token, releaseAction, 
   const [fileError, setFileError] = useState('')
   const projectName = project.name
   const { selection, update } = useWorkshopSelection('packboat.workshop.' + subject + base)
-  const inspector = selection.inspector
+  const localDocker = useLocalDocker()
+  const inspector = selection.inspector === 'berth' && !localDocker ? undefined : selection.inspector
   const setInspector = (inspector: 'cargo' | 'berth') => update({ inspector })
   const reviewTarget = useRef<CargoReviewTarget>(null)
   const [dragDigest, setDragDigest] = useState<string>()
@@ -251,7 +253,7 @@ export function ReleaseWorkshop({ project, subject, base, token, releaseAction, 
           <button type="button" className="workshop-map-link" onClick={() => openInspector('cargo')}>View images</button>
         </div>
       </div>
-      <div className="workshop-station workshop-berth" data-occupied={Boolean(berth?.containerId)} data-status={runtime.error ? 'stale' : berth?.status}
+      {localDocker && <div className="workshop-station workshop-berth" data-occupied={Boolean(berth?.containerId)} data-status={runtime.error ? 'stale' : berth?.status}
         data-compatible={inspector === 'cargo' && Boolean(dragDigest)}
         onDragOver={event => {
           if (reviewTarget.current && event.dataTransfer.types.includes(imageDragType)) {
@@ -267,10 +269,10 @@ export function ReleaseWorkshop({ project, subject, base, token, releaseAction, 
         <span className="workshop-illustration workshop-berth-art"><EntityIcon kind="deployment" size={32} /></span>
         <div className="workshop-sign">
           <strong>Local runtime</strong>
-          <small role="status">{runtime.error ? 'Runtime unavailable' : !runtime.state ? 'Connecting…' : !runtime.state.enabled ? 'Local Docker unavailable' : berth?.status === 'Removed' ? 'Empty' : berthLabel(berth)}</small>
+          <small role="status">{runtime.error ? 'Runtime unavailable' : !runtime.state ? 'Connecting…' : berth?.status === 'Removed' ? 'Empty' : berthLabel(berth)}</small>
           <button type="button" className="workshop-map-link" onClick={() => openInspector('berth')}>Inspect runtime</button>
         </div>
-      </div>
+      </div>}
     </div>
     <footer className="workshop-footer">
       <div className="workshop-feedback">

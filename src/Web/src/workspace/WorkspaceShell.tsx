@@ -1,4 +1,5 @@
 import { leaving } from './leaving'
+import { useLocalDocker } from './localDocker'
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { Brand, EntityIcon } from '../design/Primitives'
 import { Icon } from '../design/Icon'
@@ -51,6 +52,8 @@ export function WorkspaceShell({ session, organization, organizations, project, 
     return () => { document.title = 'Packboat' }
   }, [pageTitle])
   const canManageAccess = canManage(session, organization)
+  // Deployments are the containers on this machine. What runs elsewhere is listed with its application.
+  const localDocker = useLocalDocker()
   const [open, setOpen] = useState(false)
   const menu = useRef<HTMLButtonElement>(null)
   const [rail, setRail] = useState(() => {
@@ -77,7 +80,7 @@ export function WorkspaceShell({ session, organization, organizations, project, 
   function pagesOf(id: Area) {
     const pages: { label: string; route: WorkspaceLocation; current: boolean }[] = sections
       .filter(item => item.area === id && item.view !== 'packages' && (id === 'settings' || item !== sections.find(first => first.area === id))
-        && (item.view === 'access' ? canManageAccess : organization))
+        && (item.view === 'access' ? canManageAccess : organization) && (item.view !== 'deployments' || localDocker))
       .map(item => ({ label: item.label, route: navigateTo(item.view), current: item.view === route.view && !isWebServer(route) }))
     if (id === 'environments' && organization && session.webServers) pages.splice(1, 0, { label: 'Web server', current: isWebServer(route),
       route: { view: 'applications', organization: organization.id, runtimeApplication: 'server' } })

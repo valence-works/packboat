@@ -33,7 +33,7 @@ internal static partial class CloudEndpoints
             CanManage = http.Can(Permission.ApplicationsDeploy),
             // The clock of a browser can be wrong, and the time that a step takes must not be.
             NowUtc = clock.GetUtcNow().UtcDateTime,
-            Environments = places.Select(place => new { place.Id, place.Name, ShortName = environments[place.Id], place.Azure.Domain }),
+            Environments = places.Select(place => new { place.Id, place.Name, ShortName = environments[place.Id], place.Azure.Domain, Databases = place.Azure.Databases?.Host }),
             Applications = deployed[false].Select(row => new
             {
                 row.Input.DefinitionId, row.Input.EnvironmentId, row.Input.Name,

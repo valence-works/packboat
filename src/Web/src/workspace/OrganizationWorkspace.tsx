@@ -3,6 +3,7 @@ import { callApi, request, type Organization, type Project } from '../api'
 import type { EntityArtKey } from '../design/art/art'
 import { EmptyState, EntityIcon } from '../design/Primitives'
 import { WorkspaceLink } from './WorkspaceShell'
+import { useLocalDocker } from './localDocker'
 import { BuildHeading, ProjectList } from './ProjectList'
 import { RegistryProvisioning } from './RegistryProvisioning'
 import type { WorkspaceLocation } from './navigation'
@@ -29,6 +30,7 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
   organization: Organization; section: Section; token: string; projects: Project[]
   navigate: (next: WorkspaceLocation) => void; onProjectsChanged: () => void; configureProject?: string; returnBuild?: string; returnToPlan: boolean
 }) {
+  const localDocker = useLocalDocker()
   const [workspace, setWorkspace] = useState<Workspace>()
   const [error, setError] = useState('')
   const [editing, setEditing] = useState<Settings | 'new'>()
@@ -94,13 +96,14 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
             <h2 ref={startingPoint} tabIndex={-1}>What do you want to run?</h2>
             <div className="grid gap-3 sm:grid-cols-3">
               <StartingPoint icon="blueprint" title="Start from a template">
-                <p>Review a stock application such as Elsa Essentials, with its pinned image and storage settings.</p>
-                <WorkspaceLink route={{view:'deployments',organization:organization.id,template:'elsa-essentials-development'}} navigate={navigate} className="secondary">Review Elsa Essentials</WorkspaceLink>
+                <p>{localDocker ? 'Review a stock application such as Elsa Essentials, with its pinned image and storage settings.' : 'Begin with a ready-made application and adjust it.'}</p>
+                {localDocker && <WorkspaceLink route={{view:'deployments',organization:organization.id,template:'elsa-essentials-development'}} navigate={navigate} className="secondary">Review Elsa Essentials</WorkspaceLink>}
                 <WorkspaceLink route={{view:'marketplace',organization:organization.id}} navigate={navigate} className="secondary">Browse application templates</WorkspaceLink>
               </StartingPoint>
               <StartingPoint icon="registry" title="Use an existing image">
-                <p>Review the exact image from a registry you can pull from.</p>
-                <WorkspaceLink route={{view:'deployments',organization:organization.id,registryImage:true}} navigate={navigate} className="secondary">Review a registry image</WorkspaceLink>
+                <p>{localDocker ? 'Review the exact image from a registry you can pull from.' : 'Add an image from a registry to a new application.'}</p>
+                {localDocker ? <WorkspaceLink route={{view:'deployments',organization:organization.id,registryImage:true}} navigate={navigate} className="secondary">Review a registry image</WorkspaceLink>
+                  : <WorkspaceLink route={{view:'applications',organization:organization.id,runtimeApplication:'compose'}} navigate={navigate} className="secondary">New application</WorkspaceLink>}
               </StartingPoint>
               <StartingPoint icon="build" title="Build from packages">
                 <p>Choose NuGet packages and let Packboat build the service. Choose a registry when you publish.</p>
