@@ -27,7 +27,7 @@ Signing out ends the session in Packboat, and also at a provider that has an add
 
 ### Microsoft Entra
 
-Not tried with a real Entra yet, only with a simulated provider.
+Tried on 30 December 2026 with a Microsoft account that owns its directory. Not tried yet with a work account or with groups.
 
 - `Identity:Authority` is `https://login.microsoftonline.com/{tenant ID}/v2.0`. Use your own tenant, not `common`.
 - Add the optional claims `email` and `xms_edov` to the ID token, and set `Identity:VerifiedEmailClaim` to `xms_edov`. When the page for optional claims doesn't offer `xms_edov`, add it in the manifest of the application. [Optional claims](https://learn.microsoft.com/en-us/entra/identity-platform/optional-claims-reference)

@@ -1,6 +1,6 @@
 # The API
 
-For programs that work with Packboat, such as a pipeline. From C#, use [the client](#from-c). To deploy from GitHub, copy [the example](../samples/github-pipeline/README.md).
+For programs that work with Packboat, such as a pipeline. From C#, use [the client](#from-c). To deploy from GitHub, copy [the example](../samples/github-pipeline/README.md). To set up everything without a browser, start from [this script](../samples/headless/README.md).
 
 The API is under `/api/v1` of your Packboat. The portal uses it too, so a program can do [what somebody does there](product/decisions/0032-portal-uses-the-api.md). Until version 1.0 it can change.
 
