@@ -281,3 +281,44 @@
 .pt-choices li {display:grid}
 .pt-instructions {flex:1 0 100%}
 .pt-question {display:grid;gap:.8rem;min-width:0}
+
+/* How a deployment goes. The color says how it is and the movement that something happens, and the text says both. */
+.pd-dot {display:inline-block;flex:none;width:9px;height:9px;border-radius:50%;background:var(--pb-muted)}
+.pd-dot[data-tone=busy] {background:var(--pb-teal);animation:pd-pulse 1.4s ease-out infinite}
+.pd-dot[data-tone=good] {background:var(--pb-success)}
+.pd-dot[data-tone=bad] {background:var(--pb-danger)}
+.pd-clock {font-variant-numeric:tabular-nums}
+.pb-applications .pd-step {display:flex;align-items:center;gap:.4rem;font-weight:650;font-size:.85rem;color:var(--pb-muted)}
+.pb-applications .pd-step[data-tone=busy] {color:var(--pb-teal)}
+.pb-applications .pd-step[data-tone=good] {color:var(--pb-success)}
+.pb-applications .pd-step[data-tone=bad] {color:var(--pb-danger)}
+.pd-step .pd-clock {margin-left:.1rem;font-weight:500}
+.pb-applications .pc-node .pd-step {font-size:.76rem;gap:.35rem}
+.pc-node[data-step] {overflow:hidden}
+.pc-node:has(.pd-clock) code {grid-column:1/-1;padding-right:3rem}
+.pc-node .pd-clock {position:absolute;right:12px;bottom:12px;font-size:.76rem;font-weight:650;color:var(--pb-teal)}
+.pc-node[data-step=busy] {border-color:var(--pb-teal)}
+.pc-node[data-step=bad] {border-color:var(--pb-danger)}
+.pc-node[data-step]::after {content:'';position:absolute;inset:auto 0 0;height:4px;background:var(--pb-line)}
+.pc-node[data-step=good]::after {background:var(--pb-success)}
+.pc-node[data-step=bad]::after {background:var(--pb-danger)}
+.pc-node[data-step=busy]::after,.pd-phases [data-state=now]::before {background:linear-gradient(90deg,var(--pb-line) 0 30%,var(--pb-teal) 45% 55%,var(--pb-line) 70%) 0 0/200% 100%;animation:pd-slide 1.5s linear infinite}
+.pc-deploy h2 .pd-dot {width:11px;height:11px;margin-right:.55rem;vertical-align:.05em}
+.pd-progress {display:grid;gap:.9rem;min-width:0}
+.pd-phases {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.4rem;list-style:none;margin:0;padding:0;font-size:.82rem;color:var(--pb-muted)}
+.pd-phases li::before {content:'';display:block;height:5px;margin-bottom:.35rem;border-radius:3px;background:var(--pb-line)}
+.pd-phases [data-state] {color:var(--pb-ink);font-weight:650}
+.pd-phases [data-state=done]::before {background:var(--pb-success)}
+.pd-phases [data-state=done]::after {content:'✓' / '';margin-left:.35rem;color:var(--pb-success)}
+.pd-running {display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem .8rem}
+.pb-applications .pd-running .pd-clock {font-size:2rem;font-weight:650;line-height:1.1}
+.pd-progress .pa-row {flex-wrap:nowrap}
+.pd-chip {display:inline-flex;align-items:center;gap:.5rem;font-weight:650}
+.pd-chip[data-tone=busy] {border-color:var(--pb-teal);color:var(--pb-teal)}
+@keyframes pd-pulse {from {box-shadow:0 0 0 0 color-mix(in srgb,var(--pb-teal) 55%,transparent)} to {box-shadow:0 0 0 9px transparent}}
+@keyframes pd-slide {from {background-position:150% 0} to {background-position:-50% 0}}
+@media(prefers-reduced-motion:reduce) {
+  .pd-dot[data-tone=busy],.pc-node[data-step=busy]::after,.pd-phases [data-state=now]::before {animation:none}
+  .pc-node[data-step=busy]::after,.pd-phases [data-state=now]::before {background:var(--pb-teal)}
+}
+@container(max-width:1180px) {.pd-count {display:none}}

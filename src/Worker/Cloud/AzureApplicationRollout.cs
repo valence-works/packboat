@@ -35,10 +35,14 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
             await report(Progress);
             try { await databases.PrepareAsync(input, ct); }
             finally { WaitFor(database: null); }
+            await report(Progress);
             foreach (var service in input.Release.Services)
             {
-                await SayAsync(service, AzureServiceState.Starting);
-                try { await StartAsync(service, ct); }
+                try
+                {
+                    await StartAsync(service, ct);
+                    await SayAsync(service, AzureServiceState.Starting);
+                }
                 catch (Exception error) when (!stop.IsCancellationRequested)
                 {
                     Step(service, AzureServiceState.Failed, Reason(error));
@@ -223,7 +227,6 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
         }
         // The replicas often tell more than Azure's own message, so the health check decides.
         if (refusal is not null) refusals[service.Name] = refusal;
-        await SayAsync(service, AzureServiceState.Starting);
     }
 
     /// <summary>Azure pulls the image before it accepts an app, and new access to a registry takes a moment to work.</summary>
@@ -407,9 +410,12 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
         }
         catch (Exception error) when (!stop.IsCancellationRequested)
         {
-            var outcome = await GoBackAsync(release, stop);
+            // Going back can take minutes, and the page must not say all that time that some services are live.
             foreach (var service in release.Services) Step(service, AzureServiceState.Healthy);
-            await TryAsync(_ => SayAsync(last!, AzureServiceState.Failed, "Azure did not move its visitors."), stop);
+            Step(last!, AzureServiceState.Failed, "Azure did not move its visitors.");
+            await TryAsync(_ => report(Progress), stop);
+            var outcome = await GoBackAsync(release, stop);
+            await TryAsync(_ => report(Progress), stop);
             throw new CloudOperationException($"{Reason(error)} {outcome}", error);
         }
     }

@@ -10,6 +10,7 @@ import { azureBadge, ChangeDetails, ChangeState, changeAzure, ConfirmChange, ear
 import { AzureMail } from './AzureMail'
 import { azurePlace, azureVersion, type Application } from './azurePlaces'
 import { operateRoute, azureRoute, copiesText, versionRoute, type VersionSummary } from './definitions'
+import { stepsOf } from './AzureProgress'
 import { ServiceGraph, type Layout, type Node } from './ServiceGraph'
 import { imageKind, resourceKind } from './serviceKind'
 
@@ -61,12 +62,12 @@ export function AzureOperate({ row, root, organization, token, canManage, histor
   }, [url, operation.id, operation.status, health?.checkedUtc, health?.state])
 
   const healths = new Map(health?.services.map(service => [service.service, service]))
-  const steps = new Map(busy || !current ? operation.services.map(service => [service.service, service.state]) : [])
+  const steps = busy || !current ? stepsOf(row) : undefined
   const copies = new Map(current?.services.map(service => [service.name, service.copies]))
   const troubles = new Map(canvas?.troubles.map(trouble => [trouble.service, trouble]))
   function meta(service: string) {
     const known = healths.get(service)
-    if (!known) return steps.get(service) ?? health?.state ?? (busy ? 'Waiting' : 'Not running')
+    if (!known) return health?.state ?? (busy ? 'Waiting' : 'Not running')
     return known.state + (known.state === 'Ready' ? ' · ' + copiesText(copies.get(service) ?? 1) : '')
   }
   const server = healths.get(databaseServer)
@@ -75,8 +76,8 @@ export function AzureOperate({ row, root, organization, token, canManage, histor
     const known = healths.get(service.name)
     return {
       id: service.name, name: service.name, image: service.image, kind: imageKind(service.image, service.http),
-      warning: known?.state === 'Degraded', down: known?.state === 'Down' || steps.get(service.name) === 'Failed',
-      meta: meta(service.name)
+      warning: known?.state === 'Degraded', down: known?.state === 'Down' || steps?.get(service.name)?.tone === 'bad',
+      meta: meta(service.name), step: steps?.get(service.name)
     }
   }), ...canvas.resources.map(resource => ({
     id: resource.name, name: resource.name, image: resource.kind === 'postgresql' ? 'PostgreSQL' : resource.kind, kind: resourceKind(resource.kind),

@@ -1,5 +1,7 @@
 import { DestinationPicker } from './Destination'
 import { AzureReview, type AzureCheck, type AzurePlace } from './AzureReview'
+import { AzureProgress, Dot, headline, healthy, stepsOf } from './AzureProgress'
+import type { Application as AzureApplication } from './azurePlaces'
 import { ChosenPlace, DeployPanel } from './DeployPanel'
 import { useEffect, useRef, useState } from 'react'
 import { HttpError, request } from '../api'
@@ -127,7 +129,9 @@ services:
     path: /
 `
 // Where a version can run in Azure, where this application already runs, and which place a link asked for.
-export type AzureChoice = {places:AzurePlace[]; running:{id:string;version?:number}[]; asked?:string; loading:boolean; failed:boolean; deployed:(version:VersionRef,place:string,here:boolean)=>void}
+export type AzureChoice = {places:AzurePlace[]; rows:AzureApplication[]; asked?:string; loading:boolean; failed:boolean; deployed:()=>void; operate:(row:AzureApplication)=>void}
+// A change in one Azure environment that somebody follows here. Until the list has it, only its answer says that it began.
+type Follow = {id:string; since:string; seen?:boolean; removing?:boolean}
 type Props = { templates?:TemplateCalls; azure?:AzureChoice; organization:string; onDraft?:(draft:boolean)=>void; onSetup?:(ref?:VersionRef,place?:string)=>void; onDesign?:(ref?:VersionRef)=>void; leave?:()=>void; deploymentOnly?:boolean; owner?:boolean; saved?:SavedDefinition; onSaved?:(saved:SavedDefinition,here:boolean)=>void; items:Observation[]; client:Client; sources:RuntimeSources; base?:Application; quick:boolean; select:(id?:string) => void }
 // The design from before the panel read an open file, and the place that its deployment inputs were for.
 type Before = {name:string;rows:Draft[];edges:Edge[];place:string}
@@ -186,12 +190,20 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
   const deploying = !!deploymentOnly && (!!saved || !!code || services.some(s=>!pristine(s)))
   const open = useRef(deploying)
   const picked = useRef(false)
+  // The service that failed, to open it in the design.
+  const fixing = useRef('')
+  // The place that the panel shows, once its change ended.
+  const ended = useRef('')
   useEffect(()=>{
     setReview(undefined);setPicking(false)
     const closed = open.current && !deploymentOnly
     open.current = deploying
     if (closed) {
-      setSelected('');setCanvas(true)
+      // A service is fixed on the canvas, so an open file is read for that.
+      if (fixing.current && code) void openCanvas()
+      setSelected(fixing.current);setCanvas(true);fixing.current=''
+      // Somebody saw how it ended, so next time the panel starts with a review.
+      if (ended.current) forget(ended.current)
       // What is wrong with an open file is fixed in that file.
       if (!code) {setError('');setConflict(false)}
       // Nobody chose this place, so ask again next time.
@@ -210,8 +222,33 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
   const [picking,setPicking] = useState(false)
   // The answer to a deployment, when somebody closed the panel before it came.
   const [late,setLate] = useState('')
+  const [follows,setFollows] = useState<Record<string,Follow>>({})
   const [azureReview,setAzureReview] = useState<AzureCheck>()
   const [azureSecrets,setAzureSecrets] = useState<Record<string,Record<string,string>>>({})
+  // The place that a link asked for, or where something goes on or already runs, is what somebody most likely means.
+  const reachable = cloud?.rows.filter(row=>azure.some(a=>a.id===row.environmentId)) ?? []
+  const wanted = azureId ?? cloud?.asked ?? (reachable.find(row=>row.busy) ?? reachable[0])?.environmentId ?? (designOnly && azure.length===1 ? azure[0].id : undefined) ?? ''
+  const azurePlace = deploying ? azure.find(a=>a.id===wanted) : undefined
+  // Whatever goes on, also when somebody else started it, and what ended since then. One place never hides another.
+  const going = reachable.filter(row=>row.busy || follows[row.environmentId]?.id===row.operation.id)
+  const progress = going.find(row=>row.environmentId===azurePlace?.id)
+  const waiting = (place:string) => {
+    const [follow,row] = [follows[place],reachable.find(row=>row.environmentId===place)]
+    return !!follow && !follow.seen && !going.includes(row!) && !(row && new Date(row.operation.requestedUtc)>new Date(follow.since))
+  }
+  const starting = !!azurePlace && waiting(azurePlace.id)
+  const forget = (place='') => setFollows(({[place]:_,...rest})=>rest)
+  useEffect(()=>{
+    // An older message about a place is no longer true.
+    if (going.some(row=>row.busy && follows[row.environmentId]?.id!==row.operation.id)) setLate('')
+    for (const row of going) setFollows(all=>all[row.environmentId]?.seen && all[row.environmentId].id===row.operation.id ? all :
+      {...all,[row.environmentId]:{id:row.operation.id,since:row.operation.requestedUtc,seen:true,removing:row.operation.action==='Remove'}})
+    if (cloud?.loading || cloud?.failed) return
+    // Nothing is left to say how a removal ended.
+    for (const place of azure) if (follows[place.id]?.removing && !reachable.some(row=>row.environmentId===place.id)) {
+      forget(place.id);setLate('The application was removed from '+place.name+'.')
+    }
+  },[going.map(row=>row.operation.id+row.busy).join(),reachable.length])
   const alive = useRef(true)
   useEffect(()=>{alive.current=true;return ()=>{alive.current=false}},[])
   const [busy,setBusy] = useState(false)
@@ -234,7 +271,7 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
     // The button that led here is gone, so continue from the first question.
     if (settled.current && deploying && !busy && !saving && document.activeElement === document.body) setup.current?.focus()
     settled.current = true
-  },[deploying,changed,!!review,picking,busy,saving])
+  },[deploying,changed,!!review,picking,busy,saving,!!progress,progress?.busy])
   const missing = services.flatMap(d => [
     ...d.variables.filter(v => v.secret && !v.password && !v.value && !v.grant).map(v => ({key:d.key,label:d.service+' · '+v.name})),
     ...(d.mount && !d.volume ? [{key:d.key,label:d.service+' · volume'}] : []),
@@ -293,6 +330,10 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
   const unbound = consumers.filter(s => !edges.some(e => e.binding && e.consumer === s.key))
   // An untouched first row only exists so the form has something to edit.
   const refused = edges.flatMap(e=>e.binding ? unusable(ids.get(e.consumer),ids.get(e.provider)?.resourceKind,sources) ?? [] : [])[0]
+  // A block has room for one place. With more, the buttons tell them apart.
+  const active = going.filter(row=>row.busy)
+  const drawn = deploying ? progress : active.length===1 ? active[0] : undefined
+  const steps = drawn && stepsOf(drawn)
   const nodes = services.filter(s=>!pristine(s) || s.key===selected).map(s => {
     const entry = match(s,catalog)
     const node = {id:s.key,name:s.requirement || s.service,image:s.sourceId==='built' ? 'Built here' : s.image,kind:draftKind(s,entry?.image),connectable:!deploying && consumers.includes(s) && chosen.length>1}
@@ -320,7 +361,7 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
     // In a review, a block says what happens to it.
     const change = azureReview?.services.find(row=>row.name===node.name)
     const plan = change && (change.new ? 'New in v' : change.changes.length ? 'Changes in v' : '')
-    return {...node,meta:missing ? missing+' unresolved' : plan ? plan+azureReview!.version : change ? 'No change' : meta,changes:!!plan,sockets,outlets}
+    return {...node,meta:missing ? missing+' unresolved' : plan ? plan+azureReview!.version : change ? 'No change' : meta,step:missing ? undefined : steps?.get(node.name),changes:!!plan,sockets,outlets}
   })
   useEffect(() => {
     const controller = new AbortController()
@@ -647,6 +688,8 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
     // Say what is wrong with the design while it can still be changed.
     if (!code) try {describe(name,services,edges)} catch (reason) {return setError(message(reason))}
     setError('');setLate('')
+    // Something that ended is no reason not to deploy again.
+    for (const row of going) if (!row.busy) forget(row.environmentId)
     onSetup?.(saved?.reference)
   }
   async function submit() {
@@ -734,12 +777,9 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
     onDesign?.(saved?.reference)
     focusBlock()
   }
-  // The place that a link asked for, or where the application already runs, is what somebody most likely means.
-  const wanted = azureId ?? cloud?.asked ?? cloud?.running.find(r=>azure.some(a=>a.id===r.id))?.id ?? (designOnly && azure.length===1 ? azure[0].id : undefined) ?? ''
-  const azurePlace = deploying ? azure.find(a=>a.id===wanted) : undefined
   const nowhere = designOnly && !azure.length
   const lost = (!!wanted && !azurePlace || nowhere) && !cloud?.loading
-  const runs = cloud?.running.find(r=>r.id===azurePlace?.id)
+  const runs = reachable.find(row=>row.environmentId===azurePlace?.id)
   const settledPlace = !picking && (runs || azurePlace?.id===cloud?.asked) && azurePlace
   // Later news about Azure never moves somebody to another place.
   useEffect(()=>{if (cloud?.asked) {setAzureId(cloud.asked);setPicking(false)}},[cloud?.asked])
@@ -782,7 +822,7 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
   const inputs = services.filter(d=>d.resourceKind || d.mount || d.variables.some(v=>v.secret && !v.password))
   const place = <>
     {lost && <p role="alert" className="notice">{cloud?.failed ? 'Azure can’t be reached now. Try again, or choose another place.' : nowhere ? 'There is no environment left to deploy to. Your design stays as it is.' : 'That environment is no longer available. Choose another one.'}</p>}
-    {nowhere ? null : settledPlace ? <ChosenPlace name={settledPlace.name} note={'Azure · '+(runs?.version ? 'v'+runs.version+' runs here' : 'Nothing runs here yet')}
+    {nowhere ? null : settledPlace ? <ChosenPlace name={settledPlace.name} note={'Azure · '+(runs?.current ? 'v'+runs.current.version.version+' runs here' : 'Nothing runs here yet')}
         change={azure.length>1 || !designOnly ? ()=>setPicking(true) : undefined}/>
       : <DestinationPicker targets={targets} azure={azure} local={!designOnly} fallback={sources.target} target={azurePlace ? 'azure' : lost || designOnly ? '' : target} environment={azurePlace?.id ?? environmentId} owner={owner}
         storage={services.some(d=>d.mount)} choose={changeDestination}/>}
@@ -794,12 +834,39 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
     void (code ? compareNewest() : openCode().then(compareNewest))
   }}>Compare with the newest version</button></p>
   const problem = error && <><p role="alert" className="notice">{error}</p>{compare}</>
-  const panel = deploying && <DeployPanel title={'Deploy version '+(unsaved ? next : saved.reference.version)} heading={setup} busy={busy || saving} close={cancel}>
+  const begins = (where='') => cloud?.failed ? {text:'Starting the deployment'+where+', status unknown',tone:'wait' as const} : {text:'Starting the deployment'+where,tone:'busy' as const}
+  const news = progress ? headline(progress) : starting ? begins() : undefined
+  if (deploying) ended.current = progress && !progress.busy ? progress.environmentId : ''
+  // Only what was deployed from this version can be fixed or tried again here.
+  const mine = progress?.operation.action==='Deploy' && progress.operation.version?.version===saved?.reference.version
+  const failed = mine && progress.operation.status==='Failed' ? progress.operation.services.find(s=>s.state==='Failed')?.service : undefined
+  const culprit = failed && services.find(s=>(s.requirement || s.service)===failed)
+  const elsewhere = progress && <button className={progress.address && progress.operation.status!=='Failed' ? 'secondary' : 'primary'} type="button" onClick={()=>cloud!.operate(progress)}>See how it runs</button>
+  // With the panel closed, a button for each place says how it goes there.
+  const chips = azure.flatMap(({id:place,name})=>{
+    const row = going.find(row=>row.environmentId===place)
+    if (!row && !waiting(place)) return []
+    const where = azure.length>1 ? ' in '+name : ''
+    return [{place,...row ? headline(row,where) : begins(where),count:row?.busy ? healthy(row) : ''}]
+  })
+  const panel = deploying && <DeployPanel title={news ? <><Dot tone={news.tone}/>{news.text}</> : 'Deploy version '+(unsaved ? next : saved.reference.version)} heading={setup} busy={busy || saving} close={cancel}>
     {review ? <>
       <ReviewPlan app={review.application} target={review.target ?? sources.target} readiness={review.readiness} settings={review.settings}/>{problem}
       <div className="pc-foot pa-actions"><button className="primary" type="button" disabled={busy} onClick={submit}>{busy ? 'Deploying…' : 'Deploy application'}</button>
         <button className="secondary" type="button" disabled={busy} onClick={closeReview}>Back to inputs</button>{stop}</div>
     </> : cloud?.loading ? <><p role="status">Checking Azure…</p><div className="pc-foot pa-actions">{stop}</div></>
+    : progress ? <>{place}<AzureProgress row={progress}/>
+      <div className="pc-foot pa-actions">
+        {progress.busy ? <><button className="secondary" type="button" onClick={cancel}>Keep designing</button><small>It continues, also when you leave.</small></>
+        : progress.operation.status==='Failed' ? <>
+          {culprit && <button className="primary" type="button" onClick={()=>{fixing.current=culprit.key;cancel()}}>Fix {failed}</button>}
+          {!mine && elsewhere}
+          <button className={culprit || !mine ? 'secondary' : 'primary'} type="button" onClick={()=>forget(progress.environmentId)}>{mine ? 'Try again' : 'Deploy version '+(unsaved ? next : saved.reference.version)}</button></>
+        : <>{progress.address && <a className="primary" href={progress.firstPage} target="_blank" rel="noreferrer">Open app ↗</a>}
+          {elsewhere}</>}
+      </div></>
+    : starting ? <>{place}<p role="status">The first step shows here in a moment.</p>
+      <div className="pc-foot pa-actions"><button className="secondary" type="button" onClick={cancel}>Keep designing</button></div></>
     : unsaved ? <>{place}
       <p className="notice">{saved ? <>You have unsaved changes. They become version {next} when you continue.</> : 'This design becomes version 1 when you continue.'} Go back and nothing is saved.</p>{problem}
       <div className="pc-foot pa-actions"><button type="button" className="primary" disabled={saving} onClick={()=>void save(true)}>{saving ? 'Saving…' : 'Save version '+next+' and review'}</button>{stop}</div>
@@ -808,11 +875,12 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
     : azurePlace ? <>{place}
       <AzureReview key={azurePlace.id+saved.reference.version} root={client.root} token={client.token} organization={organization} version={saved.reference} place={azurePlace}
         secrets={azureSecrets[azurePlace.id] ?? {}} type={(secret,value)=>setAzureSecrets(all=>({...all,[azurePlace.id]:{...all[azurePlace.id],[secret]:value}}))}
-        seen={setAzureReview} setBusy={setBusy} deployed={here=>{
+        seen={setAzureReview} setBusy={setBusy} deployed={change=>{
           // These values are in the Key Vault now.
           setAzureSecrets(all=>({...all,[azurePlace.id]:{}}))
-          if (!here) setLate('Version '+saved.reference.version+' is being deployed to '+azurePlace.name+'. Operate shows how it goes.')
-          cloud!.deployed(saved.reference,azurePlace.id,here)
+          setLate('')
+          setFollows(all=>({...all,[azurePlace.id]:{id:change.id,since:change.requestedAt}}))
+          cloud!.deployed()
         }}
         refused={reason=>setLate('Version '+saved.reference.version+' was not deployed to '+azurePlace.name+'. '+reason)}
         settled={()=>{if (document.activeElement===document.body) setup.current?.focus()}} cancel={stop}/>
@@ -851,6 +919,9 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
       {reusable && canvas && !deploying && <div className="pa-tabs" role="group" aria-label="View">
         <button type="button" aria-pressed={!code} disabled={!!editing || selected==='resource'} onClick={()=>{if (code) void openCanvas()}}>Canvas</button>
         <button type="button" aria-pressed={!!code} disabled={!!editing || selected==='resource'} onClick={()=>{if (!code) void openCode()}}>Code</button></div>}
+      {!deploying && saved && chips.map(({place,text,tone,count})=><button key={place} type="button" className="secondary pd-chip" data-tone={tone}
+        onClick={()=>onSetup?.(saved.reference,place)}><Dot tone={tone}/>{text}{count && <span className="pd-count">· {count}</span>}</button>)}
+      <span className="sr-only" role="status">{!deploying && chips.map(chip=>chip.text).join('. ')}</span>
       {canvas && !deploying && actions}
     </div>
     {!code && refused && refused!==error && <p role="alert" className="notice">{refused}</p>}

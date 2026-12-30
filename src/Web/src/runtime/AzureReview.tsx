@@ -24,10 +24,9 @@ export function AzureReview({ root, organization, token, version, place, secrets
   /** Typed values stay in the editor, so looking at the design doesn't lose them. */
   secrets: Record<string, string>; type: (secret: string, value: string) => void
   seen: (review?: AzureCheck) => void; setBusy: (busy: boolean) => void
-  /** Says whether somebody is still here, or went back to the design before the answer came. */
-  deployed: (here: boolean) => void;
+  deployed: (change: { id: string; requestedAt: string }) => void
   /** Somebody went back to the design before this answer came. */
-  refused: (reason: string) => void;
+  refused: (reason: string) => void
   /** A check has an answer, so the button that asked for it may be gone. */
   settled: () => void; cancel: ReactNode
 }) {
@@ -82,8 +81,7 @@ export function AzureReview({ root, organization, token, version, place, secrets
     setError('')
     try {
       // Only what somebody just saw.
-      await changeAzure(caller, name, place.shortName, 'deploy', { ...asked(choice), secrets: values, basedOn: review!.plan })
-      deployed(asking === latest.current)
+      deployed(await changeAzure<{ id: string; requestedAt: string }>(caller, name, place.shortName, 'deploy', { ...asked(choice), secrets: values, basedOn: review!.plan }))
     } catch (reason) { if (asking === latest.current) setError(text(reason)); else refused(text(reason)) }
     finally { setBusy(false) }
   }

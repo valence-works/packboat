@@ -69,6 +69,8 @@ internal sealed class FixtureRegistryProvider(IConfiguration configuration, Fixt
         }
         await report(All(AzureServiceState.Starting));
         await Task.Delay(TimeSpan.FromSeconds(3), ct);
+        // A test looks at a deployment that goes on, for as long as it needs.
+        while (File.Exists(calls + ".hold")) await Task.Delay(100, ct);
         if (input.Release.Services.FirstOrDefault(service => service.Variables.Contains(new("FIXTURE", "fail"))) is { } broken)
         {
             await report(new([.. input.Release.Services.Select(service => service == broken

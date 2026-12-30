@@ -68,7 +68,7 @@ public sealed class AzureApplicationRolloutTests
         Assert.Null(reports[0].Address);
         // The page shows what a service does and for how long, so a step keeps the time that it began.
         var steps = reports.Select(report => report.Services[1]).DistinctBy(service => service.SinceUtc).ToArray();
-        Assert.Equal([(AzureServiceState.Waiting, null), (AzureServiceState.Starting, null), (AzureServiceState.Starting, "Azure is getting its image."),
+        Assert.Equal([(AzureServiceState.Waiting, null), (AzureServiceState.Starting, "Azure is getting its image."),
             (AzureServiceState.Starting, null), (AzureServiceState.Healthy, null), (AzureServiceState.Serving, null)], steps.Select(service => (service.State, service.Detail)));
         Assert.Equal(steps.OrderBy(service => service.SinceUtc), steps);
 
@@ -226,6 +226,8 @@ public sealed class AzureApplicationRolloutTests
         var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, second, first));
         Assert.Equal("Azure did not answer. The switch was undone. The previous version keeps serving.", error.Message);
         Assert.Empty(lost);
+        // Going back can take minutes, so the page says what failed before that and not only after it.
+        Assert.All(reports[^2..], report => Assert.Contains(report.Services, service => service.State == AzureServiceState.Failed));
         AssertServes(first);
     }
 
@@ -602,6 +604,8 @@ public sealed class AzureApplicationRolloutTests
         azure.PullsRefused = 1;
         var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, FromAzure(Release()), null, replace: true));
         Assert.StartsWith("This environment has no pull access to shop, and Packboat’s Azure login may not give it.", error.Message);
+        // The page points at the service that could not start.
+        Assert.Equal([AzureServiceState.Failed, AzureServiceState.Waiting], reports[^1].Services.Select(service => service.State));
     }
 
     [Fact]
