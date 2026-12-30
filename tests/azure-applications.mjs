@@ -88,7 +88,7 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   assert.equal(await page.getByRole('radio', { name: 'Production' }).count(), 1, 'One card per place')
   await page.getByRole('radio', { name: 'Production' }).check()
   await screen('where')
-  // Cancel goes back to the design and not to the list, here and in the review.
+  // Cancel goes back to the design and not to the list, here and in the form for Azure.
   const design = page.getByText('Saved version 1', { exact: true })
   await button('Cancel').press('Enter')
   await design.waitFor()
