@@ -66,6 +66,11 @@ public sealed class AzureApplicationRolloutTests
         Assert.Equal("https://orders-web.calm-sea.example/", result.Address);
         Assert.All(result.Services, service => Assert.Equal(AzureServiceState.Serving, service.State));
         Assert.Null(reports[0].Address);
+        // The page shows what a service does and for how long, so a step keeps the time that it began.
+        var steps = reports.Select(report => report.Services[1]).DistinctBy(service => service.SinceUtc).ToArray();
+        Assert.Equal([(AzureServiceState.Waiting, null), (AzureServiceState.Starting, null), (AzureServiceState.Starting, "Azure is getting its image."),
+            (AzureServiceState.Starting, null), (AzureServiceState.Healthy, null), (AzureServiceState.Serving, null)], steps.Select(service => (service.State, service.Detail)));
+        Assert.Equal(steps.OrderBy(service => service.SinceUtc), steps);
 
         var web = azure.Apps["orders-web"]["properties"]!["configuration"]!;
         Assert.True((bool)web["ingress"]!["external"]!);
@@ -813,7 +818,8 @@ public sealed class AzureApplicationRolloutTests
         await RunAsync(AzureApplicationAction.Deploy, first, null);
         Assert.Equal("databases", azure.Log[0]);
         // Nothing else moves for about a minute, so the page has to say why.
-        Assert.Equal([new("api", AzureServiceState.Waiting), new("web", AzureServiceState.Waiting, "Preparing its database.")], reports[0].Services);
+        Assert.Equal([("api", null), ("web", "Preparing its database.")], reports[0].Services.Select(service => (service.Service, service.Detail)));
+        Assert.All(reports[0].Services, service => Assert.Equal(AzureServiceState.Waiting, service.State));
         Assert.DoesNotContain(reports[1].Services, service => service.Detail is not null);
         Assert.Empty(azure.Jobs);
         var container = azure.Job!["properties"]!["template"]!["containers"]![0]!;

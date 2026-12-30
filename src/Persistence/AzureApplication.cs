@@ -83,7 +83,8 @@ public sealed record AzureApplicationInput(Guid DefinitionId, Guid EnvironmentId
 }
 
 public enum AzureServiceState { Waiting, Starting, Healthy, Serving, Stopped, Failed }
-public sealed record AzureServiceProgress(string Service, AzureServiceState State, string? Detail = null);
+/// <param name="SinceUtc">When this step began. Progress from before this was kept has none.</param>
+public sealed record AzureServiceProgress(string Service, AzureServiceState State, string? Detail = null, DateTime? SinceUtc = null);
 /// <param name="Changed">Services that somebody changed in Azure outside Packboat. The rollout then stopped before it changed anything.</param>
 public sealed record AzureApplicationProgress(AzureServiceProgress[] Services, string? Address = null, string[]? Changed = null);
 

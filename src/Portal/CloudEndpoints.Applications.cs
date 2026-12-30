@@ -18,7 +18,7 @@ internal static partial class CloudEndpoints
         changes.MapPost("/{environment:guid}/{definition:guid}/mail", ChangeMailAsync);
     }
 
-    private static async Task<IResult> ReadApplicationsAsync(Guid org, HttpContext http, PortalDb db, AzureDeployments deployments, CancellationToken ct)
+    private static async Task<IResult> ReadApplicationsAsync(Guid org, HttpContext http, PortalDb db, AzureDeployments deployments, TimeProvider clock, CancellationToken ct)
     {
         var places = await deployments.PlacesAsync(org, ct);
         // Without its cloud connection an environment takes no deployments, but it still holds what an application left there.
@@ -29,6 +29,8 @@ internal static partial class CloudEndpoints
         return Results.Ok(new
         {
             CanManage = http.Can(Permission.ApplicationsDeploy),
+            // The clock of a browser can be wrong, and the time that a step takes must not be.
+            NowUtc = clock.GetUtcNow().UtcDateTime,
             Environments = places.Select(place => new { place.Id, place.Name, ShortName = environments[place.Id], place.Azure.Domain }),
             Applications = deployed[false].Select(row => new
             {
@@ -36,7 +38,7 @@ internal static partial class CloudEndpoints
                 Environment = places.Find(place => place.Id == row.Input.EnvironmentId)?.Name,
                 // What the public API calls them. The environment has none when it is gone.
                 ShortName = applications.GetValueOrDefault(row.Input.DefinitionId), EnvironmentShortName = environments.GetValueOrDefault(row.Input.EnvironmentId),
-                BroughtBy = row.State.BroughtBy ?? row.State.Last!.Id,
+                BroughtBy = row.State.BroughtBy ?? row.State.Last!.Id, TookSeconds = (int?)row.State.Took?.TotalSeconds,
                 Release = (row.State.Current ?? row.State.Known)?.Id, Current = Summary(row.State.Current), Previous = Summary(row.State.Previous), row.State.Address, row.State.FirstPage, row.State.Busy,
                 Operation = Describe(row.State.Last!), Health = Health(row.Check)
             }).OrderBy(row => row.Name).ThenBy(row => row.Environment),
@@ -66,7 +68,7 @@ internal static partial class CloudEndpoints
             {
                 row.Id, Action = input.Action.ToString(), input.Release?.Version, row.Actor, RequestedUtc = Utc(row.RequestedUtc), CompletedUtc = Utc(row.CompletedUtc), row.Error,
                 Status = row.Status switch { CloudOperationStatus.Succeeded => "Succeeded", CloudOperationStatus.Failed => "Failed", _ => "Running" },
-                Services = (progress?.Services ?? []).Select(service => new { service.Service, State = service.State.ToString(), service.Detail }), progress?.Changed
+                Services = (progress?.Services ?? []).Select(service => new { service.Service, State = service.State.ToString(), service.Detail, SinceUtc = Utc(service.SinceUtc) }), progress?.Changed
             };
         }
     }
