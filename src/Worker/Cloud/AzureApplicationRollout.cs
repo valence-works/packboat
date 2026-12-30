@@ -35,10 +35,21 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
             await report(Progress);
             try { await databases.PrepareAsync(input, ct); }
             finally { WaitFor(database: null); }
+            await report(Progress);
             foreach (var service in input.Release.Services)
             {
-                await SayAsync(service, AzureServiceState.Starting);
-                await StartAsync(service, ct);
+                try
+                {
+                    // Copying its files and changing its settings can take a while.
+                    await SayAsync(service, AzureServiceState.Starting, service.Folder is null ? "Getting its settings ready." : "Getting its files and settings ready.");
+                    await StartAsync(service, ct);
+                    await SayAsync(service, AzureServiceState.Starting);
+                }
+                catch (Exception error) when (!stop.IsCancellationRequested)
+                {
+                    Step(service, AzureServiceState.Failed, Reason(error));
+                    throw;
+                }
             }
             await WaitUntilHealthyAsync(input.Release, ct);
         }
@@ -86,13 +97,21 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
 
     private void WaitFor(string? database)
     {
-        foreach (var service in input.Release!.Services) progress[service.Name] = new(service.Name, AzureServiceState.Waiting, service.Database is null ? null : database);
+        foreach (var service in input.Release!.Services) Step(service, AzureServiceState.Waiting, service.Database is null ? null : database);
     }
 
     private Task SayAsync(AzureService service, AzureServiceState state, string? detail = null)
     {
-        progress[service.Name] = new(service.Name, state, detail);
+        Step(service, state, detail);
         return report(Progress);
+    }
+
+    private void Step(AzureService service, AzureServiceState state, string? detail = null)
+    {
+        // Saying the same again doesn't start the step again.
+        var known = progress.GetValueOrDefault(service.Name);
+        var since = known?.State == state && known.Detail == detail ? known.SinceUtc : pace.Clock.GetUtcNow().UtcDateTime;
+        progress[service.Name] = new(service.Name, state, detail, since);
     }
 
     private string? Address() => input.Release?.Services.FirstOrDefault(service => service.Public) is { } site &&
@@ -184,6 +203,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
             return;
         }
         var template = Template(service, input.Release.Suffix);
+        await SayAsync(service, AzureServiceState.Starting, "Azure is getting its image.");
         string? refusal;
         if (app is not null)
         {
@@ -392,9 +412,12 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
         }
         catch (Exception error) when (!stop.IsCancellationRequested)
         {
+            // Going back can take minutes, and the page must not say all that time that some services are live.
+            foreach (var service in release.Services) Step(service, AzureServiceState.Healthy);
+            Step(last!, AzureServiceState.Failed, "Azure did not move its visitors.");
+            await TryAsync(_ => report(Progress), stop);
             var outcome = await GoBackAsync(release, stop);
-            foreach (var service in release.Services) progress[service.Name] = new(service.Name, AzureServiceState.Healthy);
-            await TryAsync(_ => SayAsync(last!, AzureServiceState.Failed, "Azure did not move its visitors."), stop);
+            await TryAsync(_ => report(Progress), stop);
             throw new CloudOperationException($"{Reason(error)} {outcome}", error);
         }
     }

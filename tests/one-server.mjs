@@ -263,16 +263,24 @@ try {
   })
   console.log('After moving to another address, the owner still owns the organization.')
 
+  // The hourly backup also turns the worker off, and then that is no problem. So it waits until this is checked.
+  const systemd = existsSync('/run/systemd/system')
+  if (systemd) {
+    assert.equal(root('systemctl', 'is-active', 'packboat-backup.timer').trim(), 'active')
+    root('systemctl', 'stop', 'packboat-backup.timer')
+    root('systemctl', 'start', 'packboat-backup.service')
+    console.log('The hourly backup works.')
+  }
   assert.match(packboat('status'), /ship\.localhost works/)
   const compose = (...args) => root('docker', 'compose', '--project-directory', base, ...args)
   compose('stop', 'worker')
   refused('status')
   compose('start', 'worker')
 
-  if (existsSync('/run/systemd/system')) {
-    assert.equal(root('systemctl', 'is-active', 'packboat-backup.timer').trim(), 'active')
+  if (systemd) {
+    // It also starts a backup, because the server started more than two minutes ago. This waits until that one is done.
+    root('systemctl', 'start', 'packboat-backup.timer')
     root('systemctl', 'start', 'packboat-backup.service')
-    console.log('The hourly backup works.')
   }
 
   // Runs a command, and kills it as soon as something is the case.

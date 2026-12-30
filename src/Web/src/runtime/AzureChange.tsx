@@ -1,12 +1,10 @@
 import { useState } from 'react'
 import { callApi, HttpError } from '../api'
-import { StatusBadge } from '../design/Primitives'
+import { AzureProgress, headline } from './AzureProgress'
 import { badge } from './ApplicationList'
 import { azureStatus, type Application } from './azurePlaces'
 
 export type Change = 'rollback' | 'remove'
-const failed = { Deploy: 'The deployment failed', Rollback: 'The rollback failed', Remove: 'The removal failed' } as const
-const tones = { Waiting: 'neutral', Starting: 'neutral', Healthy: 'success', Serving: 'success', Stopped: 'neutral', Failed: 'error' } as const
 
 export const text = (reason: unknown) => reason instanceof HttpError ? reason.message : 'Could not reach Packboat.'
 export const changeAzure = <T,>(caller: { token: string; organization: string }, application: string, environment: string, what: 'check' | 'deploy' | Change, body: object) =>
@@ -28,12 +26,9 @@ export function ChangeState({ row }: { row: Application }) {
   const { operation, health } = row
   return <>
     {health?.state === 'Unknown' && <p>There is no recent check of this application. {health.checkedUtc ? `The last one was at ${time(health.checkedUtc)}. ` : ''}{row.address ? 'It may still work: open its address to see.' : 'It may still work.'}</p>}
-    {operation.status === 'Failed' && <p className="notice">{failed[operation.action]}. {operation.error}</p>}
-    {row.busy && <p>This usually takes a few minutes. You can leave this page.</p>}
     {/* After a success the services all serve, so only a running or failed change needs the details. */}
-    {operation.status !== 'Succeeded' && operation.services.length > 0 && <ul className="pa-services" aria-label="Services">{operation.services.map(service => <li key={service.service} className="pa-row">
-      <div><strong>{service.service}</strong>{service.detail && <> <small>{service.detail}</small></>}</div>
-      <StatusBadge tone={tones[service.state]}>{service.state}</StatusBadge></li>)}</ul>}
+    {operation.status === 'Failed' && <strong>{headline(row).text}</strong>}
+    {operation.status !== 'Succeeded' && <AzureProgress row={row}/>}
   </>
 }
 

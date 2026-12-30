@@ -3,7 +3,7 @@ import { Icon } from '../design/Icon'
 import { EntityIcon } from '../design/Primitives'
 
 /** Deploying happens beside the design, so what changes stays in view. Closing it goes back to the same draft. */
-export function DeployPanel({title,heading,busy,close,children}:{title:string;heading:Ref<HTMLHeadingElement>;busy:boolean;close:()=>void;children:ReactNode}) {
+export function DeployPanel({title,heading,busy,close,children}:{title:ReactNode;heading:Ref<HTMLHeadingElement>;busy:boolean;close:()=>void;children:ReactNode}) {
   // Also when the keyboard isn't in the panel, but not from the menu or a question above the design.
   useEffect(()=>{
     if (busy) return

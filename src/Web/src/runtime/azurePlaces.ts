@@ -6,7 +6,7 @@ type Release = { id: string; version: VersionRef; settings?: number; services: {
 type State = 'Waiting' | 'Starting' | 'Healthy' | 'Serving' | 'Stopped' | 'Failed'
 type Operation = {
   id: string; action: 'Deploy' | 'Rollback' | 'Remove'; version?: VersionRef; actor: string; requestedUtc: string; completedUtc?: string
-  status: 'Running' | 'Succeeded' | 'Failed'; error?: string; services: { service: string; state: State; detail?: string }[]; changed?: string[]
+  status: 'Running' | 'Succeeded' | 'Failed'; error?: string; services: { service: string; state: State; detail?: string; sinceUtc?: string }[]; changed?: string[]
 }
 type Health = {
   state: 'Ready' | 'Degraded' | 'Down' | 'Checking' | 'Unknown'; checkedUtc?: string
@@ -14,11 +14,16 @@ type Health = {
 }
 export type Application = {
   definitionId: string; environmentId: string; name: string; environment?: string; address?: string; firstPage?: string; busy: boolean
-  shortName: string; environmentShortName?: string; broughtBy: string // what the public API calls it, and the change that brought it
+  shortName: string; environmentShortName?: string; broughtBy: string; tookSeconds?: number // what the public API calls it, and the change that brought it
+  unread?: boolean // the last answer is too old to say how a change goes
   release: string; current?: Release; previous?: Release; operation: Operation; health?: Health
 }
 export type Removed = { definitionId: string; environmentId: string; environment: string }
-export type Directory = { canManage: boolean; environments: { id: string; name: string; shortName: string; domain: string }[]; applications: Application[]; removed: Removed[] }
+export type Directory = { canManage: boolean; nowUtc: string; environments: { id: string; name: string; shortName: string; domain: string }[]; applications: Application[]; removed: Removed[] }
+
+// How far the clock of the server is ahead of this one. Without it, a wrong clock here shows a wrong duration.
+let ahead = 0
+export const serverNow = () => Date.now() + ahead
 
 // A browser slows the timers of a hidden page down to about one a minute.
 const Fresh = 90000
@@ -44,6 +49,7 @@ function followAzure(url:string, seen:(value:Directory)=>void, lost:()=>void) {
       const value = await request<Directory>(url,{signal:controller.signal})
       if (current!==controller) return
       answered = Date.now()
+      ahead = new Date(value.nowUtc).getTime()-answered
       seen(last = value)
       if (!value.environments.length && !value.applications.length) return stop()
       wait = value.applications.some(row=>row.busy) ? 2000 : value.applications.some(row=>row.health?.state==='Checking') ? 5000 : 15000
@@ -89,7 +95,7 @@ export function useAzure(root:string, active:boolean, refresh:number) {
 export type AzurePlaces = ReturnType<typeof useAzure>
 
 // What was read earlier says nothing about now, so it never stays green.
-const unread = (row:Application):Application => row.health ? {...row,health:{...row.health,state:'Unknown',services:[]}} : row
+const unread = (row:Application):Application => ({...row,unread:true,...row.health && {health:{...row.health,state:'Unknown',services:[]}}})
 
 /** What somebody has to know first: a change that runs, then trouble, then a change that failed. */
 export function azureStatus(row:Application) {

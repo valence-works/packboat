@@ -61,7 +61,7 @@ internal sealed class FixtureRegistryProvider(IConfiguration configuration, Fixt
     {
         await RecordAsync($"{input.Action.ToString().ToLowerInvariant()} application", PortalJson.Encode(input), ct);
         if (input.Release is null) return new([.. input.Current!.Services.Select(service => new AzureServiceProgress(service.Name, AzureServiceState.Stopped))]);
-        AzureApplicationProgress All(AzureServiceState state) => new([.. input.Release.Services.Select(service => new AzureServiceProgress(service.Name, state))]);
+        AzureApplicationProgress All(AzureServiceState state) => new([.. input.Release.Services.Select(service => new AzureServiceProgress(service.Name, state, SinceUtc: DateTime.UtcNow))]);
         if (!input.Replace && input.Release.Services.Any(service => service.Variables.Contains(new("FIXTURE", "edited"))))
         {
             await report(All(AzureServiceState.Waiting) with { Changed = [input.Release.Services[0].Name] });
@@ -69,6 +69,8 @@ internal sealed class FixtureRegistryProvider(IConfiguration configuration, Fixt
         }
         await report(All(AzureServiceState.Starting));
         await Task.Delay(TimeSpan.FromSeconds(3), ct);
+        // A test looks at a deployment that goes on, for as long as it needs.
+        while (File.Exists(calls + ".hold")) await Task.Delay(100, ct);
         if (input.Release.Services.FirstOrDefault(service => service.Variables.Contains(new("FIXTURE", "fail"))) is { } broken)
         {
             await report(new([.. input.Release.Services.Select(service => service == broken

@@ -3,12 +3,13 @@ import { EntityIcon } from '../design/Primitives'
 import { HealthSignal } from '../design/HealthSignals'
 import type { Edge } from './application'
 import { paletteDrag } from './Palette'
+import { Dot, Elapsed, type Step } from './AzureProgress'
 import { groupOf, linkLabel, type ServiceKind } from './serviceKind'
 
 const linkDrag='application/x-packboat-requirement'
 type Socket={key:string;label:string;variable:string;connected?:string}
 type Outlet={port:number;protocol:string;reason?:string;connect:(key:string)=>void}
-export type Node = { id:string; name:string; image:string; meta:string; state?:string; kind:ServiceKind; warning?:boolean; down?:boolean; changes?:boolean
+export type Node = { id:string; name:string; image:string; meta:string; state?:string; kind:ServiceKind; warning?:boolean; down?:boolean; changes?:boolean; step?:Step
   sockets?:Socket[]; outlets?:Outlet[]; connectable?:boolean }
 export type Point = {x:number;y:number}
 export type Layout = Record<string,Point>
@@ -159,7 +160,7 @@ export function ServiceGraph({nodes, edges, selection, select, chooseEdge,active
           if (drag.node) {if (drag.node!==n.id) link?.(drag.node,n.id)}
           else n.outlets?.find(o=>!o.reason)?.connect(drag.key!)
         }}>
-        <button type="button" className="pc-node" data-block={n.id} data-movable={!!move} aria-pressed={selection === n.id} aria-describedby={move && placeable ? marker+'-help' : undefined}
+        <button type="button" className="pc-node" data-block={n.id} data-movable={!!move} data-step={n.step?.tone} aria-pressed={selection === n.id} aria-describedby={move && placeable ? marker+'-help' : undefined}
           onFocus={e=>setPlaceable(!stacked(e.currentTarget))}
           onClick={() => {if (grab.current?.moved) grab.current=undefined; else select(n.id)}}
           onPointerDown={e=>{
@@ -185,8 +186,12 @@ export function ServiceGraph({nodes, edges, selection, select, chooseEdge,active
           <span className="pa-art"><EntityIcon kind={n.kind} size={46}/>
             {n.warning && <HealthSignal kind="smoke"/>}
             {(n.down || n.state && !['Running','Pending','Starting','Creating','Pulling'].includes(n.state)) && <HealthSignal kind="fire"/>}</span>
-          <span><strong title={n.name}>{n.name || 'New service'}</strong><small data-changes={n.changes || undefined}>{n.meta}</small></span>
-          <code title={n.image}>{n.image.split('/').pop()?.split('@')[0] || 'Choose an image'}</code>
+          <span><strong title={n.name}>{n.name || 'New service'}</strong>{n.step ? <small className="pd-step" data-tone={n.step.tone}><Dot tone={n.step.tone}/>{n.step.text}</small>
+            : <small data-changes={n.changes || undefined}>{n.meta}</small>}</span>
+          {/* Why it failed matters more now than what it runs. */}
+          {n.step?.detail && n.step.tone==='bad' ? <span className="pd-why" title={n.step.detail}>{n.step.detail}</span>
+            : <code title={n.image}>{n.image.split('/').pop()?.split('@')[0] || 'Choose an image'}</code>}
+          {n.step?.since && <Elapsed since={n.step.since}/>}
         </button>
         {n.sockets?.map((s,i)=><button type="button" key={s.key} className="pc-socket" aria-pressed={active===s.key}
           aria-label={n.name+' needs '+s.label} aria-describedby={s.connected && marker+s.key} onClick={()=>select(s.key)} draggable={!s.connected}

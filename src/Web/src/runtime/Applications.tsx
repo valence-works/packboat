@@ -45,8 +45,6 @@ export default function Applications({ organization, route, token, navigate, web
   const [versionsError,setVersionsError] = useState('')
   const [coverage,setCoverage] = useState<Coverage>()
   const [draft,setDraft] = useState(false)
-  // Where a deployment just began. The next answer about Azure shows it.
-  const [started,setStarted] = useState('')
   // Older links name a list for each task, or a gallery. They open the one list, and the canvas.
   // A design without a version has the panel at an address of its own.
   const unsaved = /^(compose|image)-deploy$/.exec(route.runtimeApplication ?? '')?.[1]
@@ -175,9 +173,6 @@ export default function Applications({ organization, route, token, navigate, web
   const inAzure = azure.applications.filter(row => row.definitionId === definition)
   const removed = azure.removed.filter(row => row.definitionId === definition)
   const operated = !operating || selected ? undefined : place ? inAzure.find(row => row.environmentId === place) : inAzure[0]
-  // The answer to a deployment can come after its row, or while somebody looks at another application.
-  const arrived = azure.applications.some(row => operateRoute(row.definitionId,row.environmentId) === started)
-  useEffect(()=>{if (arrived) setStarted('')},[arrived])
   // An open draft stays when the last environment disappears. The panel says that the place is gone.
   const deployable = !!sources?.enabled || azure.environments.length > 0 || draft
   const connected = !!sources?.enabled || !!sources?.azure
@@ -229,7 +224,6 @@ export default function Applications({ organization, route, token, navigate, web
           destination={organization.role==='Owner' && sources.canManage ? destination : undefined} location={location} navigate={navigate}/>
       : (deploying && !deployable || operating && !selected) && azure.loading ? <p role="status">Checking Azure…</p>
       : deploying && !deployable && azure.failed ? <EmptyState title="Azure is unavailable" icon="environment">You can choose where to deploy once Azure answers.</EmptyState>
-      : place && started===id && !operated ? <p role="status">Starting the deployment…</p>
       : (operating && !selected && !inAzure.length && (!siblings.length || azure.failed)) || (deploying && !deployable) ? <NotRunning version={history[0]} removed={removed} enabled={deploying ? deployable : connected} known={known} webServers={webServers} location={location} navigate={navigate}/>
       : id === 'requirements' ? <ApplicationImport owner={organization.role==='Owner'} client={{root,token}} sources={sources}
           status={placement=>navigate({view:'deployments',organization:organization.id,runtimePlacement:placement})}/>
@@ -244,8 +238,8 @@ export default function Applications({ organization, route, token, navigate, web
       : editing && !selected ? <EmptyState title="Application unavailable"/>
       : id === 'new' ? <CreateApplication client={{root,token}} sources={sources} items={items} select={select}/>
       : creating ? <>{deploying && !sources.enabled && webServers && <p><WorkspaceLink route={location('server')} navigate={leave} className="pc-text">Deploy to your web server instead</WorkspaceLink></p>}
-        <VersionEditor leave={()=>leave(location())} organization={organization.slug} azure={{places:azure.environments,running:inAzure.map(row=>({id:row.environmentId,version:row.current?.version.version})),asked,loading:azure.loading,failed:azure.failed,
-          deployed:(ref,environment,here)=>{const next=operateRoute(ref.id,environment);setStarted(next);if (here) navigate(location(next));setRefresh(x=>x+1)}}} onDraft={setDraft} added={(row,here)=>{
+        <VersionEditor leave={()=>leave(location())} organization={organization.slug} azure={{places:azure.environments,rows:inAzure,asked,loading:azure.loading,failed:azure.failed,
+          deployed:()=>setRefresh(x=>x+1),operate:row=>leave(location(operateRoute(row.definitionId,row.environmentId)))}} onDraft={setDraft} added={(row,here)=>{
           setVersions(rows=>rows && [...rows.filter(v=>v.id!==row.id || v.version!==row.version),row])
           if (!here) setRefresh(x=>x+1)
         }} owner={organization.role==='Owner'} route={deploying && reference ? versionRoute(reference) : id} deploymentOnly={deploying} location={location} navigate={navigate} targets={targets} items={all!} client={{root,token}} templates={templates} sources={sources} quick={id === 'image'} base={editing ? selected?.receipt.application : undefined} select={select}/></>

@@ -15,12 +15,15 @@ public sealed record AzureApplicationState(AzureRelease? Current, AzureRelease? 
         var known = latest.Release ?? latest.Current;
         if (Array.FindLast(rows, row => row.Status == CloudOperationStatus.Succeeded) is not { } done) return new(null, null, null, known, last);
         var input = PortalJson.Decode<AzureApplicationInput>(done.Input);
-        return new(input.Release, input.Release is null ? null : input.Current, Progress(done)?.Address, known, last) { BroughtBy = input.Release is null ? null : done.Id };
+        return new(input.Release, input.Release is null ? null : input.Current, Progress(done)?.Address, known, last) { BroughtBy = input.Release is null ? null : done.Id,
+            Took = input.Release is null ? null : done.CompletedUtc - done.RequestedUtc };
     }
     /// <summary>The operation that brought <see cref="Current"/>.</summary>
     public Guid? BroughtBy { get; init; }
     /// <summary>Where a person opens the application: its first page at the public address.</summary>
     public string? FirstPage => Address is null ? null : Address.TrimEnd('/') + (Current?.Services.FirstOrDefault(service => service.Public)?.Path ?? "/");
+    /// <summary>How long that operation took, so somebody who waits for the next one knows what to expect.</summary>
+    public TimeSpan? Took { get; init; }
     public static AzureApplicationProgress? Progress(CloudOperation row) => row.Result is null ? null : PortalJson.Decode<AzureApplicationProgress>(row.Result);
     public Guid[]? Failed => Last is { Status: CloudOperationStatus.Failed } failed ? PortalJson.Decode<AzureApplicationInput>(failed.Input).FailedWithThis() : null;
     public bool Busy => Last?.ActiveTarget is not null;

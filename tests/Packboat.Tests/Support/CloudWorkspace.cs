@@ -96,16 +96,19 @@ internal sealed class FakeCloudProvider : ICloudProvider
 {
     public int Runs { get; private set; }
     public int Checks;
+    /// <summary>What a rollout says before it ends.</summary>
+    public Func<Func<AzureApplicationProgress, Task>, Task>? Says { get; set; }
     public Func<AzureRelease, ServiceObservation[]>? Sees { get; set; }
     public Func<AzureRelease, CancellationToken, Task>? Waits { get; set; }
     public AzureEnvironment? Place { get; private set; }
     public string Name => "azure";
 
-    public Task<AzureApplicationProgress> RollOutAsync(CloudConnection connection, AzureEnvironment environment, AzureApplicationInput input,
+    public async Task<AzureApplicationProgress> RollOutAsync(CloudConnection connection, AzureEnvironment environment, AzureApplicationInput input,
         Func<AzureApplicationProgress, Task> report, CancellationToken ct)
     {
         Runs++;
-        return Task.FromResult(new AzureApplicationProgress([]));
+        if (Says is { } says) await says(report);
+        return new([]);
     }
 
     public async Task<ServiceObservation[]> ObserveAsync(CloudConnection connection, AzureEnvironment environment, AzureRelease release, CancellationToken ct)
