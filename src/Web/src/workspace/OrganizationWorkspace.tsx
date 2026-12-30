@@ -38,9 +38,14 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
   const startingPoint = useRef<HTMLHeadingElement>(null)
   const savedProject = useRef<HTMLDivElement>(null)
   const closed = useRef<string>(undefined)
+  const open = useRef<string>(undefined)
   const url = `/api/orgs/${organization.id}/workspace`
   const selected = configureProject === 'new' ? 'new' : workspace?.projects.find(row => row.id === configureProject)
   useEffect(() => { if (selected === 'new' && !custom) startingPoint.current?.focus() }, [selected, custom])
+  useEffect(() => {
+    open.current = configureProject
+    return () => { open.current = undefined }
+  }, [configureProject])
   // The form takes the place of the list. Whoever closes it continues at the button that opens it, or at the notice about a new service.
   useEffect(() => {
     if (configureProject || !closed.current) return
@@ -62,8 +67,10 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
 
   async function projectSaved(name: string) {
     const saved = await refreshWorkspace()
-    if (selected === 'new') setCreated(saved?.projects.find(row => row.shortName === name))
     onProjectsChanged()
+    // Somebody who went on while it was saving stays where they are.
+    if (open.current !== configureProject) return
+    if (selected === 'new') setCreated(saved?.projects.find(row => row.shortName === name))
     closeEditor()
   }
 
@@ -98,7 +105,7 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
     </header>
     {error ? <p className="notice" role="alert">{error}</p> : !workspace ? <p role="status">Loading organization…</p> :
       section === 'Projects' ? <>
-          {created && <div ref={savedProject} tabIndex={-1} className="panel flex flex-wrap items-center gap-3">
+          {created && !selected && <div ref={savedProject} tabIndex={-1} className="panel flex flex-wrap items-center gap-3">
             <p role="status">{created.name} saved.</p>
             <WorkspaceLink route={{view:'project',organization:organization.id,project:created.id}} navigate={navigate} className="primary">Open build plan</WorkspaceLink>
           </div>}
