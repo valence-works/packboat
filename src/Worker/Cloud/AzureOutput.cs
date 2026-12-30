@@ -58,9 +58,14 @@ internal sealed partial class AzureOutput(HttpClient http, ContainerApps apps, R
                         if (Noise().IsMatch(Text(row, "Reason") ?? "") || Bookkeeping().IsMatch(text)) return;
                         if (Probe().Match(text) is { Success: true } probe)
                         {
-                            // Azure says this for every try, also while a healthy program still starts. Once is enough, and it isn't a problem yet.
-                            var place = probe.Groups[1].Value == "Readiness" && service.Readiness is { } path ? path : $"port {service.Port}";
-                            if (silent.Add(place)) Add(service, row, $"It doesn’t answer on {place} yet.", OutputSource.Azure, false);
+                            // A version that ran before comes with its old events, and those must not take the place of a new one.
+                            if (Time(Text(row, "TimeStamp")) < output.Since) return;
+                            // Azure says this for every try, so once is enough. While a program still starts, it isn't a problem yet.
+                            var hangs = probe.Groups[1].Value == "Liveness";
+                            text = hangs ? $"It no longer answers on port {service.Port}." :
+                                probe.Groups[1].Value != "Readiness" || service.Readiness is not { } path ? $"It doesn’t answer on port {service.Port} yet." :
+                                $"Its check on {path} doesn’t succeed yet{(probe.Groups[2].Success ? $" (HTTP {probe.Groups[2].Value})" : "")}.";
+                            if (silent.Add(text)) Add(service, row, text, OutputSource.Azure, hangs);
                             return;
                         }
                         if (text.EndsWith("reason 'ProbeFailure'", StringComparison.Ordinal)) text = "Azure stopped it, because it didn’t answer in time.";
@@ -233,7 +238,7 @@ internal sealed partial class AzureOutput(HttpClient http, ContainerApps apps, R
     [GeneratedRegex("^(std(out|err) )?[FP]( |$)")]
     private static partial Regex Prefix();
 
-    [GeneratedRegex("^Probe of (\\w+) failed")]
+    [GeneratedRegex("^Probe of (\\w+) failed(?:.*status code: ([1-5][0-9]{2})$)?")]
     private static partial Regex Probe();
 
     // That somebody started to listen, and the part of Azure that changes the number of copies. Packboat sets a fixed number, and Azure warns about that every time.

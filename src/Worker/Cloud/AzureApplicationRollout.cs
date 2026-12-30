@@ -60,7 +60,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
             // Usually nothing has switched yet, but the worker before this one can have stopped during its switch.
             var outcome = await GoBackAsync(input.Release, stop);
             await TryAsync(_ => report(Progress), stop);
-            Conclude(outcome);
+            Conclude(error, outcome);
             throw new CloudOperationException($"{Reason(error)} {outcome}", error);
         }
         await SwitchAsync(input.Release, ct, stop);
@@ -446,18 +446,18 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
             await TryAsync(_ => report(Progress), stop);
             var outcome = await GoBackAsync(release, stop);
             await TryAsync(_ => report(Progress), stop);
-            Conclude(outcome);
+            Conclude(error, outcome);
             throw new CloudOperationException($"{Reason(error)} {outcome}", error);
         }
     }
 
     /// <summary>After a failure, the output of every service ends with what that means for visitors.</summary>
-    private void Conclude(string outcome)
+    private void Conclude(Exception error, string outcome)
     {
         var failed = input.Release!.Services.Where(service => progress[service.Name].State == AzureServiceState.Failed).Select(service => service.Name).ToArray();
-        if (failed.Length == 0) return;
-        // The last line of a service that was fine would otherwise be that it waits for the others.
-        foreach (var service in input.Release.Services) output.Say(service, failed.Contains(service.Name) ? outcome : $"{string.Join(", ", failed)} failed. {outcome}");
+        // Without this, the last line of a service that was fine would be that it waits for the others.
+        var why = failed.Length > 0 ? $"{string.Join(", ", failed)} failed." : Reason(error);
+        foreach (var service in input.Release.Services) output.Say(service, failed.Contains(service.Name) ? outcome : $"{why} {outcome}");
     }
 
     /// <summary>

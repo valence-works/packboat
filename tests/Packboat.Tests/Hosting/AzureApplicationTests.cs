@@ -757,6 +757,8 @@ public sealed class AzureApplicationRolloutTests
         var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, Release("silent"), first));
         Assert.Equal("Azure took too long. The previous version keeps serving.", error.Message);
         Assert.Equal([first.Revision(first.Services[1])], azure.Active("orders-web"));
+        // No service failed, but its output still says how it ended.
+        Assert.All(output.Take(), row => Assert.Equal(error.Message, row.Lines.Last(line => line.Source == OutputSource.Packboat).Text));
     }
 
     [Fact]
@@ -933,9 +935,8 @@ public sealed class AzureApplicationRolloutTests
             Event("Started container 'app'", web[..^3], reason: "ContainerStarted", copy: "orders-web--other-5b8f5"),
             Event("Target resource doesn't exist", type: "Warning", reason: "ScaledObjectCheckFailed"), Event("Setting a traffic weight of '100%' for revision 'x'"),
             Event("Revision 'x' updated. No new revision was provisioned."),
-            // It says this for every try.
-            .. Enumerable.Range(0, 5).Select(count => Event("Probe of StartUp failed with status code: 1", web[..^3], "Warning", "ProbeFailed", soon.AddSeconds(4 + count).ToString("O"), web + "-5b8f5")),
-            Event("Probe of Readiness failed with status code: 1", web[..^3], "Warning", "ProbeFailed", soon.AddSeconds(9).ToString("O"), web + "-5b8f5"),
+            // It says this for every try, and also gives what happened when this version ran before.
+            .. new[] { -9999, 4, 5, 6 }.Select(seconds => Probe("StartUp", 1, seconds)), Probe("Readiness", 1, 7), Probe("Readiness", 503, 8), Probe("Readiness", 503, 9), Probe("Liveness", 1, 9.5), Probe("Liveness", 1, 9.6),
             Event("Container 'app' was terminated with exit code '' and reason 'ProbeFailure'", web[..^3], "Warning", "ContainerTerminated", soon.AddSeconds(10).ToString("O"), web + "-5b8f5"),
             // Go writes a time in its own way.
             Event("Pulling image 'broken'", web, at: soon.ToString("yyyy-MM-dd HH:mm:ss") + " +0000 UTC"), "no JSON", Event("Back-off restarting", web, "Warning", at: soon.AddSeconds(3).ToString("O"))];
@@ -955,7 +956,8 @@ public sealed class AzureApplicationRolloutTests
             (OutputSource.Packboat, "Nothing is live yet.", false),
             (OutputSource.Azure, "Pulling image 'broken'", false), (OutputSource.Program, "No value for QUEUE", false), (OutputSource.Program, "   at Main()", false),
             (OutputSource.Azure, "Container 'app' was terminated with exit code '134'", true),
-            (OutputSource.Azure, "Back-off restarting", true), (OutputSource.Azure, "It doesn’t answer on port 8080 yet.", false), (OutputSource.Azure, "It doesn’t answer on /health yet.", false),
+            (OutputSource.Azure, "Back-off restarting", true), (OutputSource.Azure, "It doesn’t answer on port 8080 yet.", false), (OutputSource.Azure, "Its check on /health doesn’t succeed yet.", false),
+            (OutputSource.Azure, "Its check on /health doesn’t succeed yet (HTTP 503).", false), (OutputSource.Azure, "It no longer answers on port 8080.", true),
             (OutputSource.Azure, "Azure stopped it, because it didn’t answer in time.", true)], lines.Select(line => (line.Source, line.Text, line.Problem)));
         Assert.All(streams.Read, read => Assert.Equal("stream-token", read.Token));
         // The rollout asks Azure too, so reading along asks for the address and the token of an app only once.
@@ -963,6 +965,8 @@ public sealed class AzureApplicationRolloutTests
         Assert.Equal(2, streams.Asked.Count(asked => asked == "getAuthToken"));
         Assert.Contains(streams.Read, read => read.Address.AbsolutePath == $"/subscriptions/{Scope.SubscriptionId}/resourceGroups/packboat-test/containerApps/orders-web/revisions/{web}/replicas/{web}-0/containers/app/logstream");
 
+        string Probe(string kind, int code, double seconds) =>
+            Event($"Probe of {kind} failed with status code: {code}", web[..^3], "Warning", "ProbeFailed", soon.AddSeconds(seconds).ToString("O"), web + "-5b8f5");
         string Print(string text, double seconds) => new JsonObject { ["TimeStamp"] = soon.AddSeconds(seconds).ToString("yyyy-MM-ddTHH:mm:ss.fffffff") + "00+00:00", ["Log"] = text }.ToJsonString();
         string Event(string text, string revision = "", string type = "Normal", string? reason = null, string? at = null, string? copy = null) => new JsonObject
             { ["TimeStamp"] = at ?? soon.ToString("O"), ["Type"] = type, ["RevisionName"] = revision, ["Msg"] = text, ["Reason"] = reason, ["ReplicaName"] = copy }.ToJsonString();

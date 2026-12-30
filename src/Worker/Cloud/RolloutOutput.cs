@@ -11,6 +11,7 @@ namespace Nuplane.Portal.Worker;
 internal sealed partial class RolloutOutput(DateTime since)
 {
     public const int Kept = 200, Longest = 1000;
+    public DateTime Since => since;
     private readonly Lock gate = new();
     private readonly Dictionary<string, List<OutputLine>> services = [];
     private readonly HashSet<string> changed = [];
