@@ -122,8 +122,8 @@ services:
     port: 80
     path: /
 `
-type Props = { templates?:TemplateCalls; azure?:{id:string;name:string}[]; openAzure?:(version:SavedDefinition['reference'],environment:string)=>void; onDraft?:(draft:boolean)=>void; onSetup?:(ref:SavedDefinition['reference'])=>void; deploymentOnly?:boolean; owner?:boolean; saved?:SavedDefinition; onSaved?:(saved:SavedDefinition,here:boolean)=>void; items:Observation[]; client:Client; sources:RuntimeSources; base?:Application; quick:boolean; select:(id?:string) => void }
-export function ApplicationComposer({templates, azure=[], openAzure, onDraft, client, deploymentOnly, onSetup, items, owner, sources:access, base, quick, select, saved, onSaved, targets=[]}: Props & {targets?:Target[]}) {
+type Props = { templates?:TemplateCalls; azure?:{id:string;name:string}[]; openAzure?:(version:SavedDefinition['reference'],environment:string)=>void; onDraft?:(draft:boolean)=>void; onSetup?:(ref:SavedDefinition['reference'])=>void; onDesign?:(ref:SavedDefinition['reference'])=>void; deploymentOnly?:boolean; owner?:boolean; saved?:SavedDefinition; onSaved?:(saved:SavedDefinition,here:boolean)=>void; items:Observation[]; client:Client; sources:RuntimeSources; base?:Application; quick:boolean; select:(id?:string) => void }
+export function ApplicationComposer({templates, azure=[], openAzure, onDraft, client, deploymentOnly, onSetup, onDesign, items, owner, sources:access, base, quick, select, saved, onSaved, targets=[]}: Props & {targets?:Target[]}) {
   const [target,setTarget] = useState('local-docker')
   // Without a target there is nothing to review or assign. The design and its versions still work.
   const designOnly = !access.enabled
@@ -640,7 +640,19 @@ export function ApplicationComposer({templates, azure=[], openAzure, onDraft, cl
     } catch (reason) { setError(message(reason)) }
     finally { setBusy(false) }
   }
-  const cancel = () => select(base?.id)
+  function closeReview() {
+    setReview(undefined);setError('')
+    // The canvas takes the focus from here. A form or an open file has no canvas.
+    document.getElementById('workspace-main')?.focus({preventScroll:true})
+    focusBlock()
+  }
+  function cancel() {
+    // Without an image source there is no design to show.
+    if (!deploymentOnly || !saved || !sources.sources.length) return select(base?.id)
+    // Deploying starts from the design, so stopping goes back there. The draft is still in this editor.
+    setCanvas(true);setSelected('');closeReview()
+    onDesign?.(saved.reference)
+  }
   // Azure has its own review with the public address and the secrets of that environment.
   const azurePlace = deploymentOnly && saved ? azure.find(a=>a.id===azureId) ?? (designOnly ? azure[0] : undefined) : undefined
   // Running services and one-off images have no version to deploy from.
@@ -653,8 +665,9 @@ export function ApplicationComposer({templates, azure=[], openAzure, onDraft, cl
       onClick={submit}>{busy ? review ? 'Deploying…' : 'Reviewing…' : review ? 'Deploy application' : 'Review deployment'}</button>}
     {reusable && !deploymentOnly && !review && <button className={designOnly && !versioned ? 'primary' : 'secondary'} type="button" disabled={saving || busy || selected === 'resource' || !!editing || !!saved && !changed}
       onClick={save}>{saving ? 'Saving…' : saved ? 'Save new version' : 'Save version'}</button>}
-    {review && <button className="secondary" type="button" disabled={busy} onClick={() => {setReview(undefined);setError('')}}>{deploymentOnly?'Back to inputs':'Back to editing'}</button>}
-    <button className="secondary" type="button" disabled={busy} onClick={cancel}>Cancel</button>
+    {review && <button className="secondary" type="button" disabled={busy} onClick={closeReview}>{deploymentOnly?'Back to inputs':'Back to editing'}</button>}
+    {/* Back to editing is the only way out of a review of unsaved work, so nothing gets lost. */}
+    {(!review || deploymentOnly) && <button className="secondary" type="button" disabled={busy} onClick={cancel}>Cancel</button>}
   </div>
   if (review) return <Panel className="pc-review"><ReviewPlan app={review.application} target={review.target ?? sources.target} readiness={review.readiness} settings={review.settings}/>
     {error && <p role="alert" className="notice">{error}</p>}{actions}</Panel>
