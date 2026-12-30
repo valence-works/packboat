@@ -40,11 +40,12 @@ function IdentityEditor({ kind, rows, save }: { kind: 'Environment' | 'Service';
 }
 
 function PlacementEditor({ org, data, save }: { org: string; data: SystemInventory; save: Save }) {
+  const localDocker = useLocalDocker()
   const [service, setService] = useState(''), [environment, setEnvironment] = useState('')
   const current = data.placements.find(p => p.serviceId === service && p.environmentId === environment)
   return <section className="panel grid gap-3" aria-label="Configure service placement">
     <h2 className="flex items-center gap-2"><EntityIcon kind="deployment"/>Service placements</h2>
-    <p>Choose the image project or running organization deployment for this service and environment.</p>
+    <p>Choose the image project{localDocker && ' or running organization deployment'} for this service and environment.</p>
     <div className="grid gap-3 sm:grid-cols-2"><label className="grid min-w-0 gap-1">Logical service<select className="w-full min-w-0" value={service} onChange={e => setService(e.target.value)}>
       <option value="">Choose a service</option><Options rows={data.services}/></select></label>
     <label className="grid min-w-0 gap-1">Environment<select className="w-full min-w-0" value={environment} onChange={e => setEnvironment(e.target.value)}>

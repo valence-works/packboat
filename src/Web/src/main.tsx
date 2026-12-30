@@ -11,6 +11,7 @@ import { EntryShell, WorkspaceLink, WorkspaceShell } from './workspace/Workspace
 import { areaOf, conventionalLocation, isRetiredView, isConnectedView, isWebServer, isPreviewView, isProjectView, readWorkspaceLocation, resourceSections, sections, viewForOperation, workspaceHref,
   type WorkspaceLocation, type ResourceView } from './workspace/navigation'
 import { EmptyState } from './design/Primitives'
+import { NeedsLocalDocker } from './runtime/NeedsLocalDocker'
 import { LocalDocker } from './workspace/localDocker'
 import { RecordConnectedRun } from './connected-services/RecordConnectedRun'
 import './styles.css'
@@ -200,7 +201,7 @@ function App() {
       <ConnectedServices key={organization.id + session.subject} route={route} navigate={navigate} organization={organization}
         recordAction={<RecordConnectedRun organizationId={organization.id} organizationName={organization.name} token={session.csrfToken}
           onRecorded={observation => navigate({ ...route, observation, service: 'orchard', heartbeat: undefined })}/>}/>
-    </Suspense> : organization && isPreviewView(view) ? <Suspense fallback={<p role="status">Opening change preview…</p>}>
+    </Suspense> : organization && isPreviewView(view) ? !session.localDocker && !route.preview?.execution ? <NeedsLocalDocker organization={organization.id} navigate={navigate}/> : <Suspense fallback={<p role="status">Opening change preview…</p>}>
       <DeploymentChangePreview token={session.csrfToken} key={organization.id + session.subject} organization={organization} route={route} navigate={navigate}/>
     </Suspense> : organization && view === 'system-configuration' ? owner ? <Suspense fallback={<p role="status">Opening configuration…</p>}>
       <SystemManagement key={organization.id + session.subject} organization={organization} token={session.csrfToken} route={route} navigate={navigate}/>

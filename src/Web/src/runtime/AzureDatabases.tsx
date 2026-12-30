@@ -6,34 +6,34 @@ import { azurePlace, azureStatus, type Application, type AzurePlaces } from './a
 import { operateRoute } from './definitions'
 
 /** The PostgreSQL server of every environment in Azure, and which application uses which database there. */
-export function AzureDatabases({azure,organization,navigate,refresh}:{
-  azure:AzurePlaces; organization:string; navigate:(next:WorkspaceLocation)=>void; refresh:()=>void
+// `alone` says that no databases on this machine are listed above.
+export function AzureDatabases({azure,alone,organization,navigate,refresh}:{
+  azure:AzurePlaces; alone:boolean; organization:string; navigate:(next:WorkspaceLocation)=>void; refresh:()=>void
 }) {
   const places = [
-    ...azure.places.map(({id,name,databases})=>({id,name:azurePlace({environment:name}),server:databases,known:true})),
-    // An environment that lost its cloud connection is no place to deploy to, but its applications can still run.
-    ...azure.applications.filter((row,index,all)=>!azure.places.some(p=>p.id===row.environmentId) && all.findIndex(r=>r.environmentId===row.environmentId)===index)
-      .map(row=>({id:row.environmentId,name:azurePlace(row),server:undefined,known:false}))
+    ...azure.places.map(place=>({...place,reachable:true})),
+    ...azure.unreachable.map(place=>({...place,reachable:false,databases:undefined,canAddDatabases:false}))
   ]
-  const used = (environment:string) => azure.applications.filter(row=>row.environmentId===environment)
-    .flatMap(row=>(row.current?.services ?? []).flatMap(({name,database})=>database ? [{row,service:name,database}] : []))
-  const shown = places.filter(place=>place.known || used(place.id).length)
+  const environments = <WorkspaceLink className="pc-text" navigate={navigate} route={{view:'environments',organization}}>Environments</WorkspaceLink>
   if (azure.loading) return <p role="status">Checking Azure…</p>
   return <>
     {azure.failed && <p className="notice" role="status">Azure could not be checked. Databases there may be missing. <button className="pc-text" onClick={refresh}>Retry</button></p>}
-    {!shown.length && !azure.failed && <NoDatabases organization={organization} navigate={navigate}/>}
-    {shown.map(({id,name,server,known})=>{
-      const databases = used(id)
-      return <Panel key={id}><section className="pc-fields" aria-label={'Databases in '+name}>
+    {alone && !places.length && !azure.failed && <NoDatabases organization={organization} navigate={navigate}/>}
+    {places.map(({id,name,databases:server,canAddDatabases,reachable})=>{
+      const place = azurePlace({environment:name})
+      const used = azure.applications.filter(row=>row.environmentId===id)
+        .flatMap(row=>(row.current?.services ?? []).flatMap(({name,database})=>database ? [{row,service:name,database}] : []))
+      return <Panel key={id}><section className="pc-fields" aria-label={'Databases in '+place}>
         <div className="pa-actions"><EntityIcon kind="database" size={48}/>
-          <div><h2>{name}</h2><small>{server ? 'PostgreSQL server' : known ? 'No PostgreSQL server' : 'Packboat has no access to this environment now'}</small></div></div>
+          <div><h2>{place}</h2><small>{!reachable ? 'Packboat has no access now' : server ? 'PostgreSQL server' : 'No PostgreSQL server'}</small></div></div>
+        {!reachable && <p>The connection to Azure was changed or removed. What Packboat created in this environment is still there.</p>}
         {server && <span>Private address · <code>{server}</code></span>}
-        {known && !server && <p>Applications that need a database can’t run here yet. An owner can add a server under <WorkspaceLink className="pc-text" navigate={navigate}
-          route={{view:'environments',organization}}>Environments</WorkspaceLink>.</p>}
-        {(server || databases.length>0) && <div className="pa-review pc-fields pr-bindings"><h3>{databases.length} {databases.length===1 ? 'database' : 'databases'} in use</h3>
-          {databases.map(({row,service,database})=><DatabaseRow key={row.definitionId+service} {...{row,service,database,organization,navigate}}/>)}
-          <small>{databases.length ? 'Databases that no running version uses stay on the server. They are not listed here.'
-            : 'Add a database while you design an application. Packboat creates it when you deploy.'}</small>
+        {reachable && !server && <p>Applications that need a database can’t run here{canAddDatabases ? <> yet. An owner can add a server under {environments}.</>
+          : <>, because this environment was created before Packboat had databases. An owner can create a new one under {environments}.</>}</p>}
+        {(server || used.length>0) && <div className="pa-review pc-fields pr-bindings"><h3>{used.length} {used.length===1 ? 'database' : 'databases'} in use</h3>
+          {used.map(({row,service,database})=><DatabaseRow key={row.definitionId+service} {...{row,service,database,organization,navigate}}/>)}
+          {!used.length && <small>Add a database while you design an application. Packboat creates it when you deploy.</small>}
+          <small>Only databases of a version that is live are listed. Packboat never deletes a database, so the server can hold more.</small>
         </div>}
       </section></Panel>
     })}

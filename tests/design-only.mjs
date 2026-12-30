@@ -165,7 +165,7 @@ COPY Dockerfile /
   await link('View environments').click()
   await page.getByRole('heading',{name:'Environments',level:1}).waitFor()
   for(const [view,extra] of [['applications','&application=image'],['deployments',''],['deployments','&source=registry'],
-    ['deployments','&template=elsa-essentials-development'],['project-runtime','&project='+owner.project.id]]) {
+    ['deployments','&template=elsa-essentials-development'],['deployment-preview',''],['project-runtime','&project='+owner.project.id]]) {
     await page.goto(portalUrl+'/?view='+view+'&organization='+org+extra)
     await page.getByText('This page isn’t available here',{exact:true}).waitFor()
     await screen('unavailable-'+view)

@@ -91,9 +91,9 @@ export default function Applications({ organization, route, token, navigate, web
         let partial = false
         const groups = observe ? await request<Observation[]>(root + '/applications', { signal }).catch(reason => {
           // Designs stay available while the runner can't be reached.
-          if (!((library || designing) && access.canManage || access.azure && (library || operating))) throw reason
+          if (!((library || designing) && access.canManage || access.azure && (library || operating || route.view === 'resources'))) throw reason
           lost = true
-          warning = 'Running applications could not be checked. Their status is unknown.'
+          warning = route.view === 'resources' ? 'The databases on this machine could not be checked.' : 'Running applications could not be checked. Their status is unknown.'
           return []
         }) : []
         if (observe && !lost && (route.view === 'applications' || route.view === 'resources')) {
@@ -134,7 +134,7 @@ export default function Applications({ organization, route, token, navigate, web
         setTargetError(warning)
         setSources(access)
         setCoverage(creating ? 'editor' : lost || partial ? 'partial' : 'complete')
-        setItems(groups)
+        setItems(lost && route.view === 'resources' ? undefined : groups)
         setError('')
         loaded.current = true
         if (observe && !creating)

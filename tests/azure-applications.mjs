@@ -433,7 +433,7 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
     await place('Production').getByText('1 database in use', { exact: true }).waitFor()
     await place('Production').getByText('fixture.postgres.database.azure.com', { exact: true }).waitFor()
     await place('Acceptance').getByText('No PostgreSQL server', { exact: true }).waitFor()
-    assert.equal(await other.getByText('No database', { exact: false }).count(), 0)
+    assert.equal(await other.getByText('No databases yet', { exact: true }).count(), 0)
     assert.equal(await menu.getByRole('link', { name: 'Deployments', exact: true }).count(), 0)
   }
   await screen('databases')
@@ -589,5 +589,20 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   await page.unroute('**/runtime/applications')
   const { secrets } = await body(await review(v1))
   assert.deepEqual(secrets, [{ service: 'web', name: 'API_KEY', saved: true, about: null }], 'The secrets survive a removal')
+
+  // The databases in Azure don't wait for the local runner, and an environment that Packboat can't reach is not gone.
+  const databases = name => page.getByRole('region', { name: `Databases in ${name} · Azure`, exact: true })
+  await intercept(owner, '/applications')
+  await page.goto(`${portalUrl}/?view=resources&organization=${org}`)
+  await page.getByText('The databases on this machine could not be checked.', { exact: false }).waitFor()
+  await databases('Production').getByText('0 databases in use', { exact: true }).waitFor()
+  await page.unroute('**/runtime/applications')
+  await fixture.configure(org, 'swedencentral')
+  await until(async () => (await body(await context.request.get(azure))).unreachable.length === 2, 'The changed connection was not noticed')
+  await page.reload()
+  await databases('Production').getByText('Packboat has no access now', { exact: true }).waitFor()
+  await databases('Acceptance').waitFor()
+  assert.equal(await page.getByText(/No databases yet|PostgreSQL server$/).count(), 0)
+  await screen('databases-unreachable')
   console.log('An application was deployed, updated, rolled back and removed in Azure; a failed or refused change kept the old version')
 }

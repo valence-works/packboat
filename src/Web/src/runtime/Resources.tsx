@@ -81,7 +81,7 @@ function ScopedResources({organization,navigate,client,sources,azure,items,error
   </section>
   return <section className="pb-applications" aria-label="Databases">
     <header className="pa-row pc-heading"><div><h1>Databases</h1>
-      <p>{sources?.enabled ? 'Applications get private databases by default. Share data through a separate read-only account.' : 'Each service that needs a database gets one of its own.'}</p></div>
+      {sources && <p>{sources.enabled ? 'Applications get private databases by default. Share data through a separate read-only account.' : 'Each service that needs a database gets one of its own.'}</p>}</div>
       {sources?.canManage && sources.enabled && !!providers.length && !creating &&
         <button className="primary" onClick={() => {clear();create(true)}}>Create database server</button>}
     </header>
@@ -89,7 +89,7 @@ function ScopedResources({organization,navigate,client,sources,azure,items,error
     {error && <p role="alert" className="notice">{error} <button className="secondary" onClick={refresh}>Retry</button></p>}
       {access.error && <p role="alert" className="notice">{access.error} <button className="secondary" onClick={access.refresh}>Refresh access</button></p>}
     {failure && <p role="alert" className="notice">{failure}</p>}
-    {!sources || !items ? <p role="status">Loading databases…</p> : !sources.enabled ? !sources.azure && <NoDatabases organization={organization} navigate={navigate}/> : <>
+    {!sources || !items ? !error && <p role="status">Loading databases…</p> : !sources.enabled ? !sources.azure && <NoDatabases organization={organization} navigate={navigate}/> : <>
       {!sources.canManage && <small>Ask a workspace owner to create or remove a database server.</small>}
       {!providers.length && <small>No approved database images are available for this workspace.</small>}
       {creating && <Panel className="pc-review"><div className="pc-fields">
@@ -162,7 +162,7 @@ function ScopedResources({organization,navigate,client,sources,azure,items,error
         </div></Panel>
       })}
     </>}
-    {sources?.azure && <AzureDatabases {...{azure,organization,navigate,refresh}}/>}
+    {sources?.azure && <AzureDatabases alone={!sources.enabled} {...{azure,organization,navigate,refresh}}/>}
   </section>
 }
 

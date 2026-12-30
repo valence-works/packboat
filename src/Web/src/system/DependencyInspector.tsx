@@ -79,7 +79,7 @@ export function DependencyInspector({ organization, selection, graph, data, rout
         <p>Completed {asTime(recorded.completedUtc)}</p>
         {placed.project && <WorkspaceLink route={{ ...route, project: placed.project.id, view: 'hosted-deployment', operation: recorded.id, harbor: undefined }} navigate={navigate}>Inspect hosted operation</WorkspaceLink>}
       </> : placed.localLaunchId ? <><p>Local Berth launch</p><code className="bm-record">{placed.localLaunchId}</code>
-        {placed.project && route.mapLayer === 'evidence' && <WorkspaceLink route={{
+        {localDocker && placed.project && route.mapLayer === 'evidence' && <WorkspaceLink route={{
           ...route, project: placed.project?.id, view: placed.project ? 'project-runtime' : 'deployments', operation: undefined,
           harbor: { facility: placed.project ? 'berth' : undefined, launch: placed.localLaunchId, berthTab: 'history' },
         }} navigate={navigate}>Inspect recorded launch</WorkspaceLink>}
