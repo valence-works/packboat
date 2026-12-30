@@ -19,7 +19,7 @@ export type Application = {
   release: string; current?: Release; previous?: Release; operation: Operation; health?: Health
 }
 export type Removed = { definitionId: string; environmentId: string; environment: string }
-export type Directory = { canManage: boolean; nowUtc: string; environments: { id: string; name: string; shortName: string; domain: string }[]; applications: Application[]; removed: Removed[] }
+export type Directory = { canManage: boolean; nowUtc: string; environments: { id: string; name: string; shortName: string; domain: string; databases?: string; canAddDatabases: boolean }[]; unreachable: { id: string; name: string }[]; applications: Application[]; removed: Removed[] }
 
 // How far the clock of the server is ahead of this one. Without it, a wrong clock here shows a wrong duration.
 let ahead = 0
@@ -88,6 +88,8 @@ export function useAzure(root:string, active:boolean, refresh:number) {
   return {
     applications:(directory?.applications ?? []).map(row=>failed ? unread(row) : row),
     removed:directory?.removed ?? [],
+    // Everybody may see these. The next line has the ones that this person may deploy to.
+    places:directory?.environments ?? [], unreachable:directory?.unreachable ?? [],
     environments:directory?.canManage ? directory.environments : [],
     canManage:directory?.canManage, loading:active && !directory && !failed, failed:active && failed
   }

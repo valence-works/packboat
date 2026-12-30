@@ -3,6 +3,7 @@ import { request, type Organization } from '../api'
 import { connectionChange, endpointHealthTitle } from '../deployment-preview/contract'
 import { EntityIcon } from '../design/Primitives'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
+import { useLocalDocker } from '../workspace/localDocker'
 import type { WorkspaceLocation } from '../workspace/navigation'
 import { kinds, type BusinessNode, type SystemInventory } from './businessGraph'
 import { placementLocation, type MapGraph, type Navigate, type SelectedResource } from './operationsSelection'
@@ -42,6 +43,7 @@ export function DependencyInspector({ organization, selection, graph, data, rout
   navigate: Navigate; destination: (node: BusinessNode) => WorkspaceLocation; applications?: ReactNode
 }) {
   const { selected, realization, environment } = selection
+  const localDocker = useLocalDocker()
   const placed = realization?.placement
   const recorded = placed?.deployment
   const incoming = graph.bindings.filter(edge => edge.target === selected.key)
@@ -77,13 +79,13 @@ export function DependencyInspector({ organization, selection, graph, data, rout
         <p>Completed {asTime(recorded.completedUtc)}</p>
         {placed.project && <WorkspaceLink route={{ ...route, project: placed.project.id, view: 'hosted-deployment', operation: recorded.id, harbor: undefined }} navigate={navigate}>Inspect hosted operation</WorkspaceLink>}
       </> : placed.localLaunchId ? <><p>Local Berth launch</p><code className="bm-record">{placed.localLaunchId}</code>
-        {placed.project && route.mapLayer === 'evidence' && <WorkspaceLink route={{
+        {localDocker && placed.project && route.mapLayer === 'evidence' && <WorkspaceLink route={{
           ...route, project: placed.project?.id, view: placed.project ? 'project-runtime' : 'deployments', operation: undefined,
           harbor: { facility: placed.project ? 'berth' : undefined, launch: placed.localLaunchId, berthTab: 'history' },
         }} navigate={navigate}>Inspect recorded launch</WorkspaceLink>}
       </> : <p>{!placed.project ? 'No deployment is linked to this placement.' : data.canManage ? 'No hosted operation is linked to this placement.' : 'Hosted operation details require owner access.'}</p>}
       <p className="bm-muted">Live runtime health is available from its runtime inspector when supported.</p></section>}
-    {realization && placed && !placed.project && !placed.monitoringExecutionId &&
+    {localDocker && realization && placed && !placed.project && !placed.monitoringExecutionId &&
       <WorkspaceLink route={{ view:'deployments', organization:organization.id, runtimePlacement:realization.id,
         template:placed.localLaunchId ? undefined : 'elsa-essentials-development' }} navigate={navigate}>
         {placed.localLaunchId ? 'Open placement deployment' : 'Review Essentials deployment'}
@@ -104,7 +106,7 @@ export function DependencyInspector({ organization, selection, graph, data, rout
     </dl>
     {applications ? <section><h3>Applications in Azure</h3>{applications}</section>
       : selected.kind === 'environment' && !incoming.length && <p>No service placements are configured in this environment.</p>}
-    {route.view === 'business-map' && !route.mapLayer && placed?.environment && <WorkspaceLink route={{ view:'deployment-preview', organization:organization.id, project:projectId,
+    {route.view === 'business-map' && !route.mapLayer && placed?.environment && (localDocker || placed.monitoringExecutionId) && <WorkspaceLink route={{ view:'deployment-preview', organization:organization.id, project:projectId,
       preview:{ environment:placed.environment.id, application:placed.monitoringExecutionId ? undefined : realization?.id, execution:placed.monitoringExecutionId } }}
       navigate={navigate}>{placed.monitoringExecutionId ? 'View monitoring deployment' : 'Add monitoring to this application'}</WorkspaceLink>}
     {route.view === 'business-map' && projectId && <div className="bm-project-links">

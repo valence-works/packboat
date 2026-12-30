@@ -22,6 +22,7 @@ import { azureTarget, deployRoute, operateRoute, versionPath, versionRoute, type
 import { accessLabel, MemberFacts } from './ApplicationComposer'
 import { templateCalls } from '../templates/templateApi'
 import { Resources, BindingInspector } from './Resources'
+import { NeedsLocalDocker } from './NeedsLocalDocker'
 import { ServiceGraph, type Layout } from './ServiceGraph'
 import { imageKind, resourceKind } from './serviceKind'
 import { CreateApplication } from './examples/Starters'
@@ -67,7 +68,7 @@ export default function Applications({ organization, route, token, navigate, web
   const location = (runtimeApplication?: string): WorkspaceLocation => ({ view:'applications', organization:organization.id, runtimeApplication })
   const {leave,question:leaveQuestion} = useLeaving(draft,route.view+' '+id,navigate)
   const loaded = useRef(false)
-  const azure = useAzure(root,!!sources?.azure && route.view === 'applications',refresh)
+  const azure = useAzure(root,!!sources?.azure && (route.view === 'applications' || route.view === 'resources'),refresh)
   const select = (value?: string) => { setItems(undefined); navigate(location(value)); setRefresh(x => x + 1) }
 
   useEffect(() => {
@@ -90,9 +91,9 @@ export default function Applications({ organization, route, token, navigate, web
         let partial = false
         const groups = observe ? await request<Observation[]>(root + '/applications', { signal }).catch(reason => {
           // Designs stay available while the runner can't be reached.
-          if (!((library || designing) && access.canManage || access.azure && (library || operating))) throw reason
+          if (!((library || designing) && access.canManage || access.azure && (library || operating || route.view === 'resources'))) throw reason
           lost = true
-          warning = 'Running applications could not be checked. Their status is unknown.'
+          warning = route.view === 'resources' ? 'The databases on this machine could not be checked.' : 'Running applications could not be checked. Their status is unknown.'
           return []
         }) : []
         if (observe && !lost && (route.view === 'applications' || route.view === 'resources')) {
@@ -129,11 +130,14 @@ export default function Applications({ organization, route, token, navigate, web
         }
         if (signal.aborted) return
         setWeb(directory)
-        setTargets(available)
         setTargetError(warning)
         setSources(access)
         setCoverage(creating ? 'editor' : lost || partial ? 'partial' : 'complete')
-        setItems(groups)
+        // Databases keeps its last known list, and what somebody is typing below it.
+        if (!lost || route.view !== 'resources') {
+          setTargets(available)
+          setItems(groups)
+        }
         setError('')
         loaded.current = true
         if (observe && !creating)
@@ -184,7 +188,7 @@ export default function Applications({ organization, route, token, navigate, web
   const destination = selected?.receipt.application.environment?.id ?? environments[0]?.id
   if (route.view === 'resources') return <Resources organization={organization.id} navigate={navigate} client={{root,token}}
     environments={targets.find(t=>t.id==='local-docker')?.environments ?? []} owner={organization.role==='Owner'}
-    sources={sources} items={all} error={error || targetError} refresh={() => setRefresh(x => x+1)}/>
+    sources={sources} azure={azure} items={all} error={error || targetError} refresh={() => setRefresh(x => x+1)}/>
   return <section className="pb-applications" aria-label="Applications">
     {named ? <ApplicationHeader view={values ? 'values' : version ? 'design' : 'operate'} location={location} navigate={navigate} leave={leave}
       canManage={!!sources?.canManage} version={reference ?? history[0] ?? selected?.receipt.application.definition}
@@ -210,10 +214,8 @@ export default function Applications({ organization, route, token, navigate, web
       : values && sources?.canManage && !missing ? <EnvironmentValues key={id} onDraft={setDraft} client={{root,token}} id={values} organization={organization.id} navigate={navigate}/>
       : missing ? <EmptyState title="Application unavailable">Check the link or return to the list.</EmptyState>
       : !sources || !items || !creating && coverage==='editor' ? <p role="status">Loading applications…</p>
-      : !sources.enabled && !(sources.canManage && (!id || designing) || sources.azure && (!id || operating))
-        ? <EmptyState icon="target" title="Local Docker is unavailable">
-          {sources.canManage ? 'This page needs a local runner. You can still design applications and save versions.' : 'Connect a local runner to manage applications.'}
-        </EmptyState>
+      : !sources.enabled && id && !designing
+        ? <NeedsLocalDocker organization={organization.id} navigate={navigate}/>
       : creating && !sources.canManage ? <EmptyState title="Deployment access required">Ask a workspace owner to deploy an application.</EmptyState>
       : !id ? !versions && sources.canManage ? versionsError
           ? <div role="alert" className="notice">{versionsError} <button className="secondary" onClick={() => setRefresh(x => x+1)}>Retry</button></div>

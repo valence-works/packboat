@@ -11,6 +11,8 @@ import { EntryShell, WorkspaceLink, WorkspaceShell } from './workspace/Workspace
 import { areaOf, conventionalLocation, isRetiredView, isConnectedView, isWebServer, isPreviewView, isProjectView, readWorkspaceLocation, resourceSections, sections, viewForOperation, workspaceHref,
   type WorkspaceLocation, type ResourceView } from './workspace/navigation'
 import { EmptyState } from './design/Primitives'
+import { NeedsLocalDocker } from './runtime/NeedsLocalDocker'
+import { LocalDocker } from './workspace/localDocker'
 import { RecordConnectedRun } from './connected-services/RecordConnectedRun'
 import './styles.css'
 import './design/shell.css'
@@ -191,7 +193,7 @@ function App() {
 
   const resourceView = view in resourceSections ? view as ResourceView : undefined
   const resourceLabel = resourceView && sections.find(item => item.view === resourceView)!.label
-  return <WorkspaceShell session={session} organization={organization} organizations={organizations}
+  return <LocalDocker value={!!session.localDocker}><WorkspaceShell session={session} organization={organization} organizations={organizations}
     project={project} route={route} navigate={navigate}>
     {projectContext && !project && (locationState.project || unavailableOrganization) && <p className="notice" role="status">This service is unavailable.</p>}
     {unavailableOrganization && (isConnectedView(view) || isPreviewView(view) || view === 'registries' || view === 'applications' || view === 'resources' || view === 'deployments' || view === 'marketplace' || view === 'environments' || view === 'business-map' || view === 'system-configuration') ? <EmptyState title="Organization unavailable" icon="organization">Select an organization you can access.</EmptyState>
@@ -199,7 +201,7 @@ function App() {
       <ConnectedServices key={organization.id + session.subject} route={route} navigate={navigate} organization={organization}
         recordAction={<RecordConnectedRun organizationId={organization.id} organizationName={organization.name} token={session.csrfToken}
           onRecorded={observation => navigate({ ...route, observation, service: 'orchard', heartbeat: undefined })}/>}/>
-    </Suspense> : organization && isPreviewView(view) ? <Suspense fallback={<p role="status">Opening change preview…</p>}>
+    </Suspense> : organization && isPreviewView(view) ? !session.localDocker && !route.preview?.execution ? <><h1>Preview HTTP monitoring</h1><NeedsLocalDocker organization={organization.id} navigate={navigate}/></> : <Suspense fallback={<p role="status">Opening change preview…</p>}>
       <DeploymentChangePreview token={session.csrfToken} key={organization.id + session.subject} organization={organization} route={route} navigate={navigate}/>
     </Suspense> : organization && view === 'system-configuration' ? owner ? <Suspense fallback={<p role="status">Opening configuration…</p>}>
       <SystemManagement key={organization.id + session.subject} organization={organization} token={session.csrfToken} route={route} navigate={navigate}/>
@@ -232,7 +234,7 @@ function App() {
     </Suspense>
     : project && view === 'releases' ? projectOperations(<ProjectReleases key={project.id} project={project} token={session.csrfToken}
       publicationLinks={publicationLinks} owner={owner} selectedId={route.operation} onSelect={operation => navigate({ ...route, view: 'releases', operation })}
-      back={<div className="flex flex-wrap gap-2"><WorkspaceLink route={{view:'deployment-preview',organization:organization.id,project:project.id}} navigate={navigate} className="secondary">Preview monitoring</WorkspaceLink>
+      back={<div className="flex flex-wrap gap-2">{session.localDocker && <WorkspaceLink route={{view:'deployment-preview',organization:organization.id,project:project.id}} navigate={navigate} className="secondary">Preview monitoring</WorkspaceLink>}
         <WorkspaceLink route={{view:'connected-services',organization:organization.id,project:project.id,business:route.business}} navigate={navigate} className="secondary">Connected services</WorkspaceLink>
         <WorkspaceLink route={{ ...route, view: 'candidates', operation: route.operation }} navigate={navigate} className="secondary">Back to candidates</WorkspaceLink></div>} />)
     : project && view === 'profile' && organization.canBuild ? <section className="plan-editor">
@@ -279,7 +281,7 @@ function App() {
       <BuildHeading/>
       <ProjectList projects={organizationProjects} organization={organization.id} navigate={navigate} />
     </div>}
-  </WorkspaceShell>
+  </WorkspaceShell></LocalDocker>
 }
 
 function ProjectPicker({ projects, project, choose }: { projects: Project[]; project: Project; choose: (id: string) => void }) {

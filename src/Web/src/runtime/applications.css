@@ -142,12 +142,12 @@
 .pc-fields.pr-bindings {padding:1rem}
 .pr-bindings .pa-row {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}
 .pr-bindings .pa-row + .pa-row {border-top:1px solid var(--pb-line);padding-top:.75rem}
-.pr-bindings .pa-row details {min-width:0}
+.pr-bindings .pa-row > :is(details,code) {min-width:0;overflow-wrap:anywhere}
 .pr-bindings .pb-open {padding:.5rem;margin-inline:-.5rem}
 .pb-applications :is(button.primary,button.secondary):disabled {cursor:not-allowed;opacity:.55}
 @container(max-width:530px) {
   .pr-bindings .pa-row {grid-template-columns:minmax(0,1fr) auto}
-  .pr-bindings .pa-row details {grid-row:2;grid-column:1/-1}
+  .pr-bindings .pa-row > :is(details,code) {grid-row:2;grid-column:1/-1}
 }
 
 .pc-version {display:grid;font-size:.9rem;margin-right:auto}

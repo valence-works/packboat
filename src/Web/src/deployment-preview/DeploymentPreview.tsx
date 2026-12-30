@@ -5,6 +5,7 @@ import type { Placement, SystemInventory } from '../system/businessGraph'
 import type { WorkspaceLocation } from '../workspace/navigation'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { ChangeStep, DeploymentPreview } from './contract'
+import { useLocalDocker } from '../workspace/localDocker'
 import { MonitoringSetup, MonitoringReview } from './MonitoringDeployment'
 import { HarborConstruction } from './HarborConstruction'
 import './preview.css'
@@ -254,6 +255,7 @@ function Review({ base, route, navigate, inventory, onReload }: {
 }
 
 export default function DeploymentChangePreview({ organization, route, navigate, token }: Props) {
+  const localDocker = useLocalDocker()
   const [revision, setRevision] = useState(0)
   const base = '/api/orgs/' + encodeURIComponent(organization.id) + '/system'
   const selected = route.preview ?? {}
@@ -268,8 +270,8 @@ export default function DeploymentChangePreview({ organization, route, navigate,
     Boolean(selected.monitor && (selected.monitor === selected.application || !inventory?.placements.some(item => item.id === selected.monitor && item.environmentId === selected.environment)))
   return <section className={'dp-page' + (harbor ? ' dp-harbor' : '')} aria-label="HTTP monitoring preview">
     <header className="dp-heading"><div><p className="pb-kicker">{harbor ? 'Harbor construction' : 'Deployment changes'}</p><h1>{selected.execution ? 'Monitoring deployment' : 'Preview HTTP monitoring'}</h1></div>
-      <nav className="dp-controls" aria-label="Preview navigation"><WorkspaceLink route={{ ...location, view:'deployments', preview:undefined }}
-        navigate={navigate} className="dp-text-link">Return to deployments</WorkspaceLink></nav>
+      <nav className="dp-controls" aria-label="Preview navigation"><WorkspaceLink route={{ ...location, view:localDocker ? 'deployments' : 'applications', preview:undefined }}
+        navigate={navigate} className="dp-text-link">Return to {localDocker ? 'deployments' : 'applications'}</WorkspaceLink></nav>
     </header>
     {inventory && !review && !selected.execution && <OpenExecutions base={base} route={location} navigate={navigate}/>}
     {!result ? <p role="status" className="dp-message">Reading environments and services…</p> : result.error || !inventory ?

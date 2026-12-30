@@ -2,10 +2,10 @@ import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import { useEffect, useState } from 'react'
 import { HttpError, request, type Organization } from '../api'
 import { berthReserved, useLocalBerth } from '../builds/WorkshopCargo'
-import { EmptyState } from '../design/Primitives'
 import { HarborRuntimeInspector } from '../harbor/HarborRuntimeInspector'
 import { observeBerth } from '../harbor/observeBerth'
 import { ConnectionReview } from './ConnectionReview'
+import { NeedsLocalDocker } from './NeedsLocalDocker'
 import { ApplicationTemplate } from './OrchardTemplate'
 import { PlacementDeploymentHeader } from './PlacementDeploymentHeader'
 import { RegistryImageReview } from './RegistryImageReview'
@@ -148,10 +148,13 @@ export default function OrganizationBerth({ organization, subject, token, route,
     {bindingError && <p className="notice" role="alert">{bindingError}</p>}
   </>
   const connection = sources?.connections?.find(item => item.id === scope)
-  const unavailable = error || !sources || !sources.enabled
+  const unavailable = error || !sources
   const sourceNotice = error ? <><p role="alert">{error}</p><button className="secondary" onClick={() => setRetry(retry + 1)}>Retry</button></>
-    : !sources ? <p role="status">Loading deployment target…</p>
-    : <EmptyState icon="target" title="No deployment target available">A trusted local Docker target is required to deploy a registry image.</EmptyState>
+    : <p role="status">Loading deployment target…</p>
+  if (sources && !sources.enabled) return <section className="grid gap-3" aria-label="Organization deployments">
+    <h1>Deployments</h1>
+    <NeedsLocalDocker organization={organization.id} navigate={navigate}/>
+  </section>
   return <section className="placement-deployment grid gap-3" aria-label="Organization deployments">
     {!scope && !route.template && !route.registryImage && <nav aria-label="Deployment tasks" className="flex flex-wrap gap-2">
       {sources?.enabled && sources.canManage &&

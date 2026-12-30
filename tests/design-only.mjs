@@ -156,9 +156,42 @@ COPY Dockerfile /
   assert.equal(await page.getByRole('alert').count(),0)
   await page.unroute('**/runtime/sources*')
 
-  // Pages that need a runner explain it instead of failing.
-  await page.goto(portalUrl+'/?view=applications&organization='+org+'&application=image')
-  await page.getByText('This page needs a local runner.',{exact:false}).waitFor()
+  // Nothing leads to a page about containers on this machine. An old link explains itself and leads on.
+  const menu=page.getByRole('navigation',{name:'Packboat',exact:true})
+  await page.goto(portalUrl+'/?view=resources&organization='+org)
+  await page.getByText('No databases yet',{exact:true}).waitFor()
+  assert.equal(await menu.getByRole('link',{name:'Deployments',exact:true}).count(),0)
+  await screen('databases')
+  await link('View environments').click()
+  await page.getByRole('heading',{name:'Environments',level:1}).waitFor()
+  for(const [view,extra] of [['applications','&application=image'],['deployments',''],['deployments','&source=registry'],
+    ['deployments','&template=elsa-essentials-development'],['deployment-preview',''],['project-runtime','&project='+owner.project.id]]) {
+    await page.goto(portalUrl+'/?view='+view+'&organization='+org+extra)
+    await page.getByText('This page isn’t available here',{exact:true}).waitFor()
+    await screen('unavailable-'+view)
+    await link('View applications').click()
+    await link('Harbor notes two').waitFor()
+  }
+  await page.goto(portalUrl+'/?view=workshop&organization='+org+'&project='+owner.project.id)
+  await button('View images').waitFor()
+  assert.equal(await page.getByText(/Local runtime|Local Docker/).count(),0)
+  await screen('workshop')
+  await page.goto(portalUrl+'/?view=projects&organization='+org)
+  await button('New service').click()
+  await page.getByRole('heading',{name:'What do you want to run?',exact:true}).waitFor()
+  assert.equal(await page.getByRole('link',{name:/Review Elsa Essentials|Review a registry image/}).count(),0)
+  await screen('new-service')
+  await link('New application').click()
+  await button('+ Add image').waitFor()
+  // Without a right to change applications, the list is empty instead of unavailable.
+  await page.route('**/runtime/sources*',async route=>{
+    const response=await route.fetch()
+    await route.fulfill({response,json:{...await response.json(),canManage:false}})
+  })
+  await page.goto(portalUrl+'/?view=applications&organization='+org)
+  await page.getByRole('navigation',{name:'More for applications'}).waitFor()
+  assert.equal(await page.getByText('This page isn’t available here').count(),0)
+  await page.unroute('**/runtime/sources*')
 
   await proveCanvas({page,other,csrf:owner.csrfToken,org,project:owner.project,portalUrl,directory,docker,localImages,publish,
     registry:source.registry,image:source.registry+'/'+source.namespace+'/notes:amd64'})

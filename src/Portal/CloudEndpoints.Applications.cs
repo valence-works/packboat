@@ -24,7 +24,8 @@ internal static partial class CloudEndpoints
     {
         var places = await deployments.PlacesAsync(org, ct);
         // Without its cloud connection an environment takes no deployments, but it still holds what an application left there.
-        var existing = await db.ServiceEnvironments.AsNoTracking().Where(row => row.OrganizationId == org).Select(row => new { row.Id, row.Name }).ToListAsync(ct);
+        var existing = await db.ServiceEnvironments.AsNoTracking().Where(row => row.OrganizationId == org).Select(row => new { row.Id, row.Name, row.ExecutionTargetId }).ToListAsync(ct);
+        var created = await Operations(db, org, CloudOperationKind.Environment).Where(row => row.Status == CloudOperationStatus.Succeeded).Select(row => row.Target).Distinct().ToListAsync(ct);
         var deployed = (await deployments.ReadAllAsync(org, ct)).ToLookup(row => row.Removed);
         var applications = await Names.ReadPlannedAsync(db, org, NamedKind.Application, ct);
         var environments = await Names.ReadPlannedAsync(db, org, NamedKind.Environment, ct);
@@ -33,7 +34,9 @@ internal static partial class CloudEndpoints
             CanManage = http.Can(Permission.ApplicationsDeploy),
             // The clock of a browser can be wrong, and the time that a step takes must not be.
             NowUtc = clock.GetUtcNow().UtcDateTime,
-            Environments = places.Select(place => new { place.Id, place.Name, ShortName = environments[place.Id], place.Azure.Domain }),
+            Environments = places.Select(place => new { place.Id, place.Name, ShortName = environments[place.Id], place.Azure.Domain, Databases = place.Azure.Databases?.Host, CanAddDatabases = place.Azure.StorageAccount is not null }),
+            Unreachable = existing.Where(row => row.ExecutionTargetId == AzureEnvironment.TargetId(row.Id) && created.Contains(CloudRequests.Target(org, row.Id)) && !places.Exists(place => place.Id == row.Id))
+                .OrderBy(row => row.Name).Select(row => new { row.Id, row.Name }),
             Applications = deployed[false].Select(row => new
             {
                 row.Input.DefinitionId, row.Input.EnvironmentId, row.Input.Name,

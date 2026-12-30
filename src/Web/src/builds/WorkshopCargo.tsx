@@ -305,8 +305,7 @@ export function BerthInspector({ base, runtime, onBrowse }: {
       <button type="button" className="secondary" onClick={onBrowse}>View images</button>
     </div>
     {runtime.error && <p className="notice" role="alert">{runtime.error}{runtime.state && ' Showing the last known state.'}</p>}
-    {!runtime.state ? !runtime.error && <p role="status">Connecting to Local Docker…</p> : !runtime.state.enabled
-      ? <p>Local Docker is unavailable in this workspace.</p>
+    {!runtime.state ? !runtime.error && <p role="status">Connecting to Local Docker…</p>
       : !run ? !runtime.error && <EmptyState title="No container running" icon="candidate">Choose a published image to launch a container.</EmptyState> : <>
         <p><strong>{berthLabel(run)}</strong> · Local Docker{run.exitCode != null && <> · Exit code {run.exitCode}</>}</p>
         <code className="text-sm wrap-anywhere">{run.image}</code>

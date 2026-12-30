@@ -3,6 +3,7 @@ import { HttpError, request, type Organization } from '../api'
 import type { HostedOperation } from '../builds/hostedDeployments'
 import { EntityIcon } from '../design/Primitives'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
+import { useLocalDocker } from '../workspace/localDocker'
 import type { WorkspaceLocation } from '../workspace/navigation'
 import type { Identity, Placement, SystemInventory } from './businessGraph'
 
@@ -39,11 +40,12 @@ function IdentityEditor({ kind, rows, save }: { kind: 'Environment' | 'Service';
 }
 
 function PlacementEditor({ org, data, save }: { org: string; data: SystemInventory; save: Save }) {
+  const localDocker = useLocalDocker()
   const [service, setService] = useState(''), [environment, setEnvironment] = useState('')
   const current = data.placements.find(p => p.serviceId === service && p.environmentId === environment)
   return <section className="panel grid gap-3" aria-label="Configure service placement">
     <h2 className="flex items-center gap-2"><EntityIcon kind="deployment"/>Service placements</h2>
-    <p>Choose the image project or running organization deployment for this service and environment.</p>
+    <p>Choose the image project{localDocker && ' or running organization deployment'} for this service and environment.</p>
     <div className="grid gap-3 sm:grid-cols-2"><label className="grid min-w-0 gap-1">Logical service<select className="w-full min-w-0" value={service} onChange={e => setService(e.target.value)}>
       <option value="">Choose a service</option><Options rows={data.services}/></select></label>
     <label className="grid min-w-0 gap-1">Environment<select className="w-full min-w-0" value={environment} onChange={e => setEnvironment(e.target.value)}>
@@ -56,6 +58,7 @@ function PlacementEditor({ org, data, save }: { org: string; data: SystemInvento
 function PlacementForm({ org, projects, serviceId, environmentId, current, save }: {
   org: string; projects: Choice[]; serviceId: string; environmentId: string; current?: Placement; save: Save
 }) {
+  const localDocker = useLocalDocker()
   const [project, setProject] = useState(current?.projectId ?? (current?.localLaunchId ? 'direct' : current ? 'template' : ''))
   const [direct, setDirect] = useState<{available:boolean; target?:string; launch?:string; name?:string; scoped?:boolean}>()
   const [directLookup, retryDirect] = useState(0), [directError, setDirectError] = useState(false)
@@ -86,8 +89,8 @@ function PlacementForm({ org, projects, serviceId, environmentId, current, save 
   return <form className="grid gap-3" aria-label="Placement details" onSubmit={event => { event.preventDefault(); void save(`placements/${id.current}`,
     { serviceId, environmentId, projectId: project === 'direct' || project === 'template' ? null : project, ...(project === 'direct' && { localLaunchId:direct?.launch, target:direct?.target }), hostedDeploymentId: deployment || null, expectedRevision: current?.revision ?? 0 }, 'Placement saved.') }}>
     <label className="grid min-w-0 gap-1">Image project<select className="w-full min-w-0" required value={project} onChange={e => changeProject(e.target.value)}>
-      <option value="">Choose a project</option><Options rows={projects}/>{(!current || !current.localLaunchId && !current.projectId) && <option value="template">Application template · review after saving</option>}{(direct?.available || project === 'direct') && <option value="direct">{direct?.scoped ? 'Placement Berth' : 'Organization Berth'} · {direct?.name || 'previous deployment'}</option>}</select></label>
-    {project === 'template' && current && <a className="project-text-link" href={'/?' + new URLSearchParams({
+      <option value="">Choose a project</option><Options rows={projects}/>{(current ? !current.localLaunchId && !current.projectId : localDocker) && <option value="template">Application template · review after saving</option>}{(direct?.available || project === 'direct') && <option value="direct">{direct?.scoped ? 'Placement Berth' : 'Organization Berth'} · {direct?.name || 'previous deployment'}</option>}</select></label>
+    {localDocker && project === 'template' && current && <a className="project-text-link" href={'/?' + new URLSearchParams({
       view:'deployments', organization:org, placement:current.id, template:'elsa-essentials-development'
     })}>Review Essentials deployment</a>}
     {directError && <p role="alert">Could not read the running application.{' '}

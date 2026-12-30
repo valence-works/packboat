@@ -21,7 +21,7 @@ export function callApi<T>(path: string, { token, organization, method = 'GET', 
   return request<T>('/api/v1' + path, { method, headers, signal, body: typeof body === 'object' ? JSON.stringify(body) : body })
 }
 
-export interface Session { subject: string | null; name: string; csrfToken: string; canProvisionOrganizations: boolean; sendsInvitations: boolean; webServers?: boolean; backupWarning?: string | null }
+export interface Session { subject: string | null; name: string; csrfToken: string; canProvisionOrganizations: boolean; sendsInvitations: boolean; webServers?: boolean; localDocker?: boolean; backupWarning?: string | null }
 export type MembershipRole = 'Owner' | 'Developer'
 export interface Organization { id: string; name: string; slug: string; memberId: string; permissions: string[]; role: MembershipRole; canBuild: boolean; canPublish: boolean }
 /** Whether somebody can open the page with organizations, members and invitations. */

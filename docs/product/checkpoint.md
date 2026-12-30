@@ -187,7 +187,9 @@ Positions are saved beside the version in `ApplicationVersions.Layout`, keyed by
 
 ## Composing without a local runner
 
-A workspace without a local runner can now compose an application, inspect images, describe them in the image catalog, and save, reopen and revise versions. Before this, **Applications** showed only "Local Docker is unavailable", so a hosted workspace with a paired Linux server had no way to create a version for it. **Deploy** and **Operate** point to the web server when that feature is on and otherwise say that no target is connected. Pages that still need the runner say so.
+A workspace without a local runner can now compose an application, inspect images, describe them in the image catalog, and save, reopen and revise versions. Before this, **Applications** showed only "Local Docker is unavailable", so a hosted workspace with a paired Linux server had no way to create a version for it. **Deploy** and **Operate** point to the web server when that feature is on and otherwise say that no target is connected. What needs the runner is left out: **Deployments** isn't in the menu, and **Build** offers no local runtime. An old link to such a page says why it is empty and leads to **Applications**.
+
+**Databases** lists the PostgreSQL server of every environment in Azure, and which application uses which database there. It shows what Packboat deployed and doesn't ask the server itself, so a database that no running version uses isn't listed. Creating, sharing or removing a database there isn't built.
 
 Without a target, inspection reads the registry from the portal. It prefers the paired server's platform, then accepts an AMD64 or ARM64 Linux build. A version pins the source manifest as before. The browser receives variable names, ports and volume paths, never image environment values. Reviewing and deploying to local Docker still require the runner.
 
