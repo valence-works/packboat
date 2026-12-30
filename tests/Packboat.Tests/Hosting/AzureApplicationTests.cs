@@ -136,21 +136,27 @@ public sealed class AzureApplicationRolloutTests
     }
 
     [Theory]
-    [InlineData(null, "settling", 1)]
-    [InlineData(8080, "settling", 1)]
-    [InlineData(null, "ok", 1)]
-    [InlineData(8080, "ok", 0)]
-    public async Task A_program_without_a_check_or_that_stopped_before_has_to_keep_running(int? port, string image, int waits)
+    [InlineData(null, "settling", 30)]
+    [InlineData(8080, "settling", 30)]
+    [InlineData(null, "ok", 30)]
+    [InlineData(8080, "ok", 10)]
+    public async Task A_program_has_to_keep_running_before_it_counts_as_healthy(int? port, string image, int seconds)
     {
-        pace = pace with { Patience = TimeSpan.FromMinutes(1), Steady = TimeSpan.FromMilliseconds(50) };
+        // Every look at the copies of this service takes one second, and nothing else takes time.
+        var clock = new Clock();
+        pace = pace with { Patience = TimeSpan.FromHours(1), Steady = TimeSpan.FromSeconds(30), Clock = clock };
+        azure.Look = path =>
+        {
+            if (path.Contains("/orders-web/") && path.EndsWith("/replicas", StringComparison.Ordinal)) clock.Now += TimeSpan.FromSeconds(1);
+        };
         var release = Release(image);
-        release = release with { Services = [release.Services[0], release.Services[1] with { Port = port, Http = port is not null, Public = false, Readiness = null }] };
+        release = release with { Services = [release.Services[1] with { Port = port, Http = port is not null, Public = false, Readiness = null }] };
         var result = await RunAsync(AzureApplicationAction.Deploy, release, null);
-        Assert.All(result.Services, service => Assert.Equal(AzureServiceState.Serving, service.State));
-        var steps = reports.Select(report => report.Services[1]).DistinctBy(service => service.SinceUtc).ToArray();
-        var checks = steps.Where(step => step.Detail == "It runs. Packboat checks that it keeps running.").ToArray();
-        Assert.Equal(waits, checks.Length);
-        if (waits > 0) Assert.True(steps.Last(step => step.State == AzureServiceState.Healthy).SinceUtc - checks[^1].SinceUtc >= pace.Steady);
+        Assert.Equal(AzureServiceState.Serving, Assert.Single(result.Services).State);
+        var steps = reports.Select(report => report.Services[0]).DistinctBy(service => (service.State, service.Detail)).ToArray();
+        var checks = steps.Single(step => step.Detail == "It runs. Packboat checks that it keeps running.");
+        Assert.Equal(TimeSpan.FromSeconds(seconds), steps.Single(step => step.State == AzureServiceState.Healthy).SinceUtc - checks.SinceUtc);
+        Assert.Equal(image == "settling", steps.Any(step => step.Detail == "It stopped, and Azure is starting it again."));
     }
 
     [Fact]

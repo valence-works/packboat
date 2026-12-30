@@ -76,7 +76,7 @@
 - The drawer holds the output of the last deployment. It isn't a log of what a program prints after that.
 - Azure documents the addresses of the output but not the exact form of the lines, so Packboat shows a line it doesn't know as it is.
 - Azure's line about getting an image can come up to 13 seconds late. Lines that a program prints within the same millisecond can change places. Azure doesn't say whether a line came from stdout or stderr.
-- A service with a port that crashes for the first time after it answered its check can still go live. Its status in Operate then shows that.
+- A program that crashes more than 10 seconds after it answers its check, or more than 30 seconds after its start without a port, can still go live. Its status in Operate then shows that. [Why](../../product/decisions/0021-azure-rollout.md)
 - Local Docker and Kubernetes have no drawer.
 
 ## Evidence

@@ -361,7 +361,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
 
     private async Task WaitUntilHealthyAsync(AzureRelease release, CancellationToken ct)
     {
-        var healthy = new HashSet<string>();
+        var (healthy, stopped) = (new HashSet<string>(), new HashSet<string>());
         var runs = new Dictionary<string, (string Copies, DateTimeOffset Since)>();
         var deadline = pace.Clock.GetUtcNow() + pace.Patience;
         while (true)
@@ -375,6 +375,8 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
                 var copies = await apps.CopiesAsync(service.App, name, ct);
                 var runsNow = IsHealthy(service, revision, copies);
                 if (!runsNow) runs.Remove(service.Name);
+                // Azure can put a new copy in the place of one that stopped, and that one starts to count from zero.
+                if (copies.Any(copy => copy.Crashes || copy.Restarts > 0)) stopped.Add(service.Name);
                 if (runsNow && KeepsRunning(service, copies))
                 {
                     if (healthy.Add(service.Name)) await SayAsync(service, AzureServiceState.Healthy);
@@ -389,13 +391,13 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
                 {
                     waiting = true;
                     healthy.Remove(service.Name);
-                    var detail = runsNow ? "It runs. Packboat checks that it keeps running." : copies.Any(copy => copy is { Ready: false, Restarts: > 0 }) ? "It stopped, and Azure is starting it again." : null;
+                    var detail = runsNow ? "It runs. Packboat checks that it keeps running." : copies.Any(copy => !copy.Ready && (copy.Crashes || copy.Restarts > 0)) ? "It stopped, and Azure is starting it again." : null;
                     if (progress[service.Name] is not { State: AzureServiceState.Starting } known || known.Detail != detail) await SayAsync(service, AzureServiceState.Starting, detail);
                     continue;
                 }
                 var ready = service.Copies == 1 ? 0 : copies.Count(copy => copy.Ready);
                 // Azure's own word for a program that keeps stopping says nothing to most people.
-                var reason = copies.Select(copy => copy.Problem).FirstOrDefault(text => text?.Contains("CrashLoopBackOff", StringComparison.Ordinal) == false) ?? (string?)revision?["provisioningError"] ??
+                var reason = copies.FirstOrDefault(copy => copy is { Problem: not null, Crashes: false })?.Problem ?? (string?)revision?["provisioningError"] ??
                     (stops ? "It keeps stopping." : null) ??
                     (ready > 0 && ready < service.Copies ? $"Only {ready} of {service.Copies} copies started in time." : null) ?? (string?)revision?["runningStateDetails"] ?? refusal ??
                     (service.Readiness is { } path ? $"It did not answer on {path} in time." : "It did not start in time.");
@@ -406,14 +408,14 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
             await Task.Delay(pace.Interval, ct);
         }
 
-        // Azure has nothing to ask a service without a port, so a program that crashes in its first seconds looks healthy until then, and
-        // between two crashes. Any other service answers its check, which is enough as long as it never stopped.
+        // A program that crashes a few seconds after its start looks healthy until then, and between two crashes. Azure has nothing to ask
+        // a service without a port, so that one has to run longest. One that answers its check and never stopped needs less.
         bool KeepsRunning(AzureService service, ContainerAppCopy[] copies)
         {
-            if (service.Port is not null && copies.All(copy => copy.Restarts == 0)) return true;
+            var time = service.Port is null || stopped.Contains(service.Name) ? pace.Steady : pace.Steady / 3;
             var (now, same) = (pace.Clock.GetUtcNow(), string.Join(' ', copies.Where(copy => copy.Ready).Select(copy => $"{copy.Name}:{copy.Restarts}").Order()));
             if (!runs.TryGetValue(service.Name, out var run) || run.Copies != same) runs[service.Name] = run = (same, now);
-            return now - run.Since >= pace.Steady;
+            return now - run.Since >= time;
         }
     }
 
@@ -585,5 +587,5 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
 /// <param name="Interval">How long to wait before looking at Azure again.</param>
 /// <param name="Patience">How long all services together may take to become healthy.</param>
 /// <param name="Limit">How long the rollout may take, and again how long undoing it may take.</param>
-/// <param name="Steady">How long a service without a port, or one that stopped before, has to keep running before it counts as healthy.</param>
+/// <param name="Steady">How long a service without a port, or one that stopped before, has to keep running before it counts as healthy. Any other needs a third of it.</param>
 internal sealed record AzureRolloutPace(TimeSpan Interval, TimeSpan Patience, TimeSpan Steady, TimeSpan Limit, TimeProvider Clock);

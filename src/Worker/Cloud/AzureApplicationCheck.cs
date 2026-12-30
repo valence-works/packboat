@@ -54,7 +54,7 @@ internal sealed class AzureApplicationCheck(ContainerApps apps, AzureDatabases d
     /// <summary>Why a copy isn't ready. Azure never tells why a program stopped: running out of memory looks the same as any other crash.</summary>
     internal static string Reason(AzureService service, ContainerAppCopy copy) => copy.Problem switch
     {
-        { } text when text.Contains("CrashLoopBackOff", StringComparison.Ordinal) => "It crashed, and Azure is starting it again.",
+        { } when copy.Crashes => "It crashed, and Azure is starting it again.",
         { } text when text.Contains("PullingImage", StringComparison.Ordinal) => "Azure is pulling its image to start it.",
         { } text => text.TrimEnd('.') + ".",
         null when !copy.Started => "It is starting.",

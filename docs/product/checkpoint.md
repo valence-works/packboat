@@ -16,7 +16,7 @@ A drawer below the design shows live output for each service: what Packboat does
 
 Operate has a new panel: what the environment is, one status, the last seven days, a switch for the e-mail, and a list of versions with **Roll back** on the one that ran before. The output of the last deployment is there too.
 
-A program that keeps crashing no longer goes live when it has no port: it has to run for 30 seconds without stopping. [Decision 0021](decisions/0021-azure-rollout.md)
+A new version has to keep running before it goes live: 10 seconds after it answers its check, or 30 seconds when it has no port. Before, a worker that kept crashing went live. [Decision 0021](decisions/0021-azure-rollout.md)
 
 Next: repeat the run in Azure with these fixes. After that this section moves to the history.
 
