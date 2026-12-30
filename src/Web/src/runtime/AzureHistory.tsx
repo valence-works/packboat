@@ -22,7 +22,7 @@ export function duration(ms: number) {
 export const between = (from: string, to: string | number = Date.now()) => new Date(to).getTime() - new Date(from).getTime()
 
 /** Today and the six days before it, by the clock of whoever looks. */
-function week(problems: Problem[], watchedUtc: string, unwatched: Blank[]) {
+function week(nowUtc: string, problems: Problem[], watchedUtc: string, unwatched: Blank[]) {
   return [6, 5, 4, 3, 2, 1, 0].map(ago => {
     const from = new Date()
     from.setHours(0, 0, 0, 0)
@@ -30,8 +30,8 @@ function week(problems: Problem[], watchedUtc: string, unwatched: Blank[]) {
     const to = new Date(from)
     to.setDate(to.getDate() + 1)
     const seen = problems.filter(problem => new Date(problem.sinceUtc) < to && (!problem.untilUtc || new Date(problem.untilUtc) >= from))
-    // Of the part of this day that is over, since the first check.
-    const start = Math.max(from.getTime(), new Date(watchedUtc).getTime()), end = Math.min(to.getTime(), Date.now())
+    // Of the part of this day between the first check and the answer. Nobody knows what came after the answer.
+    const start = Math.max(from.getTime(), new Date(watchedUtc).getTime()), end = Math.min(to.getTime(), new Date(nowUtc).getTime())
     const missed = unwatched.reduce((sum, blank) => sum + Math.max(0, Math.min(end, new Date(blank.untilUtc).getTime()) - Math.max(start, new Date(blank.sinceUtc).getTime())), 0)
     const state = seen.some(problem => problem.state === 'Down') ? 'down' : seen.length ? 'degraded' : end - start - missed < minute ? 'unknown' : missed ? 'partly' : 'fine'
     return { from, state }
@@ -39,8 +39,8 @@ function week(problems: Problem[], watchedUtc: string, unwatched: Blank[]) {
 }
 const meaning: Record<string, string> = { down: 'down', degraded: 'degraded', fine: 'no problems', partly: 'no problems, but not checked all the time', unknown: 'not checked' }
 
-export function Week({ problems, watchedUtc, unwatched }: { problems: Problem[]; watchedUtc: string; unwatched: Blank[] }) {
-  const days = week(problems, watchedUtc, unwatched), name = (at: Date, weekday: 'long' | 'short') => at.toLocaleDateString([], { weekday })
+export function Week({ nowUtc, problems, watchedUtc, unwatched }: { nowUtc: string; problems: Problem[]; watchedUtc: string; unwatched: Blank[] }) {
+  const days = week(nowUtc, problems, watchedUtc, unwatched), name = (at: Date, weekday: 'long' | 'short') => at.toLocaleDateString([], { weekday })
   const recent = problems.filter(problem => !problem.untilUtc || new Date(problem.untilUtc) >= days[0].from)
   const missed = unwatched.reduce((sum, blank) => sum + between(blank.sinceUtc, blank.untilUtc), 0)
   return <section className="pa-history" aria-label="Problems">

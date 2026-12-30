@@ -59,11 +59,13 @@ export function useDeployOutput(root: string, row: Application | undefined, bloc
   const toggle = (next: boolean) => setChoice({ about, open: next, service: next ? service : chosen?.service })
   return {
     row: visible ? shown : undefined, steps, blocks, service, lines: lines?.get(service), read: !!lines, lost, open, pick, toggle,
-    /** From a list that can be far from the lines. A second press closes them again. */
+    /** From a list that can be far from the lines. A second press closes them again, but only lines that somebody can see. */
     press: (next: string) => {
-      if (open && service === next) return toggle(false)
+      const find = () => document.querySelector('[data-output]'), at = find()?.getBoundingClientRect()
+      const middle = at && (at.top + at.bottom) / 2
+      if (open && service === next && middle && middle > 0 && middle < innerHeight) return toggle(false)
       pick(next)
-      requestAnimationFrame(() => document.querySelector('[data-output]')?.scrollIntoView({ block: 'nearest' }))
+      requestAnimationFrame(() => find()?.scrollIntoView({ block: 'nearest' }))
     }
   }
 }

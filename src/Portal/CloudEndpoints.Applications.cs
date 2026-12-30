@@ -108,11 +108,12 @@ internal static partial class CloudEndpoints
         var oldest = clock.GetUtcNow().UtcDateTime - ApplicationHealthPeriod.Kept;
         var periods = await db.ApplicationHealthPeriods.AsNoTracking().Where(row => row.Target == target && (row.UntilUtc == null || row.UntilUtc > oldest)).ToListAsync(ct);
         var check = await db.ApplicationHealth.AsNoTracking().SingleOrDefaultAsync(row => row.Target == target, ct);
-        var past = AzureApplicationPast.From(changes, periods, check, clock.GetUtcNow().UtcDateTime);
+        var now = clock.GetUtcNow().UtcDateTime;
+        var past = AzureApplicationPast.From(changes, periods, check, now);
         var manage = http.Can(Permission.ApplicationsEdit);
         return Results.Ok(new
         {
-            Version = release.Version.Version,
+            NowUtc = now, Version = release.Version.Version,
             Services = release.Services.Select(service => new { service.Name, Image = service.Image.Split('@')[0], service.Http }),
             Resources = saved?.Definition.Resources ?? [],
             Connections = (saved?.Definition.Connections ?? []).Select(link => new { link.Consumer, link.Provider, Variable = manage ? link.Variable : null }).Distinct(),

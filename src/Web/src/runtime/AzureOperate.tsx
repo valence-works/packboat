@@ -17,7 +17,7 @@ import { imageKind, resourceKind } from './serviceKind'
 
 type Canvas = {
   release: string // what ran when this was read
-  version: number; services: { name: string; image: string; http: boolean }[]; resources: { name: string; kind: string }[]
+  nowUtc: string; version: number; services: { name: string; image: string; http: boolean }[]; resources: { name: string; kind: string }[]
   connections: { consumer: string; provider: string; variable?: string }[]; layout?: Layout
   liveUtc?: string; deployed: boolean; suspect: boolean; before?: { version: number; sinceUtc: string }; watchedUtc?: string; unwatched: Blank[]; problems: Problem[]
   troubles: { service: string; sinceUtc: string; found: boolean; already: boolean }[]
@@ -154,7 +154,7 @@ export function AzureOperate({ row, root, organization, token, canManage, histor
       </div>
       {/* What is wrong now comes before a change that failed earlier. */}
       {troubled && changes}
-      {!!canvas?.watchedUtc && <Week problems={canvas.problems} watchedUtc={canvas.watchedUtc} unwatched={canvas.unwatched}/>}
+      {!!canvas?.watchedUtc && <Week nowUtc={canvas.nowUtc} problems={canvas.problems} watchedUtc={canvas.watchedUtc} unwatched={canvas.unwatched}/>}
       {canManage && !!current && <AzureMail row={row} root={root} token={token}/>}
       {canManage && <Versions row={row} history={history} liveUtc={canvas?.release === row.release ? canvas.liveUtc : undefined} manage={manage} back={manage && previous && !urgent && !confirm ? () => ask('rollback') : undefined}
         location={location} navigate={navigate}/>}
