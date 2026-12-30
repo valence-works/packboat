@@ -122,8 +122,8 @@ services:
     port: 80
     path: /
 `
-type Props = { templates?:TemplateCalls; azure?:{id:string;name:string}[]; openAzure?:(version:SavedDefinition['reference'],environment:string)=>void; onDraft?:(draft:boolean)=>void; onSetup?:(ref:SavedDefinition['reference'])=>void; deploymentOnly?:boolean; owner?:boolean; saved?:SavedDefinition; onSaved?:(saved:SavedDefinition,here:boolean)=>void; items:Observation[]; client:Client; sources:RuntimeSources; base?:Application; quick:boolean; select:(id?:string) => void }
-export function ApplicationComposer({templates, azure=[], openAzure, onDraft, client, deploymentOnly, onSetup, items, owner, sources:access, base, quick, select, saved, onSaved, targets=[]}: Props & {targets?:Target[]}) {
+type Props = { templates?:TemplateCalls; azure?:{id:string;name:string}[]; openAzure?:(version:SavedDefinition['reference'],environment:string)=>void; onDraft?:(draft:boolean)=>void; onSetup?:(ref:SavedDefinition['reference'])=>void; onDesign?:(ref:SavedDefinition['reference'])=>void; deploymentOnly?:boolean; owner?:boolean; saved?:SavedDefinition; onSaved?:(saved:SavedDefinition,here:boolean)=>void; items:Observation[]; client:Client; sources:RuntimeSources; base?:Application; quick:boolean; select:(id?:string) => void }
+export function ApplicationComposer({templates, azure=[], openAzure, onDraft, client, deploymentOnly, onSetup, onDesign, items, owner, sources:access, base, quick, select, saved, onSaved, targets=[]}: Props & {targets?:Target[]}) {
   const [target,setTarget] = useState('local-docker')
   // Without a target there is nothing to review or assign. The design and its versions still work.
   const designOnly = !access.enabled
@@ -640,7 +640,11 @@ export function ApplicationComposer({templates, azure=[], openAzure, onDraft, cl
     } catch (reason) { setError(message(reason)) }
     finally { setBusy(false) }
   }
-  const cancel = () => select(base?.id)
+  function cancel() {
+    if (!deploymentOnly || !saved) return select(base?.id)
+    // Deploying starts from the design, so stopping goes back there. The draft is still in this editor.
+    onDesign?.(saved.reference);focusBlock()
+  }
   // Azure has its own review with the public address and the secrets of that environment.
   const azurePlace = deploymentOnly && saved ? azure.find(a=>a.id===azureId) ?? (designOnly ? azure[0] : undefined) : undefined
   // Running services and one-off images have no version to deploy from.

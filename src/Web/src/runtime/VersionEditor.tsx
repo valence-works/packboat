@@ -26,7 +26,7 @@ export function VersionEditor({route,location,navigate,added,...props}:Routes & 
   if (state.route !== route) return error ? <p role="alert">{error} <button className="pc-text" onClick={()=>{setError('');refresh(retry+1)}}>Retry</button></p>
     : <p role="status">Opening version…</p>
   return <ApplicationComposer key={state.key} {...props} saved={state.saved}
-    onSetup={ref=>navigate(location(deployRoute(ref)))} onSaved={(saved,here) => {
+    onSetup={ref=>navigate(location(deployRoute(ref)))} onDesign={ref=>navigate(location(versionRoute(ref)))} onSaved={(saved,here) => {
     const next = versionRoute(saved.reference)
     added({...saved.reference,name:saved.definition.name,createdUtc:new Date().toISOString()},here)
     // The version is saved, but don't pull someone back who has left.
