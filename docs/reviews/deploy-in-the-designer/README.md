@@ -1,6 +1,6 @@
 # Deploy in the designer
 
-30 December 2026. The owner approved this from a [mockup](https://claude.ai/artifact/LYVzaYvC7jducAoYqYfA18) that shows the whole design. It is built in four steps: the deploy panel, progress on the blocks, live output per service, and a new details panel in Operate. This page describes the first two steps.
+30 December 2026. The owner approved this from a [mockup](https://claude.ai/artifact/LYVzaYvC7jducAoYqYfA18) that shows the whole design. It is built in four steps: the deploy panel, progress on the blocks, live output per service, and a new details panel in Operate. This page describes the first three steps.
 
 **User:** a developer who changed a design and wants it running, without losing sight of what they changed.
 
@@ -30,6 +30,16 @@
 - **When Packboat can't read how it goes,** the clocks stop and the panel says that the status is unknown.
 - **The clock follows the server,** so a computer with a wrong time still shows the right duration. A screen reader hears the steps and not every second.
 
+## Live output
+
+- **One bar below the design** shows the newest line. A press opens the drawer. It stays closed until somebody asks for it, or until a service fails: then it opens on that service.
+- **Every service has its own output.** A press on a block, on a service in the panel or on a name in the drawer shows it, and all three mark the same service. Until somebody chooses, the drawer follows the service that is busy.
+- **Three voices in one list:** what Packboat does, what Azure reports, such as getting the image, and what the program prints. Each line has the time since the deployment began. Problems are red.
+- **The list follows the newest line** until somebody scrolls up to read.
+- **A managed PostgreSQL server shows no output,** because Azure doesn't give it. The drawer says so.
+- **Output never stops a deployment.** When Azure doesn't answer, Packboat says once for each service that output is missing, and the deployment goes on.
+- **Programs can print secrets.** Only people who may deploy see the output. Packboat keeps the last 200 lines of each service, for the last deployment to that environment only, and doesn't write them to its own log. The public API doesn't have them.
+
 ## States
 
 - **Unsaved changes:** what continuing saves, and as which version.
@@ -52,17 +62,21 @@
 
 - Local Docker and Kubernetes keep their separate review step, inside the panel. Their blocks don't show what changes.
 - Local Docker and Kubernetes still open Operate after the last button, without progress for each block.
-- A block has no output of the service yet. That is the next step.
+- Operate doesn't show the output yet. That is the next step.
+- The output was read from a simulated Azure only. Azure documents the addresses but not the exact form of the lines, so Packboat shows a line it doesn't know as it is. A program that stops within a few seconds may be gone before Azure hands over what it printed.
+- Local Docker and Kubernetes have no drawer.
 
 ## Evidence
 
-`npm --prefix src/Web run test:e2e -- Sqlite --azure-environment` covers the Azure panel against a simulated Azure. The Applications journeys cover local Docker. The Kubernetes journeys were updated but not run. The unit tests of the rollout cover when each step begins. These screenshots use made-up data.
+`npm --prefix src/Web run test:e2e -- Sqlite --azure-environment` covers the Azure panel against a simulated Azure. The Applications journeys cover local Docker. The Kubernetes journeys were updated but not run. The unit tests of the rollout cover when each step begins, and what is read, kept and dropped of the output. These screenshots use made-up data.
 
 ![The deploy panel beside the design](panel.png)
 
 ![A deployment in progress](progress.png)
 
 ![A service that failed](failed.png)
+
+![The output of one service](output.png)
 
 ![Unsaved changes](unsaved.png)
 

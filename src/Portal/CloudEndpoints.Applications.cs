@@ -13,6 +13,8 @@ internal static partial class CloudEndpoints
         var changes = azure.MapGroup("").RequirePermission(Permission.ApplicationsDeploy);
         azure.MapGet("", ReadApplicationsAsync);
         azure.MapGet("/{environment:guid}/{definition:guid}", ReadApplicationAsync);
+        // A program can print a secret, so only somebody who could also read it from a new version sees its output.
+        changes.MapGet("/{environment:guid}/{definition:guid}/output", ReadOutputAsync);
         // An address is personal, and only somebody who can change it needs to see it.
         changes.MapGet("/{environment:guid}/{definition:guid}/mail", ReadMailAsync);
         changes.MapPost("/{environment:guid}/{definition:guid}/mail", ChangeMailAsync);
@@ -71,6 +73,23 @@ internal static partial class CloudEndpoints
                 Services = (progress?.Services ?? []).Select(service => new { service.Service, State = service.State.ToString(), service.Detail, SinceUtc = Utc(service.SinceUtc) }), progress?.Changed
             };
         }
+    }
+
+    /// <summary>The last lines about every service during the last deployment.</summary>
+    private static async Task<IResult> ReadOutputAsync(Guid org, Guid environment, Guid definition, HttpContext http, PortalDb db, CancellationToken ct)
+    {
+        var target = AzureApplication.Target(org, environment, definition);
+        var last = await db.CloudOperations.AsNoTracking().Where(row => row.OrganizationId == org && row.Kind == CloudOperationKind.Application && row.Target == target)
+            .OrderByDescending(row => row.RequestedUtc).Select(row => (Guid?)row.Id).FirstOrDefaultAsync(ct);
+        if (last is null) return Results.NotFound();
+        var rows = await db.ApplicationOutputs.AsNoTracking().Where(row => row.OperationId == last).OrderBy(row => row.Service).ToListAsync(ct);
+        http.Response.Headers.CacheControl = "no-store";
+        return Results.Ok(new
+        {
+            Operation = last,
+            Services = rows.Select(row => new { row.Service, Lines = PortalJson.Decode<OutputLine[]>(row.Lines)
+                .Select(line => new { AtUtc = Utc(line.AtUtc), Source = line.Source.ToString(), line.Text, line.Problem, line.Copy }) })
+        });
     }
 
     // SQLite forgets that a time is UTC.

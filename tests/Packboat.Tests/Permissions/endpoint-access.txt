@@ -94,6 +94,7 @@ GET    /api/orgs/{org:guid}/runtime/azure-applications [applications:read] every
 GET    /api/orgs/{org:guid}/runtime/azure-applications/{environment:guid}/{definition:guid} [applications:read] every member
 GET    /api/orgs/{org:guid}/runtime/azure-applications/{environment:guid}/{definition:guid}/mail [applications:deploy] administrator, owner, developer, builder
 POST   /api/orgs/{org:guid}/runtime/azure-applications/{environment:guid}/{definition:guid}/mail [applications:deploy] administrator, owner, developer, builder
+GET    /api/orgs/{org:guid}/runtime/azure-applications/{environment:guid}/{definition:guid}/output [applications:deploy] administrator, owner, developer, builder
 GET    /api/orgs/{org:guid}/runtime/berth [applications:read] every member
 POST   /api/orgs/{org:guid}/runtime/berth [applications:deploy] administrator, owner, developer, builder
 GET    /api/orgs/{org:guid}/runtime/berth/{id:guid}/logs [applications:read] every member

@@ -52,8 +52,10 @@ public sealed class AzureApplicationRolloutTests
         new("staging.postgres.example", "/setup-identity", Guid.NewGuid(), "pb-staging-databases"));
     private AzureManagement Management => new(new(azure), new SimulatedCredential(), TimeSpan.Zero);
     private readonly SimulatedContainerApps azure = new();
+    private readonly SimulatedStreams streams = new();
     private readonly Guid definition = Guid.NewGuid(), environment = Guid.NewGuid();
     private readonly List<AzureApplicationProgress> reports = [];
+    private readonly RolloutOutput output = new(DateTime.UtcNow.AddMinutes(-1));
     private Guid[]? failed;
     private AzureRolloutPace pace = new(TimeSpan.FromMilliseconds(1), TimeSpan.FromMilliseconds(200), TimeSpan.FromSeconds(10), TimeProvider.System);
     private static CancellationToken Stop => TestContext.Current.CancellationToken;
@@ -877,6 +879,110 @@ public sealed class AzureApplicationRolloutTests
         Assert.Empty(azure.Jobs);
     }
 
+    [Fact]
+    public async Task The_output_of_a_service_says_what_Packboat_Azure_and_its_program_did()
+    {
+        var release = Release("broken");
+        var (web, soon) = (release.Revision(release.Services[1]), DateTime.UtcNow.AddMinutes(1));
+        streams.Lines["orders-web"] = [
+            Event("Connecting to the events collector...", reason: "StartingGettingEvents"), Event("Of another version", "orders-web--other"),
+            // Go writes a time in its own way.
+            Event("Pulling image 'broken'", web, at: soon.ToString("yyyy-MM-dd HH:mm:ss") + " +0000 UTC"), "no JSON", Event("Back-off restarting", web, "Warning", at: soon.AddSeconds(3).ToString("O"))];
+        streams.Lines[web + "-0"] = [Print("Connecting to the container 'app'...", 0), Print("F \u001b[31mNo value for QUEUE\u001b[0m", 1.123456789), Print("stderr F    at Main()", 2), Print("F ", 2), "{\"Other\":\"field\"}"];
+        // The output comes in beside the rollout, so wait for it before the check that ends the rollout.
+        azure.Look = _ => SpinWait.SpinUntil(() => streams.Read.Count(read => read.Address.AbsolutePath.Contains("orders-web")) > 6, TimeSpan.FromSeconds(10));
+        await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, release, null));
+
+        var lines = output.Take().Single(row => row.Service == "web").Lines.ToList();
+        // Nobody documents these lines, so one that Packboat doesn't know stays as it is. It has no time, and still counts once.
+        Assert.Equal(1, lines.RemoveAll(line => line is { Source: OutputSource.Azure, Text: "no JSON" }));
+        Assert.Equal(1, lines.RemoveAll(line => line is { Source: OutputSource.Program, Text: "{\"Other\":\"field\"}" }));
+        Assert.Equal([
+            (OutputSource.Packboat, "Getting its settings ready.", false), (OutputSource.Packboat, "Azure is getting its image.", false), (OutputSource.Packboat, "Waits until it is healthy.", false), (OutputSource.Packboat, "Exit code 134.", true),
+            (OutputSource.Packboat, "Nothing is live yet.", false),
+            (OutputSource.Azure, "Pulling image 'broken'", false), (OutputSource.Program, "No value for QUEUE", false), (OutputSource.Program, "   at Main()", false),
+            (OutputSource.Azure, "Back-off restarting", true)], lines.Select(line => (line.Source, line.Text, line.Problem)));
+        Assert.All(streams.Read, read => Assert.Equal("stream-token", read.Token));
+        // The rollout asks Azure too, so reading along asks for the address and the token of an app only once.
+        Assert.Equal(["orders-api", "orders-web"], streams.Asked.Where(asked => asked.StartsWith("orders-", StringComparison.Ordinal)).Order());
+        Assert.Equal(2, streams.Asked.Count(asked => asked == "getAuthToken"));
+        Assert.Contains(streams.Read, read => read.Address.AbsolutePath == $"/subscriptions/{Scope.SubscriptionId}/resourceGroups/packboat-test/containerApps/orders-web/revisions/{web}/replicas/{web}-0/containers/app/logstream");
+
+        string Print(string text, double seconds) => new JsonObject { ["TimeStamp"] = soon.AddSeconds(seconds).ToString("yyyy-MM-ddTHH:mm:ss.fffffff") + "00+00:00", ["Log"] = text }.ToJsonString();
+        string Event(string text, string revision = "", string type = "Normal", string? reason = null, string? at = null) => new JsonObject
+            { ["TimeStamp"] = at ?? soon.ToString("O"), ["Type"] = type, ["RevisionName"] = revision, ["Msg"] = text, ["Reason"] = reason }.ToJsonString();
+    }
+
+    [Fact]
+    public async Task The_token_for_the_output_goes_nowhere_else_and_a_deployment_works_without_output()
+    {
+        streams.Server = "https://westeurope.azurecontainerapps.dev.example";
+        // Somebody asks for the address again only after refusing the first one.
+        azure.Look = _ => SpinWait.SpinUntil(() => streams.Asked.Count(asked => asked == "orders-api") > 1 && streams.Asked.Count(asked => asked == "orders-web") > 1, TimeSpan.FromSeconds(10));
+        var result = await RunAsync(AzureApplicationAction.Deploy, Release(), null);
+        Assert.All(result.Services, service => Assert.Equal(AzureServiceState.Serving, service.State));
+        Assert.Contains("orders-web", streams.Asked);
+        Assert.Empty(streams.Read);
+        Assert.Equal(["Getting its settings ready.", "Azure is getting its image.", "Waits until it is healthy.", "Healthy. Waits for the others.", "Live."],
+            output.Take().Single(row => row.Service == "api").Lines.Where(line => !line.Text.StartsWith("Packboat can’t read", StringComparison.Ordinal)).Select(line => line.Text));
+    }
+
+    [Theory]
+    [InlineData("getAuthToken", 403, " (HTTP 403)")]
+    [InlineData("eventstream", 503, " (HTTP 503)")]
+    [InlineData("replicas", 503, "")]
+    [InlineData("logstream", 503, " (HTTP 503)")]
+    [InlineData("logstream", 404, " (HTTP 404)")]
+    public async Task Somebody_reads_once_that_output_is_missing(string part, int status, string answer)
+    {
+        streams.Fails[part] = (System.Net.HttpStatusCode)status;
+        var release = Release();
+        foreach (var service in release.Services) streams.Lines[service.App] = streams.Lines[release.Revision(service) + "-0"] = ["{}"];
+        var missing = $"Packboat can’t read all output of this service{answer}. The deployment itself continues.";
+        Dictionary<string, OutputLine[]> seen = [];
+        azure.Look = _ => SpinWait.SpinUntil(() => See().Count(row => row.Value.Any(line => line.Text == missing)) == 2, TimeSpan.FromSeconds(10));
+        var result = await RunAsync(AzureApplicationAction.Deploy, release, null);
+        Assert.All(result.Services, service => Assert.Equal(AzureServiceState.Serving, service.State));
+        Assert.Equal(2, See().Count);
+        Assert.All(seen.Values, lines => Assert.Single(lines, line => line.Text == missing));
+
+        // It only gives what changed, so keep what it gave before.
+        Dictionary<string, OutputLine[]> See()
+        {
+            foreach (var (service, lines) in output.Take()) seen[service] = lines;
+            return seen;
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task No_output_is_missing_before_a_program_starts_or_when_a_new_connection_works(bool started, bool breaks)
+    {
+        (streams.Started, streams.Breaks) = (started, breaks);
+        var release = Release();
+        foreach (var service in release.Services)
+        {
+            streams.Lines[service.App] = ["{}"];
+            if (started) streams.Lines[release.Revision(service) + "-0"] = ["{}"];
+        }
+        // Long enough to say so when somebody can't read the output at all.
+        azure.Look = _ => SpinWait.SpinUntil(() => streams.Read.Count(read => read.Address.AbsolutePath.EndsWith("logstream", StringComparison.Ordinal)) > 40, TimeSpan.FromSeconds(10));
+        await RunAsync(AzureApplicationAction.Deploy, release, null);
+        Assert.DoesNotContain(output.Take().SelectMany(row => row.Lines), line => line.Text.StartsWith("Packboat can’t read", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_token_that_no_longer_works_is_replaced()
+    {
+        streams.Expires = 3;
+        streams.Lines["orders-web"] = ["{\"Msg\":\"Pulling image\"}"];
+        azure.Look = _ => SpinWait.SpinUntil(() => streams.Asked.Count(asked => asked == "getAuthToken") > 4, TimeSpan.FromSeconds(10));
+        await RunAsync(AzureApplicationAction.Deploy, Release(), null);
+        Assert.True(streams.Read.Where(read => read.Address.AbsolutePath.Contains("orders-web")).Select(read => read.Token).Distinct().Count() > 1);
+        Assert.Contains(output.Take().Single(row => row.Service == "web").Lines, line => line.Text == "Pulling image");
+    }
+
     private static AzureRelease WithDatabase(AzureRelease release) => release with
     {
         Services = [release.Services[0], release.Services[1] with
@@ -889,11 +995,14 @@ public sealed class AzureApplicationRolloutTests
     private AzureRelease Release(string image = "ok", string secret = "1") => new(Guid.NewGuid(), new(definition, 1), "Orders", null,
         [AzureApplicationTests.Service("api"), AzureApplicationTests.Service("web", image, true, new AzureSecret("KEY", "https://vault.example/secrets/key/" + secret))]);
 
-    private Task<AzureApplicationProgress> RunAsync(AzureApplicationAction action, AzureRelease? release, AzureRelease? current,
-        CancellationToken? ct = null, bool replace = false) =>
-        new AzureApplicationRollout(new(Management, Scope), new(Management, Scope, Place), new(Management, Scope, Place),
+    private async Task<AzureApplicationProgress> RunAsync(AzureApplicationAction action, AzureRelease? release, AzureRelease? current,
+        CancellationToken? ct = null, bool replace = false)
+    {
+        await using var reader = new AzureOutput(new(streams, disposeHandler: false), new(new(new(streams, disposeHandler: false), new SimulatedCredential(), TimeSpan.Zero), Scope), output, pace);
+        return await new AzureApplicationRollout(new(Management, Scope), new(Management, Scope, Place), new(Management, Scope, Place),
             new(Management, Scope, Place, pace.Clock), Scope, Place,
             new(definition, environment, "Orders", action, release, current, replace, failed),
             progress => { reports.Add(progress); return Task.CompletedTask; },
-            pace).RunAsync(ct ?? Stop);
+            reader, pace).RunAsync(ct ?? Stop);
+    }
 }

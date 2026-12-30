@@ -7,6 +7,7 @@ const paths = {
   build: 'm12 3 8 4.5v9L12 21l-8-4.5v-9zm-8 4.5 8 4.5 8-4.5M12 12v9',
   settings: 'M4 7h9m4 0h3M4 17h3m4 0h9M15 5v4m-6 6v4',
   collapse: 'M4 5h16v14H4zm5 0v14m7-9-2.5 2L16 14',
+  chevron: 'm6 15 6-6 6 6',
   menu: 'M4 7h16M4 12h16M4 17h16',
 } as const
 

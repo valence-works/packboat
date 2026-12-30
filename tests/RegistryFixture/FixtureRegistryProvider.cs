@@ -57,7 +57,7 @@ internal sealed class FixtureRegistryProvider(IConfiguration configuration, Fixt
 
     /// <summary>Follows the real order without Azure. A setting FIXTURE=fail makes its service unhealthy.</summary>
     public async Task<AzureApplicationProgress> RollOutAsync(CloudConnection connection, AzureEnvironment environment, AzureApplicationInput input,
-        Func<AzureApplicationProgress, Task> report, CancellationToken ct)
+        Func<AzureApplicationProgress, Task> report, RolloutOutput output, CancellationToken ct)
     {
         await RecordAsync($"{input.Action.ToString().ToLowerInvariant()} application", PortalJson.Encode(input), ct);
         if (input.Release is null) return new([.. input.Current!.Services.Select(service => new AzureServiceProgress(service.Name, AzureServiceState.Stopped))]);
@@ -68,6 +68,12 @@ internal sealed class FixtureRegistryProvider(IConfiguration configuration, Fixt
             throw new CloudOperationException("Somebody changed the application in Azure outside Packboat. Nothing was changed.");
         }
         await report(All(AzureServiceState.Starting));
+        void Say(AzureService service, OutputSource source, string text, bool problem = false) => output.Add(service.Name, new(DateTime.UtcNow, source, text, problem));
+        foreach (var service in input.Release.Services)
+        {
+            Say(service, OutputSource.Azure, "Pulling image " + service.Image.Split('@')[0]);
+            Say(service, OutputSource.Program, service.Name + " listens on port " + service.Port);
+        }
         await Task.Delay(TimeSpan.FromSeconds(3), ct);
         // A test looks at a deployment that goes on, for as long as it needs.
         while (File.Exists(calls + ".hold")) await Task.Delay(100, ct);
@@ -75,6 +81,8 @@ internal sealed class FixtureRegistryProvider(IConfiguration configuration, Fixt
         {
             await report(new([.. input.Release.Services.Select(service => service == broken
                 ? new AzureServiceProgress(service.Name, AzureServiceState.Failed, "Exit code 134.") : new(service.Name, AzureServiceState.Healthy))]));
+            Say(broken, OutputSource.Program, "No value for QUEUE");
+            Say(broken, OutputSource.Packboat, "Exit code 134.", problem: true);
             throw new CloudOperationException($"{broken.Name} did not become healthy. Exit code 134. The previous version keeps serving.");
         }
         var site = input.Release.Services.FirstOrDefault(service => service.Public);
