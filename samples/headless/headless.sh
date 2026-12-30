@@ -59,14 +59,15 @@ follow() { # path: shows every new status and prints the end
 }
 
 # A new name or certificate can take a moment.
-curl -sS --retry 24 --retry-delay 5 --retry-all-errors -o /dev/null "$api/me"
+curl -sS --connect-timeout 5 --retry 24 --retry-delay 5 --retry-all-errors -o /dev/null "$api/me"
 me=$(call GET /me)
 say "Signed in as $(jq -c . <<< "$me")"
 say "Connecting Azure"
 login=$(jq -n '{name: "azure", tenant: env.AZURE_TENANT, subscription: env.AZURE_SUBSCRIPTION, client: env.AZURE_CLIENT, resourceGroup: env.AZURE_GROUP, secret: env.AZURE_SECRET}')
 for attempt in $(seq 20); do # A new login can take minutes in Azure.
   problem=$(call POST /azure-connections "$login" 2>&1 >/dev/null) && break
-  [[ $problem = *azure-not-ready* && $attempt -lt 20 ]] || { echo "$problem" >&2; exit 1; }
+  echo "$problem" >&2
+  [[ $problem = *azure-not-ready* && $attempt -lt 20 ]] || exit 1
   sleep 20
 done
 say "Creating the registry and the environment"

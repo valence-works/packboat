@@ -5,7 +5,7 @@
 You need:
 
 - A new server with Ubuntu 24.04 and a name, which people can open from the internet. [What the server needs](../../docs/one-server.md#what-you-need)
-- A login for Azure that works in one resource group. [This script](../../src/Cli/Files/azure-login.sh) makes one, in the Azure Cloud Shell. First choose the group at the top, and put your own name in place of `{address}`. It shows the tenant, subscription, client and group on one line, and then the secret.
+- A login for Azure that works in one resource group. [This script](../../src/Cli/Files/azure-login.sh) makes one, in the [Azure Cloud Shell](https://shell.azure.com) with Bash. First choose the group at the top, and put your own name in place of `{address}`. It shows the tenant, subscription, client and group on one line, and then the secret.
 - The package of [`src/HelloFeature`](../../src/HelloFeature): `dotnet pack src/HelloFeature --output .`
 
 Copy `headless.sh` and `Acme.Hello.0.1.0.nupkg` to the server. Then, as root in Bash:
@@ -14,6 +14,9 @@ Copy `headless.sh` and `Acme.Hello.0.1.0.nupkg` to the server. Then, as root in 
 export AZURE_TENANT=... AZURE_SUBSCRIPTION=... AZURE_CLIENT=... AZURE_GROUP=...
 export REGISTRY=acmeimages # The name in Azure, which nobody else may have
 read -rsp "Secret: " AZURE_SECRET && export AZURE_SECRET
+```
+
+```sh
 bash headless.sh packboat.example.com Acme.Hello.0.1.0.nupkg "Hello from the Nuplane developer portal."
 ```
 
