@@ -185,10 +185,11 @@ public sealed class AzureApplicationCheckTests
     }
 
     /// <summary>The real rollout, so this looks for what that makes.</summary>
-    private Task StartAsync()
+    private async Task StartAsync()
     {
         var pace = new AzureRolloutPace(TimeSpan.FromMilliseconds(1), TimeSpan.FromMilliseconds(200), TimeSpan.FromSeconds(10), TimeProvider.System);
-        return new AzureApplicationRollout(new(Management, Scope), new(Management, Scope, Place), new(Management, Scope, Place), new(Management, Scope, Place, pace.Clock), Scope, Place,
-            new(release.Version.Id, Guid.NewGuid(), "Orders", AzureApplicationAction.Deploy, release, null), _ => Task.CompletedTask, pace).RunAsync(Stop);
+        await using var output = new AzureOutput(new(new SimulatedStreams()), new(new(new(new SimulatedStreams()), new SimulatedCredential(), TimeSpan.Zero), Scope), new(DateTime.UtcNow), pace);
+        await new AzureApplicationRollout(new(Management, Scope), new(Management, Scope, Place), new(Management, Scope, Place), new(Management, Scope, Place, pace.Clock), Scope, Place,
+            new(release.Version.Id, Guid.NewGuid(), "Orders", AzureApplicationAction.Deploy, release, null), _ => Task.CompletedTask, output, pace).RunAsync(Stop);
     }
 }

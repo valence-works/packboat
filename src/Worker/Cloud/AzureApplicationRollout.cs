@@ -10,7 +10,7 @@ namespace Nuplane.Portal.Worker;
 /// done, so a run that was interrupted can start again from the top.
 /// </summary>
 internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders folders, AzureDatabases databases, AzureRegistryAccess registries, AzureCloudScope scope, AzureEnvironment environment,
-    AzureApplicationInput input, Func<AzureApplicationProgress, Task> report, AzureRolloutPace pace)
+    AzureApplicationInput input, Func<AzureApplicationProgress, Task> report, AzureOutput output, AzureRolloutPace pace)
 {
     private const string Owner = "packboat-application", Place = "packboat-environment";
     private readonly Dictionary<string, AzureServiceProgress> progress = [];
@@ -60,6 +60,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
             // Usually nothing has switched yet, but the worker before this one can have stopped during its switch.
             var outcome = await GoBackAsync(input.Release, stop);
             await TryAsync(_ => report(Progress), stop);
+            Conclude(outcome);
             throw new CloudOperationException($"{Reason(error)} {outcome}", error);
         }
         await SwitchAsync(input.Release, ct, stop);
@@ -112,6 +113,15 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
         var known = progress.GetValueOrDefault(service.Name);
         var since = known?.State == state && known.Detail == detail ? known.SinceUtc : pace.Clock.GetUtcNow().UtcDateTime;
         progress[service.Name] = new(service.Name, state, detail, since);
+        if (known?.State == state && known.Detail == detail) return;
+        var said = detail ?? state switch
+        {
+            AzureServiceState.Starting => "Waits until it is healthy.",
+            AzureServiceState.Healthy when known?.State == AzureServiceState.Starting => input.Release!.Services.Length > 1 ? "Healthy. Waits for the others." : "Healthy.",
+            AzureServiceState.Serving => "Live.",
+            _ => null
+        };
+        if (said is not null) output.Say(service, said, problem: state == AzureServiceState.Failed);
     }
 
     private string? Address() => input.Release?.Services.FirstOrDefault(service => service.Public) is { } site &&
@@ -185,6 +195,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
     private async Task StartAsync(AzureService service, CancellationToken ct)
     {
         var name = input.Release!.Revision(service);
+        output.Follow(service, name);
         var app = await apps.FindAsync(service.App, ct);
         var existing = app is null ? null : await apps.RevisionAsync(service.App, name, ct);
         var configuration = await ConfigurationAsync(service, app, keepsTemplate: existing is not null, ct);
@@ -312,7 +323,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
     {
         var container = new JsonObject
         {
-            ["name"] = "app", ["image"] = service.Image,
+            ["name"] = ContainerApps.Container, ["image"] = service.Image,
             ["resources"] = new JsonObject { ["cpu"] = service.Cpu, ["memory"] = service.Memory.ToString("0.##", CultureInfo.InvariantCulture) + "Gi" },
             ["env"] = new JsonArray([
                 .. service.Variables.Select(variable => new JsonObject { ["name"] = variable.Name, ["value"] = variable.Value }),
@@ -418,8 +429,15 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
             await TryAsync(_ => report(Progress), stop);
             var outcome = await GoBackAsync(release, stop);
             await TryAsync(_ => report(Progress), stop);
+            Conclude(outcome);
             throw new CloudOperationException($"{Reason(error)} {outcome}", error);
         }
+    }
+
+    /// <summary>The output of a service that failed ends with what that means for visitors.</summary>
+    private void Conclude(string outcome)
+    {
+        foreach (var service in input.Release!.Services.Where(service => progress[service.Name].State == AzureServiceState.Failed)) output.Say(service, outcome);
     }
 
     /// <summary>

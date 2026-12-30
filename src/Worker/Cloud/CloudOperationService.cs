@@ -167,8 +167,19 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
                 var place = await AzurePlace.FindAsync(db, connection, input.EnvironmentId, ct) ??
                     throw new CloudOperationException("This environment is no longer available through the approved cloud connection.");
                 var earlier = AzureApplicationState.Progress(job);
-                job.Result = PortalJson.Encode(await provider.RollOutAsync(connection, place, input,
-                    progress => SaveProgressAsync(job, PortalJson.Encode(progress.After(earlier)), ct), ct));
+                var output = await OpenOutputAsync(db, job, ct);
+                using var ended = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                var saving = SaveOutputAsync(job, output, ended.Token);
+                try
+                {
+                    job.Result = PortalJson.Encode(await provider.RollOutAsync(connection, place, input,
+                        progress => SaveProgressAsync(job, PortalJson.Encode(progress.After(earlier)), ct), output, ct));
+                }
+                finally
+                {
+                    await ended.CancelAsync();
+                    await saving;
+                }
                 job.Status = CloudOperationStatus.Succeeded;
                 break;
             }
@@ -235,6 +246,48 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
         {
             // Somebody misses one step on the page. That is no reason to stop a rollout.
             logger.LogWarning("Could not save the progress of cloud job {JobId} ({ErrorType}).", job.Id, error.GetType().Name);
+        }
+    }
+
+    /// <summary>Only the last deployment to a place keeps its output. A worker that takes over goes on with what the one before it saved.</summary>
+    private static async Task<RolloutOutput> OpenOutputAsync(PortalDb db, CloudOperation job, CancellationToken ct)
+    {
+        await db.ApplicationOutputs.Where(row => row.OperationId != job.Id && db.CloudOperations.Any(other =>
+            other.Id == row.OperationId && other.OrganizationId == job.OrganizationId && other.Target == job.Target)).ExecuteDeleteAsync(ct);
+        var output = new RolloutOutput(job.RequestedUtc);
+        foreach (var row in await db.ApplicationOutputs.AsNoTracking().Where(row => row.OperationId == job.Id).ToListAsync(ct))
+            foreach (var line in PortalJson.Decode<OutputLine[]>(row.Lines)) output.Add(row.Service, line);
+        return output;
+    }
+
+    /// <summary>Saves new lines every second, and once more at the end.</summary>
+    private async Task SaveOutputAsync(CloudOperation job, RolloutOutput output, CancellationToken ended)
+    {
+        while (!ended.IsCancellationRequested)
+        {
+            try { await Task.Delay(TimeSpan.FromSeconds(1), ended); }
+            catch (OperationCanceledException) { }
+            foreach (var (service, lines) in output.Take())
+            {
+                // The last lines matter most, so the end of the rollout doesn't stop this.
+                using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                try
+                {
+                    await using var scope = scopes.CreateAsyncScope();
+                    var db = scope.ServiceProvider.GetRequiredService<PortalDb>();
+                    if (!await db.CloudOperations.AnyAsync(row => row.Id == job.Id && row.LeaseId == job.LeaseId, limit.Token)) return;
+                    var text = PortalJson.Encode(lines);
+                    if (await db.ApplicationOutputs.Where(row => row.OperationId == job.Id && row.Service == service)
+                        .ExecuteUpdateAsync(set => set.SetProperty(row => row.Lines, text), limit.Token) > 0) continue;
+                    db.Add(new ApplicationOutput { OperationId = job.Id, Service = service, Lines = text });
+                    await db.SaveChangesAsync(limit.Token);
+                }
+                catch (Exception error)
+                {
+                    output.Again(service);
+                    logger.LogWarning("Could not save the output of cloud job {JobId} ({ErrorType}).", job.Id, error.GetType().Name);
+                }
+            }
         }
     }
 

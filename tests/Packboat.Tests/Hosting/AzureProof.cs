@@ -299,7 +299,7 @@ public sealed class AzureApplicationProof(ITestOutputHelper output) : AzureProof
                 var line = string.Join(", ", progress.Services.Select(service => $"{service.Service}: {service.State} {service.Detail}"));
                 if (line != last) output.WriteLine($"{TimeProvider.System.GetElapsedTime(started).TotalSeconds,5:0}s {action} {last = line}");
                 return Task.CompletedTask;
-            }, Stop);
+            }, new(DateTime.UtcNow), Stop);
         }
         finally { output.WriteLine($"{TimeProvider.System.GetElapsedTime(started).TotalSeconds,5:0}s {action} finished"); }
     }
@@ -405,5 +405,5 @@ public sealed class AzureMailProof(ITestOutputHelper output) : AzureProof
     }
 
     private Task<AzureApplicationProgress> RunAsync(AzureApplicationAction action, AzureRelease? release, AzureRelease? current, CancellationToken? ct = null) =>
-        Provider.RollOutAsync(Connection, environment, new(definition, Input.EnvironmentId, "Proof", action, release, current), _ => Task.CompletedTask, ct ?? Stop);
+        Provider.RollOutAsync(Connection, environment, new(definition, Input.EnvironmentId, "Proof", action, release, current), _ => Task.CompletedTask, new(DateTime.UtcNow), ct ?? Stop);
 }

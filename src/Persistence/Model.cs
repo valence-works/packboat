@@ -187,6 +187,7 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
     public DbSet<ServicePlacement> ServicePlacements => Set<ServicePlacement>();
     public DbSet<HostedResourceRegistration> HostedResourceRegistrations => Set<HostedResourceRegistration>();
     public DbSet<CloudOperation> CloudOperations => Set<CloudOperation>();
+    public DbSet<ApplicationOutput> ApplicationOutputs => Set<ApplicationOutput>();
     public DbSet<ApplicationHealth> ApplicationHealth => Set<ApplicationHealth>();
     public DbSet<ApplicationHealthPeriod> ApplicationHealthPeriods => Set<ApplicationHealthPeriod>();
     public DbSet<ApplicationMail> ApplicationMails => Set<ApplicationMail>();
@@ -357,6 +358,12 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
             entity.Property(x => x.Actor).HasMaxLength(254);
             entity.Property(x => x.Error).HasMaxLength(300);
             entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<ApplicationOutput>(entity =>
+        {
+            entity.HasKey(x => new { x.OperationId, x.Service });
+            entity.Property(x => x.Service).HasMaxLength(100);
+            entity.HasOne<CloudOperation>().WithMany().HasForeignKey(x => x.OperationId).OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<ApplicationHealth>(entity =>
         {

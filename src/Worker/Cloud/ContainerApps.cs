@@ -13,6 +13,8 @@ internal sealed class ContainerApps(AzureManagement azure, AzureCloudScope scope
 
     private static string Url(string path) => AzureManagement.Url(path, Version);
     private const string Version = "2025-01-01";
+    /// <summary>The name of the only container in every app.</summary>
+    public const string Container = "app";
 
     public Task<JsonObject?> FindAsync(string app, CancellationToken ct) => azure.ReadAsync($"{Apps}/{app}", Version, ct);
 
@@ -66,6 +68,27 @@ internal sealed class ContainerApps(AzureManagement azure, AzureCloudScope scope
             if (((string?)category?["value"])?.StartsWith('5') == true) failed += count;
         }
         return new(total, failed);
+    }
+
+    /// <summary>Where Azure tells what it does with an app. Null until the app exists.</summary>
+    public async Task<Uri?> EventStreamAsync(string app, CancellationToken ct)
+    {
+        if ((string?)(await FindAsync(app, ct))?["properties"]?["eventStreamEndpoint"] is not { Length: > 0 } link) return null;
+        // The address comes from a response, and the request carries a token.
+        return Uri.TryCreate(link, UriKind.Absolute, out var address) && address.Scheme == Uri.UriSchemeHttps && address.Host.EndsWith(".azurecontainerapps.dev", StringComparison.OrdinalIgnoreCase)
+            ? address : throw new InvalidDataException("Azure returned an unexpected link.");
+    }
+
+    /// <summary>Where Azure gives what one copy prints. This is on the same server as the events.</summary>
+    public Uri ConsoleStream(Uri events, string app, string revision, string copy) =>
+        new(events, $"{scope.SubscriptionPath}/resourceGroups/{scope.ResourceGroup}/containerApps/{app}/revisions/{revision}/replicas/{copy}/containers/{Container}/logstream");
+
+    /// <summary>A token that only opens the streams of this app.</summary>
+    public async Task<string> StreamTokenAsync(string app, CancellationToken ct)
+    {
+        using var response = await azure.SendAsync(HttpMethod.Post, Url($"{Apps}/{app}/getAuthToken"), null, ct);
+        if (!response.IsSuccessStatusCode) throw new HttpRequestException(null, null, response.StatusCode);
+        return (string?)(await response.Content.ReadFromJsonAsync<JsonObject>(ct))?["properties"]?["token"] ?? throw new InvalidDataException("Azure returned no token.");
     }
 
     public async Task SetActiveAsync(string app, string revision, bool active, CancellationToken ct)

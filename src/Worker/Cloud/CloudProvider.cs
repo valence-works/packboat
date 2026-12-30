@@ -13,8 +13,9 @@ internal interface ICloudProvider
         Guid operation, string plan, CancellationToken ct);
     Task<DeploymentResult> DeployAsync(CloudConnection connection, DeploymentInput input, Guid operation, CancellationToken ct);
     /// <param name="report">Receives the state of every service while the rollout runs.</param>
+    /// <param name="output">Receives what the cloud and the programs say meanwhile.</param>
     Task<AzureApplicationProgress> RollOutAsync(CloudConnection connection, AzureEnvironment environment, AzureApplicationInput input,
-        Func<AzureApplicationProgress, Task> report, CancellationToken ct);
+        Func<AzureApplicationProgress, Task> report, RolloutOutput output, CancellationToken ct);
     /// <summary>Looks at every service of a release that runs. It changes nothing, and it throws when the cloud doesn't answer.</summary>
     Task<ServiceObservation[]> ObserveAsync(CloudConnection connection, AzureEnvironment environment, AzureRelease release, CancellationToken ct);
     /// <summary>Lets the cloud test an address and send an e-mail when it is down. Without a rule, it stops that and leaves nothing behind.</summary>

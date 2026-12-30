@@ -96,20 +96,25 @@ internal sealed class FakeCloudProvider : ICloudProvider
 {
     public int Runs { get; private set; }
     public int Checks;
-    /// <summary>What a rollout says before it ends.</summary>
-    public Func<Func<AzureApplicationProgress, Task>, Task>? Says { get; set; }
+    /// <summary>The steps that a rollout reports before it ends.</summary>
+    public Func<Func<AzureApplicationProgress, Task>, Task>? Reports { get; set; }
     public Func<AzureRelease, ServiceObservation[]>? Sees { get; set; }
     public Func<AzureRelease, CancellationToken, Task>? Waits { get; set; }
     public AzureEnvironment? Place { get; private set; }
     public string Name => "azure";
 
     public async Task<AzureApplicationProgress> RollOutAsync(CloudConnection connection, AzureEnvironment environment, AzureApplicationInput input,
-        Func<AzureApplicationProgress, Task> report, CancellationToken ct)
+        Func<AzureApplicationProgress, Task> report, RolloutOutput output, CancellationToken ct)
     {
         Runs++;
-        if (Says is { } says) await says(report);
-        return new([]);
+        if (Reports is { } reports) await reports(report);
+        foreach (var (service, line) in Says) output.Add(service, line);
+        return RollOutFails is { } reason ? throw new CloudOperationException(reason) : new([]);
     }
+
+    /// <summary>What comes in while a rollout runs, and why that fails.</summary>
+    public List<(string Service, OutputLine Line)> Says { get; } = [];
+    public string? RollOutFails { get; set; }
 
     public async Task<ServiceObservation[]> ObserveAsync(CloudConnection connection, AzureEnvironment environment, AzureRelease release, CancellationToken ct)
     {
