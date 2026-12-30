@@ -186,7 +186,7 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   await page.keyboard.press('Enter')
   await mail.getByText('Azure sends it to ops@example.com.', { exact: true }).waitFor()
   assert.ok(await mail.getByRole('status').evaluate(row => row === document.activeElement), 'The focus stays in the panel')
-  assert.ok((await mailed()).includes(address), 'Azure tests the public address')
+  assert.ok((await mailed()).includes(JSON.stringify(address)), 'Azure tests the public address itself, not the first page')
   await state('Ready')
   // A laptop that wakes up doesn't show the status from before its sleep while it waits for a new one.
   await page.route('**/runtime/azure-applications', () => {})

@@ -5805,7 +5805,7 @@
               "null",
               "string"
             ],
-            "description": "Where a person opens it: the public address with the path of that service."
+            "description": "Where a person opens it: the public address with the path of the service that has it. Empty without a public address."
           },
           "health": {
             "oneOf": [

@@ -66,6 +66,8 @@ public sealed class DeployingTests(PortalHost portal) : ApiTests(portal)
         Assert.Equal([["first page"], []], (await CheckAsync(http, new())).Services.OrderByDescending(service => service.Name).Select(service => service.Changes));
         await FinishAsync(await DeployAsync(http, new()), serves);
         Assert.Equal(("https://shop.example/", "https://shop.example/shop?from=packboat"), await OpenAsync());
+        await FinishAsync(await ChangeAsync(http, "rollback", null), serves);
+        Assert.Equal(("https://shop.example/", "https://shop.example/"), await OpenAsync());
 
         await FinishAsync(await DeployAsync(http, new(Private: true)));
         Assert.Equal((null, null), await OpenAsync());
