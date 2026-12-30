@@ -56,7 +56,7 @@ A program can also save an application from its file, fill in values for an envi
 
 The .NET tests use the real portal with simulated images, a simulated Azure and a simulated Key Vault. The vertical slice runs the example against the real portal, worker and runner, up to the deployment.
 
-On 29 December 2026 release 0.2.0 was tried on two new Azure VMs, with [one script](../../samples/headless/README.md) and nothing else:
+On 29 December 2026 release 0.2.0 was tried on two new Azure VMs, with [one script](../../samples/headless/README.md) that starts on an empty server:
 
 | Step | Result |
 | --- | --- |
