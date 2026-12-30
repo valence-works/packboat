@@ -189,7 +189,7 @@ export function ServiceGraph({nodes, edges, selection, select, chooseEdge,active
           <span><strong title={n.name}>{n.name || 'New service'}</strong>{n.step ? <small className="pd-step" data-tone={n.step.tone}><Dot tone={n.step.tone}/>{n.step.text}</small>
             : <small data-changes={n.changes || undefined}>{n.meta}</small>}</span>
           {/* Why it failed matters more now than what it runs. */}
-          {n.step?.detail && n.step.tone==='bad' ? <code title={n.step.detail}>{n.step.detail}</code>
+          {n.step?.detail && n.step.tone==='bad' ? <span className="pd-why" title={n.step.detail}>{n.step.detail}</span>
             : <code title={n.image}>{n.image.split('/').pop()?.split('@')[0] || 'Choose an image'}</code>}
           {n.step?.since && <Elapsed since={n.step.since}/>}
         </button>

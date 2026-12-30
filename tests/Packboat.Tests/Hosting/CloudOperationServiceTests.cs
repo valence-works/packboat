@@ -39,6 +39,37 @@ public sealed class CloudOperationServiceTests
         Task<CloudOperation> ReadAsync() => workspace.WithAsync(db => db.CloudOperations.AsNoTracking().SingleAsync(row => row.Id == job.Id, Stop));
     }
 
+    [Fact]
+    public async Task A_worker_that_takes_over_keeps_the_time_of_the_step_that_goes_on()
+    {
+        await using var workspace = await CloudWorkspace.CreateAsync();
+        var definition = Guid.NewGuid();
+        DateTime before = DateTime.UtcNow.AddMinutes(-3), now = DateTime.UtcNow;
+        var job = workspace.Rollout(CloudOperationStatus.DeployQueued, new(definition, workspace.Environment, "Orders", AzureApplicationAction.Deploy,
+            new(Guid.NewGuid(), new(definition, 1), "Orders", null, []), null), before);
+        job.Result = PortalJson.Encode(new AzureApplicationProgress([new("web", AzureServiceState.Starting, null, before)]));
+        await workspace.SaveAsync(job);
+        List<DateTime?> shown = [];
+        var provider = new FakeCloudProvider
+        {
+            Says = async report =>
+            {
+                foreach (var state in new[] { AzureServiceState.Starting, AzureServiceState.Healthy })
+                {
+                    await report(new([new("web", state, null, now)]));
+                    var row = await workspace.WithAsync(db => db.CloudOperations.AsNoTracking().SingleAsync(row => row.Id == job.Id, Stop));
+                    shown.Add(AzureApplicationState.Progress(row)!.Services[0].SinceUtc);
+                }
+            }
+        };
+        using var worker = new CloudOperationService(workspace.Scopes, [provider], workspace.Connections,
+            new HostingEnvironment { EnvironmentName = Environments.Production }, NullLogger<CloudOperationService>.Instance);
+        await worker.StartAsync(Stop);
+        await UntilAsync(() => workspace.WithAsync(db => db.CloudOperations.AnyAsync(row => row.Id == job.Id && row.Status == CloudOperationStatus.Succeeded, Stop)));
+        await worker.StopAsync(Stop);
+        Assert.Equal([before, now], shown);
+    }
+
     /// <summary>The next person who deploys it chooses again who gets an e-mail.</summary>
     [Fact]
     public async Task A_removal_switches_the_e_mail_off_at_once()

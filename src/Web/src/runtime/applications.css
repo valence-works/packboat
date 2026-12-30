@@ -297,6 +297,7 @@
 .pc-node[data-step] {overflow:hidden}
 .pc-node:has(.pd-clock) code {grid-column:1/-1;padding-right:3rem}
 .pc-node .pd-clock {position:absolute;right:12px;bottom:12px;font-size:.76rem;font-weight:650;color:var(--pb-teal)}
+.pc-node .pd-why {grid-column:1/-1;display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;color:var(--pb-ink);font-size:.72rem;line-height:1.15}
 .pc-node[data-step=busy] {border-color:var(--pb-teal)}
 .pc-node[data-step=bad] {border-color:var(--pb-danger)}
 .pc-node[data-step]::after {content:'';position:absolute;inset:auto 0 0;height:4px;background:var(--pb-line)}

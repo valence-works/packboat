@@ -72,11 +72,6 @@ public sealed class AzureApplicationRolloutTests
             (AzureServiceState.Starting, null), (AzureServiceState.Healthy, null), (AzureServiceState.Serving, null)], steps.Select(service => (service.State, service.Detail)));
         Assert.Equal(steps.OrderBy(service => service.SinceUtc), steps);
 
-        // A worker that takes over keeps the time of the step that goes on, and not of the next one.
-        AzureApplicationProgress before = new([new("web", AzureServiceState.Starting, null, DateTime.UnixEpoch)]), now = new([new("web", AzureServiceState.Starting, null, DateTime.UtcNow)]);
-        Assert.Equal(DateTime.UnixEpoch, now.After(before).Services[0].SinceUtc);
-        Assert.NotEqual(DateTime.UnixEpoch, new AzureApplicationProgress([now.Services[0] with { State = AzureServiceState.Healthy }]).After(before).Services[0].SinceUtc);
-
         var web = azure.Apps["orders-web"]["properties"]!["configuration"]!;
         Assert.True((bool)web["ingress"]!["external"]!);
         Assert.False((bool)web["ingress"]!["allowInsecure"]!);

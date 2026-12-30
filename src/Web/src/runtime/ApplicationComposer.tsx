@@ -238,8 +238,6 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
   }
   const starting = !!azurePlace && waiting(azurePlace.id)
   const forget = (place='') => setFollows(({[place]:_,...rest})=>rest)
-  // Something that ended is no reason not to deploy there again. What ended in another place stays in sight.
-  const again = (place:string) => {if (going.some(row=>row.environmentId===place && !row.busy)) forget(place)}
   useEffect(()=>{
     // An older message about a place is no longer true.
     if (going.some(row=>row.busy && follows[row.environmentId]?.id!==row.operation.id)) setLate('')
@@ -581,7 +579,6 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
   function changeDestination(place:string,nextEnvironment:string) {
     picked.current = true
     setError('');setPicking(true);setAzureId(place==='azure' ? nextEnvironment : '')
-    if (place==='azure') again(nextEnvironment)
     // Azure asks for its own values, so what was typed for another place can stay.
     if (place!=='azure' && (place!==target || nextEnvironment!==environmentId)) changeTarget(place,nextEnvironment)
   }
@@ -691,7 +688,8 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
     // Say what is wrong with the design while it can still be changed.
     if (!code) try {describe(name,services,edges)} catch (reason) {return setError(message(reason))}
     setError('');setLate('')
-    again(wanted)
+    // Something that ended is no reason not to deploy there again. What ended in another place stays in sight.
+    if (going.some(row=>row.environmentId===wanted && !row.busy)) forget(wanted)
     onSetup?.(saved?.reference)
   }
   async function submit() {
@@ -843,6 +841,7 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
   const mine = progress?.operation.action==='Deploy' && progress.operation.version?.version===saved?.reference.version
   const failed = mine && progress.operation.status==='Failed' ? progress.operation.services.find(s=>s.state==='Failed')?.service : undefined
   const culprit = failed && services.find(s=>(s.requirement || s.service)===failed)
+  const afresh = progress && <button className="secondary" type="button" onClick={()=>forget(progress.environmentId)}>{'Deploy version '+(unsaved ? next : saved.reference.version)}</button>
   const elsewhere = progress && <button className={progress.address && progress.operation.status!=='Failed' ? 'secondary' : 'primary'} type="button" onClick={()=>cloud!.operate(progress)}>See how it runs</button>
   // With the panel closed, a button for each place says how it goes there.
   const chips = azure.flatMap(({id:place,name})=>{
@@ -862,10 +861,9 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
         {progress.busy ? <><button className="secondary" type="button" onClick={cancel}>Keep designing</button><small>It continues, also when you leave.</small></>
         : progress.operation.status==='Failed' ? <>
           {culprit && <button className="primary" type="button" onClick={()=>{fixing.current=culprit.key;cancel()}}>Fix {failed}</button>}
-          {!mine && elsewhere}
-          <button className={culprit || !mine ? 'secondary' : 'primary'} type="button" onClick={()=>forget(progress.environmentId)}>{mine ? 'Try again' : 'Deploy version '+(unsaved ? next : saved.reference.version)}</button></>
+          {mine ? <button className={culprit ? 'secondary' : 'primary'} type="button" onClick={()=>forget(progress.environmentId)}>Try again</button> : <>{elsewhere}{afresh}</>}</>
         : <>{progress.address && <a className="primary" href={progress.firstPage} target="_blank" rel="noreferrer">Open app ↗</a>}
-          {elsewhere}</>}
+          {elsewhere}{(!mine || unsaved) && afresh}</>}
       </div></>
     : starting ? <>{place}<p role="status">The first step shows here in a moment.</p>
       <div className="pc-foot pa-actions"><button className="secondary" type="button" onClick={cancel}>Keep designing</button></div></>

@@ -402,6 +402,7 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   await button('Deploy to Production').click()
   await news(`Version ${broken.version} didn’t go live`)
   await panel.getByText('Exit code 134.', { exact: true }).waitFor()
+  await page.getByRole('button', { name: /^web Failed.*Exit code 134\.$/ }).waitFor()
   await screen('failed-panel')
   await button('Fix web').click()
   await page.getByRole('button', { name: /^web /, pressed: true }).waitFor()
