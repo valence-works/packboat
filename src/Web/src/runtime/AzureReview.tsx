@@ -19,13 +19,15 @@ const key = (secret: { service: string; name: string }) => secret.service + '/' 
 const sum = (review: AzureCheck, part: 'cpu' | 'memory') => review.services.reduce((total, service) => total + service.copies * service[part], 0)
 
 /** Shows what a saved version changes in an Azure environment, and deploys it there. Give it a key, so another version or place starts over. */
-export function AzureReview({ root, organization, token, version, place, secrets, type, seen, setBusy, deployed, refused, cancel }: {
+export function AzureReview({ root, organization, token, version, place, secrets, type, seen, setBusy, deployed, late, settled, cancel }: {
   root: string; organization: string; token: string; version: VersionRef; place: AzurePlace
   /** Typed values stay in the editor, so looking at the design doesn't lose them. */
   secrets: Record<string, string>; type: (secret: string, value: string) => void
   seen: (review?: AzureCheck) => void; setBusy: (busy: boolean) => void; deployed: () => void;
-  /** Somebody went back to the design before the answer came. */
-  refused: (reason: string) => void; cancel: ReactNode
+  /** Somebody went back to the design before the answer came. Without a reason, the deployment started. */
+  late: (reason?: string) => void;
+  /** A check has an answer, so the button that asked for it may be gone. */
+  settled: () => void; cancel: ReactNode
 }) {
   const [name, setName] = useState('')
   const [choice, setChoice] = useState<Choice>({})
@@ -65,6 +67,7 @@ export function AzureReview({ root, organization, token, version, place, secrets
     void check({})
     return () => { latest.current++; seen(undefined) }
   }, [])
+  useEffect(() => { if (!checking) settled() }, [checking])
   async function deploy(event: FormEvent) {
     event.preventDefault()
     const values: Record<string, Record<string, string>> = {}
@@ -79,7 +82,8 @@ export function AzureReview({ root, organization, token, version, place, secrets
       // Only what somebody just saw.
       await changeAzure(caller, name, place.shortName, 'deploy', { ...asked(choice), secrets: values, basedOn: review!.plan })
       if (asking === latest.current) deployed()
-    } catch (reason) { if (asking === latest.current) setError(text(reason)); else refused(text(reason)) }
+      else late()
+    } catch (reason) { if (asking === latest.current) setError(text(reason)); else late(text(reason)) }
     finally { setBusy(false) }
   }
 
