@@ -641,8 +641,10 @@ export function ApplicationComposer({templates, azure=[], openAzure, onDraft, cl
     finally { setBusy(false) }
   }
   function cancel() {
-    if (!deploymentOnly || !saved) return select(base?.id)
+    // Without an image source there is no design to show.
+    if (!deploymentOnly || !saved || !sources.sources.length) return select(base?.id)
     // Deploying starts from the design, so stopping goes back there. The draft is still in this editor.
+    setReview(undefined);setError('')
     onDesign?.(saved.reference);focusBlock()
   }
   // Azure has its own review with the public address and the secrets of that environment.
