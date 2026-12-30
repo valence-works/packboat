@@ -123,9 +123,19 @@ export async function proveProjectOnboarding({
   await page.getByRole('button',{name:'Cancel',exact:true}).press('Enter')
   await page.getByRole('heading',{name,exact:true}).waitFor()
   assert.equal(page.url(),planUrl)
+  // A long name of an image must not push its field over the next one, or the page off a phone.
+  await save(portalUrl,owner,org,'/base-images',{image:'ghcr.io/valence-works/unassigned:long',title:'ghcr.io/valence-works/' + 'long-name-'.repeat(7)})
   await chooseBaseImage.press('Enter')
   await page.reload()
   await page.getByRole('heading',{name:'Configure ' + name,exact:true}).waitFor()
+  const place = label => page.getByLabel(label,{exact:true}).boundingBox()
+  for (const [left,right] of [['Base image','Package feed'],['Destination registry','Destination repository']]) {
+    const [a,b] = [await place(left),await place(right)]
+    assert.ok(a.x + a.width < b.x,left + ' runs into ' + right)
+    assert.ok(a.y === b.y && Math.abs(a.height - b.height) <= 2,left + ' and ' + right + ' are not on one line')
+  }
+  await capture('project-settings-mobile',1180)
+  await page.setViewportSize({width:1440,height:980})
   await page.getByRole('button',{name:'Enter a base image',exact:true}).click()
   await page.getByLabel('Resource name',{exact:true}).fill('Stock CShells')
   const { saved: baseImage } = await submitted('Add base image','/base-images',201)

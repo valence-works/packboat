@@ -60,6 +60,8 @@
   button, summary { @apply cursor-pointer; }
   label { @apply text-sm font-medium; }
   select, input[type="file"] { @apply max-w-full rounded-md border border-control-line bg-control px-2 py-1.5; }
+  /* Otherwise a select is as wide as its longest option, also when its column is not. */
+  .grid > select { @apply min-w-0; }
   pre { @apply overflow-x-auto rounded-lg bg-inset p-3 text-xs; }
   summary { @apply text-sm font-semibold text-brand; }
 }

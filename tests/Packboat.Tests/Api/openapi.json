@@ -7159,7 +7159,7 @@
               "null",
               "string"
             ],
-            "description": "The name as people read it. Without it, that is the image."
+            "description": "The name as people read it. Without it, that is the image with a shorter digest."
           }
         },
         "additionalProperties": false,

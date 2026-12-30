@@ -3,7 +3,7 @@ import { callApi, request, type Organization, type Project } from '../api'
 import type { EntityArtKey } from '../design/art/art'
 import { EmptyState, EntityIcon } from '../design/Primitives'
 import { WorkspaceLink } from './WorkspaceShell'
-import { BuildHeading, ProjectList } from './ProjectList'
+import { BuildHeading, configureButton, ProjectList } from './ProjectList'
 import { RegistryProvisioning } from './RegistryProvisioning'
 import type { WorkspaceLocation } from './navigation'
 
@@ -21,6 +21,8 @@ const resourceIcons: Record<Kind, EntityArtKey> = { BaseImage: 'baseImage', Feed
 /** What the API calls it. A base image is its address. */
 const nameOf = (resource: Resource) => resource.shortName ?? resource.address
 
+const buttonOf = (service: Settings | 'new') => service === 'new' ? 'new-service' : configureButton(service.id)
+
 function errorText(error: unknown) {
   return error instanceof Error ? error.message : 'The request could not be completed.'
 }
@@ -36,9 +38,16 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
   const [created, setCreated] = useState<Settings>()
   const startingPoint = useRef<HTMLHeadingElement>(null)
   const savedProject = useRef<HTMLDivElement>(null)
+  const openedBy = useRef<string>(undefined)
   const url = `/api/orgs/${organization.id}/workspace`
   const selected = configureProject ? workspace?.projects.find(row => row.id === configureProject) : editing
   useEffect(() => { if (selected === 'new' && !custom) startingPoint.current?.focus() }, [selected, custom])
+  // The list makes room for the form. Whoever closes the form continues at the button that opened it, or at the notice about a new service.
+  useEffect(() => {
+    if (editing || !openedBy.current) return
+    document.getElementById(openedBy.current)?.focus()
+    openedBy.current = undefined
+  }, [editing])
   useEffect(() => { if (created) savedProject.current?.focus() }, [created])
 
   useEffect(() => {
@@ -57,6 +66,12 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
     if (selected === 'new') setCreated(saved?.projects.find(row => row.shortName === name))
     onProjectsChanged()
     closeEditor()
+  }
+
+  function edit(service: Settings | 'new') {
+    openedBy.current = buttonOf(service)
+    setCreated(undefined)
+    setEditing(service)
   }
 
   function closeEditor() {
@@ -81,7 +96,7 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
   return <div className="grid min-w-0 gap-5">
     <header className="flex flex-wrap items-center justify-between gap-3">
       {section === 'Projects' ? <BuildHeading/> : <h1>{labels[section]}</h1>}
-      {workspace && section === 'Projects' && !selected && <button className={created ? 'secondary' : 'primary'} type="button" onClick={() => { setCustom(false); setCreated(undefined); setEditing('new') }}>New service</button>}
+      {workspace && section === 'Projects' && !selected && <button className={created ? 'secondary' : 'primary'} type="button" id={buttonOf('new')} onClick={() => { setCustom(false); edit('new') }}>New service</button>}
     </header>
     {error ? <p className="notice" role="alert">{error}</p> : !workspace ? <p role="status">Loading organization…</p> :
       section === 'Projects' ? <>
@@ -113,10 +128,10 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
             <ProjectForm key={selected === 'new' ? 'new' : `${selected.id}/${selected.revision}`}
               value={selected === 'new' ? undefined : selected} workspace={workspace} token={token}
               organization={organization} onSave={projectSaved} onResource={addResource} onCancel={closeEditor} />}
-          <ProjectList organization={organization.id} navigate={navigate} onConfigure={configureProject ? undefined : setEditing}
+          {!selected && <ProjectList organization={organization.id} navigate={navigate} onConfigure={configureProject ? undefined : edit}
             projects={[...workspace.projects].sort((left, right) => left.name.localeCompare(right.name)).map(project => ({
               ...project, latestBuild: projects.find(item => item.id === project.id)?.latestBuild ?? null,
-            }))} />
+            }))} />}
         </> : <div className="workspace-columns">
           <div className="grid min-w-0 content-start gap-4">
             {section === 'Registry' && workspace.publicDockerHub && <section className="panel grid justify-items-start gap-2">
@@ -296,22 +311,23 @@ function ProjectForm({ value, workspace, token, organization, onSave, onResource
     {!value && <p className="text-sm text-muted">Only a name is required to save. Choose a base image before reviewing a build plan.</p>}
     <label className="grid gap-1">Service name<input name="name" className="field" required maxLength={120} defaultValue={value?.name} /></label>
     <div className="grid gap-3 sm:grid-cols-2">
-      <div className="grid gap-1"><label htmlFor="workspace-base-image">Base image</label><select id="workspace-base-image" required={Boolean(value?.baseImageId)} value={baseImage} onChange={event => setBaseImage(event.target.value)}>
+      <div className="grid gap-1"><label htmlFor="workspace-base-image">Base image</label><select id="workspace-base-image" className="field" required={Boolean(value?.baseImageId)} value={baseImage} onChange={event => setBaseImage(event.target.value)}>
         <option value="">{value?.usesLegacyBaseImage ? 'Keep current base image' : 'Choose later'}</option>{resources('BaseImage').map(row => <option key={row.address} value={row.address}>{row.name}</option>)}
       </select><button type="button" className="secondary justify-self-start" onClick={() => setConnecting('BaseImage')}>Enter a base image</button></div>
-      <div className="grid gap-1"><label htmlFor="workspace-package-feed">Package feed</label><select id="workspace-package-feed" value={feed} onChange={event => setFeed(event.target.value)}>
+      <div className="grid gap-1"><label htmlFor="workspace-package-feed">Package feed</label><select id="workspace-package-feed" className="field" value={feed} onChange={event => setFeed(event.target.value)}>
         <option value="">{canKeepDefaults ? 'Use portal default feed' : 'Use uploaded packages'}</option>{resources('Feed').map(row => <option key={row.shortName} value={row.shortName}>{row.name}</option>)}
       </select><button type="button" className="secondary justify-self-start" onClick={() => setConnecting('Feed')}>Enter a feed endpoint</button></div>
     </div>
     <details open={value ? true : undefined} className="grid gap-2">
       <summary className="cursor-pointer font-semibold">Publication destination</summary>
       <div className="mt-2 grid gap-3 sm:grid-cols-2">
-        <div className="grid gap-1"><label htmlFor="workspace-registry">Destination registry</label><select id="workspace-registry" required={registryRequired} value={registry} onChange={event => setRegistry(event.target.value)}>
+        <div className="grid gap-1"><label htmlFor="workspace-registry">Destination registry</label><select id="workspace-registry" className="field" required={registryRequired} value={registry} onChange={event => setRegistry(event.target.value)}>
           <option value="">{canKeepDefaults ? 'Keep current registry' : 'Choose at publication'}</option>{resources('Registry').map(row => <option key={row.shortName} value={row.shortName}>{row.name}</option>)}
         </select><button type="button" className="secondary justify-self-start" onClick={() => setConnecting('Registry')}>Enter a registry endpoint</button></div>
-        <label className="grid gap-1">Destination repository<input name="repository" className="field" required={Boolean(registry)} disabled={!registry} maxLength={200}
+        <div className="grid content-start gap-1"><label htmlFor="workspace-repository">Destination repository</label><input id="workspace-repository" name="repository" className="field"
+          aria-describedby={managed ? 'workspace-repository-hint' : undefined} required={Boolean(registry)} disabled={!registry} maxLength={200}
           defaultValue={value?.repository ?? undefined} placeholder={`${managed ? workspace.managedRepositoryPrefix : 'team/'}hello-host`} />
-        {managed && <span className="text-sm text-muted">Use a repository under <code>{workspace.managedRepositoryPrefix}</code>.</span>}</label>
+          {managed && <span id="workspace-repository-hint" className="text-sm text-muted">Use a repository under <code>{workspace.managedRepositoryPrefix}</code>.</span>}</div>
       </div>
     </details>
     <details>
