@@ -27,7 +27,7 @@ const broken = ({ operation }: Application) => operation.services.find(service =
 const ready = ({ operation }: Application) => operation.services.filter(service => service.state === 'Healthy' || service.state === 'Serving').length
 
 /** Everything before the program runs. After that, a detail says how it runs. */
-const prepares = (detail?: string) => detail && (detail.startsWith('Getting ') || detail.includes('image'))
+const prepares = (detail?: string) => detail && (detail.startsWith('Getting ') || detail.startsWith('Azure is getting '))
 
 /** The three things that happen one after another: start every service, wait until all are healthy, and move the visitors. */
 const phases = ['Start', 'Check', 'Switch over']
@@ -52,8 +52,10 @@ export function stepsOf(row: Application): Map<string, Step> {
     if (service.state === 'Stopped') return { text: 'Stopped', tone: 'wait' }
     if (going) switch (service.state) {
       case 'Healthy': return { text: 'Healthy', tone: 'good' }
-      case 'Starting': return { text: !service.detail ? 'Starting' : prepares(service.detail) ? service.detail.includes('image') ? 'Getting its image' : 'Getting ready'
-        : service.detail.startsWith('It stopped') ? 'Starting again' : 'Checking', tone: 'busy', since }
+      case 'Starting': return { text: !service.detail ? 'Starting' : prepares(service.detail) ? service.detail.startsWith('Azure') ? 'Getting its image' : 'Getting ready'
+        : service.detail.startsWith('It stopped') ? 'Starting again' : 'Checking', tone: 'busy', since,
+        // Getting ready says it all. How a program runs needs more than one word.
+        detail: prepares(service.detail) ? undefined : service.detail }
       case 'Waiting': return service.detail ? { text: 'Database setup', tone: 'busy', since } : { text: 'Waiting', tone: 'wait' }
     }
     if (busy) return { text: service.state === 'Waiting' ? 'Not started' : current ? 'Going back' : 'Stopping', tone: 'wait' }

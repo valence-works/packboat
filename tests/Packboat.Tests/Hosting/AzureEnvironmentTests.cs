@@ -102,6 +102,8 @@ public sealed class AzureEnvironmentStackTests : IAsyncLifetime
         if (!HasPulumi())
         {
             Assert.True(string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PACKBOAT_REQUIRE_PULUMI")), "The pulumi command is missing.");
+            // A skipped test isn't disposed.
+            directory.Delete();
             Assert.Skip("Install the pulumi command to run this test.");
         }
         azure = await SimulatedAzure.StartAsync(directory.FullName);

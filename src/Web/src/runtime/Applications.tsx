@@ -3,7 +3,7 @@ import { request, type Organization } from '../api'
 import { EmptyState, Panel } from '../design/Primitives'
 import { useSignalMotion } from '../design/HealthSignals'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
-import type { WorkspaceLocation } from '../workspace/navigation'
+import { workspaceHref, type WorkspaceLocation } from '../workspace/navigation'
 import { useLeaving } from '../workspace/LeaveQuestion'
 import type { RuntimeSources } from './registryImage'
 import './applications.css'
@@ -240,7 +240,7 @@ export default function Applications({ organization, route, token, navigate, web
       : editing && !selected ? <EmptyState title="Application unavailable"/>
       : id === 'new' ? <CreateApplication client={{root,token}} sources={sources} items={items} select={select}/>
       : creating ? <>{deploying && !sources.enabled && webServers && <p><WorkspaceLink route={location('server')} navigate={leave} className="pc-text">Deploy to your web server instead</WorkspaceLink></p>}
-        <VersionEditor leave={()=>leave(location())} organization={organization.slug} azure={{places:azure.environments,rows:inAzure,asked,loading:azure.loading,failed:azure.failed,
+        <VersionEditor leave={()=>leave(location())} organization={organization.slug} azure={{places:azure.environments,environments:workspaceHref({view:'environments',organization:organization.id}),rows:inAzure,asked,loading:azure.loading,failed:azure.failed,
           deployed:()=>setRefresh(x=>x+1),operate:row=>leave(location(operateRoute(row.definitionId,row.environmentId)))}} onDraft={setDraft} added={(row,here)=>{
           setVersions(rows=>rows && [...rows.filter(v=>v.id!==row.id || v.version!==row.version),row])
           if (!here) setRefresh(x=>x+1)

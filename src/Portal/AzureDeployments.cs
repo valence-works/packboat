@@ -47,7 +47,7 @@ internal sealed record DeploymentCheck(HealthReading State, DateTime? CheckedUtc
 internal sealed class AzureDeployments(PortalDb db, CloudConnections connections, OciRegistry registries, LocalBerthClient runner, IAzureApplicationAccess azure,
     IConfiguration config, TimeProvider clock)
 {
-    public const string Busy = "busy", NoPublicService = "invalid-public-service";
+    public const string Busy = "busy", NoPublicService = "invalid-public-service", NoDatabaseServer = "no-database-server";
     public static readonly Refusal Outdated = Refusal.Conflict("changed", "Something changed since you looked at this. Check it again before you deploy.");
     public static readonly Refusal StillBusy = Refusal.Conflict(Busy, "A change to this application is still running. Wait until it is done.");
 
@@ -108,10 +108,11 @@ internal sealed class AzureDeployments(PortalDb db, CloudConnections connections
             return Invalid($"{keeper.Name} keeps files, and {place.Name} was created before Packboat had file storage in Azure. Create a new environment.");
         if (place.Azure.Databases is null && saved.Definition.Resources.Length > 0)
             return Invalid(place.Azure.StorageAccount is null ? $"This version needs a PostgreSQL database, and {place.Name} was created before Packboat had databases in Azure. Create a new environment."
-                : $"This version needs a PostgreSQL database, and {place.Name} has no server for it. A workspace owner can add one under Environments.");
+                : $"This version needs a PostgreSQL database, and {place.Name} has no server for it. A workspace owner can add one under Environments.", NoDatabaseServer);
         var settings = await OciRuntimeEndpoints.LoadSettings(org, version.Id, place.Id, null, db, ct);
         var resolved = (settings?.Settings ?? ApplicationSettings.Empty).Resolve(saved.Definition);
         if (resolved.Missing is { Length: > 0 } missing) return Invalid($"No value for {string.Join(", ", missing)}. Add it under Environment values for {place.Name}.", "missing-setting");
+        if (KnownImages.MissingDatabase(resolved.Definition) is { } lost) return Invalid(lost);
         if (settings?.Settings.CopiesProblem(saved.Definition) is { } crowded) return Invalid(crowded);
         var sites = AzureReleasePlan.Sites(saved.Definition);
         if (site is { } chosen && !sites.Contains(chosen)) return Invalid("Only an HTTP service can have a public address.", NoPublicService);

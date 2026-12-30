@@ -75,8 +75,14 @@ internal sealed class FixtureRegistryProvider(IConfiguration configuration, Fixt
             Say(service, OutputSource.Program, service.Name + " listens on port " + service.Port);
         }
         await Task.Delay(TimeSpan.FromSeconds(3), ct);
-        // A test looks at a deployment that goes on, for as long as it needs.
-        while (File.Exists(calls + ".hold")) await Task.Delay(100, ct);
+        // A test looks at a deployment that goes on, for as long as it needs. It can also write how the first service does.
+        for (var last = ""; File.Exists(calls + ".hold"); await Task.Delay(100, ct))
+        {
+            if (await File.ReadAllTextAsync(calls + ".hold", ct) is not { Length: > 0 } detail || detail == last) continue;
+            last = detail;
+            var all = All(AzureServiceState.Starting);
+            await report(all with { Services = [.. all.Services.Select(service => service.Service == "web" ? service with { Detail = detail } : service)] });
+        }
         if (input.Release.Services.FirstOrDefault(service => service.Variables.Contains(new("FIXTURE", "fail"))) is { } broken)
         {
             await report(new([.. input.Release.Services.Select(service => service == broken

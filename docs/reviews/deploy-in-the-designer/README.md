@@ -56,6 +56,9 @@
 - **Unsaved changes:** what continuing saves, and as which version.
 - **The design isn't ready:** the message appears in the design, where it can be solved, and the panel stays closed.
 - **Azure is still being read, or the check fails:** a message, and **Check again**.
+- **The environment has no PostgreSQL server:** the review says so and links to **Environments** in a new tab, so the design and the typed secrets stay.
+- **A program can't work as it is designed:** Orchard Core that must set itself up on a database server, without a database, is refused in the review. Packboat only knows this about images in its own list.
+- **The program runs, but its check fails:** the block says **Checking**, and the panel says which HTTP status the check gets and how long Packboat waits. A healthy program can answer that too while it starts, so the deployment doesn't fail sooner. When nothing answers, or Azure doesn’t say what did, the block keeps saying **Starting**.
 - **The environment in a link is gone:** the panel says so and nothing is chosen. When the last environment disappears while the panel is open, the draft stays.
 - **The file view is open:** Packboat reads the file first, so the canvas beside the panel shows it. A mistake in the file keeps the panel closed.
 - **Somebody else saved a newer version:** the panel offers to compare, which opens the file view.
@@ -77,13 +80,16 @@
 - Azure documents the addresses of the output but not the exact form of the lines, so Packboat shows a line it doesn't know as it is.
 - Azure's line about getting an image can come up to 13 seconds late. Lines that a program prints within the same millisecond can change places. Azure doesn't say whether a line came from stdout or stderr.
 - A program that crashes more than 10 seconds after it answers its check, or more than 30 seconds after its start without a port, can still go live. Its status in Operate then shows that. [Why](../../product/decisions/0021-azure-rollout.md)
+- Nobody can stop a deployment to Azure. One that can't work ends by itself after 6 minutes.
 - Local Docker and Kubernetes have no drawer.
 
 ## Evidence
 
 `npm --prefix src/Web run test:e2e -- Sqlite --azure-environment` covers the Azure panel against a simulated Azure. The Applications journeys cover local Docker. The Kubernetes journeys were updated but not run. The unit tests of the rollout cover when each step begins, and what is read, kept and dropped of the output. These screenshots use made-up data.
 
-On 30 December 2026 the output was read from a real subscription, for a web service with two copies and a worker, in a good version and three bad ones. The last words of a program that stopped at once came through, no line came twice, and a deployment took 62 to 69 seconds. The run also showed that a crashing worker went live, that lines about containers were missing and that harmless lines were red. Those are fixed and tested with the lines that Azure sent. They haven't run in Azure again yet.
+On 30 December 2026 the output was read from a real subscription, for a web service with two copies and a worker, in a good version and three bad ones. The last words of a program that stopped at once came through, no line came twice, and a deployment took 62 to 69 seconds. The run also showed that a crashing worker went live, that lines about containers were missing and that harmless lines were red. Those were fixed, and the same versions ran again on the same day. Every program that kept stopping was refused, after 128 and 164 seconds, and one that never answered after 397. A good version took 99 and 105 seconds, because a program now has to keep running first. None of 424 visits to the version before failed.
+
+That second run also led to clearer lines: one line instead of Azure's 36 about a service that doesn't answer, and an ending for the services that were fine. Those are tested with a simulated Azure only.
 
 ![The deploy panel beside the design](panel.png)
 

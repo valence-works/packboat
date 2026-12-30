@@ -155,6 +155,23 @@ COPY Dockerfile /
   await page.getByLabel('Application file').waitFor()
   assert.equal(await page.getByRole('alert').count(),0)
   await page.unroute('**/runtime/sources*')
+  // A known image that wants one complete connection string gets it in the right setting, without anybody having to know its name.
+  await page.route('**/runtime/sources*',async route=>{
+    const response=await route.fetch(), body=await response.json()
+    await route.fulfill({response,json:{...body,knownImages:[{name:'Notes',registry:first.image.registry,repositories:[first.image.repository],
+      databases:body.databaseProviders.map(p=>p.id),setup:{kind:'API_TOKEN',connection:'NOTES_DATABASE'}}]}})
+  })
+  await page.reload()
+  await page.getByText('Saved version 2',{exact:true}).waitFor()
+  await page.locator('.pc-wire').click()
+  await button('Disconnect resource').click()
+  await page.locator('.pc-node').first().click()
+  await button('Add resource').click()
+  await choice('Resource').selectOption('later-postgresql')
+  await field('Requirement name').fill('second-store')
+  await button('Connect resource').click()
+  assert.equal(await field('Connection string setting').inputValue(),'NOTES_DATABASE')
+  await page.unroute('**/runtime/sources*')
 
   // Nothing leads to a page about containers on this machine. An old link explains itself and leads on.
   const menu=page.getByRole('navigation',{name:'Packboat',exact:true})

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
@@ -19,10 +20,14 @@ internal sealed partial class AzureOutput(HttpClient http, ContainerApps apps, R
     private static readonly TimeSpan Silence = TimeSpan.FromMinutes(2), Shortest = TimeSpan.FromMilliseconds(1);
     private readonly CancellationTokenSource stop = new();
     private readonly Dictionary<string, Task> followed = [];
+    private readonly ConcurrentDictionary<string, string> answers = [];
 
     /// <summary>Adds a line of Packboat itself.</summary>
     public void Say(AzureService service, string text, bool problem = false) =>
         output.Add(service.Name, new(pace.Clock.GetUtcNow().UtcDateTime, OutputSource.Packboat, text, problem));
+
+    /// <summary>The HTTP status that the health check of this service got the last time that it failed. Null when nothing answered, or when Azure didn't say.</summary>
+    public string? Answer(AzureService service) => answers.GetValueOrDefault(service.Name);
 
     /// <summary>Starts to read about this revision, also when Azure still has to make it.</summary>
     public void Follow(AzureService service, string revision)
@@ -41,6 +46,7 @@ internal sealed partial class AzureOutput(HttpClient http, ContainerApps apps, R
 
     private async Task FollowEventsAsync(AzureService service, string revision, Door door, CancellationToken ct)
     {
+        var silent = new HashSet<string>();
         for (var failures = 0; !ct.IsCancellationRequested; await PauseAsync(failures, pace.Interval, ct))
         {
             try
@@ -55,6 +61,20 @@ internal sealed partial class AzureOutput(HttpClient http, ContainerApps apps, R
                             Text(row, "RevisionName") is { Length: > 0 } other && other != revision) return;
                         var text = Text(row, "Msg") ?? line;
                         if (Noise().IsMatch(Text(row, "Reason") ?? "") || Bookkeeping().IsMatch(text)) return;
+                        if (Probe().Match(text) is { Success: true } probe)
+                        {
+                            // A version that ran before comes with its old events, and those must not take the place of a new one.
+                            if (Time(Text(row, "TimeStamp")) < output.Since) return;
+                            // Azure says this for every try, so once is enough. One try says little, so only the stop after many of them is a problem.
+                            text = probe.Groups[1].Value == "Liveness" ? $"It didn’t answer on port {service.Port}, although it did before." :
+                                probe.Groups[1].Value != "Readiness" || service.Readiness is not { } path ? $"It didn’t answer on port {service.Port}." :
+                                $"Its check on {path} didn’t succeed{(probe.Groups[2].Success ? $" (HTTP {probe.Groups[2].Value})" : "")}.";
+                            if (probe.Groups[2].Success) answers[service.Name] = probe.Groups[2].Value;
+                            else answers.TryRemove(service.Name, out _);
+                            if (silent.Add(text)) Add(service, row, text, OutputSource.Azure, false);
+                            return;
+                        }
+                        if (text.EndsWith("reason 'ProbeFailure'", StringComparison.Ordinal)) text = "Azure stopped it, because it didn’t answer in time.";
                         Add(service, row, text, OutputSource.Azure, Text(row, "Type") is { Length: > 0 } type && type != "Normal");
                     }, ct);
                 failures = 0;
@@ -223,6 +243,9 @@ internal sealed partial class AzureOutput(HttpClient http, ContainerApps apps, R
     // An empty line is only the letter.
     [GeneratedRegex("^(std(out|err) )?[FP]( |$)")]
     private static partial Regex Prefix();
+
+    [GeneratedRegex("^Probe of (\\w+) failed(?:.*status code: ([1-5][0-9]{2})$)?")]
+    private static partial Regex Probe();
 
     // That somebody started to listen, and the part of Azure that changes the number of copies. Packboat sets a fixed number, and Azure warns about that every time.
     [GeneratedRegex("^(StartingGettingEvents|ConnectedToEventsServer|KEDA.*|ScaledObject.*|RollingRevisionCompleted|ContainerAppReady)$")]

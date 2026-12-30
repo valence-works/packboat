@@ -28,7 +28,7 @@ The approved design said one database per application. It became one per service
 - A rollback doesn't undo changes to tables. Azure keeps backups for 7 days and restores them to a new server, which is work for an administrator.
 - One server can go down for all applications of its environment. There is no standby server.
 - MongoDB is refused in the review. Azure's own service for it behaves differently from the image.
-- Azure bills the server for as long as it exists. Packboat always asks for the smallest size (Standard_B1ms, 32 GB). Azure refuses that size for some subscriptions in some regions, and only says so after a minute. Its list of sizes doesn't predict it. The page then shows Azure's reason, and the way out is a cloud connection in another region. The network of the server exists by then, so the same environment can't continue without PostgreSQL. A new one with another name can. Choosing a size comes later.
+- Azure bills the server for as long as it exists. Packboat always asks for the smallest size (Standard_B1ms, 32 GB). Azure refuses that size for some subscriptions in some regions, and only says so after a minute. Its list of sizes doesn't predict it, so the plan says that it can happen before somebody approves it. The page then shows Azure's reason, and the way out is a cloud connection in another region. The network of the server exists by then, so the same environment can't continue without PostgreSQL. A new one with another name can. Choosing a size comes later.
 - The server is in the same region as the environment, so a query doesn't cross regions.
 
 ## Evidence

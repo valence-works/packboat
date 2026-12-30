@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { request } from '../api'
+import { HttpError, request } from '../api'
 import { StatusBadge } from '../design/Primitives'
 import { changeAzure, text } from './AzureChange'
 import type { Directory } from './azurePlaces'
@@ -19,8 +19,10 @@ const key = (secret: { service: string; name: string }) => secret.service + '/' 
 const sum = (review: AzureCheck, part: 'cpu' | 'memory') => review.services.reduce((total, service) => total + service.copies * service[part], 0)
 
 /** Shows what a saved version changes in an Azure environment, and deploys it there. Give it a key, so another version or place starts over. */
-export function AzureReview({ root, organization, token, version, place, secrets, type, seen, setBusy, deployed, refused, settled, cancel }: {
+export function AzureReview({ root, organization, token, version, place, environments, secrets, type, seen, setBusy, deployed, refused, settled, cancel }: {
   root: string; organization: string; token: string; version: VersionRef; place: AzurePlace
+  /** The address of the page where an owner adds a database server. */
+  environments: string
   /** Typed values stay in the editor, so looking at the design doesn't lose them. */
   secrets: Record<string, string>; type: (secret: string, value: string) => void
   seen: (review?: AzureCheck) => void; setBusy: (busy: boolean) => void
@@ -36,6 +38,8 @@ export function AzureReview({ root, organization, token, version, place, secrets
   // The choice that this review answers. After a check that failed, it isn't the one on the screen.
   const [answered, setAnswered] = useState<Choice>()
   const [error, setError] = useState('')
+  // Adding a server takes minutes and happens elsewhere, so the design and the typed values stay here in the meantime.
+  const [needsServer, setNeedsServer] = useState(false)
   // Another answer to a question replaces the check that is still running.
   const [checking, setChecking] = useState(true)
   const latest = useRef(0)
@@ -47,6 +51,7 @@ export function AzureReview({ root, organization, token, version, place, secrets
     const current = () => asking === latest.current
     setChoice(next)
     setChecking(true)
+    setNeedsServer(false)
     setError('')
     try {
       // The public API calls an application by its short name.
@@ -61,7 +66,11 @@ export function AzureReview({ root, organization, token, version, place, secrets
       setReview(answer)
       setAnswered(next)
       seen(answer)
-    } catch (reason) { if (current()) setError(text(reason)) }
+    } catch (reason) {
+      if (!current()) return
+      setError(text(reason))
+      setNeedsServer(reason instanceof HttpError && reason.code === 'no-database-server')
+    }
     finally { if (current()) setChecking(false) }
   }
   useEffect(() => {
@@ -86,7 +95,7 @@ export function AzureReview({ root, organization, token, version, place, secrets
     finally { setBusy(false) }
   }
 
-  const failed = error && <p className="notice" role="alert">{error} <button type="button" className="pc-text" disabled={checking} onClick={() => void check(choice)}>Check again</button></p>
+  const failed = error && <p className="notice" role="alert">{error} {needsServer && <a className="pc-text" href={environments} target="_blank" rel="noreferrer">Open Environments ↗</a>} <button type="button" className="pc-text" disabled={checking} onClick={() => void check(choice)}>Check again</button></p>
   if (!review) return <>{failed || <p role="status">Checking what changes in {place.name}…</p>}<div className="pc-foot pa-actions">{cancel}</div></>
   const supplied = review.settings.filter(value => value.fromEnvironment)
   return <form className="pc-fields" onSubmit={event => void deploy(event)}>

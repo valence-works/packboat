@@ -151,6 +151,8 @@ internal sealed partial class LocalDockerTarget(LocalBerthClient runner, OciRegi
                 foreach (var edge in edges.Where(e => e.Binding is not null))
                     if (KnownImages.Problem(next.Service, artifact.Registry, artifact.Repository,
                         members.Single(m => m.Service == edge.Provider).ResourceKind) is { } problem) return Invalid(problem);
+                if (KnownImages.MissingDatabase(next.Service, artifact.Registry, artifact.Repository, (settings.Variables ?? []).Select(typed => (typed.Name, typed.Secret ? null : typed.Value)),
+                    edges.FirstOrDefault(edge => edge.Binding is not null) is { } database ? (database.Provider, database.Binding!.ConnectionString) : null) is { } lost) return Invalid(lost);
                 members.Add(new(launch, true, true, next.ReadinessPath, next.Resource?.Kind));
                 starts.Add(new(launch, artifact.Image + "@" + artifact.Digest, Variables: values));
                 return Results.Ok();

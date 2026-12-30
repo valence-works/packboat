@@ -212,7 +212,7 @@ public sealed class AzureApplicationProof(ITestOutputHelper output) : AzureProof
             var broken = Broken(await ReleaseAsync("broken"));
             var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, broken, second));
             output.WriteLine(error.Message);
-            Assert.StartsWith("web did not become healthy. It did not answer on /status/500 in time.", error.Message);
+            Assert.StartsWith("web did not become healthy. Its check on /status/500 ", error.Message);
             await ExpectAsync(address, "second");
             await RunAsync(AzureApplicationAction.Rollback, first, second);
             await ExpectAsync(address, "first");
