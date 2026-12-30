@@ -8,6 +8,8 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
 {
     private static readonly CloudOperationStatus[] Queued =
         [CloudOperationStatus.PreviewQueued, CloudOperationStatus.ApplyQueued, CloudOperationStatus.DeployQueued];
+    /// <summary>How long a rollout waits at most for its output to be read before it starts, or saved after it ended.</summary>
+    private static readonly TimeSpan OutputPatience = TimeSpan.FromSeconds(10);
     private readonly Dictionary<string, ICloudProvider> implementations = providers.ToDictionary(provider => provider.Name);
 
     // Creating an environment and rolling out an application take long. Each gets a queue of its own and holds up nothing else.
@@ -167,7 +169,7 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
                 var place = await AzurePlace.FindAsync(db, connection, input.EnvironmentId, ct) ??
                     throw new CloudOperationException("This environment is no longer available through the approved cloud connection.");
                 var earlier = AzureApplicationState.Progress(job);
-                var output = await OpenOutputAsync(db, job, ct);
+                var output = await OpenOutputAsync(job, ct);
                 using var ended = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 var saving = SaveOutputAsync(job, output, ended.Token);
                 try
@@ -250,44 +252,75 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
     }
 
     /// <summary>Only the last deployment to a place keeps its output. A worker that takes over goes on with what the one before it saved.</summary>
-    private static async Task<RolloutOutput> OpenOutputAsync(PortalDb db, CloudOperation job, CancellationToken ct)
+    private async Task<RolloutOutput> OpenOutputAsync(CloudOperation job, CancellationToken ct)
     {
-        await db.ApplicationOutputs.Where(row => row.OperationId != job.Id && db.CloudOperations.Any(other =>
-            other.Id == row.OperationId && other.OrganizationId == job.OrganizationId && other.Target == job.Target)).ExecuteDeleteAsync(ct);
         var output = new RolloutOutput(job.RequestedUtc);
-        foreach (var row in await db.ApplicationOutputs.AsNoTracking().Where(row => row.OperationId == job.Id).ToListAsync(ct))
-            foreach (var line in PortalJson.Decode<OutputLine[]>(row.Lines)) output.Add(row.Service, line);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(OutputPatience);
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<PortalDb>();
+            await db.ApplicationOutputs.Where(row => row.OperationId != job.Id && db.CloudOperations.Any(other =>
+                other.Id == row.OperationId && other.OrganizationId == job.OrganizationId && other.Target == job.Target)).ExecuteDeleteAsync(limit.Token);
+            foreach (var row in await db.ApplicationOutputs.AsNoTracking().Where(row => row.OperationId == job.Id).ToListAsync(limit.Token))
+                foreach (var line in PortalJson.Decode<OutputLine[]>(row.Lines)) output.Add(row.Service, line);
+        }
+        catch (Exception error) when (!ct.IsCancellationRequested)
+        {
+            // Somebody misses earlier lines on the page. That is no reason to stop a rollout.
+            logger.LogWarning("Could not prepare the output of cloud job {JobId} ({ErrorType}).", job.Id, error.GetType().Name);
+        }
         return output;
     }
 
-    /// <summary>Saves new lines every second, and once more at the end.</summary>
+    /// <summary>Saves new lines every second. The last lines matter most, so it tries again for a moment after the rollout ended.</summary>
     private async Task SaveOutputAsync(CloudOperation job, RolloutOutput output, CancellationToken ended)
     {
+        using var limit = new CancellationTokenSource();
+        using var end = ended.Register(() => limit.CancelAfter(OutputPatience));
         while (!ended.IsCancellationRequested)
         {
-            try { await Task.Delay(TimeSpan.FromSeconds(1), ended); }
+            await PauseAsync(ended);
+            await SaveLinesAsync(job, output, limit.Token);
+        }
+        // More lines can have come in during the save before this one.
+        while (!await SaveLinesAsync(job, output, limit.Token) && !limit.IsCancellationRequested) await PauseAsync(limit.Token);
+
+        static async Task PauseAsync(CancellationToken ct)
+        {
+            try { await Task.Delay(TimeSpan.FromSeconds(1), ct); }
             catch (OperationCanceledException) { }
-            foreach (var (service, lines) in output.Take())
+        }
+    }
+
+    /// <returns>Whether nothing is left to save.</returns>
+    private async Task<bool> SaveLinesAsync(CloudOperation job, RolloutOutput output, CancellationToken ct)
+    {
+        var changed = output.Take();
+        if (changed.Length == 0) return true;
+        var saved = 0;
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<PortalDb>();
+            // Another worker took over, and saves its own.
+            if (!await db.CloudOperations.AnyAsync(row => row.Id == job.Id && row.LeaseId == job.LeaseId, ct)) return true;
+            for (; saved < changed.Length; saved++)
             {
-                // The last lines matter most, so the end of the rollout doesn't stop this.
-                using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-                try
-                {
-                    await using var scope = scopes.CreateAsyncScope();
-                    var db = scope.ServiceProvider.GetRequiredService<PortalDb>();
-                    if (!await db.CloudOperations.AnyAsync(row => row.Id == job.Id && row.LeaseId == job.LeaseId, limit.Token)) return;
-                    var text = PortalJson.Encode(lines);
-                    if (await db.ApplicationOutputs.Where(row => row.OperationId == job.Id && row.Service == service)
-                        .ExecuteUpdateAsync(set => set.SetProperty(row => row.Lines, text), limit.Token) > 0) continue;
-                    db.Add(new ApplicationOutput { OperationId = job.Id, Service = service, Lines = text });
-                    await db.SaveChangesAsync(limit.Token);
-                }
-                catch (Exception error)
-                {
-                    output.Again(service);
-                    logger.LogWarning("Could not save the output of cloud job {JobId} ({ErrorType}).", job.Id, error.GetType().Name);
-                }
+                var (service, text) = (changed[saved].Service, PortalJson.Encode(changed[saved].Lines));
+                if (await db.ApplicationOutputs.Where(row => row.OperationId == job.Id && row.Service == service)
+                    .ExecuteUpdateAsync(set => set.SetProperty(row => row.Lines, text), ct) > 0) continue;
+                db.Add(new ApplicationOutput { OperationId = job.Id, Service = service, Lines = text });
+                await db.SaveChangesAsync(ct);
             }
+            return true;
+        }
+        catch (Exception error)
+        {
+            foreach (var (service, _) in changed[saved..]) output.Again(service);
+            logger.LogWarning("Could not save the output of cloud job {JobId} ({ErrorType}).", job.Id, error.GetType().Name);
+            return false;
         }
     }
 

@@ -888,18 +888,24 @@ public sealed class AzureApplicationRolloutTests
             Event("Connecting to the events collector...", reason: "StartingGettingEvents"), Event("Of another version", "orders-web--other"),
             // Go writes a time in its own way.
             Event("Pulling image 'broken'", web, at: soon.ToString("yyyy-MM-dd HH:mm:ss") + " +0000 UTC"), "no JSON", Event("Back-off restarting", web, "Warning", at: soon.AddSeconds(3).ToString("O"))];
-        streams.Lines[web + "-0"] = [Print("Connecting to the container 'app'...", 0), Print("F \u001b[31mNo value for QUEUE\u001b[0m", 1.123456789), Print("stderr F    at Main()", 2), Print("F ", 2)];
+        streams.Lines[web + "-0"] = [Print("Connecting to the container 'app'...", 0), Print("F \u001b[31mNo value for QUEUE\u001b[0m", 1.123456789), Print("stderr F    at Main()", 2), Print("F ", 2), "{\"Other\":\"field\"}"];
         // The output comes in beside the rollout, so wait for it before the check that ends the rollout.
         azure.Look = _ => SpinWait.SpinUntil(() => streams.Read.Count(read => read.Address.AbsolutePath.Contains("orders-web")) > 6, TimeSpan.FromSeconds(10));
         await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, release, null));
 
-        var lines = output.Take().Single(row => row.Service == "web").Lines;
+        var lines = output.Take().Single(row => row.Service == "web").Lines.ToList();
+        // Nobody documents these lines, so one that Packboat doesn't know stays as it is. It has no time, and still counts once.
+        Assert.Equal(1, lines.RemoveAll(line => line is { Source: OutputSource.Azure, Text: "no JSON" }));
+        Assert.Equal(1, lines.RemoveAll(line => line is { Source: OutputSource.Program, Text: "{\"Other\":\"field\"}" }));
         Assert.Equal([
-            (OutputSource.Packboat, "Azure is getting its image.", false), (OutputSource.Packboat, "Waits until it is healthy.", false), (OutputSource.Packboat, "Exit code 134.", true),
+            (OutputSource.Packboat, "Getting its settings ready.", false), (OutputSource.Packboat, "Azure is getting its image.", false), (OutputSource.Packboat, "Waits until it is healthy.", false), (OutputSource.Packboat, "Exit code 134.", true),
             (OutputSource.Packboat, "Nothing is live yet.", false),
             (OutputSource.Azure, "Pulling image 'broken'", false), (OutputSource.Program, "No value for QUEUE", false), (OutputSource.Program, "   at Main()", false),
             (OutputSource.Azure, "Back-off restarting", true)], lines.Select(line => (line.Source, line.Text, line.Problem)));
         Assert.All(streams.Read, read => Assert.Equal("stream-token", read.Token));
+        // The rollout asks Azure too, so reading along asks for the address and the token of an app only once.
+        Assert.Equal(["orders-api", "orders-web"], streams.Asked.Where(asked => asked.StartsWith("orders-", StringComparison.Ordinal)).Order());
+        Assert.Equal(2, streams.Asked.Count(asked => asked == "getAuthToken"));
         Assert.Contains(streams.Read, read => read.Address.AbsolutePath == $"/subscriptions/{Scope.SubscriptionId}/resourceGroups/packboat-test/containerApps/orders-web/revisions/{web}/replicas/{web}-0/containers/app/logstream");
 
         string Print(string text, double seconds) => new JsonObject { ["TimeStamp"] = soon.AddSeconds(seconds).ToString("yyyy-MM-ddTHH:mm:ss.fffffff") + "00+00:00", ["Log"] = text }.ToJsonString();
@@ -914,7 +920,7 @@ public sealed class AzureApplicationRolloutTests
         var result = await RunAsync(AzureApplicationAction.Deploy, Release(), null);
         Assert.All(result.Services, service => Assert.Equal(AzureServiceState.Serving, service.State));
         Assert.Empty(streams.Read);
-        Assert.Equal(["Azure is getting its image.", "Waits until it is healthy.", "Healthy. Waits for the others.", "Live."],
+        Assert.Equal(["Getting its settings ready.", "Azure is getting its image.", "Waits until it is healthy.", "Healthy. Waits for the others.", "Live."],
             output.Take().Single(row => row.Service == "api").Lines.Where(line => !line.Text.StartsWith("Packboat can’t read", StringComparison.Ordinal)).Select(line => line.Text));
     }
 
@@ -925,6 +931,17 @@ public sealed class AzureApplicationRolloutTests
         azure.Look = _ => Thread.Sleep(50);
         await RunAsync(AzureApplicationAction.Deploy, Release(), null);
         Assert.All(output.Take(), service => Assert.Single(service.Lines, line => line.Text == "Packboat can’t read what Azure says about this service (HTTP 403). The deployment itself continues."));
+    }
+
+    [Fact]
+    public async Task A_token_that_no_longer_works_is_replaced()
+    {
+        streams.Expires = 3;
+        streams.Lines["orders-web"] = ["{\"Msg\":\"Pulling image\"}"];
+        azure.Look = _ => SpinWait.SpinUntil(() => streams.Asked.Count(asked => asked == "getAuthToken") > 4, TimeSpan.FromSeconds(10));
+        await RunAsync(AzureApplicationAction.Deploy, Release(), null);
+        Assert.True(streams.Read.Where(read => read.Address.AbsolutePath.Contains("orders-web")).Select(read => read.Token).Distinct().Count() > 1);
+        Assert.Contains(output.Take().Single(row => row.Service == "web").Lines, line => line.Text == "Pulling image");
     }
 
     private static AzureRelease WithDatabase(AzureRelease release) => release with

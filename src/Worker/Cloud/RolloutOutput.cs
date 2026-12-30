@@ -13,7 +13,8 @@ internal sealed partial class RolloutOutput(DateTime since)
     private readonly HashSet<string> changed = [];
 
     /// <summary>A line that is already there is not added again, because Azure repeats the last lines after every new connection.</summary>
-    public void Add(string service, OutputLine line)
+    /// <param name="timed">Whether Azure said when it was. Otherwise only its text tells whether it is there already.</param>
+    public void Add(string service, OutputLine line, bool timed = true)
     {
         var text = Unreadable().Replace(line.Text, "").TrimEnd();
         if (text.Length == 0 || line.AtUtc < since) return;
@@ -21,6 +22,7 @@ internal sealed partial class RolloutOutput(DateTime since)
         lock (gate)
         {
             if (!services.TryGetValue(service, out var lines)) services[service] = lines = [];
+            if (!timed && lines.Exists(other => other with { AtUtc = line.AtUtc } == line)) return;
             var at = lines.FindLastIndex(other => other.AtUtc <= line.AtUtc) + 1;
             for (var same = at; same > 0 && lines[same - 1].AtUtc == line.AtUtc; same--)
                 if (lines[same - 1] == line) return;

@@ -23,6 +23,7 @@ function useOutput(root: string, row?: Application) {
     let timer: ReturnType<typeof setTimeout> | undefined
     async function read() {
       const limit = AbortSignal.timeout(10000)
+      let missed = false
       try {
         const next = await request<Output>(url!, { signal: AbortSignal.any([controller.signal, limit]) })
         if (controller.signal.aborted) return
@@ -30,9 +31,10 @@ function useOutput(root: string, row?: Application) {
         setLost(false)
       } catch {
         if (controller.signal.aborted) return
-        setLost(true)
+        setLost(missed = true)
       }
-      if (row!.busy) timer = setTimeout(() => void read(), 2000)
+      // The last lines say how it ended, so that read has to succeed.
+      if (row!.busy || missed) timer = setTimeout(() => void read(), row!.busy ? 2000 : 5000)
     }
     void read()
     return () => { controller.abort(); clearTimeout(timer) }
@@ -63,15 +65,27 @@ export type DeployOutputState = ReturnType<typeof useDeployOutput>
 export function OutputLines({ of: { row, service, lines, lost, read, steps } }: { of: DeployOutputState }) {
   const box = useRef<HTMLDivElement>(null)
   const last = useRef(true)
-  useLayoutEffect(() => { last.current = true }, [service])
-  useLayoutEffect(() => { if (last.current && box.current) box.current.scrollTop = box.current.scrollHeight }, [service, lines])
+  // The first line that somebody sees, and where it stands. Old lines disappear above it.
+  const first = useRef<{ line: HTMLElement; at: number }>(undefined)
+  useLayoutEffect(() => { last.current = true; first.current = undefined }, [service])
+  useLayoutEffect(() => {
+    const at = box.current
+    if (!at) return
+    if (last.current) at.scrollTop = at.scrollHeight
+    else if (first.current?.line.isConnected) at.scrollTop = first.current.line.offsetTop - first.current.at
+  }, [service, lines])
+  function scrolled(at: HTMLDivElement) {
+    last.current = at.scrollHeight - at.scrollTop - at.clientHeight < 24
+    const line = [...at.children].find((child): child is HTMLElement => child instanceof HTMLElement && child.offsetTop + child.offsetHeight > at.scrollTop)
+    first.current = line && { line, at: line.offsetTop - at.scrollTop }
+  }
   if (!row) return null
   const start = new Date(row.operation.requestedUtc).getTime()
   return <div ref={box} className="pd-lines" role="region" aria-label={'Output of ' + service} tabIndex={0}
-    onScroll={({ currentTarget: at }) => { last.current = at.scrollHeight - at.scrollTop - at.clientHeight < 24 }}>
-    {lost && <p role="status">Packboat can’t read the output now. The deployment itself continues.</p>}
+    onScroll={event => scrolled(event.currentTarget)}>
+    {lost && <p role="status">Packboat can’t read the output now. {row.busy ? 'The deployment itself continues.' : 'Trying again…'}</p>}
     {!steps?.has(service) ? <p>Azure runs this server and shows no output for it.</p>
-      : lines?.map((line, i) => <div key={line.atUtc + i} data-source={line.source} data-problem={line.problem || undefined}>
+      : lines?.map(line => <div key={[line.atUtc, line.source, line.copy, line.text].join()} data-source={line.source} data-problem={line.problem || undefined}>
         <span>{clock(new Date(line.atUtc).getTime() - start)}</span>
         <span>{line.source === 'Program' ? service + (line.copy ? ' ' + line.copy : '') : line.source}</span><span>{line.text}</span></div>)
       ?? (read && <p>{row.busy ? 'Nothing yet.' : 'This deployment kept no output of ' + service + '.'}</p>)}

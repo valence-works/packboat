@@ -9,7 +9,8 @@ namespace Nuplane.Portal.Worker;
 
 /// <summary>Calls Azure Resource Manager as one cloud connection. It repeats a call that Azure was too busy for.</summary>
 /// <param name="interval">How long to wait before asking again.</param>
-internal sealed class AzureManagement(HttpClient http, TokenCredential credential, TimeSpan interval)
+/// <param name="attempts">How often to ask at most.</param>
+internal sealed class AzureManagement(HttpClient http, TokenCredential credential, TimeSpan interval, int attempts = 5)
 {
     private static readonly TokenRequestContext Arm = new(["https://management.azure.com/.default"]);
     public TimeSpan Interval => interval;
@@ -38,13 +39,13 @@ internal sealed class AzureManagement(HttpClient http, TokenCredential credentia
             // The client also cancels a request that takes too long.
             catch (Exception error) when (error is HttpRequestException or OperationCanceledException && !ct.IsCancellationRequested)
             {
-                if (attempt >= 5) throw new CloudOperationException("Azure did not answer.");
+                if (attempt >= attempts) throw new CloudOperationException("Azure did not answer.");
                 await Task.Delay(Interval, ct);
                 continue;
             }
             // Every call here can be repeated. A conflict means that Azure is still busy with an earlier change of the same app.
             var again = response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.TooManyRequests || (int)response.StatusCode >= 500;
-            if (!again || attempt >= 5) return response;
+            if (!again || attempt >= attempts) return response;
             response.Dispose();
             await Task.Delay(Interval * attempt, ct);
         }

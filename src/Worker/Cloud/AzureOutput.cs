@@ -27,8 +27,9 @@ internal sealed partial class AzureOutput(HttpClient http, ContainerApps apps, R
     /// <summary>Starts to read about this revision, also when Azure still has to make it.</summary>
     public void Follow(AzureService service, string revision)
     {
-        if (!followed.ContainsKey(service.App))
-            followed[service.App] = Task.WhenAll(Task.Run(() => FollowEventsAsync(service, revision, stop.Token)), Task.Run(() => FollowCopiesAsync(service, revision, stop.Token)));
+        if (followed.ContainsKey(service.App)) return;
+        var door = new Door(apps, service.App);
+        followed[service.App] = Task.WhenAll(Task.Run(() => FollowEventsAsync(service, revision, door, stop.Token)), Task.Run(() => FollowCopiesAsync(service, revision, door, stop.Token)));
     }
 
     public async ValueTask DisposeAsync()
@@ -38,98 +39,109 @@ internal sealed partial class AzureOutput(HttpClient http, ContainerApps apps, R
         stop.Dispose();
     }
 
-    private async Task FollowEventsAsync(AzureService service, string revision, CancellationToken ct)
+    private async Task FollowEventsAsync(AzureService service, string revision, Door door, CancellationToken ct)
     {
         var said = false;
-        for (var failures = 0; !ct.IsCancellationRequested;)
+        for (var failures = 0; !ct.IsCancellationRequested; await PauseAsync(failures, pace.Interval, ct))
         {
             try
             {
                 // The app of a first deployment has no stream until Azure accepted it.
-                if (await apps.EventStreamAsync(service.App, ct) is { } address)
-                {
-                    await ReadAsync(service.App, address, row =>
+                if (await door.OpenAsync(ct) is { } open)
+                    await ReadAsync(open.Events, open.Token, (row, line) =>
                     {
                         failures = 0;
-                        if ((string?)row["RevisionName"] is { Length: > 0 } other && other != revision) return;
+                        if (Text(row, "RevisionName") is { Length: > 0 } other && other != revision) return;
                         // Azure also says that somebody started to listen.
-                        if ((string?)row["Reason"] is "StartingGettingEvents" or "ConnectedToEventsServer") return;
-                        Add(service, row, "Msg", OutputSource.Azure, (string?)row["Type"] is { Length: > 0 } type && type != "Normal");
+                        if (Text(row, "Reason") is "StartingGettingEvents" or "ConnectedToEventsServer") return;
+                        Add(service, row, Text(row, "Msg") ?? line, OutputSource.Azure, Text(row, "Type") is { Length: > 0 } type && type != "Normal");
                     }, ct);
-                    failures = 0;
-                }
+                failures = 0;
             }
             catch (Exception error)
             {
                 // The rollout ended. This may also come as another error than a cancellation.
                 if (ct.IsCancellationRequested) return;
-                if (++failures >= 5 && !said)
+                door.Refuses(error);
+                if (++failures >= 3 && !said)
                 {
                     said = true;
                     Say(service, $"Packboat can’t read what Azure says about this service{((error as HttpRequestException)?.StatusCode is { } status ? $" (HTTP {(int)status})" : "")}. The deployment itself continues.");
                 }
             }
-            await PauseAsync(pace.Interval, ct);
         }
     }
 
-    private async Task FollowCopiesAsync(AzureService service, string revision, CancellationToken ct)
+    private async Task FollowCopiesAsync(AzureService service, string revision, Door door, CancellationToken ct)
     {
-        var copies = new Dictionary<string, Task>();
-        while (!ct.IsCancellationRequested)
+        var copies = new Dictionary<string, (int? Number, Task Reads)>();
+        IReadOnlySet<string> present = new HashSet<string>();
+        for (var failures = 0; !ct.IsCancellationRequested; await PauseAsync(failures, copies.Count == 0 ? pace.Interval : pace.Interval * 3, ct))
         {
             try
             {
-                foreach (var copy in await apps.CopiesAsync(service.App, revision, ct))
-                    if (!copies.ContainsKey(copy.Name)) copies[copy.Name] = FollowCopyAsync(service, revision, copy.Name, copies.Count == 0 ? null : copies.Count + 1, ct);
+                present = (await apps.CopiesAsync(service.App, revision, ct)).Select(copy => copy.Name).ToHashSet();
+                foreach (var name in present)
+                {
+                    var known = copies.TryGetValue(name, out var copy);
+                    if (known && !copy.Reads.IsCompleted) continue;
+                    int? number = known ? copy.Number : copies.Count == 0 ? null : copies.Count + 1;
+                    copies[name] = (number, FollowCopyAsync(service, revision, name, number, door, () => present.Contains(name), ct));
+                }
+                failures = 0;
             }
-            catch (Exception) { /* The next round asks again. */ }
-            await PauseAsync(pace.Interval, ct);
+            catch (Exception) { failures++; }
         }
-        await Task.WhenAll(copies.Values);
+        await Task.WhenAll(copies.Values.Select(copy => copy.Reads));
     }
 
     /// <summary>A program that stops also ends its stream. The next connection then gives what the one after it prints.</summary>
-    private async Task FollowCopyAsync(AzureService service, string revision, string copy, int? number, CancellationToken ct)
+    private async Task FollowCopyAsync(AzureService service, string revision, string copy, int? number, Door door, Func<bool> exists, CancellationToken ct)
     {
-        while (!ct.IsCancellationRequested)
+        // A program that keeps stopping runs only for a moment, so come back soon.
+        for (var failures = 0; !ct.IsCancellationRequested && exists(); await PauseAsync(failures, failures == 0 ? pace.Interval / 4 : pace.Interval, ct))
         {
+            var opened = false;
             try
             {
-                if (await apps.EventStreamAsync(service.App, ct) is { } address)
-                    await ReadAsync(service.App, apps.ConsoleStream(address, service.App, revision, copy), row => Add(service, row, "Log", OutputSource.Program, false, number), ct);
+                if (await door.OpenAsync(ct) is { } open)
+                {
+                    opened = true;
+                    await ReadAsync(apps.ConsoleStream(open.Events, service.App, revision, copy), open.Token, (row, line) =>
+                    {
+                        // The container runtime puts the stream and "full" or "partial" in front of a line.
+                        var text = Prefix().Replace(Text(row, "Log") ?? line, "");
+                        // Azure says these itself, in between what the program prints.
+                        if (text.StartsWith("Connecting to the container '", StringComparison.Ordinal) || text.StartsWith("Successfully Connected to container: '", StringComparison.Ordinal) ||
+                            text.StartsWith("No logs since last ", StringComparison.Ordinal)) return;
+                        Add(service, row, text, OutputSource.Program, false, number);
+                    }, ct);
+                }
+                failures = 0;
             }
-            // It has no stream before its program starts.
-            catch (Exception) { }
-            // A program that keeps stopping runs only for a moment.
-            await PauseAsync(pace.Interval / 4, ct);
+            // It has no stream before its program starts. Asking for that again costs the rollout nothing.
+            catch (Exception error) { failures = door.Refuses(error) || !opened ? failures + 1 : 0; }
         }
     }
 
-    private void Add(AzureService service, JsonObject row, string field, OutputSource source, bool problem, int? copy = null)
+    private void Add(AzureService service, JsonObject? row, string text, OutputSource source, bool problem, int? copy = null)
     {
-        var text = (string?)row[field] ?? "";
-        if (source == OutputSource.Program)
-        {
-            // The container runtime puts the stream and "full" or "partial" in front of a line.
-            text = Prefix().Replace(text, "");
-            // Azure says these itself, in between what the program prints.
-            if (text.StartsWith("Connecting to the container '", StringComparison.Ordinal) || text.StartsWith("Successfully Connected to container: '", StringComparison.Ordinal) ||
-                text.StartsWith("No logs since last ", StringComparison.Ordinal)) return;
-        }
-        output.Add(service.Name, new(Time((string?)row["TimeStamp"]) ?? pace.Clock.GetUtcNow().UtcDateTime, source, text, problem, copy));
+        var time = Time(Text(row, "TimeStamp"));
+        output.Add(service.Name, new(time ?? pace.Clock.GetUtcNow().UtcDateTime, source, text, problem, copy), timed: time is not null);
     }
+
+    private static string? Text(JsonObject? row, string field) => row?[field] is JsonValue value && value.TryGetValue(out string? text) ? text : null;
 
     /// <summary>Also reads "2026-12-30 12:00:00 +0000 UTC".</summary>
     private static DateTime? Time(string? text) => DateTimeOffset.TryParse(text?.Replace(" +0000 UTC", "Z", StringComparison.Ordinal), CultureInfo.InvariantCulture,
         DateTimeStyles.AssumeUniversal, out var time) ? time.UtcDateTime : null;
 
-    /// <summary>Reads one stream until it ends.</summary>
-    private async Task ReadAsync(string app, Uri address, Action<JsonObject> read, CancellationToken ct)
+    /// <summary>Reads one stream until it ends. A line that is no JSON comes without a row.</summary>
+    private async Task ReadAsync(Uri address, string token, Action<JsonObject?, string> read, CancellationToken ct)
     {
         using var quiet = CancellationTokenSource.CreateLinkedTokenSource(ct);
         using var request = new HttpRequestMessage(HttpMethod.Get, address + Query);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await apps.StreamTokenAsync(app, ct));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
         if (!response.IsSuccessStatusCode) throw new HttpRequestException(null, null, response.StatusCode);
         using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(ct));
@@ -138,20 +150,48 @@ internal sealed partial class AzureOutput(HttpClient http, ContainerApps apps, R
             // A connection can be gone without anybody saying so.
             quiet.CancelAfter(Silence);
             if (await reader.ReadLineAsync(quiet.Token) is not { } line) return;
-            try
-            {
-                if (JsonNode.Parse(line) is JsonObject row) read(row);
-            }
-            // One line that nobody understands is no reason to miss the rest.
-            catch (Exception error) when (error is JsonException or InvalidOperationException) { }
+            JsonObject? row = null;
+            try { row = JsonNode.Parse(line) as JsonObject; }
+            catch (JsonException) { }
+            read(row, line);
         }
     }
 
-    private static async Task PauseAsync(TimeSpan time, CancellationToken ct)
+    /// <summary>After a failure it waits longer every time, because Azure limits how often somebody may ask, and the rollout asks too.</summary>
+    private static async Task PauseAsync(int failures, TimeSpan time, CancellationToken ct)
     {
+        time *= 1 << Math.Min(failures, 4);
         // Without a real pause, a stream that ends at once would keep a whole processor busy.
         try { await Task.Delay(time < Shortest ? Shortest : time, ct); }
         catch (OperationCanceledException) { }
+    }
+
+    /// <summary>The address and the token of the streams of one app. Every reader of that app shares them, so Azure is asked only once.</summary>
+    private sealed class Door(ContainerApps apps, string app)
+    {
+        private readonly SemaphoreSlim one = new(1);
+        private Uri? events;
+        private string? token;
+
+        /// <returns>Null until the app exists.</returns>
+        public async Task<(Uri Events, string Token)?> OpenAsync(CancellationToken ct)
+        {
+            await one.WaitAsync(ct);
+            try
+            {
+                events ??= await apps.EventStreamAsync(app, ct);
+                return events is null ? null : (events, token ??= await apps.StreamTokenAsync(app, ct));
+            }
+            finally { one.Release(); }
+        }
+
+        /// <summary>A token works for a limited time, so ask for another one when it is refused.</summary>
+        public bool Refuses(Exception error)
+        {
+            if (error is not HttpRequestException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden }) return false;
+            token = null;
+            return true;
+        }
     }
 
     [GeneratedRegex("^(std(out|err) )?[FP] ")]

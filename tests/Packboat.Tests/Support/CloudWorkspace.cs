@@ -109,12 +109,14 @@ internal sealed class FakeCloudProvider : ICloudProvider
         Runs++;
         if (Reports is { } reports) await reports(report);
         foreach (var (service, line) in Says) output.Add(service, line);
+        if (Meanwhile is not null) await Meanwhile(output);
         return RollOutFails is { } reason ? throw new CloudOperationException(reason) : new([]);
     }
 
     /// <summary>What comes in while a rollout runs, and why that fails.</summary>
     public List<(string Service, OutputLine Line)> Says { get; } = [];
     public string? RollOutFails { get; set; }
+    public Func<RolloutOutput, Task>? Meanwhile { get; set; }
 
     public async Task<ServiceObservation[]> ObserveAsync(CloudConnection connection, AzureEnvironment environment, AzureRelease release, CancellationToken ct)
     {

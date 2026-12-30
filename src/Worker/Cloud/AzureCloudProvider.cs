@@ -112,7 +112,9 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
         var pace = new AzureRolloutPace(TimeSpan.FromSeconds(4), TimeSpan.FromMinutes(6), TimeSpan.FromMinutes(12), TimeProvider.System);
         var azure = new AzureManagement(http, authentication.Credential(connection), pace.Interval);
         var apps = new ContainerApps(azure, connection.AzureScope());
-        await using var reader = new AzureOutput(http, apps, output, pace);
+        // The rollout may ask Azure again when that is too busy. Reading along may not take its place.
+        var reading = new AzureManagement(http, authentication.Credential(connection), pace.Interval, attempts: 1);
+        await using var reader = new AzureOutput(http, new(reading, connection.AzureScope()), output, pace);
         return await new AzureApplicationRollout(apps, new(azure, connection.AzureScope(), environment), new(azure, connection.AzureScope(), environment),
             new(azure, connection.AzureScope(), environment, pace.Clock), connection.AzureScope(), environment, input, report, reader, pace).RunAsync(ct);
     }
