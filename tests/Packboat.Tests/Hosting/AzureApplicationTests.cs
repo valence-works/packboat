@@ -954,13 +954,19 @@ public sealed class AzureApplicationRolloutTests
         }
     }
 
-    [Fact]
-    public async Task A_program_that_has_not_started_yet_misses_no_output()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task No_output_is_missing_before_a_program_starts_or_when_a_new_connection_works(bool started, bool breaks)
     {
-        streams.Started = false;
+        (streams.Started, streams.Breaks) = (started, breaks);
         var release = Release();
-        foreach (var service in release.Services) streams.Lines[service.App] = ["{}"];
-        // Long enough for the same answers of a program that did start.
+        foreach (var service in release.Services)
+        {
+            streams.Lines[service.App] = ["{}"];
+            if (started) streams.Lines[release.Revision(service) + "-0"] = ["{}"];
+        }
+        // Long enough to say so when somebody can't read the output at all.
         azure.Look = _ => SpinWait.SpinUntil(() => streams.Read.Count(read => read.Address.AbsolutePath.EndsWith("logstream", StringComparison.Ordinal)) > 40, TimeSpan.FromSeconds(10));
         await RunAsync(AzureApplicationAction.Deploy, release, null);
         Assert.DoesNotContain(output.Take().SelectMany(row => row.Lines), line => line.Text.StartsWith("Packboat can’t read", StringComparison.Ordinal));

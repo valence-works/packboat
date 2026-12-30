@@ -117,6 +117,7 @@ internal sealed partial class AzureOutput(HttpClient http, ContainerApps apps, R
                     opened = true;
                     await ReadAsync(apps.ConsoleStream(open.Events, service.App, revision, copy), open.Token, (row, line) =>
                     {
+                        missing = null;
                         // The container runtime puts the stream and "full" or "partial" in front of a line.
                         var text = Prefix().Replace(Text(row, "Log") ?? line, "");
                         // Azure says these itself, in between what the program prints.

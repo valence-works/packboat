@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json.Nodes;
 
 namespace Packboat.Tests.Support;
@@ -15,6 +16,8 @@ internal sealed class SimulatedStreams : HttpMessageHandler
     public ConcurrentQueue<(Uri Address, string? Token)> Read { get; } = [];
     /// <summary>What somebody asked the management API, which allows only a limited number of questions.</summary>
     public ConcurrentQueue<string> Asked { get; } = [];
+    /// <summary>A connection breaks after the last line instead of ending.</summary>
+    public bool Breaks { get; set; }
     /// <summary>Whether the program of every copy started.</summary>
     public bool Started { get; set; } = true;
     /// <summary>What Azure answers to a question that ends with this, such as "replicas" or "logstream".</summary>
@@ -45,7 +48,13 @@ internal sealed class SimulatedStreams : HttpMessageHandler
         if (fails) return Task.FromResult(new HttpResponseMessage(failure));
         if (Read.Count(read => read.Token == token) > Expires) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
         return Task.FromResult(Lines.TryGetValue(parts[^1] == "eventstream" ? parts[^2] : parts[^4], out var lines)
-            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(string.Join('\n', lines)) } : new(HttpStatusCode.NotFound));
+            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = Breaks ? new StreamContent(new Broken(lines)) : new StringContent(string.Join('\n', lines)) } : new(HttpStatusCode.NotFound));
+    }
+
+    private sealed class Broken(string[] lines) : MemoryStream(Encoding.UTF8.GetBytes(string.Join('\n', lines) + "\n"))
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) =>
+            await base.ReadAsync(buffer, ct) is > 0 and var read ? read : throw new IOException("The connection was reset.");
     }
 
     private static HttpResponseMessage Json(JsonObject body) => new(HttpStatusCode.OK) { Content = JsonContent.Create(body) };
