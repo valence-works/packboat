@@ -4,7 +4,7 @@ import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
 import { time } from './AzureChange'
 import { Dot } from './AzureProgress'
-import type { Application } from './azurePlaces'
+import { serverNow, type Application } from './azurePlaces'
 import { azureRoute, versionRoute, type VersionSummary } from './definitions'
 
 export type Problem = { service: string; state: 'Degraded' | 'Down'; reason?: string; version: number; sinceUtc: string; untilUtc?: string }
@@ -19,12 +19,12 @@ export function duration(ms: number) {
   if (ms < hour) return count(Math.floor(ms / minute), 'minute')
   return ms < 2 * day ? count(Math.floor(ms / hour), 'hour') : count(Math.floor(ms / day), 'day')
 }
-export const between = (from: string, to: string | number = Date.now()) => new Date(to).getTime() - new Date(from).getTime()
+export const between = (from: string, to: string | number = serverNow()) => new Date(to).getTime() - new Date(from).getTime()
 
-/** Today and the six days before it, by the clock of whoever looks. */
+/** Today and the six days before it, in the time zone of whoever looks. */
 function week(nowUtc: string, problems: Problem[], watchedUtc: string, unwatched: Blank[]) {
   return [6, 5, 4, 3, 2, 1, 0].map(ago => {
-    const from = new Date()
+    const from = new Date(serverNow())
     from.setHours(0, 0, 0, 0)
     from.setDate(from.getDate() - ago)
     const to = new Date(from)

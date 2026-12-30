@@ -40,11 +40,15 @@ export function AzureOperate({ row, root, organization, token, canManage, histor
   const motion = useSignalMotion()
   const { operation, health, current, previous, busy } = row
   const url = `${root}/azure-applications/${row.environmentId}/${row.definitionId}`
-  // The list is read all the time. The rest only changes with a check or a deployment.
+  // The list is read all the time. The rest only changes with a check or a deployment, or because the checks stopped.
   useEffect(() => {
     const abort = new AbortController()
     let timer: ReturnType<typeof setTimeout>
-    const read = () => void request<Canvas>(url, { signal: abort.signal }).then(value => { setCanvas({ ...value, release: row.release }); setUnread('') }).catch(reason => {
+    const read = () => void request<Canvas>(url, { signal: abort.signal }).then(value => {
+      setCanvas({ ...value, release: row.release })
+      setUnread('')
+      timer = setTimeout(read, 5 * minute)
+    }).catch(reason => {
       if (abort.signal.aborted) return
       setUnread(text(reason))
       timer = setTimeout(read, 5000)

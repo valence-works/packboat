@@ -102,10 +102,12 @@ public sealed class AzureApplicationPastTests
     public void Trouble_that_comes_and_goes_does_not_hide_an_earlier_outage()
     {
         var flapping = Enumerable.Range(0, 400).Select(i => Period(Current, HealthState.Degraded, 40 - i * 0.1, 39.95 - i * 0.1));
-        var past = From([Deploy(Current, null, 500)], [Period(Current, HealthState.Down, 400, 399), Period(Current, HealthState.Down, 150, 149), .. flapping]);
-        Assert.Equal((HealthState.Down, Now.AddHours(-150)), (past.Problems[^1].State, past.Problems[^1].SinceUtc));
-        // The newest hundred, and one for each hour before those.
-        Assert.InRange(past.Problems.Length, 101, 135);
+        var past = From([Deploy(Current, null, 500)], [Period(Current, HealthState.Down, 400, 399), Period(Current, HealthState.Down, 150, 149), Server(Current, HealthState.Down, 150, 149.5), .. flapping]);
+        // The one of seventeen days ago is gone. Of what came at the same time, every service is still there.
+        Assert.Equal([ServiceObservation.DatabaseServer, "web"], past.Problems.Where(period => period.State == HealthState.Down).Select(period => period.Service).Order());
+        Assert.All(past.Problems.Where(period => period.State == HealthState.Down), period => Assert.Equal(Now.AddHours(-150), period.SinceUtc));
+        // Six began every hour. Before the newest hundred, one is left for each quarter.
+        Assert.InRange(past.Problems.Length, 201, 260);
         Assert.Equal(past.Problems.OrderByDescending(period => period.SinceUtc), past.Problems);
     }
 
