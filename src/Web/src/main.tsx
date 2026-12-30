@@ -201,7 +201,7 @@ function App() {
       <ConnectedServices key={organization.id + session.subject} route={route} navigate={navigate} organization={organization}
         recordAction={<RecordConnectedRun organizationId={organization.id} organizationName={organization.name} token={session.csrfToken}
           onRecorded={observation => navigate({ ...route, observation, service: 'orchard', heartbeat: undefined })}/>}/>
-    </Suspense> : organization && isPreviewView(view) ? !session.localDocker && !route.preview?.execution ? <NeedsLocalDocker organization={organization.id} navigate={navigate}/> : <Suspense fallback={<p role="status">Opening change preview…</p>}>
+    </Suspense> : organization && isPreviewView(view) ? !session.localDocker && !route.preview?.execution ? <><h1>Preview HTTP monitoring</h1><NeedsLocalDocker organization={organization.id} navigate={navigate}/></> : <Suspense fallback={<p role="status">Opening change preview…</p>}>
       <DeploymentChangePreview token={session.csrfToken} key={organization.id + session.subject} organization={organization} route={route} navigate={navigate}/>
     </Suspense> : organization && view === 'system-configuration' ? owner ? <Suspense fallback={<p role="status">Opening configuration…</p>}>
       <SystemManagement key={organization.id + session.subject} organization={organization} token={session.csrfToken} route={route} navigate={navigate}/>

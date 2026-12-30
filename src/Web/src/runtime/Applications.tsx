@@ -130,11 +130,14 @@ export default function Applications({ organization, route, token, navigate, web
         }
         if (signal.aborted) return
         setWeb(directory)
-        setTargets(available)
         setTargetError(warning)
         setSources(access)
         setCoverage(creating ? 'editor' : lost || partial ? 'partial' : 'complete')
-        setItems(lost && route.view === 'resources' ? undefined : groups)
+        // Databases keeps its last known list, and what somebody is typing below it.
+        if (!lost || route.view !== 'resources') {
+          setTargets(available)
+          setItems(groups)
+        }
         setError('')
         loaded.current = true
         if (observe && !creating)

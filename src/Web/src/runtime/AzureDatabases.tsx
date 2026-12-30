@@ -26,7 +26,7 @@ export function AzureDatabases({azure,alone,organization,navigate,refresh}:{
       return <Panel key={id}><section className="pc-fields" aria-label={'Databases in '+place}>
         <div className="pa-actions"><EntityIcon kind="database" size={48}/>
           <div><h2>{place}</h2><small>{!reachable ? 'Packboat has no access now' : server ? 'PostgreSQL server' : 'No PostgreSQL server'}</small></div></div>
-        {!reachable && <p>The connection to Azure was changed or removed. What Packboat created in this environment is still there.</p>}
+        {!reachable && <p>The connection to Azure was changed or removed. Packboat didn’t remove anything that it created there.</p>}
         {server && <span>Private address · <code>{server}</code></span>}
         {reachable && !server && <p>Applications that need a database can’t run here{canAddDatabases ? <> yet. An owner can add a server under {environments}.</>
           : <>, because this environment was created before Packboat had databases. An owner can create a new one under {environments}.</>}</p>}

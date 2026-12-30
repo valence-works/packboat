@@ -592,9 +592,16 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
 
   // The databases in Azure don't wait for the local runner, and an environment that Packboat can't reach is not gone.
   const databases = name => page.getByRole('region', { name: `Databases in ${name} · Azure`, exact: true })
-  await intercept(owner, '/applications')
+  const quiet = page.getByText('The databases on this machine could not be checked.', { exact: false })
   await page.goto(`${portalUrl}/?view=resources&organization=${org}`)
-  await page.getByText('The databases on this machine could not be checked.', { exact: false }).waitFor()
+  await button('Create database server').click()
+  await field('Server name').fill('team-data')
+  await intercept(owner, '/applications')
+  await quiet.waitFor()
+  assert.equal(await field('Server name').inputValue(), 'team-data', 'A runner that misses one question takes away what somebody types')
+  await page.reload()
+  await quiet.waitFor()
+  assert.equal(await page.getByText('No database servers yet', { exact: true }).count(), 0)
   await databases('Production').getByText('0 databases in use', { exact: true }).waitFor()
   await page.unroute('**/runtime/applications')
   await fixture.configure(org, 'swedencentral')
