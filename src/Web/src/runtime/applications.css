@@ -323,3 +323,26 @@
   .pc-node[data-step=busy]::after,.pd-phases [data-state=now]::before {background:var(--pb-teal)}
 }
 @container(max-width:1180px) {.pd-count {display:none}}
+.pd-output {flex:none;min-width:0;background:var(--pb-panel);border-top:1px solid var(--pb-line)}
+.pd-output-bar {display:flex;align-items:center;gap:.6rem;width:100%;min-height:42px;padding:0 1rem;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.pd-output-bar:hover {background:var(--pb-raised)}
+.pd-output-bar[aria-expanded=true] svg {transform:rotate(180deg)}
+.pb-applications .pd-output-bar code {min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--pb-muted)}
+.pd-output-tabs {display:flex;gap:.4rem;overflow-x:auto;padding:0 1rem .5rem}
+.pd-output-tabs button {display:inline-flex;flex:none;align-items:center;gap:.5rem;min-height:34px;padding:0 .7rem;border:1px solid var(--pb-line);border-radius:var(--pb-radius);background:none;color:inherit;font:inherit;font-size:.9rem;font-weight:600;cursor:pointer}
+.pd-output-tabs button:hover,.pd-output-tabs [aria-pressed=true] {border-color:var(--pb-teal)}
+.pd-output-tabs [aria-pressed=true] {background:var(--pb-selected)}
+.pd-output-tabs .pd-dot {width:8px;height:8px}
+.pd-lines {height:176px;overflow:auto;padding:.5rem 1rem .75rem;background:var(--pb-inset);border-top:1px solid var(--pb-line);font:.8rem/1.65 var(--pb-mono)}
+.pd-lines>div {display:grid;grid-template-columns:2.6rem minmax(4.5rem,auto) minmax(0,1fr);gap:.6rem}
+.pd-lines>div>:first-child,.pd-lines [data-source=Azure]>:nth-child(2) {color:var(--pb-muted)}
+.pd-lines [data-source=Packboat]>:nth-child(2) {color:var(--pb-teal)}
+.pd-lines>div>:last-child {white-space:pre-wrap;overflow-wrap:anywhere}
+.pd-lines [data-problem]>:last-child {color:var(--pb-danger)}
+.pc-deploy .pd-lines {height:auto;max-height:60vh;border:1px solid var(--pb-line);border-radius:var(--pb-radius);padding:.6rem .75rem}
+.pc-deploy .pd-lines>div {grid-template-columns:auto minmax(0,1fr);gap:0 .6rem}
+.pc-deploy .pd-lines>div>:last-child {grid-column:1/-1}
+.pd-progress .pb-open-link {padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer}
+.pd-progress .pb-open {margin-inline:-.6rem;padding:.6rem}
+.pd-progress .pa-services:has(.pb-open) {gap:0}
+.pd-progress .pb-open:has([aria-pressed=true]) {background:var(--pb-selected)}

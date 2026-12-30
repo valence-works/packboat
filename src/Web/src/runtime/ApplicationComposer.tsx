@@ -1,6 +1,7 @@
 import { DestinationPicker } from './Destination'
 import { AzureReview, type AzureCheck, type AzurePlace } from './AzureReview'
 import { AzureProgress, Dot, headline, healthy, stepsOf } from './AzureProgress'
+import { OutputDrawer, OutputLines, useDeployOutput } from './DeployOutput'
 import type { Application as AzureApplication } from './azurePlaces'
 import { ChosenPlace, DeployPanel } from './DeployPanel'
 import { useEffect, useRef, useState } from 'react'
@@ -135,6 +136,19 @@ type Follow = {id:string; since:string; seen?:boolean; removing?:boolean}
 type Props = { templates?:TemplateCalls; azure?:AzureChoice; organization:string; onDraft?:(draft:boolean)=>void; onSetup?:(ref?:VersionRef,place?:string)=>void; onDesign?:(ref?:VersionRef)=>void; leave?:()=>void; deploymentOnly?:boolean; owner?:boolean; saved?:SavedDefinition; onSaved?:(saved:SavedDefinition,here:boolean)=>void; items:Observation[]; client:Client; sources:RuntimeSources; base?:Application; quick:boolean; select:(id?:string) => void }
 // The design from before the panel read an open file, and the place that its deployment inputs were for.
 type Before = {name:string;rows:Draft[];edges:Edge[];place:string}
+/** Whether the panel takes the place of the design. The style sheet says the same with a container query. */
+function useNarrow() {
+  const frame = useRef<HTMLFieldSetElement>(null)
+  const [narrow,setNarrow] = useState(false)
+  useEffect(()=>{
+    const page = frame.current?.closest('.pb-applications')
+    if (!page) return
+    const watcher = new ResizeObserver(([entry])=>setNarrow(entry.contentRect.width<=890))
+    watcher.observe(page)
+    return ()=>watcher.disconnect()
+  },[])
+  return [frame,narrow] as const
+}
 export function ApplicationComposer({templates, azure:cloud, organization, onDraft, client, deploymentOnly, onSetup, onDesign, leave, items, owner, sources:access, base, quick, select, saved, onSaved, targets=[]}: Props & {targets?:Target[]}) {
   const [target,setTarget] = useState('local-docker')
   const azure = cloud?.places ?? []
@@ -363,6 +377,11 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
     const plan = change && (change.new ? 'New in v' : change.changes.length ? 'Changes in v' : '')
     return {...node,meta:missing ? missing+' unresolved' : plan ? plan+azureReview!.version : change ? 'No change' : meta,step:missing ? undefined : steps?.get(node.name),changes:!!plan,sockets,outlets}
   })
+  // Somebody can already change the design meanwhile, and a new block has no output.
+  const output = useDeployOutput(client.root,drawn,nodes.filter(node=>steps?.has(node.name) || ids.get(node.id)?.resourceKind))
+  // Beside the panel, the marked block is the one whose output is open.
+  const heard = deploying && output.row && output.open ? nodes.find(node=>node.name===output.service)?.id : undefined
+  const [frame,narrow] = useNarrow()
   useEffect(() => {
     const controller = new AbortController()
     if (deploymentOnly || designOnly) return
@@ -440,6 +459,7 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
   function show(key:string) {
     setSelected(key)
     const name = ids.get(key)?.requirement ?? ids.get(key)?.service
+    if (progress && output.blocks.some(block=>block.name===name)) output.pick(name!)
     document.querySelector('.pc-deploy [data-service="'+CSS.escape(name ?? '')+'"]')?.scrollIntoView({block:'nearest'})
   }
   function change(patch:Partial<Draft>, key=selected) {
@@ -856,7 +876,8 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
       <div className="pc-foot pa-actions"><button className="primary" type="button" disabled={busy} onClick={submit}>{busy ? 'Deploying…' : 'Deploy application'}</button>
         <button className="secondary" type="button" disabled={busy} onClick={closeReview}>Back to inputs</button>{stop}</div>
     </> : cloud?.loading ? <><p role="status">Checking Azure…</p><div className="pc-foot pa-actions">{stop}</div></>
-    : progress ? <>{place}<AzureProgress row={progress}/>
+    : progress ? <>{place}<AzureProgress row={progress} picked={output.open ? output.service : undefined} pick={output.row && output.pick}/>
+      {narrow && output.open && output.row && <section className="pc-fields" aria-label="Output"><h3>Output of {output.service}</h3><OutputLines of={output}/></section>}
       <div className="pc-foot pa-actions">
         {progress.busy ? <><button className="secondary" type="button" onClick={cancel}>Keep designing</button><small>It continues, also when you leave.</small></>
         : progress.operation.status==='Failed' ? <>
@@ -909,7 +930,7 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
   const editor = current && <ServiceEditor designOnly={designOnly} savable={reusable} metadata={match(current,sources.composer??[])?.metadata} key={current.key} grants={grants} cluster={cluster} sources={sources.sources} draft={current} client={client} change={change}
     locked={!!fixed} remove={!fixed && canvas && !(services.length===1 && pristine(current)) ? () => remove(current) : undefined}
     connect={chosen.length>1 && consumers.includes(current) ? ()=>connect() : undefined}/>
-  return <fieldset className="pc-compose" data-deploying={deploying || undefined} disabled={busy || saving || inspecting}>
+  return <fieldset ref={frame} className="pc-compose" data-deploying={deploying || undefined} disabled={busy || saving || inspecting}>
     <div className="pa-row pc-top">
       <label>Application name<input className="field" placeholder={services[0]?.service || 'Defaults to service name'} disabled={!!base || !!code || deploying} value={name} onChange={e => setName(e.target.value)}/></label>
       {reusable && <div className="pc-version">
@@ -956,7 +977,7 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
         changed={next=>{setCatalog(next);choose('')}} add={d=>addChoice(d)}/>}
       <div className="pc-board" ref={board}>
       {!deploying && <Needs items={needs} catalog={catalog} rows={services} choose={choose} connect={addChoice}/>}
-      <ServiceGraph nodes={nodes} edges={graph} select={deploying ? show : choose} selection={activeNeed?.row.key ?? selected} chooseEdge={i=>{
+      <ServiceGraph nodes={nodes} edges={graph} select={deploying ? show : choose} selection={activeNeed?.row.key ?? heard ?? selected} chooseEdge={i=>{
           if (deploying) return setSelected('link-'+i)
           const input=needs.find(r=>label(r.row.key)===graph[i].consumer && r.need.host===graph[i].variable)
           if (input) choose(needKey(input))
@@ -975,6 +996,7 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
       {unplaced && <div className="pc-undo" role="status"><span>The new positions were not saved.</span>
         <button type="button" className="pc-text" onClick={()=>{retry(n=>n+1);focusBlock()}}>Try again</button></div>}
       <small className="pc-help">{compositionSize(chosen)} · {pairs} connection{pairs !== 1 && 's'}{!deploying && <span className="pc-drag-help"> · {base ? '' : 'Drag a block to move it. '}Drag a round handle to connect.</span>}</small>
+      {!(narrow && deploying) && <OutputDrawer of={output}/>}
       </div>
       {panel}
       {selected && !deploying && <div className="pc-inspector">

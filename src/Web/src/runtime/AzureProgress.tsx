@@ -6,7 +6,7 @@ type Tone = 'busy' | 'wait' | 'good' | 'bad'
 export type Step = { text: string; tone: Tone; since?: string; detail?: string }
 
 const at = (utc: string) => new Date(utc).getTime()
-const clock = (ms: number) => {
+export const clock = (ms: number) => {
   const seconds = Math.max(0, Math.floor(ms / 1000)), two = (value: number) => String(value).padStart(2, '0')
   const hours = Math.floor(seconds / 3600), minutes = Math.floor(seconds / 60) % 60
   return (hours ? hours + ':' + two(minutes) : minutes) + ':' + two(seconds % 60)
@@ -71,8 +71,8 @@ export function headline(row: Application, where = ''): { text: string; tone: To
 }
 export const healthy = (row: Application) => row.operation.services.length && row.operation.action !== 'Remove' && !row.unread ? `${ready(row)} of ${row.operation.services.length} healthy` : ''
 
-/** How a change in Azure goes, or how it ended. */
-export function AzureProgress({ row }: { row: Application }) {
+/** How a change in Azure goes, or how it ended. A press on a service picks it, when somebody wants to know which. */
+export function AzureProgress({ row, picked, pick }: { row: Application; picked?: string; pick?: (service: string) => void }) {
   const { operation, current, busy } = row
   const stuck = broken(row), phase = phaseOf(row), failed = operation.status === 'Failed'
   const removing = operation.action === 'Remove', steps = [...stepsOf(row)]
@@ -90,7 +90,8 @@ export function AzureProgress({ row }: { row: Application }) {
       : stuck ? <p>{stuck.service} failed. {current ? `Packboat makes sure that visitors stay on version ${current.version.version}.` : 'Packboat stops the other services.'} This can take a few minutes.</p>
       : <p>{current ? `Version ${current.version.version} stays in place until every new service is healthy.` : 'The address opens when every service is healthy.'}</p>}
     {!!operation.services.length && <ul className="pa-services" aria-label="Services">{steps.map(([name, step]) =>
-      <li key={name} data-service={name}><div className="pa-row"><strong>{name}</strong>
+      <li key={name} data-service={name} className={pick && 'pb-open'}><div className="pa-row">
+        {pick ? <button type="button" className="pb-open-link" aria-pressed={name === picked} onClick={() => pick(name)}><span className="sr-only">Output of </span><strong>{name}</strong></button> : <strong>{name}</strong>}
         <span className="pd-step" data-tone={step.tone}><Dot tone={step.tone}/>{step.text}{step.since && <Elapsed since={step.since}/>}</span></div>
         {step.detail && <small>{step.detail}</small>}</li>)}</ul>}
   </section>
