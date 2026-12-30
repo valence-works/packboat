@@ -191,7 +191,7 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
       // What is wrong with an open file is fixed in that file.
       if (!code) {setError('');setConflict(false)}
       // Nobody chose this place, so ask again next time.
-      if (!picked.current) setAzureId(id=>id || undefined)
+      if (!picked.current) setAzureId(id=>azure.some(a=>a.id===id) ? id : undefined)
       if (document.activeElement === document.body) document.getElementById('workspace-main')?.focus({preventScroll:true})
     }
     if (!deploymentOnly) return
@@ -612,9 +612,14 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
     finally {setSaving(false)}
   }
   // Opening the panel saves nothing, so somebody can look and go back.
-  function deploy() {
+  async function deploy() {
     if (!code && refused) return setError(refused)
-    // An open file is read first. The deployment screen names what is missing after that.
+    // An open file is read first, so the panel stands beside the design that it is about. What is wrong with the file is fixed in the file.
+    if (code) {
+      setSaving(true);setError('')
+      try {await applyCode()} catch (reason) {return setError(message(reason))} finally {setSaving(false)}
+      if (!alive.current) return
+    }
     const unresolved = code ? undefined : needs.find(pending)
     if (unresolved) {
       choose(needKey(unresolved))
@@ -712,9 +717,10 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
     focusBlock()
   }
   // The place that a link asked for, or where the application already runs, is what somebody most likely means.
-  const wanted = azureId ?? cloud?.asked ?? cloud?.running.find(r=>azure.some(a=>a.id===r.id))?.id ?? (designOnly ? azure[0]?.id : undefined) ?? ''
+  const wanted = azureId ?? cloud?.asked ?? cloud?.running.find(r=>azure.some(a=>a.id===r.id))?.id ?? (designOnly && azure.length===1 ? azure[0].id : undefined) ?? ''
   const azurePlace = deploying ? azure.find(a=>a.id===wanted) : undefined
-  const lost = !!wanted && !azurePlace && !cloud?.loading
+  const nowhere = designOnly && !azure.length
+  const lost = (!!wanted && !azurePlace || nowhere) && !cloud?.loading
   const runs = cloud?.running.find(r=>r.id===azurePlace?.id)
   const settledPlace = !picking && (runs || azurePlace?.id===cloud?.asked) && azurePlace
   // Later news about Azure never moves somebody to another place.
@@ -725,7 +731,7 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
   const versioned = reusable && !!onSetup && (!designOnly || azure.length>0) && !deploying && (canvas || !!saved)
   const actions = <div className="pa-actions">
     {versioned && <button className="primary" type="button" disabled={saving || inspecting || selected === 'resource' || !!editing}
-      onClick={deploy}>Deploy…</button>}
+      onClick={()=>void deploy()}>Deploy…</button>}
     {!designOnly && !versioned && <button className="primary" type="button" disabled={busy || unapplied || selected === 'resource' || !!editing || !!base && services.length === base.members.length}
       onClick={submit}>{busy ? review ? 'Deploying…' : 'Reviewing…' : review ? 'Deploy application' : 'Review deployment'}</button>}
     {reusable && !review && <button className={designOnly && !versioned ? 'primary' : 'secondary'} type="button" disabled={saving || busy || selected === 'resource' || !!editing || !!saved && !changed}
@@ -757,10 +763,10 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
   const next = ((onTop ?? saved?.reference)?.version ?? 0)+1
   const inputs = services.filter(d=>d.resourceKind || d.mount || d.variables.some(v=>v.secret && !v.password))
   const place = <>
-    {lost && <p role="alert" className="notice">{cloud?.failed ? 'Azure can’t be reached now. Try again, or choose another place.' : 'That environment is no longer available. Choose another one.'}</p>}
-    {settledPlace ? <ChosenPlace name={settledPlace.name} note={'Azure · '+(runs?.version ? 'v'+runs.version+' runs here' : 'Nothing runs here yet')}
+    {lost && <p role="alert" className="notice">{cloud?.failed ? 'Azure can’t be reached now. Try again, or choose another place.' : nowhere ? 'There is no environment left to deploy to. Your design stays as it is.' : 'That environment is no longer available. Choose another one.'}</p>}
+    {nowhere ? null : settledPlace ? <ChosenPlace name={settledPlace.name} note={'Azure · '+(runs?.version ? 'v'+runs.version+' runs here' : 'Nothing runs here yet')}
         change={azure.length>1 || !designOnly ? ()=>setPicking(true) : undefined}/>
-      : <DestinationPicker targets={targets} azure={azure} local={!designOnly} fallback={sources.target} target={azurePlace ? 'azure' : lost ? '' : target} environment={azurePlace?.id ?? environmentId} owner={owner}
+      : <DestinationPicker targets={targets} azure={azure} local={!designOnly} fallback={sources.target} target={azurePlace ? 'azure' : lost || designOnly ? '' : target} environment={azurePlace?.id ?? environmentId} owner={owner}
         storage={services.some(d=>d.mount)} choose={changeDestination}/>}
     {!settledPlace && !designOnly && (targets.length>1 || environments.length>0) && services.some(d=>d.resource || d.volume || d.variables.some(v=>v.secret && v.value)) &&
       <small>Choosing another place outside Azure clears deployment secrets, storage and server choices.</small>}
@@ -779,7 +785,7 @@ export function ApplicationComposer({templates, azure:cloud, organization, onDra
     : unsaved ? <>{place}
       <p className="notice">{saved ? <>You have unsaved changes. They become version {next} when you continue.</> : 'This design becomes version 1 when you continue.'} Go back and nothing is saved.</p>{problem}
       <div className="pc-foot pa-actions"><button type="button" className="primary" disabled={saving} onClick={()=>void save(true)}>{saving ? 'Saving…' : 'Save version '+next+' and review'}</button>{stop}</div>
-    </> : lost ? <>{place}<div className="pc-foot pa-actions">{stop}</div></>
+    </> : lost || designOnly && !azurePlace ? <>{place}<div className="pc-foot pa-actions">{stop}</div></>
     : needs.some(pending) ? <>{place}<p role="status">Go back to the design to resolve missing connections before deployment.</p><div className="pc-foot pa-actions">{stop}</div></>
     : azurePlace ? <>{place}
       <AzureReview key={azurePlace.id+saved.reference.version} root={client.root} token={client.token} organization={organization} version={saved.reference} place={azurePlace}

@@ -12,7 +12,7 @@
 
 - **A panel and not a dialog.** A dialog covers the blocks that the review is about. The palette and the details make room, and the canvas can't be edited while the panel is open.
 - **Opening the panel saves nothing.** With unsaved changes, the button says **Save version 2 and review**, so a version only appears when somebody continues.
-- **The place is filled in** when a link names it or when the application already runs in Azure. **Change** shows the others. When it runs nowhere, the panel asks.
+- **The place is filled in** when a link names it, when the application already runs in Azure, or when there is only one. **Change** shows the others. Otherwise the panel asks.
 - **Azure needs no form of its own.** The check starts as soon as the place is known. Another place or public address checks again.
 - **Blocks take part in the review.** For Azure, each block says whether it is new, changes or stays the same. Choosing a block scrolls the panel to that service.
 - **There is no Deploy tab.** Deploying is something people do in the design. Links to deploy a version still work: they open the design with the panel.
@@ -23,7 +23,8 @@
 - **Unsaved changes:** what continuing saves, and as which version.
 - **The design isn't ready:** the message appears in the design, where it can be solved, and the panel stays closed.
 - **Azure is still being read, or the check fails:** a message, and **Check again**.
-- **The environment in a link is gone:** the panel says so and nothing is chosen.
+- **The environment in a link is gone:** the panel says so and nothing is chosen. When the last environment disappears while the panel is open, the draft stays.
+- **The file view is open:** Packboat reads the file first, so the canvas beside the panel shows it. A mistake in the file keeps the panel closed.
 - **Somebody else saved a newer version:** the panel offers to compare, which opens the file view.
 - **Narrow screens:** the panel takes the place of the canvas, with its buttons always in view.
 - **Reduced motion:** the panel appears without sliding.
