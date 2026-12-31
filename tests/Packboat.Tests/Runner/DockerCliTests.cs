@@ -38,6 +38,21 @@ public sealed class DockerCliTests : IDisposable
         Check(error.Message == "Could not test.");
     }
 
+    [Theory]
+    [InlineData(1, 0, true, 1)]
+    [InlineData(3, 0, true, 3)]
+    // Only a Kuma that just started may need more time, so a question that keeps failing ends without an answer.
+    [InlineData(3, 60, false, 1)]
+    [InlineData(int.MaxValue, 29, false, null)]
+    public async Task Asks_Kuma_again_when_it_just_started(int answers, int age, bool success, int? asked)
+    {
+        var started = DateTime.UtcNow.AddSeconds(-age).ToString("yyyy-MM-ddTHH:mm:ss.fffffff", System.Globalization.CultureInfo.InvariantCulture) + "00Z";
+        Docker($"[ \"$1\" = container ] && echo {started} && exit; echo x >> \"$HERE/asked\"; [ $(wc -l < \"$HERE/asked\") -ge {answers} ] && echo rows");
+        var answer = await LocalMonitoring.AskNewKumaAsync("kuma", TimeSpan.FromMilliseconds(1), Token);
+        Assert.Equal((success, success ? "rows\n" : ""), (answer.Success, answer.Out));
+        if (asked is { } times) Assert.Equal(times, File.ReadAllLines(Path.Combine(_directory.FullName, "asked")).Length);
+    }
+
     [Fact]
     public async Task Keeps_only_the_end_of_long_logs()
     {

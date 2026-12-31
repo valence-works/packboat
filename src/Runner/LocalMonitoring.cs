@@ -226,7 +226,7 @@ internal sealed partial class LocalMonitoring(LocalBerths berths, ArtifactPaths 
         AvailabilityObservation observation;
         if (p.DashboardCheck != null)
         {
-            var check = await ReadKumaAsync(p, ct);
+            var check = await ReadKumaAsync(p, mayStart: false, ct);
             if (check.State is "Conflict" or "AwaitingSetup") return new("Unknown", null, null, "CheckChanged");
             if (check.Row is not { ObservedAt: { } observed } row) return new("Unknown", null, null, ProviderId: check.ProviderId);
             observation = new(observed < DateTimeOffset.UtcNow.AddSeconds(-60) ? "Stale" : row.State ?? "Unknown", observed, null, ProviderId: check.ProviderId);
