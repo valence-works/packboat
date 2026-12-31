@@ -25,7 +25,27 @@ internal sealed partial class LocalMonitoring
             mount.GetProperty("Name").GetString() == name && mount.GetProperty("Destination").GetString() == destination &&
             mount.GetProperty("RW").GetBoolean() == writable);
 
-    private async Task<(string State, string? ProviderId, KumaRow? Row)> ReadKumaAsync(MonitoringPlan plan, CancellationToken ct)
+    /// <summary>
+    /// Kuma keeps its database locked while it sets itself up. On a slow disk that takes longer than one question waits, so ask again
+    /// for as long as Kuma started less than 30 seconds ago. The worker gives up after 75 seconds.
+    /// </summary>
+    internal static async Task<DockerOutput> AskNewKumaAsync(string container, TimeSpan pause, CancellationToken ct)
+    {
+        while (true)
+        {
+            var answer = await AskKumaAsync(container, ct);
+            if (answer.Success) return answer;
+            var started = await DockerCli.RunAsync(["container", "inspect", "--format", "{{.State.StartedAt}}", container], ct);
+            if (!DateTimeOffset.TryParse(started.Out.Trim(), System.Globalization.CultureInfo.InvariantCulture, out var since) ||
+                DateTimeOffset.UtcNow - since > TimeSpan.FromSeconds(30)) return answer;
+            await Task.Delay(pause, ct);
+        }
+    }
+
+    private static Task<DockerOutput> AskKumaAsync(string container, CancellationToken ct) =>
+        DockerCli.RunAsync(["exec", container, "node", "-e", MonitoringContract.KumaObservation], ct);
+
+    private async Task<(string State, string? ProviderId, KumaRow? Row)> ReadKumaAsync(MonitoringPlan plan, bool mayStart, CancellationToken ct)
     {
         var monitor = await ClaimAsync(plan, "monitor", ct);
         if (monitor == null) return ("Absent", null, null);
@@ -37,7 +57,7 @@ internal sealed partial class LocalMonitoring
                 return ("Conflict", null, null);
         }
 
-        var query = await DockerCli.RunAsync(["exec", monitor.Receipt!, "node", "-e", MonitoringContract.KumaObservation], ct);
+        var query = mayStart ? await AskNewKumaAsync(monitor.Receipt!, TimeSpan.FromSeconds(1), ct) : await AskKumaAsync(monitor.Receipt!, ct);
         if (!query.Success) return ("Unknown", null, null);
         var database = PortalJson.Decode<KumaDatabase>(query.Out.Trim());
         if (database.Uninitialized || database.Rows == null || database.Rows.Length == 0) return ("AwaitingSetup", null, null);
@@ -55,7 +75,7 @@ internal sealed partial class LocalMonitoring
 
     private async Task<ActionObservation> InspectKumaCheckAsync(MonitoringPlan plan, CancellationToken ct)
     {
-        var (state, providerId, _) = await ReadKumaAsync(plan, ct);
+        var (state, providerId, _) = await ReadKumaAsync(plan, mayStart: true, ct);
         return state switch
         {
             "AwaitingSetup" => new(state, Detail: "Save the reviewed HTTP check in the Kuma dashboard, then verify it here."),
