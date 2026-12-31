@@ -58,7 +58,7 @@
 - **Azure is still being read, or the check fails:** a message, and **Check again**.
 - **The environment has no PostgreSQL server:** the review says so and links to **Environments** in a new tab, so the design and the typed secrets stay.
 - **A program can't work as it is designed:** Orchard Core that must set itself up on a database server, without a database, is refused in the review. Packboat only knows this about images in its own list.
-- **The program runs, but its check fails:** the block says **Checking**, and the panel says which HTTP status the check gets and how long Packboat waits. A healthy program can answer that too while it starts, so the deployment doesn't fail sooner. When nothing answers, or Azure doesn’t say what did, the block keeps saying **Starting**.
+- **The program runs, but its check fails:** the block says **Checking**, and the panel says which HTTP status the check gets and when Packboat gives up. A healthy program can answer that too while it starts, so the deployment doesn't fail sooner. When nothing answers, or Azure doesn’t say what did, the block keeps saying **Starting**.
 - **The environment in a link is gone:** the panel says so and nothing is chosen. When the last environment disappears while the panel is open, the draft stays.
 - **The file view is open:** Packboat reads the file first, so the canvas beside the panel shows it. A mistake in the file keeps the panel closed.
 - **Somebody else saved a newer version:** the panel offers to compare, which opens the file view.
@@ -89,7 +89,9 @@
 
 On 30 December 2026 the output was read from a real subscription, for a web service with two copies and a worker, in a good version and three bad ones. The last words of a program that stopped at once came through, no line came twice, and a deployment took 62 to 69 seconds. The run also showed that a crashing worker went live, that lines about containers were missing and that harmless lines were red. Those were fixed, and the same versions ran again on the same day. Every program that kept stopping was refused, after 128 and 164 seconds, and one that never answered after 397. A good version took 99 and 105 seconds, because a program now has to keep running first. None of 424 visits to the version before failed.
 
-That second run also led to clearer lines: one line instead of Azure's 36 about a service that doesn't answer, and an ending for the services that were fine. Those are tested with a simulated Azure only.
+That second run also led to clearer lines: one line instead of Azure's 36 about a service that doesn't answer, and an ending for the services that were fine. The one line about a port that never answers was only tested with a simulated Azure.
+
+On 31 December 2026 a third run confirmed that ending, the refusal of Orchard Core without its database, and what the panel says about a check that answers 404 or 503. Those versions were refused after 400 to 405 seconds, and none of 814 visits failed. Two texts changed after that run: the time until Packboat gives up is now counted from that line, and Azure's own repetition of a failing check is left out.
 
 ![The deploy panel beside the design](panel.png)
 
