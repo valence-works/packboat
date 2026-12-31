@@ -396,7 +396,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
                         copies.Any(copy => copy.Crashes) ? "It stopped, and Azure is starting it again." :
                         // A healthy program can answer this too while it still sets itself up, so it gets all of its time.
                         service.Readiness is { } check && copies.Any(copy => copy is { Started: true, Ready: false }) && output.Answer(service) is { } answer ?
-                            $"It runs, but its check on {check} gives HTTP {answer}. Packboat waits {pace.Patience.TotalMinutes:0} minutes for a good answer." :
+                            $"It runs, but its check on {check} gives HTTP {answer}. Packboat gives it {pace.Patience.TotalMinutes:0} minutes in total to become healthy." :
                         // Azure keeps counting the stops of a program that runs again.
                         copies.Any(copy => copy is { Ready: false, Restarts: > 0 }) ? "It stopped, and Azure is starting it again." : null;
                     if (progress[service.Name] is not { State: AzureServiceState.Starting } known || known.Detail != detail) await SayAsync(service, AzureServiceState.Starting, detail);

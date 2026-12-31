@@ -160,7 +160,7 @@ export async function proveAzureApplications({ owner, outsider, reader, org, por
   await output('cache').getByText(/^cache listens on port/).waitFor()
   await screen('progress')
   // A program that runs and refuses its check looks like it is still starting, until somebody reads what it answers.
-  const refuses = 'It runs, but its check on / gives HTTP 404. Packboat waits 6 minutes for a good answer.'
+  const refuses = 'It runs, but its check on / gives HTTP 404. Packboat gives it 6 minutes in total to become healthy.'
   await writeFile(hold, refuses)
   await panel.getByText(refuses, { exact: true }).waitFor()
   await diagram.getByRole('button', { name: /^web Checking/ }).waitFor()

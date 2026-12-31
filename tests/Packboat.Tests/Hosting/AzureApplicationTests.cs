@@ -953,7 +953,10 @@ public sealed class AzureApplicationRolloutTests
             Event("Target resource doesn't exist", type: "Warning", reason: "ScaledObjectCheckFailed"), Event("Setting a traffic weight of '100%' for revision 'x'"),
             Event("Revision 'x' updated. No new revision was provisioned."),
             // It says this for every try, and also gives what happened when this version ran before.
-            .. new[] { -9999, 4, 5, 6 }.Select(seconds => Probe("StartUp", 1, seconds)), Probe("Readiness", 1, 7), Probe("Readiness", 503, 8), Probe("Readiness", 503, 9), Probe("Liveness", 1, 9.5), Probe("Liveness", 1, 9.6),
+            .. new[] { -9999, 4, 5, 6 }.Select(seconds => Probe("StartUp", 1, seconds)), Probe("Readiness", 1, 7), Probe("Readiness", 503, 8), Probe("Readiness", 503, 9),
+            // Azure says the same again in its own words, which Packboat leaves out.
+            .. new[] { "Container app failed readiness probe", "Readiness Probe reached failure threshold 6, changing status to Failure." }.Select(text => Event(text, web[..^3], "Warning", "ProbeFailed", soon.AddSeconds(9.2).ToString("O"), web + "-5b8f5")),
+            Probe("Liveness", 1, 9.5), Probe("Liveness", 1, 9.6),
             Event("Container 'app' was terminated with exit code '' and reason 'ProbeFailure'", web[..^3], "Warning", "ContainerTerminated", soon.AddSeconds(10).ToString("O"), web + "-5b8f5"),
             // Go writes a time in its own way.
             Event("Pulling image 'broken'", web, at: soon.ToString("yyyy-MM-dd HH:mm:ss") + " +0000 UTC"), "no JSON", Event("Back-off restarting", web, "Warning", at: soon.AddSeconds(3).ToString("O"))];

@@ -251,7 +251,7 @@ internal sealed partial class AzureOutput(HttpClient http, ContainerApps apps, R
     [GeneratedRegex("^(StartingGettingEvents|ConnectedToEventsServer|KEDA.*|ScaledObject.*|RollingRevisionCompleted|ContainerAppReady)$")]
     private static partial Regex Noise();
 
-    // What Azure writes about its own settings. Packboat already says when a service is live.
-    [GeneratedRegex("^(No revision restart|Successfully updated containerApp|Setting a traffic weight)|No new revision was provisioned")]
+    // What Azure writes about its own settings, and what it repeats about a failing check. Packboat already says when a service is live, and what its check gives.
+    [GeneratedRegex("^(No revision restart|Successfully updated containerApp|Setting a traffic weight|Container app failed readiness probe$|Readiness Probe reached failure threshold )|No new revision was provisioned")]
     private static partial Regex Bookkeeping();
 }
