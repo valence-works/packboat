@@ -396,7 +396,7 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
                         copies.Any(copy => copy.Crashes) ? "It stopped, and Azure is starting it again." :
                         // A healthy program can answer this too while it still sets itself up, so it gets all of its time.
                         service.Readiness is { } check && copies.Any(copy => copy is { Started: true, Ready: false }) && output.Answer(service) is { } answer ?
-                            $"It runs, but its check on {check} gives HTTP {answer}. Packboat gives it {pace.Patience.TotalMinutes:0} minutes in total to become healthy." :
+                            StillFails(service, $"It runs, but its check on {check} gives HTTP {answer}.") :
                         // Azure keeps counting the stops of a program that runs again.
                         copies.Any(copy => copy is { Ready: false, Restarts: > 0 }) ? "It stopped, and Azure is starting it again." : null;
                     if (progress[service.Name] is not { State: AzureServiceState.Starting } known || known.Detail != detail) await SayAsync(service, AzureServiceState.Starting, detail);
@@ -413,6 +413,14 @@ internal sealed class AzureApplicationRollout(ContainerApps apps, AzureFolders f
             }
             if (!waiting) return;
             await Task.Delay(pace.Interval, ct);
+        }
+
+        // The page counts from the moment that this text appears, so the text keeps the time that was left then.
+        string StillFails(AzureService service, string answer)
+        {
+            if (progress[service.Name].Detail is { } said && said.StartsWith(answer, StringComparison.Ordinal)) return said;
+            var left = Math.Max(1, Math.Round((deadline - pace.Clock.GetUtcNow()).TotalMinutes));
+            return $"{answer} Packboat gives up in about {left} minute{(left == 1 ? "" : "s")}.";
         }
 
         // A program that crashes a few seconds after its start looks healthy until then, and between two crashes. Azure has nothing to ask

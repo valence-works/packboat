@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Nuplane.Portal.Persistence;
 using Nuplane.Portal.Worker;
 using Packboat.Tests.Support;
@@ -125,14 +126,26 @@ public sealed class AzureApplicationRolloutTests
     public async Task Somebody_reads_what_a_failing_check_answers_while_it_waits_and_when_it_gives_up(int restarts)
     {
         azure.Restarts = restarts;
+        var clock = new Clock();
+        pace = pace with { Patience = TimeSpan.FromMinutes(6), Clock = clock };
         var release = Release("silent");
         streams.Lines["orders-web"] = [new JsonObject { ["TimeStamp"] = DateTime.UtcNow.ToString("O"), ["Type"] = "Warning",
             ["ReplicaName"] = release.Revision(release.Services[1]) + "-5b8f5", ["Msg"] = "Probe of Readiness failed with status code: 404" }.ToJsonString()];
         // The output comes in beside the rollout.
-        azure.Look = _ => SpinWait.SpinUntil(() => streams.Read.Count(read => read.Address.AbsolutePath.Contains("orders-web")) > 3, TimeSpan.FromSeconds(10));
+        azure.Look = path =>
+        {
+            if (!path.Contains("/orders-web/") || !path.EndsWith("/replicas", StringComparison.Ordinal)) return;
+            clock.Now += TimeSpan.FromSeconds(10);
+            SpinWait.SpinUntil(() => streams.Read.Count(read => read.Address.AbsolutePath.Contains("orders-web")) > 3, TimeSpan.FromSeconds(10));
+        };
         var error = await Assert.ThrowsAsync<CloudOperationException>(() => RunAsync(AzureApplicationAction.Deploy, release, null));
         Assert.Equal("web did not become healthy. Its check on /health kept giving HTTP 404. Nothing is live yet.", error.Message);
-        Assert.Contains(reports, report => report.Services[1] is { State: AzureServiceState.Starting, Detail: { } detail } && detail.StartsWith("It runs, but its check on /health gives HTTP 404. ", StringComparison.Ordinal));
+        // It appears once, and is right about the time that is left from then on.
+        var steps = reports.Select(report => report.Services[1]).ToArray();
+        var fails = Assert.Single(steps.Where(step => step.Detail?.StartsWith("It runs", StringComparison.Ordinal) == true).DistinctBy(step => (step.Detail, step.SinceUtc)));
+        var left = Regex.Match(fails.Detail!, "^It runs, but its check on /health gives HTTP 404\\. Packboat gives up in about ([1-6]) minutes?\\.$");
+        Assert.True(left.Success, fails.Detail);
+        Assert.InRange(steps.First(step => step.State == AzureServiceState.Failed).SinceUtc!.Value - fails.SinceUtc!.Value - TimeSpan.FromMinutes(int.Parse(left.Groups[1].Value)), TimeSpan.FromSeconds(-31), TimeSpan.FromSeconds(60));
     }
 
     [Theory]
